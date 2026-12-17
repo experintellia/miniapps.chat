@@ -30,6 +30,11 @@ pub struct PullRequest {
     pub head_sha: String,
     pub url: String,
     pub state: String,
+    /// Branch the pull request comes from.
+    pub head_ref: String,
+    /// True when that branch is in the catalog repository itself (opened by the submission service or
+    /// someone with write access), false for forks. The store can only push to its own branches.
+    pub same_repo: bool,
     /// Changed files under catalog/ (submissions), as forge paths.
     pub catalog_files: Vec<String>,
 }
@@ -86,11 +91,29 @@ pub trait Forge: Send + Sync {
 
     async fn comment(&self, number: u64, body: &str) -> Result<()>;
 
-    /// Merge the pull request, but only if it still points at `pr.head_sha`.
-    async fn merge(&self, pr: &PullRequest, message: &str) -> Result<()>;
+    /// Merge the pull request, but only if its head is still `head_sha`.
+    async fn merge(&self, pr: &PullRequest, head_sha: &str, message: &str) -> Result<()>;
 
-    /// Commit files to the default branch in one commit (approved screenshots, for example).
-    async fn commit_files(&self, files: Vec<(String, Vec<u8>)>, message: &str) -> Result<()>;
+    /// One commit with `files` on top of `branch`, which must still be at `parent`. Returns the new sha.
+    async fn commit_to_branch(
+        &self,
+        branch: &str,
+        parent: &str,
+        files: Vec<(String, Vec<u8>)>,
+        message: &str,
+    ) -> Result<String>;
+
+    /// Create `branch` in the catalog repository at `sha` (which may be a fork's commit of a pull request).
+    async fn create_branch(&self, branch: &str, sha: &str) -> Result<()>;
+
+    async fn delete_branch(&self, branch: &str) -> Result<()>;
+
+    /// Merge `branch` into the default branch with a merge commit. Pull requests whose head commit is
+    /// now on the default branch count as merged.
+    async fn merge_branch(&self, branch: &str, message: &str) -> Result<()>;
+
+    /// A file on the default branch, or None if there is none.
+    async fn read_file(&self, path: &str) -> Result<Option<Vec<u8>>>;
 
     /// Check a webhook's signature and say what happened. Errors mean: reject the request.
     fn verify_webhook(&self, headers: &HeaderMap, body: &[u8]) -> Result<WebhookEvent>;

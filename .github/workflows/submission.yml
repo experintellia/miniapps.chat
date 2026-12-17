@@ -1,59 +1,68 @@
 name: Submission checks
 
-# Runs for pull requests that add or change an app in catalog/. Uses pull_request_target so that pull
-# requests from forks get the AI token too. That's only safe because this workflow never checks out or
-# runs code from the pull request: it checks out the base branch (our own scripts) and reads the
-# submission files from the pull request as data, through the API. The submitted app runs only inside
-# headless Chromium without network.
+# Runs for pull requests that add or change an app in catalog/, in two jobs:
+#
+#   check  no secrets. Validates, unpacks and inspects the app, takes a first screenshot, uploads the
+#          review bundle.
+#   ai     the AI suspiciousness report and AI screenshots, posted as a PR comment. It gets the AI token,
+#          so it only runs when the pull request is trusted: opened by someone with write access, opened by
+#          the store's own submission service (a branch in this repository), or a maintainer added the
+#          `ai-review` label to a fork's pull request (that run covers the commit it was labelled at).
+#
+# pull_request_target is used so that the ai job can have the token for trusted pull requests. Neither
+# job checks out or runs code from the pull request: they run our scripts from the base branch and read
+# the submission files through the API as data. The submitted app runs only in headless Chromium without
+# network, and in the ai job inside a separate driver process that is started without the token.
 on:
   pull_request_target:
-    types: [opened, synchronize, reopened]
+    types: [opened, synchronize, reopened, labeled]
     paths: ["catalog/**"]
   workflow_dispatch:
     inputs:
       pr:
-        description: Pull request number
+        description: Pull request number (a manual run counts as trusted)
         required: true
 
 permissions:
   contents: read
-  pull-requests: read
 
 concurrency:
-  group: submission-${{ github.event.pull_request.number || inputs.pr }}
+  # an unrelated label must not cancel a running check
+  group: submission-${{ github.event.pull_request.number || inputs.pr }}-${{ (github.event.action == 'labeled' && github.event.label.name != 'ai-review') && github.run_id || 'run' }}
   cancel-in-progress: true
+
+env:
+  PR: ${{ github.event.pull_request.number || inputs.pr }}
 
 jobs:
   check:
+    if: github.event.action != 'labeled' || github.event.label.name == 'ai-review'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
-    env:
-      PR: ${{ github.event.pull_request.number || inputs.pr }}
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      bundle: ${{ steps.name.outputs.name }}
     steps:
       - uses: actions/checkout@v7 # the base branch, never the pull request's code
         with:
           persist-credentials: false
-      - name: Install (Playwright for screenshots, the AI SDK)
+      - name: Install (Playwright for screenshots)
         run: |
           npm ci --no-audit --no-fund
           npx playwright install --with-deps chromium
-      - name: Check, unpack, AI report and screenshots
+      - name: Check, unpack, first screenshot
         id: run
-        # AI is optional: without AI_API_KEY the checks still run and take a plain screenshot.
-        # AI_PROVIDER / AI_MODEL / AI_BASE_URL are repository variables, so any provider works.
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          AI_PROVIDER: ${{ vars.AI_PROVIDER }}
-          AI_MODEL: ${{ vars.AI_MODEL }}
-          AI_BASE_URL: ${{ vars.AI_BASE_URL }}
-          AI_API_KEY: ${{ secrets.AI_API_KEY }}
         run: node scripts/review/run.mjs --out review-out --pr "$PR" --repo "$GITHUB_REPOSITORY"
         continue-on-error: true
       - name: Name the review bundle after the pull request and its head commit
         id: name
         run: echo "name=review-pr-$PR-$(jq -r '.head_sha[0:12]' review-out/index.json)" >> "$GITHUB_OUTPUT"
-      # The reviewer UI finds this artifact by name and shows it; it is stale once the PR gets new commits.
-      - uses: actions/upload-artifact@v6
+      # The review UI finds this artifact by name; it is stale once the PR gets new commits.
+      - uses: actions/upload-artifact@v7
         with:
           name: ${{ steps.name.outputs.name }}
           path: review-out
@@ -63,3 +72,55 @@ jobs:
         run: |
           cat review-out/summary.md
           exit 1
+
+  ai:
+    needs: check
+    # trusted: write access, the submission service's own branch, the ai-review label just added, or a manual run
+    if: >-
+      always() && needs.check.outputs.bundle != '' && (
+        github.event_name == 'workflow_dispatch' ||
+        contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.pull_request.author_association) ||
+        github.event.pull_request.head.repo.full_name == github.repository ||
+        (github.event.action == 'labeled' && github.event.label.name == 'ai-review'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Install (Playwright, the AI SDK)
+        run: |
+          npm ci --no-audit --no-fund
+          npx playwright install --with-deps chromium
+      - uses: actions/download-artifact@v8
+        with:
+          name: ${{ needs.check.outputs.bundle }}
+          path: review-out
+      - name: AI report and AI screenshots
+        # AI_PROVIDER / AI_MODEL / AI_BASE_URL are repository variables, so any provider works
+        env:
+          AI_PROVIDER: ${{ vars.AI_PROVIDER }}
+          AI_MODEL: ${{ vars.AI_MODEL }}
+          AI_BASE_URL: ${{ vars.AI_BASE_URL }}
+          AI_API_KEY: ${{ secrets.AI_API_KEY }}
+        run: node scripts/review/ai-run.mjs --bundle review-out
+      # The review UI prefers this bundle (with the AI parts) over the one from the check job.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ needs.check.outputs.bundle }}-ai
+          path: review-out
+          retention-days: 30
+      - name: Post the AI report on the pull request (one comment, updated on each run)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          id=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments?per_page=100" \
+            --jq '[.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- xdcstore-ai-report -->")))][0].id // empty')
+          if [ -n "$id" ]; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -F body=@review-out/ai-comment.md > /dev/null
+          else
+            gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" -F body=@review-out/ai-comment.md > /dev/null
+          fi

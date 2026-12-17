@@ -9,6 +9,8 @@ import { readZip, safeName } from "../scripts/review/zip.mjs";
 import { inspect, parseManifest, checkSubmission } from "../scripts/review/check.mjs";
 import { validate } from "../site/submit/schema.js";
 import { parseJson, aiConfig } from "../scripts/review/ai.mjs";
+import { comment, plain } from "../scripts/review/ai-comment.mjs";
+import { driverEnv } from "../scripts/review/shots.mjs";
 
 const FIXTURE = new URL("fixtures/shared-list.xdc", import.meta.url).pathname;
 const file = (name, text) => ({ name, size: Buffer.byteLength(text), data: Buffer.from(text) });
@@ -91,4 +93,43 @@ test("AI config and replies", () => {
   assert.throws(() => aiConfig({ AI_PROVIDER: "openai", AI_API_KEY: "k" }), /AI_MODEL/);
   assert.equal(aiConfig({ AI_PROVIDER: "openai", AI_API_KEY: "k", AI_MODEL: "m", AI_BASE_URL: "https://h/v1" }).baseURL, "https://h/v1");
   assert.deepEqual(parseJson('Sure:\n```json\n{"a": "}", "b": {"c": 1}}\n```'), { a: "}", b: { c: 1 } });
+});
+
+test("a pinned sha256 that doesn't match is an error; uploads need the file", async () => {
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), "rc-"));
+  const sub = { upload: true, subtitle: "A list", description: "Lists.", category: "organisation" };
+  const data = fs.readFileSync(FIXTURE);
+  const ok = await checkSubmission("shared-list", sub, out, { xdc: { data, url: "upload" } });
+  assert.equal(ok.sha256.length, 64);
+  assert.ok(!ok.findings.some((f) => f.code === "sha256"));
+  const pinned = await checkSubmission("shared-list", { ...sub, sha256: "0".repeat(64) }, out, { xdc: { data, url: "upload" } });
+  assert.ok(pinned.findings.some((f) => f.level === "error" && f.code === "sha256"));
+  assert.equal(pinned.ok, false);
+  const missing = await checkSubmission("shared-list", sub, out, {});
+  assert.equal(missing.ok, false);
+});
+
+test("schema: exactly one source; upload, sha256 and author", () => {
+  const base = { subtitle: "A list", description: "Lists.", category: "organisation" };
+  assert.deepEqual(validate({ ...base, upload: true, author: "Ada", sha256: "a".repeat(64) }, "my-list"), []);
+  assert.ok(validate({ ...base, upload: true, repo: "a/b" }, "my-list").length);
+  assert.ok(validate(base, "my-list").length);
+  assert.ok(validate({ ...base, repo: "a/b", sha256: "XYZ" }, "my-list").length);
+});
+
+test("AI comment is plain text: no mentions, links, images or HTML", () => {
+  const evil = "@admin see [here](https://evil.example) ![x](https://evil.example/p.png) <img src=x> | `code`";
+  const md = comment([{ id: "shared-list", ai: { risk: "low", summary: evil, findings: [{ severity: "high", file: "a.js", what: evil }], provider: "p", model: "m" } }]);
+  assert.ok(md.startsWith("<!-- xdcstore-ai-report -->"));
+  const body = md.split("\n").slice(1).join("\n");
+  assert.ok(!/@admin/.test(body));
+  assert.ok(!/\]\(/.test(body));
+  assert.ok(!/<img/.test(body));
+  assert.ok(!/https:\/\//.test(body));
+  assert.equal(plain("a\nb"), "a b");
+});
+
+test("the app's driver process gets no secrets", () => {
+  const env = driverEnv({ PATH: "/bin", HOME: "/h", AI_API_KEY: "sk", GITHUB_TOKEN: "t", ACTIONS_RUNTIME_TOKEN: "r" });
+  assert.deepEqual(env, { PATH: "/bin", HOME: "/h" });
 });

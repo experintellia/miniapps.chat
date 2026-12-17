@@ -9,8 +9,10 @@ pub mod bundles;
 pub mod config;
 pub mod db;
 pub mod forge;
+pub mod limits;
 pub mod review;
 pub mod sandbox;
+pub mod submit;
 
 use axum::Router;
 use axum::extract::{Path, Query, State};
@@ -27,6 +29,27 @@ pub struct AppState {
     pub forge: Arc<dyn forge::Forge>,
     /// Sandbox capabilities: random token -> unpacked app folder (see sandbox.rs).
     pub caps: Mutex<HashMap<String, PathBuf>>,
+    pub limits: Limits,
+}
+
+/// Rate limits, in memory only (see limits.rs).
+pub struct Limits {
+    /// Failed reviewer logins: 10 per client and 200 overall per 15 minutes.
+    pub login_failures: limits::Limiter,
+    /// Anonymous app uploads: 5 per client per hour, 50 overall per day.
+    pub submit_client: limits::Limiter,
+    pub submit_total: limits::Limiter,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        use std::time::Duration;
+        Self {
+            login_failures: limits::Limiter::new(10, 200, Duration::from_secs(15 * 60)),
+            submit_client: limits::Limiter::new(5, usize::MAX, Duration::from_secs(3600)),
+            submit_total: limits::Limiter::new(usize::MAX, 50, Duration::from_secs(24 * 3600)),
+        }
+    }
 }
 
 const REVIEW_HTML: &str = include_str!("../static/review.html");
@@ -67,6 +90,12 @@ pub fn router(state: Arc<AppState>) -> Router {
             post(review::request_changes),
         )
         .route("/webhook", post(review::webhook))
+        .route(
+            "/api/submit",
+            post(submit::submit)
+                .options(submit::preflight)
+                .layer(axum::extract::DefaultBodyLimit::max(submit::MAX_BODY)),
+        )
         .route(
             "/sandbox/{cap}/{peer}/",
             get(|s, Path((c, p)): Path<(String, usize)>| {

@@ -3,6 +3,7 @@
 // (CI's server job does that); skipped otherwise.
 import { test, expect } from "@playwright/test";
 import { execFileSync, spawn } from "node:child_process";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -26,8 +27,11 @@ test.describe("reviewer UI", () => {
     execFileSync("node", ["scripts/review/run.mjs", "--out", bundle, "--xdc", "tests/fixtures/shared-list.xdc", sub], { stdio: "inherit", env: { ...process.env, AI_API_KEY: "" } });
     const ix = JSON.parse(fs.readFileSync(path.join(bundle, "index.json"), "utf8"));
     fs.writeFileSync(path.join(bundle, "index.json"), JSON.stringify({ ...ix, title: "Add Shared List", author: "alice-dev", head_sha: "abc123def4567890" }));
+    // the same submission again, as a pull request from a fork
+    fs.cpSync(bundle, path.join(dir, "forge", "8"), { recursive: true });
+    fs.writeFileSync(path.join(dir, "forge", "8", "index.json"), JSON.stringify({ ...ix, title: "Add Shared List", author: "bob-dev", head_sha: "f0f0f0f0f0f0f0f0", head_ref: "main", same_repo: false }));
     server = spawn(BIN, [], { stdio: "inherit", env: { ...process.env, XDCSTORE_FORGE: "local", XDCSTORE_LOCAL_DIR: path.join(dir, "forge"),
-      XDCSTORE_DATA: path.join(dir, "data"), XDCSTORE_REVIEWER_TOKEN: "t0ken", XDCSTORE_LISTEN: `127.0.0.1:${PORT}` } });
+      XDCSTORE_DATA: path.join(dir, "data"), XDCSTORE_REVIEWER_TOKEN: "t0ken", XDCSTORE_LISTEN: `127.0.0.1:${PORT}`, XDCSTORE_SUBMIT: "1", XDCSTORE_SUBMIT_ORIGINS: "https://apps.example.org" } });
     for (let i = 0; i < 50; i++) {
       if (await fetch(`${BASE}/healthz`).then((r) => r.ok, () => false)) return;
       await new Promise((r) => setTimeout(r, 100));
@@ -71,8 +75,62 @@ test.describe("reviewer UI", () => {
     await page.click("#dlg-ok");
     await expect(page.locator(".toast")).toHaveText("Approved and merged.");
     const actions = fs.readFileSync(path.join(dir, "forge", "actions.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
-    expect(actions.map((a) => a.action)).toEqual(["merge", "commit", "comment"]);
-    expect(actions[0].sha).toBe("abc123def4567890");
-    expect(actions[1].files).toEqual(["site/screenshots/shared-list/1.jpg"]);
+    // pinned catalog file and screenshots are committed to the pull request's branch, then merged
+    expect(actions.map((a) => a.action)).toEqual(["commit", "merge", "comment"]);
+    expect(actions[0]).toMatchObject({ branch: "submission/pr-7", parent: "abc123def4567890",
+      files: ["catalog/shared-list.json", "site/screenshots/shared-list/1.jpg"] });
+    expect(actions[1]).toMatchObject({ pr: 7, sha: actions[0].sha });
+    const pinned = JSON.parse(fs.readFileSync(path.join(dir, "forge", "main", "catalog", "shared-list.json"), "utf8"));
+    expect(pinned.sha256).toBe(sha256("tests/fixtures/shared-list.xdc"));
+    expect(Object.keys(pinned).slice(0, 3)).toEqual(["xdc_url", "source_code_url", "sha256"]);
+  });
+
+  test("a fork's pull request is merged through a review branch", async ({ request }) => {
+    await signIn(request);
+    const before = actions().length;
+    const res = await request.post("/api/submissions/8/approve", { headers: { "x-xdcstore": "1" },
+      data: { head_sha: "f0f0f0f0f0f0f0f0", screenshots: {} } });
+    expect(res.status()).toBe(200);
+    const done = actions().slice(before);
+    expect(done.map((a) => a.action)).toEqual(["branch", "commit", "merge", "delete-branch", "comment"]);
+    expect(done[0]).toMatchObject({ branch: "review/pr-8", sha: "f0f0f0f0f0f0f0f0" });
+    expect(done[2]).toMatchObject({ branch: "review/pr-8", pr: 8 });
+    expect((await (await request.get("/api/submissions/8")).json()).pr.state).toBe("merged");
+  });
+
+  test("upload an .xdc and the service opens the pull request", async ({ request }) => {
+    const meta = { name: "Fresh List", author: "Ada", subtitle: "Another list", description: "Lists.", category: "organisation" };
+    const form = (over = {}) => ({ app_id: "fresh-list", meta: JSON.stringify(meta), accept_public: "1",
+      xdc: { name: "fresh.xdc", mimeType: "application/octet-stream", buffer: fs.readFileSync("tests/fixtures/shared-list.xdc") }, ...over });
+    const bad = await request.post("/api/submit", { multipart: form({ accept_public: "0", app_id: "-x" }) });
+    expect(bad.status()).toBe(422);
+    expect((await bad.json()).problems).toHaveLength(2);
+    const res = await request.post("/api/submit", { multipart: form(), headers: { origin: "https://apps.example.org" } });
+    expect(res.status()).toBe(201);
+    expect(res.headers()["access-control-allow-origin"]).toBe("https://apps.example.org");
+    const { number } = await res.json();
+    const files = path.join(dir, "forge", String(number), "pr-files", "catalog");
+    const sub = JSON.parse(fs.readFileSync(path.join(files, "fresh-list.json"), "utf8"));
+    expect(sub).toMatchObject({ upload: true, sha256: sha256("tests/fixtures/shared-list.xdc"), name: "Fresh List" });
+    expect(fs.readFileSync(path.join(files, "fresh-list.xdc")).equals(fs.readFileSync("tests/fixtures/shared-list.xdc"))).toBe(true);
+  });
+
+  // last, because it locks this client out of signing in for 15 minutes
+  test("failed sign-ins are rate limited", async ({ request }) => {
+    const codes = [];
+    for (let i = 0; i < 11; i++)
+      codes.push((await request.post("/login", { form: { token: "wrong" }, maxRedirects: 0 })).status());
+    expect(codes.slice(0, 10).every((c) => c === 303)).toBe(true);
+    expect(codes[10]).toBe(429);
   });
 });
+
+function actions() {
+  return fs.readFileSync(path.join(dir, "forge", "actions.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
+}
+function sha256(file) {
+  return crypto.createHash("sha256").update(fs.readFileSync(file)).digest("hex");
+}
+async function signIn(request) {
+  expect((await request.post("/login", { form: { token: "t0ken" }, maxRedirects: 0 })).status()).toBe(303);
+}

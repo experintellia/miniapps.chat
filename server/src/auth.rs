@@ -6,6 +6,7 @@
 
 use crate::AppState;
 use crate::db::{Role, User};
+use crate::limits::ClientIp;
 use axum::Form;
 use axum::extract::{FromRequestParts, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header, request::Parts};
@@ -97,7 +98,13 @@ pub struct TokenLogin {
 }
 
 /// POST /login with the reviewer token (temporary, see module docs).
-pub async fn login(State(state): State<Arc<AppState>>, Form(f): Form<TokenLogin>) -> Response {
+/// Failed attempts are rate limited per client and overall (see `Limits`), so the token can't be
+/// guessed by brute force even if it were short.
+pub async fn login(
+    State(state): State<Arc<AppState>>,
+    ClientIp(ip): ClientIp,
+    Form(f): Form<TokenLogin>,
+) -> Response {
     let Some(expected) = state.cfg.reviewer_token.as_deref() else {
         return (
             StatusCode::FORBIDDEN,
@@ -105,8 +112,18 @@ pub async fn login(State(state): State<Arc<AppState>>, Form(f): Form<TokenLogin>
         )
             .into_response();
     };
+    if !state.limits.login_failures.allowed(ip) {
+        tracing::warn!("login rate limit hit");
+        return (
+            StatusCode::TOO_MANY_REQUESTS,
+            [(header::RETRY_AFTER, "900")],
+            "Too many failed sign-ins. Try again in 15 minutes.",
+        )
+            .into_response();
+    }
     // compare hashes so the comparison time doesn't depend on how much of the token matched
     if hash(f.token.trim()) != hash(expected) {
+        state.limits.login_failures.record(ip);
         return Redirect::to("/login?failed=1").into_response();
     }
     let user = match state

@@ -42,13 +42,19 @@ const https = (u) => { try { return new URL(u).protocol === "https:"; } catch { 
 export function validate(sub, id) {
   const errs = [];
   if (!sub || typeof sub !== "object" || Array.isArray(sub)) return ["The file must contain one JSON object."];
-  const known = new Set(["repo", "asset", "xdc_url", "source_code_url", "name", "subtitle", "description", "category",
-    "tags", "behaviour", "license", "screenshot_urls", "donate", "contact_note"]);
+  const known = new Set(FIELD_ORDER);
   for (const k of Object.keys(sub)) if (!known.has(k)) errs.push(`Unknown field "${k}".`);
   if (id !== undefined && !ID_RE.test(id)) errs.push(`The file name must be the app id: 3 to 50 lowercase letters, digits or dashes (got "${id}").`);
 
-  const hasRepo = typeof sub.repo === "string", hasUrl = typeof sub.xdc_url === "string";
-  if (hasRepo === hasUrl) errs.push('Give exactly one of "repo" (a GitHub repo with .xdc releases) or "xdc_url" (a direct https link to the .xdc).');
+  const hasRepo = typeof sub.repo === "string", hasUrl = typeof sub.xdc_url === "string", hasUpload = sub.upload === true;
+  if (hasRepo + hasUrl + hasUpload !== 1)
+    errs.push('Give exactly one of "repo" (a GitHub repo with .xdc releases), "xdc_url" (a direct https link to the .xdc) or "upload": true (the .xdc is catalog/<id>.xdc next to this file).');
+  if (sub.upload !== undefined && sub.upload !== true) errs.push('"upload" can only be true.');
+  if (sub.author !== undefined && (typeof sub.author !== "string" || !sub.author.trim() || sub.author.length > 60)) errs.push('"author" is the developer\'s name, up to 60 characters.');
+  // Set by the reviewer when the app is approved: the store then serves exactly the reviewed file.
+  // A new version is a new pull request that changes them, so updates are reviewed again.
+  if (sub.sha256 !== undefined && !/^[0-9a-f]{64}$/.test(sub.sha256)) errs.push('"sha256" must be 64 lowercase hex digits.');
+  if (sub.version !== undefined && (typeof sub.version !== "string" || !sub.version || sub.version.length > 60)) errs.push('"version" is the release tag, up to 60 characters.');
   if (hasRepo && !REPO_RE.test(sub.repo)) errs.push('"repo" must look like "owner/name".');
   if (sub.asset !== undefined && (!hasRepo || typeof sub.asset !== "string" || !sub.asset.endsWith(".xdc")))
     errs.push('"asset" is the release file name (ending in .xdc) and only goes with "repo".');
@@ -88,8 +94,8 @@ export function validate(sub, id) {
 }
 
 /** Field order for the file the submit page writes, so diffs stay readable. */
-export const FIELD_ORDER = ["repo", "asset", "xdc_url", "source_code_url", "name", "subtitle", "description", "category",
-  "tags", "behaviour", "license", "screenshot_urls", "donate", "contact_note"];
+export const FIELD_ORDER = ["repo", "asset", "xdc_url", "upload", "source_code_url", "version", "sha256", "name", "author",
+  "subtitle", "description", "category", "tags", "behaviour", "license", "screenshot_urls", "donate", "contact_note"];
 
 export function toFile(sub) {
   const out = {};

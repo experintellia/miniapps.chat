@@ -24,6 +24,7 @@ import pathlib
 import re
 import sys
 import tomllib
+import urllib.parse
 import urllib.request
 import zipfile
 
@@ -233,9 +234,25 @@ def submitted_apps() -> list[dict]:
     return items
 
 
+def check_pin(item: dict, data: bytes) -> None:
+    """Reviewed submissions are pinned to the sha256 of the .xdc the reviewer saw. Anything else (a
+    re-uploaded release, a changed file behind the same link) needs a new review, so it isn't shipped."""
+    want = item.get("sha256")
+    if want and hashlib.sha256(data).hexdigest() != want:
+        raise ValueError(f"the .xdc changed since the review (sha256 is not {want[:12]}…)")
+
+
 def build_url_app(item: dict) -> dict:
     """A submission with a direct https link to its .xdc (Codeberg, GitLab, own server, ...)."""
     data = http_get(item["xdc_url"], accept="application/octet-stream")
+    check_pin(item, data)
+    return write_app(item["id"], data, {**item, "version": item.get("version"), "released": None, "released_at": None})
+
+
+def build_upload_app(item: dict) -> dict:
+    """A submission whose .xdc was uploaded through the submit page and lives next to it in catalog/."""
+    data = (ROOT / "catalog" / f"{item['id']}.xdc").read_bytes()
+    check_pin(item, data)
     return write_app(item["id"], data, {**item, "version": item.get("version"), "released": None, "released_at": None})
 
 
@@ -243,6 +260,12 @@ def build_catalog_apps() -> list[dict]:
     catalog = json.loads((ROOT / "catalog.json").read_text())
     apps = []
     for item in catalog["apps"] + submitted_apps():
+        if item.get("upload"):
+            try:
+                apps.append(build_upload_app(item))
+            except Exception as e:
+                print(f"  skip {item['id']}: {e}", file=sys.stderr)
+            continue
         if "xdc_url" in item:
             try:
                 apps.append(build_url_app(item))
@@ -260,7 +283,11 @@ def build_catalog_apps() -> list[dict]:
         repo = item["repo"]
         try:
             repo_info = json.loads(http_get(f"https://api.github.com/repos/{repo}"))
-            releases = json.loads(http_get(f"https://api.github.com/repos/{repo}/releases?per_page=20"))
+            if item.get("version"):  # pinned by the review: exactly that release, never a newer one
+                tag = urllib.parse.quote(item["version"], safe="")
+                releases = [json.loads(http_get(f"https://api.github.com/repos/{repo}/releases/tags/{tag}"))]
+            else:
+                releases = json.loads(http_get(f"https://api.github.com/repos/{repo}/releases?per_page=20"))
             asset = release = None
             for rel in releases:  # newest first; pre-releases count, drafts don't
                 if rel.get("draft"):
@@ -275,6 +302,7 @@ def build_catalog_apps() -> list[dict]:
                 print(f"  skip {repo}: no release with a matching .xdc", file=sys.stderr)
                 continue
             data = http_get(asset["url"], accept="application/octet-stream")
+            check_pin(item, data)
             app_id = item.get("id") or (asset["name"][:-4] if item.get("asset") else repo.split("/")[1].lower())
             meta = {
                 **item,

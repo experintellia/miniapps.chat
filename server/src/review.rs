@@ -210,7 +210,8 @@ pub async fn approve(
         ));
     }
 
-    // collect approved screenshots before merging, so a bad request changes nothing
+    // Everything that lands with the merge, collected first so a bad request changes nothing: the
+    // catalog file pinned to the exact .xdc that was reviewed, and the approved screenshots.
     let mut files = vec![];
     let mut chosen = BTreeMap::new();
     for a in &apps {
@@ -218,6 +219,14 @@ pub async fn approve(
         if !valid_app_id(id) {
             continue;
         }
+        let report = read_json(&dir.join(id).join("report.json"));
+        let pinned = pin(&report).ok_or_else(|| {
+            err(
+                StatusCode::CONFLICT,
+                format!("the review bundle has no sha256 for {id}; re-run the checks"),
+            )
+        })?;
+        files.push((format!("catalog/{id}.json"), pinned));
         let known = read_json(&dir.join(id).join("screenshots.json"));
         let known: Vec<&str> = known["shots"]
             .as_array()
@@ -243,8 +252,8 @@ pub async fn approve(
     }
 
     let ids: Vec<&str> = apps.iter().filter_map(|a| a["id"].as_str()).collect();
-    st.forge
-        .merge(&pr, &format!("Add {} (#{n})", ids.join(", ")))
+    let what = ids.join(", ");
+    land(st.forge.as_ref(), &pr, files, &what)
         .await
         .map_err(internal)?;
     for (id, picked) in &chosen {
@@ -261,17 +270,9 @@ pub async fn approve(
             .map_err(internal)?;
     }
     let mut problems = vec![];
-    if !files.is_empty()
-        && let Err(e) = st
-            .forge
-            .commit_files(files, &format!("Screenshots for {} (#{n})", ids.join(", ")))
-            .await
-    {
-        problems.push(format!("committing the screenshots failed: {e:#}"));
-    }
     let shots: usize = chosen.values().map(Vec::len).sum();
     let mut comment = format!(
-        "Approved by {} in the store's review UI and merged. {shots} screenshot(s) added.",
+        "Approved by {} in the store's review UI and merged, pinned to the reviewed .xdc. {shots} screenshot(s) added.",
         user.name
     );
     if !body.note.trim().is_empty() {
@@ -281,6 +282,66 @@ pub async fn approve(
         problems.push(format!("the comment failed: {e:#}"));
     }
     Ok(Json(json!({ "merged": true, "problems": problems })).into_response())
+}
+
+/// The submission as it was reviewed, pinned to the .xdc the checks downloaded: its sha256 always,
+/// and for GitHub releases the tag. The store build only ships an .xdc with that hash, so an update
+/// needs a new pull request and a new review.
+fn pin(report: &Value) -> Option<Vec<u8>> {
+    let sha = report["sha256"]
+        .as_str()
+        .filter(|s| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit()))?;
+    let mut sub = report["submission"].as_object()?.clone();
+    sub.insert("sha256".into(), sha.into());
+    if sub.contains_key("repo")
+        && let Some(v) = report["version"].as_str()
+    {
+        sub.insert("version".into(), v.into());
+    }
+    Some(crate::submit::catalog_file(sub))
+}
+
+/// Put `files` on top of the reviewed commit and merge. Same-repo pull requests get the commit on
+/// their own branch, so the merge shows it; forks can't be pushed to, so their reviewed commit goes
+/// to a review/pr-<n> branch in the catalog repository, gets the commit there and is merged from
+/// there (the forge then shows the pull request as merged, because its head is on the default branch).
+async fn land(
+    forge: &dyn crate::forge::Forge,
+    pr: &crate::forge::PullRequest,
+    files: Vec<(String, Vec<u8>)>,
+    what: &str,
+) -> anyhow::Result<()> {
+    let n = pr.number;
+    let commit_msg = format!("Pin {what} to the reviewed release, add screenshots (#{n})");
+    let merge_msg = format!("Add {what} (#{n})");
+    if pr.same_repo {
+        let sha = forge
+            .commit_to_branch(&pr.head_ref, &pr.head_sha, files, &commit_msg)
+            .await?;
+        // the forge may need a moment to see the new head
+        let mut last = None;
+        for wait in [0u64, 1, 2, 4] {
+            tokio::time::sleep(std::time::Duration::from_secs(wait)).await;
+            match forge.merge(pr, &sha, &merge_msg).await {
+                Ok(()) => return Ok(()),
+                Err(e) => last = Some(e),
+            }
+        }
+        return Err(last.unwrap());
+    }
+    let branch = format!("review/pr-{n}");
+    forge.create_branch(&branch, &pr.head_sha).await?;
+    let res = async {
+        forge
+            .commit_to_branch(&branch, &pr.head_sha, files, &commit_msg)
+            .await?;
+        forge.merge_branch(&branch, &merge_msg).await
+    }
+    .await;
+    if let Err(e) = forge.delete_branch(&branch).await {
+        tracing::warn!("could not delete {branch}: {e:#}");
+    }
+    res
 }
 
 #[derive(Deserialize)]

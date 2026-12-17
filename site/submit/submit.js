@@ -6,7 +6,9 @@ const $ = (s) => document.querySelector(s);
 const form = $("#form");
 const REPO = document.querySelector('meta[name="xdcstore-repo"]').content;
 const BRANCH = document.querySelector('meta[name="xdcstore-branch"]').content;
+const SERVICE = (document.querySelector('meta[name="xdcstore-service"]')?.content || "").replace(/\/+$/, "");
 const DRAFT = "xdcstore-submit-draft";
+if (SERVICE) $("#source-upload").hidden = false;
 
 function el(tag, attrs = {}, ...kids) {
   const e = document.createElement(tag);
@@ -37,11 +39,15 @@ function collect() {
   if (f.get("source") === "repo") {
     sub.repo = get("repo").replace(/^https?:\/\/github\.com\//, "").replace(/\/+$/, "").replace(/\.git$/, "");
     if (get("asset")) sub.asset = get("asset");
+  } else if (f.get("source") === "upload") {
+    sub.upload = true;
+    if (get("upload_source_code_url")) sub.source_code_url = get("upload_source_code_url");
   } else {
     sub.xdc_url = get("xdc_url");
     sub.source_code_url = get("source_code_url");
   }
   if (get("app_name")) sub.name = get("app_name");
+  if (get("author")) sub.author = get("author");
   for (const k of ["license", "donate", "contact_note"]) if (get(k)) sub[k] = get(k);
   const tags = f.getAll("tags").map(String), behaviour = f.getAll("behaviour").map(String);
   if (tags.length) sub.tags = tags;
@@ -57,11 +63,22 @@ function update() {
   const { id, sub } = collect();
   const problems = validate(sub, id || undefined);
   if (!id) problems.unshift("Choose an app id.");
+  const upload = source === "upload";
+  if (upload) {
+    const file = form.elements.namedItem("xdc_file").files[0];
+    if (!file) problems.push("Choose the .xdc file.");
+    else if (file.size > 20 * 1024 * 1024) problems.push("The .xdc is larger than 20 MB.");
+    if (!sub.author) problems.push("Say who the developer is.");
+  }
+  $("#open-pr").hidden = upload;
+  $("#upload").hidden = !upload;
+  $("#accept-row").hidden = !upload;
+  $("#upload").disabled = problems.length > 0 || !form.elements.namedItem("accept_public").checked;
   $("#problems").replaceChildren(...problems.map((p) => el("li", {}, p)));
   const file = toFile(sub);
   $("#preview").textContent = `catalog/${id || "<app id>"}.json\n\n${file}`;
   const link = $("#open-pr");
-  if (problems.length) {
+  if (problems.length || upload) {
     link.removeAttribute("href");
     link.setAttribute("aria-disabled", "true");
   } else {
@@ -81,7 +98,9 @@ function restore() {
   field("source").value = d.source || "repo";
   const s = d.sub || {};
   if (s.name) field("app_name").value = s.name;
-  for (const k of ["repo", "asset", "xdc_url", "source_code_url", "subtitle", "description", "category", "license", "donate", "contact_note"])
+  if (s.upload && s.source_code_url) field("upload_source_code_url").value = s.source_code_url;
+  if (d.source === "upload" && !SERVICE) field("source").value = "repo";
+  for (const k of ["author", "repo", "asset", "xdc_url", "source_code_url", "subtitle", "description", "category", "license", "donate", "contact_note"])
     if (s[k] && field(k)) field(k).value = s[k];
   field("screenshot_urls").value = (s.screenshot_urls || []).join("\n");
   drawTags();
@@ -97,6 +116,34 @@ $("#copy").addEventListener("click", async () => {
   const { sub } = collect();
   await navigator.clipboard.writeText(toFile(sub)).then(() => { $("#copy").textContent = "Copied"; }, () => { $("#copy").textContent = "Copy failed"; });
   setTimeout(() => { $("#copy").textContent = "Copy the file"; }, 2000);
+});
+// Upload: the service checks the basics and opens the pull request itself (server/src/submit.rs).
+$("#upload").addEventListener("click", async () => {
+  const { id, sub } = collect();
+  delete sub.upload;
+  const body = new FormData();
+  body.set("app_id", id);
+  body.set("meta", JSON.stringify(sub));
+  body.set("accept_public", "1");
+  body.set("xdc", form.elements.namedItem("xdc_file").files[0]);
+  const status = $("#upload-status");
+  $("#upload").disabled = true;
+  status.textContent = "Sending…";
+  try {
+    const res = await fetch(`${SERVICE}/api/submit`, { method: "POST", body });
+    const out = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      status.textContent = [out.error || `The store answered ${res.status}.`, ...(out.problems || [])].join(" ");
+      $("#upload").disabled = false;
+      return;
+    }
+    status.replaceChildren("Sent. Your pull request is ", el("a", { href: out.url, target: "_blank", rel: "noopener" }, `#${out.number}`),
+      ". The checks run there; a reviewer takes it from there.");
+    try { localStorage.removeItem(DRAFT); } catch { /* private mode */ }
+  } catch {
+    status.textContent = "Couldn't reach the store's service. Try again later.";
+    $("#upload").disabled = false;
+  }
 });
 drawTags();
 restore();

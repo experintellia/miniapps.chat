@@ -9,7 +9,7 @@ use std::sync::Arc;
 pub struct Config {
     /// Address to listen on, e.g. 127.0.0.1:8080 behind a reverse proxy with TLS.
     pub listen: String,
-    /// Public base URL of this service, e.g. https://review.example.org. Optional; when it is https,
+    /// Public base URL of this service, e.g. https://review.apps.slothful.chat. Optional; when it is https,
     /// cookies are marked Secure.
     pub public_url: Option<String>,
     /// SQLite database and cached review bundles live here.
@@ -20,6 +20,12 @@ pub struct Config {
     /// Serve the Monaco editor from this local directory (the package's min/vs folder) instead of the
     /// jsDelivr CDN, for instances that don't want a third-party CDN.
     pub monaco_dir: Option<PathBuf>,
+    /// XDCSTORE_SUBMIT=1 turns on POST /api/submit: anyone can upload an .xdc and the service opens
+    /// the pull request for them. Off by default.
+    pub submit_enabled: bool,
+    /// Origins (comma separated) of the store pages allowed to call /api/submit from the browser,
+    /// e.g. https://apps.slothful.chat. The store itself is static and usually on another origin.
+    pub submit_origins: Vec<String>,
 }
 
 fn var(name: &str) -> Option<String> {
@@ -36,6 +42,13 @@ impl Config {
                 .unwrap_or_else(|| "data".into()),
             reviewer_token: var("XDCSTORE_REVIEWER_TOKEN"),
             monaco_dir: var("XDCSTORE_MONACO_DIR").map(PathBuf::from),
+            submit_enabled: var("XDCSTORE_SUBMIT").is_some_and(|v| v == "1"),
+            submit_origins: var("XDCSTORE_SUBMIT_ORIGINS")
+                .unwrap_or_default()
+                .split(',')
+                .map(|o| o.trim().trim_end_matches('/').to_string())
+                .filter(|o| !o.is_empty())
+                .collect(),
         })
     }
 

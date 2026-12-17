@@ -1,6 +1,7 @@
 // Automatic checks for one submitted app: fetch the .xdc, unpack it safely, validate it and look at
 // what the code does. The result is a report for the reviewer, not a verdict: "error" findings block
 // the submission, "warn" and "info" are things a human should look at.
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { readZip } from "./zip.mjs";
@@ -21,11 +22,15 @@ async function get(url, accept) {
 
 /** Download the .xdc a submission points at. Returns {data, version, released_at, url}. */
 export async function fetchXdc(sub) {
+  if (sub.upload) throw new Error("the uploaded .xdc (catalog/<id>.xdc) is missing from the pull request");
   if (sub.xdc_url) {
     const res = await get(sub.xdc_url, "application/octet-stream");
     return { data: Buffer.from(await res.arrayBuffer()), version: null, released_at: null, url: sub.xdc_url };
   }
-  const releases = await (await get(`https://api.github.com/repos/${sub.repo}/releases?per_page=20`, "application/json")).json();
+  // a pinned version means exactly that release; otherwise the newest one
+  const releases = sub.version
+    ? [await (await get(`https://api.github.com/repos/${sub.repo}/releases/tags/${encodeURIComponent(sub.version)}`, "application/json")).json()]
+    : await (await get(`https://api.github.com/repos/${sub.repo}/releases?per_page=20`, "application/json")).json();
   for (const rel of releases) { // newest first; pre-releases count, drafts don't
     if (rel.draft) continue;
     let xdcs = rel.assets.filter((a) => a.name.endsWith(".xdc"));
@@ -148,7 +153,11 @@ export async function checkSubmission(id, sub, outDir, { isUpdate = false, other
     try {
       const got = xdc || await fetchXdc(sub);
       fs.writeFileSync(path.join(dir, "app.xdc"), got.data);
-      Object.assign(report, { xdc_url: got.url, version: got.version, released_at: got.released_at, size: got.data.length });
+      const sha256 = crypto.createHash("sha256").update(got.data).digest("hex");
+      // what the reviewer sees is pinned by this hash when the app is approved
+      Object.assign(report, { xdc_url: got.url, version: got.version || sub.version || null, released_at: got.released_at, size: got.data.length, sha256 });
+      if (sub.sha256 && sub.sha256 !== sha256)
+        report.findings.push({ level: "error", code: "sha256", text: `The .xdc doesn't match the pinned sha256 (${sub.sha256.slice(0, 12)}…, got ${sha256.slice(0, 12)}…). A new version needs a new sha256 and a new review.` });
       const files = readZip(got.data);
       for (const f of files) {
         const p = path.join(dir, "files", f.name);

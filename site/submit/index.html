@@ -6,6 +6,9 @@
 <!-- The catalog repository submissions go to. Self-hosted stores change this to their own. -->
 <meta name="xdcstore-repo" content="experintellia/potential-octo-parakeet">
 <meta name="xdcstore-branch" content="main">
+<!-- The store's service (server/). When set and it has uploads on (XDCSTORE_SUBMIT=1), developers can
+     upload the .xdc here and the service opens the pull request; empty = GitHub only. -->
+<meta name="xdcstore-service" content="">
 <title>Submit an app · xdc store</title>
 <link rel="stylesheet" href="submit.css">
 </head>
@@ -36,6 +39,7 @@
       <div class="choice" role="radiogroup" aria-label="Where the .xdc comes from">
         <label class="radio"><input type="radio" name="source" value="repo" checked> GitHub releases</label>
         <label class="radio"><input type="radio" name="source" value="url"> A direct link to the .xdc</label>
+        <label class="radio" id="source-upload" hidden><input type="radio" name="source" value="upload"> Upload the .xdc</label>
       </div>
       <div data-source="repo">
         <label>GitHub repository <small>The store takes the .xdc from your newest release, so updates arrive by publishing a release.</small>
@@ -49,8 +53,16 @@
         <label>Source code <small>Required with a direct link.</small>
           <input name="source_code_url" type="url" placeholder="https://codeberg.org/you/my-app"></label>
       </div>
+      <div data-source="upload" hidden>
+        <label>The .xdc file <small>Up to 20 MB. The store ships exactly this file; an update is a new upload and a new review.</small>
+          <input name="xdc_file" type="file" accept=".xdc"></label>
+        <label>Source code <small>Optional, https.</small>
+          <input name="upload_source_code_url" type="url" placeholder="https://codeberg.org/you/my-app"></label>
+      </div>
       <label>Name <small>Optional; by default the name from manifest.toml.</small>
         <input name="app_name" maxlength="40"></label>
+      <label>Developer <small>Your name or handle as it should show in the store. Required for uploads.</small>
+        <input name="author" maxlength="60" autocomplete="nickname"></label>
       <label>Subtitle <small>One line on the tiles, up to 60 characters.</small>
         <input name="subtitle" maxlength="60" required placeholder="Split bills with your group"></label>
       <label>Description <small>What it does and who it's for. Up to 1500 characters.</small>
@@ -89,8 +101,12 @@
       <pre id="preview" class="preview"></pre>
       <div class="actions">
         <a id="open-pr" class="btn primary" target="_blank" rel="noopener" aria-disabled="true">Open the pull request on GitHub</a>
+        <button type="button" id="upload" class="btn primary" hidden disabled>Send to the store</button>
         <button type="button" id="copy" class="btn">Copy the file</button>
       </div>
+      <label class="radio" id="accept-row" hidden><input type="checkbox" name="accept_public" value="1">
+        I agree that the submission, the app and its review are public on GitHub.</label>
+      <p id="upload-status" class="hint" aria-live="polite"></p>
       <p class="hint">No GitHub account? Copy the file and send it to the store's maintainers another way. Signing in with
         Delta Chat or the Fediverse, so the store opens the pull request for you, is planned.</p>
     </section>

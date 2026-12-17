@@ -194,21 +194,32 @@ impl GitHub {
                 v["state"].as_str().unwrap_or_default().into()
             },
             catalog_files: files.into_iter().filter(|f| is_catalog_file(f)).collect(),
+            head_ref: v["head"]["ref"].as_str().unwrap_or_default().into(),
+            same_repo: v["head"]["repo"]["full_name"].as_str() == Some(self.repo.as_str()),
         })
     }
 
-    /// One commit with `files` on top of `branch`; returns the new commit sha.
+    async fn branch_head(&self, branch: &str) -> Result<String> {
+        let head = self.get(&format!("git/ref/heads/{branch}")).await?;
+        Ok(head["object"]["sha"]
+            .as_str()
+            .ok_or_else(|| anyhow!("no branch {branch}"))?
+            .to_string())
+    }
+
+    /// One commit with `files` on top of `branch`; returns the new commit sha. With `expect`, refuses
+    /// when the branch moved away from that commit.
     async fn commit_on(
         &self,
         branch: &str,
+        expect: Option<&str>,
         files: Vec<(String, Vec<u8>)>,
         message: &str,
     ) -> Result<String> {
-        let head = self.get(&format!("git/ref/heads/{branch}")).await?;
-        let parent = head["object"]["sha"]
-            .as_str()
-            .ok_or_else(|| anyhow!("no branch {branch}"))?
-            .to_string();
+        let parent = self.branch_head(branch).await?;
+        if expect.is_some_and(|e| e != parent) {
+            bail!("{branch} has new commits since the review");
+        }
         let commit = self.get(&format!("git/commits/{parent}")).await?;
         let mut tree = vec![];
         for (path, data) in files {
@@ -241,10 +252,11 @@ impl GitHub {
             .as_str()
             .ok_or_else(|| anyhow!("commit failed"))?
             .to_string();
+        // force: false, so a push that landed in between makes this fail instead of being overwritten
         self.call(
             reqwest::Method::PATCH,
             &format!("git/refs/heads/{branch}"),
-            Some(json!({ "sha": sha })),
+            Some(json!({ "sha": sha, "force": false })),
         )
         .await?;
         Ok(sha)
@@ -275,16 +287,24 @@ impl Forge for GitHub {
     }
 
     async fn review_bundle(&self, pr: &PullRequest) -> Result<Option<Bundle>> {
-        // .github/workflows/submission.yml names the artifact after the PR and its head commit
+        // .github/workflows/submission.yml names the artifact after the PR and its head commit; the ai
+        // job uploads the same bundle with the AI parts as <name>-ai, which is preferred
         let short: String = pr.head_sha.chars().take(12).collect();
         let name = format!("review-pr-{}-{short}", pr.number);
-        let list = self
-            .get(&format!("actions/artifacts?name={name}&per_page=5"))
-            .await?;
-        let Some(art) = list["artifacts"]
-            .as_array()
-            .and_then(|a| a.iter().find(|x| x["expired"] == false))
-        else {
+        let mut found = None;
+        for n in [format!("{name}-ai"), name] {
+            let list = self
+                .get(&format!("actions/artifacts?name={n}&per_page=5"))
+                .await?;
+            found = list["artifacts"]
+                .as_array()
+                .and_then(|a| a.iter().find(|x| x["expired"] == false))
+                .cloned();
+            if found.is_some() {
+                break;
+            }
+        }
+        let Some(art) = found else {
             return Ok(None);
         };
         let url = art["archive_download_url"]
@@ -309,7 +329,8 @@ impl Forge for GitHub {
             Some(json!({ "ref": format!("refs/heads/{}", new.branch), "sha": base["object"]["sha"] })),
         )
         .await?;
-        self.commit_on(&new.branch, new.files, &new.title).await?;
+        self.commit_on(&new.branch, None, new.files, &new.title)
+            .await?;
         let v = self
             .call(
                 reqwest::Method::POST,
@@ -352,21 +373,73 @@ impl Forge for GitHub {
         Ok(())
     }
 
-    async fn merge(&self, pr: &PullRequest, message: &str) -> Result<()> {
+    async fn merge(&self, pr: &PullRequest, head_sha: &str, message: &str) -> Result<()> {
         // `sha` makes GitHub refuse the merge if the PR moved since the review
         self.call(
             reqwest::Method::PUT,
             &format!("pulls/{}/merge", pr.number),
-            Some(json!({ "sha": pr.head_sha, "merge_method": "squash", "commit_title": message })),
+            Some(json!({ "sha": head_sha, "merge_method": "squash", "commit_title": message })),
         )
         .await?;
         Ok(())
     }
 
-    async fn commit_files(&self, files: Vec<(String, Vec<u8>)>, message: &str) -> Result<()> {
-        self.commit_on(&self.branch.clone(), files, message)
-            .await
-            .map(|_| ())
+    async fn commit_to_branch(
+        &self,
+        branch: &str,
+        parent: &str,
+        files: Vec<(String, Vec<u8>)>,
+        message: &str,
+    ) -> Result<String> {
+        self.commit_on(branch, Some(parent), files, message).await
+    }
+
+    async fn create_branch(&self, branch: &str, sha: &str) -> Result<()> {
+        self.call(
+            reqwest::Method::POST,
+            "git/refs",
+            Some(json!({ "ref": format!("refs/heads/{branch}"), "sha": sha })),
+        )
+        .await?;
+        Ok(())
+    }
+
+    async fn delete_branch(&self, branch: &str) -> Result<()> {
+        self.call(
+            reqwest::Method::DELETE,
+            &format!("git/refs/heads/{branch}"),
+            None,
+        )
+        .await?;
+        Ok(())
+    }
+
+    async fn merge_branch(&self, branch: &str, message: &str) -> Result<()> {
+        self.call(
+            reqwest::Method::POST,
+            "merges",
+            Some(json!({ "base": self.branch, "head": branch, "commit_message": message })),
+        )
+        .await?;
+        Ok(())
+    }
+
+    async fn read_file(&self, path: &str) -> Result<Option<Vec<u8>>> {
+        let res = self
+            .http
+            .get(format!(
+                "{}/repos/{}/contents/{path}?ref={}",
+                self.api, self.repo, self.branch
+            ))
+            .bearer_auth(self.token().await?)
+            .header("accept", "application/vnd.github.raw")
+            .send()
+            .await?;
+        match res.status() {
+            reqwest::StatusCode::NOT_FOUND => Ok(None),
+            st if st.is_success() => Ok(Some(res.bytes().await?.to_vec())),
+            st => bail!("GitHub API {st} reading {path}"),
+        }
     }
 
     fn verify_webhook(&self, headers: &HeaderMap, body: &[u8]) -> Result<WebhookEvent> {
