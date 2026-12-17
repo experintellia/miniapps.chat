@@ -387,3 +387,9 @@ body { padding-bottom: calc(env(safe-area-inset-bottom) + 96px); }
 /* real messenger icons in the "Other messengers" list */
 .menu .mi.logo { background: none; overflow: hidden; box-shadow: 0 0 0 .5px rgba(0, 0, 0, .14); } /* keeps white icons apart from white cards */
 .menu .mi.logo img { width: 100%; height: 100%; object-fit: contain; display: block; }
+
+/* the Get button in the app bar floats as glass, like the Back button */
+.sheet-bar a.get.glass { height: 44px; box-sizing: border-box; padding: 0 20px; font-size: 15px; display: inline-flex;
+  align-items: center; justify-content: center; border-radius: 999px; color: var(--accent);
+  background: rgba(250, 250, 252, .62); border: 1px solid rgba(255, 255, 255, .7); }
+@media (prefers-color-scheme: dark) { .sheet-bar a.get.glass { background: rgba(44, 44, 48, .58); border-color: rgba(255, 255, 255, .12); } }
