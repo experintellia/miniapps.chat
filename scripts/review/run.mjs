@@ -1,0 +1,128 @@
+#!/usr/bin/env node
+// Submission pipeline: check every app a pull request adds or changes and write a review bundle that the
+// reviewer UI (server/) shows: per app the unpacked files, report.json, ai-report.json and screenshots.
+//
+//   node scripts/review/run.mjs --out review-out catalog/my-app.json ...      # local files
+//   node scripts/review/run.mjs --out review-out --pr 12 --repo owner/name     # a pull request (CI)
+//
+// In PR mode only the submission files are read from the pull request, as data. No code from the pull
+// request runs here, except the submitted app itself inside headless Chromium without network.
+// AI settings: see ai.mjs. GITHUB_TOKEN avoids API rate limits.
+import fs from "node:fs";
+import path from "node:path";
+import { createRequire } from "node:module";
+import { checkSubmission } from "./check.mjs";
+import { aiConfig } from "./ai.mjs";
+import { aiReport } from "./ai-report.mjs";
+import { screenshots } from "./shots.mjs";
+
+const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../..");
+const CATALOG_FILE = /^catalog\/([^/]+)\.json$/;
+
+function args(argv) {
+  const a = { files: [] };
+  for (let i = 0; i < argv.length; i++) {
+    if (argv[i] === "--out") a.out = argv[++i];
+    else if (argv[i] === "--pr") a.pr = Number(argv[++i]);
+    else if (argv[i] === "--repo") a.repo = argv[++i];
+    else if (argv[i] === "--no-shots") a.noShots = true;
+    else if (argv[i] === "--xdc") a.xdc = argv[++i]; // local testing: use this file instead of downloading
+    else a.files.push(argv[i]);
+  }
+  if (!a.out) throw new Error("--out is required");
+  return a;
+}
+
+async function gh(url) {
+  const res = await fetch(`https://api.github.com/${url}`, { headers: {
+    accept: "application/vnd.github+json", "user-agent": "xdc-store-review",
+    ...(process.env.GITHUB_TOKEN ? { authorization: `Bearer ${process.env.GITHUB_TOKEN}` } : {}) } });
+  if (!res.ok) throw new Error(`GitHub ${url}: HTTP ${res.status}`);
+  return res.json();
+}
+
+/** [{id, sub, status, raw}] plus the other changed files, from a pull request. */
+async function fromPr(repo, pr) {
+  const info = await gh(`repos/${repo}/pulls/${pr}`);
+  const files = [];
+  for (let page = 1; ; page++) {
+    const batch = await gh(`repos/${repo}/pulls/${pr}/files?per_page=100&page=${page}`);
+    files.push(...batch);
+    if (batch.length < 100) break;
+  }
+  const subs = [], other = [], removed = [];
+  for (const f of files) {
+    const m = f.filename.match(CATALOG_FILE);
+    if (!m) { other.push(f.filename); continue; }
+    if (f.status === "removed") { removed.push(m[1]); continue; }
+    const c = await gh(`repos/${repo}/contents/${f.filename}?ref=${info.head.sha}`);
+    subs.push({ id: m[1], raw: Buffer.from(c.content, "base64").toString("utf8"), isUpdate: f.status !== "added" });
+  }
+  return { head_sha: info.head.sha, title: info.title, author: info.user.login, subs, other, removed };
+}
+
+function fromFiles(files) {
+  const existing = new Set(JSON.parse(fs.readFileSync(path.join(ROOT, "catalog.json"), "utf8")).apps.map((a) => a.xdcget || a.repo?.split("/")[1].toLowerCase()));
+  return { subs: files.map((f) => {
+    const id = path.basename(f, ".json");
+    return { id, raw: fs.readFileSync(f, "utf8"), isUpdate: existing.has(id) };
+  }), other: [], removed: [] };
+}
+
+const a = args(process.argv.slice(2));
+const src = a.pr ? await fromPr(a.repo || process.env.GITHUB_REPOSITORY, a.pr) : fromFiles(a.files);
+fs.mkdirSync(a.out, { recursive: true });
+const cfg = aiConfig();
+console.log(`AI: ${cfg.enabled ? `${cfg.provider} / ${cfg.model}` : "off (no token)"}`);
+
+let browser = null;
+if (!a.noShots && src.subs.length) {
+  const { chromium } = createRequire(import.meta.url)("playwright");
+  browser = await chromium.launch(process.env.PW_CHROMIUM ? { executablePath: process.env.PW_CHROMIUM } : {});
+}
+const apps = [];
+for (const s of src.subs) {
+  let sub;
+  try { sub = JSON.parse(s.raw); } catch (e) { sub = { _unparsable: s.raw.slice(0, 2000) }; }
+  const report = sub._unparsable !== undefined
+    ? writeBroken(a.out, s.id)
+    : await checkSubmission(s.id, sub, a.out, { isUpdate: s.isUpdate, otherChanges: src.other,
+        xdc: a.xdc ? { data: fs.readFileSync(a.xdc), url: `file:${path.basename(a.xdc)}` } : null });
+  const dir = path.join(a.out, s.id);
+  const ai = await aiReport(cfg, dir);
+  const shots = browser ? await screenshots(cfg, browser, dir) : { shots: [], notes: ["screenshots skipped"] };
+  apps.push({ id: s.id, ok: report.ok, update: s.isUpdate, errors: report.findings.filter((f) => f.level === "error").length,
+    warnings: report.findings.filter((f) => f.level === "warn").length, ai_risk: ai.risk || null, screenshots: shots.shots.length });
+  console.log(`${s.id}: ${report.ok ? "ok" : "problems"}, ${apps.at(-1).warnings} warnings, AI risk ${ai.risk || "-"}, ${shots.shots.length} screenshots`);
+}
+await browser?.close();
+
+const index = { pr: a.pr || null, head_sha: src.head_sha || null, title: src.title || null, author: src.author || null,
+  created_at: new Date().toISOString(), apps, removed: src.removed, other_changes: src.other,
+  ai: cfg.enabled ? { provider: cfg.provider, model: cfg.model } : null };
+fs.writeFileSync(path.join(a.out, "index.json"), JSON.stringify(index, null, 2) + "\n");
+fs.writeFileSync(path.join(a.out, "summary.md"), summary(index));
+if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary(index));
+if (!src.subs.length && !src.removed.length) console.log("no submission files in this change");
+// a failed check is a result for the reviewer, not a crash: exit non-zero so the PR shows it
+process.exitCode = apps.every((x) => x.ok) ? 0 : 1;
+
+function writeBroken(out, id) {
+  const dir = path.join(out, id);
+  fs.mkdirSync(dir, { recursive: true });
+  const report = { id, ok: false, findings: [{ level: "error", code: "json", text: `catalog/${id}.json is not valid JSON.` }], submission: {} };
+  fs.writeFileSync(path.join(dir, "report.json"), JSON.stringify(report, null, 2) + "\n");
+  return report;
+}
+
+function summary(ix) {
+  const lines = ["## Submission checks", ""];
+  if (!ix.apps.length) lines.push("No app submissions (catalog/*.json) in this change.");
+  for (const x of ix.apps) {
+    lines.push(`- **${x.id}**${x.update ? " (update)" : ""}: ${x.ok ? "✅ checks passed" : `❌ ${x.errors} problem(s)`}, ${x.warnings} warning(s), AI risk: ${x.ai_risk || "not checked"}, ${x.screenshots} screenshot candidate(s)`);
+  }
+  for (const id of ix.removed) lines.push(`- **${id}**: removed from the catalog`);
+  if (ix.other_changes.length) lines.push("", `⚠️ Also changes files outside catalog/: ${ix.other_changes.join(", ")}`);
+  lines.push("", "A reviewer opens this pull request in the store's review UI to test the app and approve it.", "");
+  return lines.join("\n");
+}

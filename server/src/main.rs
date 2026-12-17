@@ -1,0 +1,32 @@
+use anyhow::Result;
+use std::sync::Arc;
+use xdcstore::{AppState, config, db, router};
+
+#[tokio::main]
+async fn main() -> Result<()> {
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()),
+        )
+        .init();
+    let cfg = config::Config::from_env()?;
+    let forge = config::forge_from_env()?;
+    std::fs::create_dir_all(&cfg.data_dir)?;
+    let db = db::Db::open(&cfg.data_dir.join("xdcstore.sqlite"))?;
+    let listen = cfg.listen.clone();
+    tracing::info!("forge: {}, data: {}", forge.name(), cfg.data_dir.display());
+    let state = Arc::new(AppState {
+        cfg,
+        db,
+        forge,
+        caps: Default::default(),
+    });
+    let listener = tokio::net::TcpListener::bind(&listen).await?;
+    tracing::info!("listening on http://{listen}");
+    axum::serve(listener, router(state))
+        .with_graceful_shutdown(async {
+            let _ = tokio::signal::ctrl_c().await;
+        })
+        .await?;
+    Ok(())
+}

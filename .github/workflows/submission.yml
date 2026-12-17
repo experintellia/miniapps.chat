@@ -1,0 +1,65 @@
+name: Submission checks
+
+# Runs for pull requests that add or change an app in catalog/. Uses pull_request_target so that pull
+# requests from forks get the AI token too. That's only safe because this workflow never checks out or
+# runs code from the pull request: it checks out the base branch (our own scripts) and reads the
+# submission files from the pull request as data, through the API. The submitted app runs only inside
+# headless Chromium without network.
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened]
+    paths: ["catalog/**"]
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: Pull request number
+        required: true
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: submission-${{ github.event.pull_request.number || inputs.pr }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      PR: ${{ github.event.pull_request.number || inputs.pr }}
+    steps:
+      - uses: actions/checkout@v7 # the base branch, never the pull request's code
+        with:
+          persist-credentials: false
+      - name: Install (Playwright for screenshots, the AI SDK)
+        run: |
+          npm ci --no-audit --no-fund
+          npx playwright install --with-deps chromium
+      - name: Check, unpack, AI report and screenshots
+        id: run
+        # AI is optional: without AI_API_KEY the checks still run and take a plain screenshot.
+        # AI_PROVIDER / AI_MODEL / AI_BASE_URL are repository variables, so any provider works.
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          AI_PROVIDER: ${{ vars.AI_PROVIDER }}
+          AI_MODEL: ${{ vars.AI_MODEL }}
+          AI_BASE_URL: ${{ vars.AI_BASE_URL }}
+          AI_API_KEY: ${{ secrets.AI_API_KEY }}
+        run: node scripts/review/run.mjs --out review-out --pr "$PR" --repo "$GITHUB_REPOSITORY"
+        continue-on-error: true
+      - name: Name the review bundle after the pull request and its head commit
+        id: name
+        run: echo "name=review-pr-$PR-$(jq -r '.head_sha[0:12]' review-out/index.json)" >> "$GITHUB_OUTPUT"
+      # The reviewer UI finds this artifact by name and shows it; it is stale once the PR gets new commits.
+      - uses: actions/upload-artifact@v6
+        with:
+          name: ${{ steps.name.outputs.name }}
+          path: review-out
+          retention-days: 30
+      - name: Fail when a check failed
+        if: steps.run.outcome == 'failure'
+        run: |
+          cat review-out/summary.md
+          exit 1

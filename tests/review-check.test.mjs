@@ -1,0 +1,94 @@
+// Unit tests for the submission checks (node --test tests/review-check.test.mjs).
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import zlib from "node:zlib";
+import { readZip, safeName } from "../scripts/review/zip.mjs";
+import { inspect, parseManifest, checkSubmission } from "../scripts/review/check.mjs";
+import { validate } from "../site/submit/schema.js";
+import { parseJson, aiConfig } from "../scripts/review/ai.mjs";
+
+const FIXTURE = new URL("fixtures/shared-list.xdc", import.meta.url).pathname;
+const file = (name, text) => ({ name, size: Buffer.byteLength(text), data: Buffer.from(text) });
+
+// a minimal stored (uncompressed) zip with arbitrary names, to test what a hostile archive can do
+function zipOf(entries) {
+  const locals = [], centrals = [];
+  let offset = 0;
+  for (const [name, text] of entries) {
+    const n = Buffer.from(name), d = Buffer.from(text);
+    const crc = zlib.crc32(d);
+    const l = Buffer.alloc(30); l.writeUInt32LE(0x04034b50, 0); l.writeUInt32LE(crc, 14); l.writeUInt32LE(d.length, 18); l.writeUInt32LE(d.length, 22); l.writeUInt16LE(n.length, 26);
+    const c = Buffer.alloc(46); c.writeUInt32LE(0x02014b50, 0); c.writeUInt32LE(crc, 16); c.writeUInt32LE(d.length, 20); c.writeUInt32LE(d.length, 24); c.writeUInt16LE(n.length, 28); c.writeUInt32LE(offset, 42);
+    locals.push(l, n, d); centrals.push(c, n);
+    offset += 30 + n.length + d.length;
+  }
+  const cd = Buffer.concat(centrals);
+  const e = Buffer.alloc(22); e.writeUInt32LE(0x06054b50, 0); e.writeUInt16LE(entries.length, 8); e.writeUInt16LE(entries.length, 10); e.writeUInt32LE(cd.length, 12); e.writeUInt32LE(offset, 16);
+  return Buffer.concat([...locals, cd, e]);
+}
+
+test("reads a real .xdc", () => {
+  const files = readZip(fs.readFileSync(FIXTURE));
+  assert.deepEqual(files.map((f) => f.name).sort(), ["icon.png", "index.html", "manifest.toml"]);
+});
+
+test("refuses paths that leave the folder", () => {
+  assert.throws(() => readZip(zipOf([["../evil.js", "x"]])), /unsafe path/);
+  assert.throws(() => readZip(zipOf([["/etc/x", "x"]])), /unsafe path/);
+  assert.throws(() => readZip(zipOf([["a.js", "1"], ["a.js", "2"]])), /twice/);
+  assert.equal(safeName("a/b/c.js"), true);
+  assert.equal(safeName("a/./b"), false);
+});
+
+test("parses flat manifests", () => {
+  assert.deepEqual(parseManifest('name = "My \\"App\\""\nsource_code_url = \'https://x\' # c\nmin_api = 3\n[x]\nname = "no"'),
+    { name: 'My "App"', source_code_url: "https://x", min_api: 3 });
+});
+
+test("compares claimed behaviour with the code", () => {
+  const html = file("index.html", "<script>webxdc.setUpdateListener(()=>{})</script>");
+  const r = inspect([html, file("manifest.toml", 'name="x"'), file("icon.png", "x")], { behaviour: ["collaborative", "realtime"] });
+  const codes = r.findings.map((f) => f.code);
+  assert.ok(codes.includes("claim-share"));
+  assert.ok(codes.includes("claim-live"));
+  const solo = inspect([file("index.html", "webxdc.sendUpdate({payload:1})"), file("icon.png", "")], { behaviour: ["solo"] });
+  assert.ok(solo.findings.some((f) => f.code === "claim-solo"));
+});
+
+test("flags network, eval and obfuscation, but not in dev shims", () => {
+  const r = inspect([file("index.html", "<p>"), file("app.js", "fetch('https://x');\neval(s); var _0xab12=1"), file("webxdc.js", "fetch('/x')")], {});
+  const flags = Object.fromEntries(r.findings.map((f) => [f.code, f]));
+  assert.deepEqual(flags.network.where, ["app.js:1"]);
+  assert.ok(flags.eval && flags.obfuscated);
+});
+
+test("a whole submission: valid, unpacked, reported", async () => {
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), "rv-"));
+  const sub = { xdc_url: "https://example.org/a.xdc", source_code_url: "https://github.com/experintellia/potential-octo-parakeet",
+    subtitle: "Shared list", description: "Add items.", category: "organisation", behaviour: ["collaborative", "realtime"] };
+  const r = await checkSubmission("shared-list", sub, out, { xdc: { data: fs.readFileSync(FIXTURE), url: "x" } });
+  assert.equal(r.ok, true, JSON.stringify(r.findings));
+  assert.deepEqual(r.detected, ["shared-state", "realtime"]);
+  assert.ok(fs.existsSync(path.join(out, "shared-list", "files", "index.html")));
+  const bad = await checkSubmission("x", { repo: "nope" }, out, {});
+  assert.equal(bad.ok, false);
+});
+
+test("schema rules", () => {
+  const ok = { repo: "a/b", subtitle: "s", description: "d", category: "game" };
+  assert.deepEqual(validate(ok, "abc"), []);
+  assert.match(validate({ ...ok, xdc_url: "https://x" }, "abc").join(), /exactly one/);
+  assert.match(validate({ ...ok, tags: ["game"] }, "abc").join(), /not allowed/);
+  assert.match(validate({ ...ok, extra: 1 }, "abc").join(), /Unknown field/);
+});
+
+test("AI config and replies", () => {
+  assert.equal(aiConfig({}).enabled, false);
+  assert.equal(aiConfig({ AI_API_KEY: "k" }).model, "claude-opus-5-5");
+  assert.throws(() => aiConfig({ AI_PROVIDER: "openai", AI_API_KEY: "k" }), /AI_MODEL/);
+  assert.equal(aiConfig({ AI_PROVIDER: "openai", AI_API_KEY: "k", AI_MODEL: "m", AI_BASE_URL: "https://h/v1" }).baseURL, "https://h/v1");
+  assert.deepEqual(parseJson('Sure:\n```json\n{"a": "}", "b": {"c": 1}}\n```'), { a: "}", b: { c: 1 } });
+});

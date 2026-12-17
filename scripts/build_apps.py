@@ -219,10 +219,36 @@ def build_official_app(item: dict) -> dict | None:
     return write_app(entry["app_id"], data, meta)
 
 
+def submitted_apps() -> list[dict]:
+    """Approved submissions: one file per app in catalog/<id>.json (format: site/submit/schema.js)."""
+    items = []
+    for f in sorted((ROOT / "catalog").glob("*.json")):
+        try:
+            item = json.loads(f.read_text())
+        except ValueError as e:
+            print(f"  skip {f.name}: {e}", file=sys.stderr)
+            continue
+        item["id"] = f.stem
+        items.append(item)
+    return items
+
+
+def build_url_app(item: dict) -> dict:
+    """A submission with a direct https link to its .xdc (Codeberg, GitLab, own server, ...)."""
+    data = http_get(item["xdc_url"], accept="application/octet-stream")
+    return write_app(item["id"], data, {**item, "version": item.get("version"), "released": None, "released_at": None})
+
+
 def build_catalog_apps() -> list[dict]:
     catalog = json.loads((ROOT / "catalog.json").read_text())
     apps = []
-    for item in catalog["apps"]:
+    for item in catalog["apps"] + submitted_apps():
+        if "xdc_url" in item:
+            try:
+                apps.append(build_url_app(item))
+            except Exception as e:
+                print(f"  skip {item['id']}: {e}", file=sys.stderr)
+            continue
         if "xdcget" in item:
             try:
                 app = build_official_app(item)
@@ -249,7 +275,7 @@ def build_catalog_apps() -> list[dict]:
                 print(f"  skip {repo}: no release with a matching .xdc", file=sys.stderr)
                 continue
             data = http_get(asset["url"], accept="application/octet-stream")
-            app_id = asset["name"][:-4] if item.get("asset") else repo.split("/")[1].lower()
+            app_id = item.get("id") or (asset["name"][:-4] if item.get("asset") else repo.split("/")[1].lower())
             meta = {
                 **item,
                 "description": item.get("description") or official_description_for_repo(repo_info["html_url"])
@@ -320,6 +346,12 @@ def load_developers(apps: list[dict]) -> dict:
             donate = ""
         if donate:
             out[name] = {"donate": donate}
+    # a submission can bring the developer's donation link; catalog.json wins if both have one
+    for item in submitted_apps():
+        donate = (item.get("donate") or "").strip()
+        author = author_from_url(item.get("source_code_url") or (f"https://github.com/{item['repo']}" if item.get("repo") else ""))
+        if author in authors and donate.startswith("https://") and author not in out:
+            out[author] = {"donate": donate}
     return out
 
 

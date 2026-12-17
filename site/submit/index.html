@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- The catalog repository submissions go to. Self-hosted stores change this to their own. -->
+<meta name="xdcstore-repo" content="experintellia/potential-octo-parakeet">
+<meta name="xdcstore-branch" content="main">
+<title>Submit an app · xdc store</title>
+<link rel="stylesheet" href="submit.css">
+</head>
+<body>
+<main>
+  <a href="../#profile" class="back">‹ Store</a>
+  <h1>Submit an app</h1>
+  <p class="lead">Send your webxdc mini app to the store. You fill in this form, we turn it into a pull request
+    on GitHub, and a reviewer tests the app before it is listed.</p>
+
+  <ol class="steps">
+    <li><b>Fill in the form.</b> It checks your entries as you type.</li>
+    <li><b>Open the pull request.</b> GitHub asks you to sign in, makes a copy of the store's repository for
+      you and proposes the file <code>catalog/&lt;your app&gt;.json</code>. Press <i>Propose changes</i> and
+      then <i>Create pull request</i>.</li>
+    <li><b>Automatic checks</b> unpack your .xdc, check it, look for problems and take screenshots. The results
+      show up on the pull request.</li>
+    <li><b>A reviewer</b> tries the app with two people in a simulated chat, picks the screenshots and merges it.
+      Your app is in the store with the next build.</li>
+  </ol>
+  <p class="note">Pull requests are public: everything you write here, and your GitHub name, can be seen by anyone.</p>
+
+  <form id="form" novalidate>
+    <fieldset>
+      <legend>The app</legend>
+      <label>App id <small>Lowercase letters, digits and dashes. Becomes the file name and part of the store address.</small>
+        <input name="app_id" required pattern="[a-z0-9][a-z0-9-]{1,48}[a-z0-9]" placeholder="shared-list" autocomplete="off"></label>
+      <div class="choice" role="radiogroup" aria-label="Where the .xdc comes from">
+        <label class="radio"><input type="radio" name="source" value="repo" checked> GitHub releases</label>
+        <label class="radio"><input type="radio" name="source" value="url"> A direct link to the .xdc</label>
+      </div>
+      <div data-source="repo">
+        <label>GitHub repository <small>The store takes the .xdc from your newest release, so updates arrive by publishing a release.</small>
+          <input name="repo" placeholder="your-name/your-app" autocomplete="off"></label>
+        <label>Release file name <small>Only if a release has more than one .xdc.</small>
+          <input name="asset" placeholder="my-app.xdc" autocomplete="off"></label>
+      </div>
+      <div data-source="url" hidden>
+        <label>Link to the .xdc <small>https, for example a Codeberg or GitLab release file.</small>
+          <input name="xdc_url" type="url" placeholder="https://codeberg.org/…/my-app.xdc"></label>
+        <label>Source code <small>Required with a direct link.</small>
+          <input name="source_code_url" type="url" placeholder="https://codeberg.org/you/my-app"></label>
+      </div>
+      <label>Name <small>Optional; by default the name from manifest.toml.</small>
+        <input name="app_name" maxlength="40"></label>
+      <label>Subtitle <small>One line on the tiles, up to 60 characters.</small>
+        <input name="subtitle" maxlength="60" required placeholder="Split bills with your group"></label>
+      <label>Description <small>What it does and who it's for. Up to 1500 characters.</small>
+        <textarea name="description" rows="5" maxlength="1500" required></textarea></label>
+      <label>License <small>Optional, e.g. MIT or GPL-3.0.</small>
+        <input name="license" maxlength="40"></label>
+    </fieldset>
+
+    <fieldset>
+      <legend>Category and topics</legend>
+      <label>Category <select name="category" required id="category"></select></label>
+      <p class="hint">Topics <small>Up to 5. Other categories work as topics too, so the app shows there as well.</small></p>
+      <div id="tags" class="chips"></div>
+    </fieldset>
+
+    <fieldset>
+      <legend>How it works in the chat</legend>
+      <p class="hint">These are the same labels the store shows on app pages. Pick what your app does; the automatic
+        checks compare it with the webxdc features your code uses, and the reviewer tries it with several people.</p>
+      <div id="behaviour" class="behaviours"></div>
+    </fieldset>
+
+    <fieldset>
+      <legend>Extras</legend>
+      <label>Screenshots <small>Optional, up to 5 https image links, one per line. Without them the checks take screenshots of the app in use.</small>
+        <textarea name="screenshot_urls" rows="3" placeholder="https://…/screen1.png"></textarea></label>
+      <label>Donation link <small>Optional; shows as a Donate button.</small>
+        <input name="donate" type="url" placeholder="https://liberapay.com/you"></label>
+      <label>Note to the reviewer <small>Optional: how to test it, what to look out for.</small>
+        <textarea name="contact_note" rows="2" maxlength="300"></textarea></label>
+    </fieldset>
+
+    <section class="result">
+      <h2>Your submission file</h2>
+      <ul id="problems" class="problems" aria-live="polite"></ul>
+      <pre id="preview" class="preview"></pre>
+      <div class="actions">
+        <a id="open-pr" class="btn primary" target="_blank" rel="noopener" aria-disabled="true">Open the pull request on GitHub</a>
+        <button type="button" id="copy" class="btn">Copy the file</button>
+      </div>
+      <p class="hint">No GitHub account? Copy the file and send it to the store's maintainers another way. Signing in with
+        Delta Chat or the Fediverse, so the store opens the pull request for you, is planned.</p>
+    </section>
+  </form>
+</main>
+<script type="module" src="submit.js"></script>
+</body>
+</html>
