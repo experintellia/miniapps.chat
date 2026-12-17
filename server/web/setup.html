@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>GitHub App setup</title>
+<link rel="stylesheet" href="/assets/style.css">
+</head>
+<body>
+<main class="wrap">
+  <div class="top"><div><p class="eyebrow"><a href="/review">Review</a> · setup</p><h1>GitHub App</h1></div></div>
+
+  <section class="card" id="start">
+    <p>The service opens and merges pull requests as a GitHub App, with short-lived tokens limited to the store
+      repository. If you run your own fork, register your own app here: GitHub creates it with exactly the
+      permissions the service needs (contents and pull requests: write, actions: read) and sends you back.</p>
+    <label class="field">Organisation <span class="hint">Leave empty to create the app under your own account.</span>
+      <input type="text" id="org"></label>
+    <label class="field">App name <span class="hint">Must be unique on GitHub.</span>
+      <input type="text" id="name" maxlength="34" value="xdc store submissions"></label>
+    <form method="post" id="gh-form"><input type="hidden" name="manifest" id="manifest">
+      <div class="actions"><button class="btn solid" type="submit">Create the app on GitHub</button></div></form>
+    <div id="msg" hidden></div>
+  </section>
+
+  <section class="card" id="result" hidden>
+    <h2>App created</h2>
+    <p><b>Copy these into the service's environment now.</b> They are shown once and not stored here.
+      Then install the app on the store repository: <a id="install" target="_blank" rel="noopener">install it</a>.</p>
+    <pre class="raw" id="env"></pre>
+    <p class="muted small">Keep the private key out of the repository. A file readable only by the service user,
+      set with GITHUB_APP_PRIVATE_KEY_FILE, works well.</p>
+  </section>
+</main>
+<script src="/assets/common.js"></script>
+<script src="/assets/setup.js"></script>
+</body>
+</html>

@@ -8,3 +8,7 @@ node_modules/
 site/screenshots/readme/
 test-results/
 playwright-report/
+site/screenshots/hosted/
+checks-out/
+server/target/
+server/data/

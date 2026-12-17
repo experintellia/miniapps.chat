@@ -2,7 +2,10 @@
 """Build the store catalog: site/apps/* and site/apps.json.
 
 Apps come from catalog.json: each repo's newest GitHub release that has the .xdc
-asset is fetched and served from this site (same origin, so Web Share and the
+asset is fetched and served from this site. Apps submitted through the submission service
+live in the repository itself, as apps/<id>/app.json + app.xdc (+ screenshots/ once a
+reviewer approved them); those are read too. --hosted-only builds just those, without
+network, which is what the submission checks use for a preview (same origin, so Web Share and the
 Delta Chat app picker both work without CORS or redirect surprises).
 
 For every app it reads manifest.toml and the icon out of the .xdc and detects
@@ -95,7 +98,7 @@ def write_app(app_id: str, data: bytes, meta: dict) -> dict:
         "version": meta.get("version"),
         "released": meta.get("released"),
         "released_at": meta.get("released_at"),
-        "author": author_from_url(info["manifest"].get("source_code_url") or meta.get("source_code_url") or ""),
+        "author": meta.get("author") or author_from_url(info["manifest"].get("source_code_url") or meta.get("source_code_url") or ""),
         "screenshots": sorted(
             f"screenshots/{meta.get('screenshots', app_id)}/{f.name}"
             for f in (ROOT / "site" / "screenshots" / meta.get("screenshots", app_id)).glob("*")
@@ -267,6 +270,40 @@ def build_catalog_apps() -> list[dict]:
     return apps
 
 
+HOSTED = ROOT / "apps"
+
+
+def build_hosted_apps() -> list[dict]:
+    """Apps submitted through the submission service: apps/<id>/app.json + app.xdc."""
+    apps = []
+    for meta_path in sorted(HOSTED.glob("*/app.json")):
+        app_id = meta_path.parent.name
+        try:
+            meta = json.loads(meta_path.read_text())
+            data = (meta_path.parent / "app.xdc").read_bytes()
+            shots = meta_path.parent / "screenshots"
+            if shots.is_dir():
+                out = ROOT / "site" / "screenshots" / "hosted" / app_id
+                out.mkdir(parents=True, exist_ok=True)
+                for f in shots.iterdir():
+                    if f.suffix in {".png", ".jpg", ".webp"}:
+                        (out / f.name).write_bytes(f.read_bytes())
+                meta["screenshots"] = f"hosted/{app_id}"
+            date = meta.get("reviewed") or meta.get("submitted")
+            meta = {
+                **meta,
+                # only reviewer-verified levels are public; until then none are shown
+                "behaviour": meta.get("behaviour", []) if meta.get("behaviour_verified") else [],
+                "version": meta.get("version") or date,
+                "released": date,
+                "released_at": f"{date}T00:00:00Z" if date else None,
+            }
+            apps.append(write_app(app_id, data, meta))
+        except Exception as e:  # one broken app shouldn't take the store down
+            print(f"  skip apps/{app_id}: {e}", file=sys.stderr)
+    return apps
+
+
 # Delta Chat Desktop only has "tool" and "game" tabs; everything else shows under "home" only.
 DESKTOP_CATEGORY = {"game": "game"}
 
@@ -325,7 +362,8 @@ def load_developers(apps: list[dict]) -> dict:
 
 def main() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
-    apps = build_catalog_apps()
+    hosted_only = "--hosted-only" in sys.argv
+    apps = ([] if hosted_only else build_catalog_apps()) + build_hosted_apps()
     if not apps:
         sys.exit("no apps could be fetched")
     # editor's picks first, then newest release first

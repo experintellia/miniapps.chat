@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Your submission</title>
+<link rel="stylesheet" href="/assets/style.css">
+</head>
+<body>
+<main class="wrap">
+  <div class="top"><div><p class="eyebrow">xdc store · your submission</p><h1 id="title">…</h1></div></div>
+  <div id="msg" hidden></div>
+  <section class="card" id="status-card" hidden>
+    <dl class="kv">
+      <dt>Status</dt><dd id="status"></dd>
+      <dt>Version</dt><dd id="version"></dd>
+      <dt>Pull request</dt><dd id="pr"></dd>
+      <dt>Checks</dt><dd id="checks"></dd>
+      <dt>Reviewer's note</dt><dd id="note"></dd>
+      <dt>Last change</dt><dd id="updated"></dd>
+    </dl>
+  </section>
+  <section class="card" id="update-card" hidden>
+    <h2>Upload a new version</h2>
+    <p class="muted small">Replaces the .xdc in your pull request. Checks run again, and the reviewer sees the new version.</p>
+    <label class="drop"><input type="file" id="file" accept=".xdc,application/zip"><strong>Choose a .xdc file</strong></label>
+    <div id="up-msg" hidden></div>
+    <div class="actions"><button class="btn bad small" id="withdraw" type="button">Withdraw the submission</button></div>
+  </section>
+</main>
+<script src="/assets/common.js"></script>
+<script src="/assets/manage.js"></script>
+</body>
+</html>

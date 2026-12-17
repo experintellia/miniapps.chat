@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Review</title>
+<link rel="stylesheet" href="/assets/style.css">
+</head>
+<body>
+<main class="wrap wide">
+  <div class="top">
+    <div>
+      <p class="eyebrow"><a href="/review">Submissions</a> · review</p>
+      <h1 id="title">…</h1>
+      <div id="sub-meta" class="small muted" style="margin-top:4px"></div>
+    </div>
+    <div class="actions" style="margin:0">
+      <a class="btn small" id="pr-link" target="_blank" rel="noopener" hidden>Pull request</a>
+      <a class="btn small" id="xdc-link">Download .xdc</a>
+    </div>
+  </div>
+
+  <div class="review-grid">
+    <div>
+      <div class="tabs" role="tablist" id="tabs">
+        <button role="tab" data-tab="test" aria-selected="true">Test</button>
+        <button role="tab" data-tab="shots">Screenshots<span class="count muted" id="shots-count"></span></button>
+        <button role="tab" data-tab="report">AI report<span class="count" id="risk-tab"></span></button>
+        <button role="tab" data-tab="code">Code</button>
+        <button role="tab" data-tab="details">Details</button>
+      </div>
+
+      <section class="card" data-panel="test">
+        <div class="emu-bar">
+          <h2 style="margin:0;flex:1">Two chat members</h2>
+          <button class="btn small" id="emu-reset" type="button">Reset chat</button>
+        </div>
+        <p class="muted small">Alice and Bob each run the app in their own sandbox. Updates go to both like in a chat.
+          Switch one offline to see how the app catches up later. Storage is in memory and gone on reload.</p>
+        <div class="peers" id="peers"></div>
+        <h3 style="margin-top:14px">Chat log</h3>
+        <div class="log" id="log"></div>
+      </section>
+
+      <section class="card" data-panel="shots" hidden>
+        <h2>Screenshots from CI</h2>
+        <p class="muted small">Click to pick the ones the store shows, in order (up to 6). Nothing picked means the store makes none from this.</p>
+        <div class="shots" id="shots"></div>
+        <p class="muted" id="no-shots" hidden>No screenshots yet. They arrive when the checks finish.</p>
+      </section>
+
+      <section class="card" data-panel="report" hidden>
+        <h2>AI suspiciousness report</h2>
+        <div id="report"></div>
+      </section>
+
+      <section class="card" data-panel="code" hidden>
+        <div class="emu-bar"><h2 style="margin:0;flex:1">Code (read-only)</h2>
+          <label class="small muted" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="wrap"> wrap lines</label></div>
+        <div class="code"><div class="tree" id="tree"></div><div id="editor"></div></div>
+      </section>
+
+      <section class="card" data-panel="details" hidden>
+        <h2>What the developer entered</h2>
+        <dl class="kv" id="meta"></dl>
+        <h2 style="margin-top:18px">Found in the code</h2>
+        <dl class="kv" id="detected"></dl>
+        <ul class="flags" id="flags"></ul>
+      </section>
+    </div>
+
+    <aside class="card decision">
+      <h2>Decision</h2>
+      <div id="checks" class="small" style="margin-bottom:10px"></div>
+      <h3>Integration levels you verified</h3>
+      <p class="muted small" style="margin:2px 0 0">Ticked: what the developer claims. Untick what didn't work in the emulator.</p>
+      <div class="verify" id="verify"></div>
+      <label class="field">Note <span class="hint">Public: posted on the pull request.</span>
+        <textarea id="note" style="min-height:80px"></textarea></label>
+      <div class="actions">
+        <button class="btn ok" id="approve" type="button">Approve and merge</button>
+        <button class="btn small" id="ask" type="button">Ask for changes</button>
+        <button class="btn small bad" id="decline" type="button">Decline</button>
+      </div>
+      <div id="decision-msg" hidden></div>
+    </aside>
+  </div>
+</main>
+<script src="/assets/common.js"></script>
+<script src="/assets/emulator.js"></script>
+<script src="/assets/review.js"></script>
+</body>
+</html>

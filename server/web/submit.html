@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Submit an app</title>
+<link rel="stylesheet" href="/assets/style.css">
+</head>
+<body>
+<main class="wrap">
+  <div class="top">
+    <div>
+      <p class="eyebrow">xdc store</p>
+      <h1>Submit an app</h1>
+    </div>
+    <a id="store-link" class="btn small" hidden>Back to the store</a>
+  </div>
+
+  <section class="card notice">
+    <p><strong>Your submission becomes a public pull request.</strong> Everything you enter here, the .xdc file,
+      the automatic screenshots and the AI report are published on <span class="forge-name">the forge</span>
+      and stay in the repository's history, even if the app is declined or withdrawn.</p>
+    <ol class="steps small">
+      <li>Upload your .xdc. Nothing is published yet.</li>
+      <li>Describe the app and say how it works in a chat.</li>
+      <li>Submitting opens the public pull request.</li>
+      <li>Checks unpack the app, take screenshots and post an AI suspiciousness report.</li>
+      <li>A person tests it with two simulated chat members and lists it, or tells you what to change.</li>
+    </ol>
+  </section>
+
+  <!-- step 1 -->
+  <section id="step-upload" class="card">
+    <h2>1. Your app</h2>
+    <label class="drop" id="drop">
+      <input type="file" id="file" accept=".xdc,application/zip">
+      <strong>Choose a .xdc file</strong>
+      <span class="muted small">or drop it here · up to <span id="max-mb">15</span> MB</span>
+    </label>
+    <div id="upload-msg" hidden></div>
+    <div id="inspection" hidden>
+      <dl class="kv" style="margin-top:14px">
+        <dt>File</dt><dd id="i-file"></dd>
+        <dt>Name in manifest</dt><dd id="i-name"></dd>
+        <dt>Files</dt><dd id="i-files"></dd>
+        <dt>webxdc APIs used</dt><dd id="i-apis"></dd>
+      </dl>
+      <div id="i-flags-wrap" hidden>
+        <p class="small" style="margin:12px 0 0"><b>Things the reviewer will look at.</b>
+          <span class="muted">These aren't shown in the store; they just help the review.</span></p>
+        <ul class="flags" id="i-flags"></ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- step 2 -->
+  <form id="form" hidden novalidate>
+    <section class="card">
+      <h2>2. Describe it</h2>
+      <div class="row">
+        <label class="field">Name<input type="text" id="name" maxlength="60" required></label>
+        <label class="field">App id <span class="hint">Lowercase, digits and dashes. Becomes the folder and file name.</span>
+          <input type="text" id="app_id" maxlength="40" pattern="[a-z0-9][a-z0-9-]{1,39}" required></label>
+      </div>
+      <label class="field">Tagline <span class="hint">One line for the app tile, e.g. “Split bills with your group”.</span>
+        <input type="text" id="subtitle" maxlength="80"></label>
+      <label class="field">Description <span class="hint">What it does and who it's for. Plain text, at least 20 characters.</span>
+        <textarea id="description" maxlength="4000" required></textarea></label>
+      <div class="row">
+        <label class="field">Category<select id="category" required></select></label>
+        <label class="field">Tags <span class="hint">Optional, up to 5, comma separated: finance, game:puzzle…</span>
+          <input type="text" id="tags"></label>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>3. How it works in a chat</h2>
+      <p class="muted small">Tick everything that fits. We pre-ticked what we found in your code, but you know
+        your app best. A reviewer checks each one with two simulated chat members before it shows in the store.</p>
+      <div class="levels" id="levels"></div>
+      <div id="level-warn" hidden></div>
+    </section>
+
+    <section class="card">
+      <h2>4. About you</h2>
+      <div class="row">
+        <label class="field">Developer name <span class="hint">Shown publicly in the store and the pull request.</span>
+          <input type="text" id="author" maxlength="60" required></label>
+        <label class="field">License <span class="hint">SPDX id, e.g. MIT, GPL-3.0-or-later.</span>
+          <input type="text" id="license" maxlength="40"></label>
+      </div>
+      <label class="field">Source code <span class="hint">Optional but helps the review a lot.</span>
+        <input type="url" id="source_code_url" placeholder="https://"></label>
+      <label class="field">Notes for the reviewer <span class="hint">Optional. How to test it, what needs a second person… Also public.</span>
+        <textarea id="notes_for_reviewer" maxlength="2000" style="min-height:70px"></textarea></label>
+    </section>
+
+    <section class="card">
+      <label class="accept"><input type="checkbox" id="accept">
+        <span>I understand that this opens a <b>public pull request</b> on <span class="forge-name">the forge</span>
+          with everything above, and that it stays in the history.</span></label>
+      <div class="actions">
+        <button class="btn solid" id="submit" type="submit" disabled>Submit for review</button>
+        <span class="muted small" id="submit-hint">Tick the box to submit.</span>
+      </div>
+      <div id="submit-msg" hidden></div>
+    </section>
+  </form>
+
+  <!-- done -->
+  <section id="done" class="card" hidden>
+    <h2>Submitted</h2>
+    <p>Your pull request is open: <a id="pr-link" target="_blank" rel="noopener"></a></p>
+    <p><b>Save this private link.</b> It's the only way to follow your submission, upload a new version or withdraw it.
+      Anyone with the link can do that, so don't share it.</p>
+    <div class="linkbox"><input type="text" id="manage-link" readonly><button class="btn small" id="copy" type="button">Copy</button></div>
+    <div class="actions"><a class="btn" id="manage-open">Open it</a></div>
+  </section>
+</main>
+<script src="/assets/common.js"></script>
+<script src="/assets/submit.js"></script>
+</body>
+</html>

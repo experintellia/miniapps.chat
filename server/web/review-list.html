@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Submissions</title>
+<link rel="stylesheet" href="/assets/style.css">
+</head>
+<body>
+<main class="wrap wide" style="max-width:1100px">
+  <div class="top">
+    <div><p class="eyebrow">xdc store · review</p><h1>Submissions</h1></div>
+    <div class="actions" style="margin:0"><a class="btn small ghost" href="/setup/github-app">GitHub App setup</a>
+      <button class="btn small" id="logout" type="button">Sign out</button></div>
+  </div>
+  <div class="filters" id="filters"></div>
+  <section class="card" style="padding:6px 10px">
+    <table class="list">
+      <thead><tr><th>App</th><th>Developer</th><th>Status</th><th>Checks</th><th>Updated</th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+    <p class="muted" id="empty" hidden style="padding:14px">Nothing here.</p>
+  </section>
+</main>
+<script src="/assets/common.js"></script>
+<script src="/assets/review-list.js"></script>
+</body>
+</html>
