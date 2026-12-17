@@ -1,6 +1,6 @@
 // Guided submit form: builds catalog/<id>.json, checks it with the same rules as CI (schema.js) and
 // opens GitHub's "new file" page with it, which forks the repository and proposes a pull request.
-import { CATEGORIES, TOPICS, BEHAVIOURS, NEEDS_UPDATES, NEEDS_REALTIME, LIMITS, validate, toFile } from "./schema.js";
+import { CATEGORIES, TOPICS, BEHAVIOURS, BEHAVIOUR_ICONS, BEHAVIOUR_GROUPS, SHARES_NOTHING, NEEDS_UPDATES, NEEDS_REALTIME, LIMITS, validate, toFile } from "./schema.js";
 
 const $ = (s) => document.querySelector(s);
 const form = $("#form");
@@ -8,6 +8,37 @@ const REPO = document.querySelector('meta[name="xdcstore-repo"]').content;
 const BRANCH = document.querySelector('meta[name="xdcstore-branch"]').content;
 const SERVICE = (document.querySelector('meta[name="xdcstore-service"]')?.content || "").replace(/\/+$/, "");
 const DRAFT = "xdcstore-submit-draft";
+const PROFILE = "xdcstore-developer";
+
+// ---------- step 1: the developer profile (once; becomes part of the store account later) ----------
+const devForm = $("#dev");
+function loadProfile() {
+  try { return JSON.parse(localStorage.getItem(PROFILE) || "null"); } catch { return null; }
+}
+let profile = loadProfile();
+function showProfile() {
+  const has = Boolean(profile?.name);
+  devForm.hidden = has;
+  form.hidden = !has;
+  $("#dev-summary").hidden = !has;
+  if (has) $("#dev-shown").textContent = profile.name;
+  devForm.elements.namedItem("dev_name").value = profile?.name || "";
+  devForm.elements.namedItem("dev_donate").value = profile?.donate || "";
+  devForm.elements.namedItem("dev_url").value = profile?.url || "";
+}
+devForm.addEventListener("submit", (e) => {
+  e.preventDefault();
+  const name = devForm.elements.namedItem("dev_name").value.trim();
+  const donate = devForm.elements.namedItem("dev_donate").value.trim();
+  const url = devForm.elements.namedItem("dev_url").value.trim();
+  const bad = (u) => u && !/^https:\/\/\S+$/.test(u);
+  if (!name || bad(donate) || bad(url)) { devForm.reportValidity(); return; }
+  profile = { name, ...(url ? { url } : {}), ...(donate ? { donate } : {}) };
+  try { localStorage.setItem(PROFILE, JSON.stringify(profile)); } catch { /* private mode: kept for this visit */ }
+  showProfile();
+  update();
+});
+$("#dev-edit").addEventListener("click", () => { devForm.hidden = false; form.hidden = true; $("#dev-summary").hidden = true; });
 if (SERVICE) $("#source-upload").hidden = false;
 
 function el(tag, attrs = {}, ...kids) {
@@ -28,18 +59,48 @@ function drawTags() {
     el("input", { type: "checkbox", name: "tags", value: t, checked: checked.has(t) }), topicLabel(t))));
 }
 const needs = (b) => (NEEDS_UPDATES.includes(b) ? "uses webxdc.sendUpdate" : NEEDS_REALTIME.includes(b) ? "uses webxdc.joinRealtimeChannel" : "");
-$("#behaviour").append(...Object.entries(BEHAVIOURS).map(([id, [label, text]]) => el("label", { class: "behaviour" },
-  el("input", { type: "checkbox", name: "behaviour", value: id }),
-  el("span", {}, el("b", {}, label), el("span", {}, text), needs(id) ? el("small", {}, needs(id)) : ""))));
+const SVG = "http://www.w3.org/2000/svg";
+function behaviourTile(id) {
+  const [label, text] = BEHAVIOURS[id], [path, color] = BEHAVIOUR_ICONS[id];
+  const ic = el("span", { class: "fi", "aria-hidden": "true" });
+  ic.style.setProperty("--c", color);
+  const svg = document.createElementNS(SVG, "svg"), p = document.createElementNS(SVG, "path");
+  svg.setAttribute("viewBox", "0 0 24 24"); p.setAttribute("d", path); svg.append(p); ic.append(svg);
+  return el("label", { class: "behaviour" },
+    el("input", { type: "checkbox", name: "behaviour", value: id }), ic,
+    el("span", { class: "bt" }, el("b", {}, label), el("span", {}, text), needs(id) ? el("small", {}, needs(id)) : ""));
+}
+// Groups per kind; a behaviour in both (solo, live-only, this-device-only) keeps its tick when the kind changes.
+function drawBehaviours() {
+  const kind = form.elements.namedItem("kind").value;
+  const ticked = new Set([...form.querySelectorAll('input[name="behaviour"]:checked')].map((i) => i.value));
+  $("#behaviour").replaceChildren(...BEHAVIOUR_GROUPS[kind].map(([title, ids]) => el("div", { class: "bgroup" },
+    el("h3", {}, title), el("div", { class: "btiles" }, ...ids.map(behaviourTile)))));
+  for (const i of form.querySelectorAll('input[name="behaviour"]')) i.checked = ticked.has(i.value);
+}
+// "Just for you" and the sharing behaviours exclude each other: ticking one unticks the others.
+$("#behaviour").addEventListener("change", (e) => {
+  const t = e.target;
+  if (t.name !== "behaviour" || !t.checked) return;
+  const solo = SHARES_NOTHING.includes(t.value) && t.value === "solo";
+  for (const i of form.querySelectorAll('input[name="behaviour"]:checked'))
+    if (i !== t && (solo ? !SHARES_NOTHING.includes(i.value) : i.value === "solo")) i.checked = false;
+});
+for (const r of form.querySelectorAll('input[name="kind"]')) r.addEventListener("change", drawBehaviours);
+// the category says most of the time whether it's a game
+cat.addEventListener("change", () => { form.elements.namedItem("kind").value = cat.value === "game" ? "game" : "app"; drawBehaviours(); });
 
 function collect() {
   const f = new FormData(form);
   const get = (k) => (f.get(k) || "").toString().trim();
   const sub = { subtitle: get("subtitle"), description: get("description"), category: get("category") };
-  if (f.get("source") === "repo") {
-    sub.repo = get("repo").replace(/^https?:\/\/github\.com\//, "").replace(/\/+$/, "").replace(/\.git$/, "");
+  const source = f.get("source");
+  if (source === "repo" || source === "codeberg") {
+    const host = source === "codeberg" ? (get("forge") || "codeberg.org").toLowerCase().replace(/^https?:\/\//, "").replace(/\/.*$/, "") : "github.com";
+    sub.repo = get("repo").replace(/^https?:\/\/[^/]+\//, "").replace(/\/+$/, "").replace(/\.git$/, "");
+    if (host !== "github.com") sub.forge = host;
     if (get("asset")) sub.asset = get("asset");
-  } else if (f.get("source") === "upload") {
+  } else if (source === "upload") {
     sub.upload = true;
     if (get("upload_source_code_url")) sub.source_code_url = get("upload_source_code_url");
   } else {
@@ -47,9 +108,11 @@ function collect() {
     sub.source_code_url = get("source_code_url");
   }
   if (get("app_name")) sub.name = get("app_name");
-  if (get("author")) sub.author = get("author");
-  for (const k of ["license", "donate", "contact_note"]) if (get(k)) sub[k] = get(k);
-  const tags = f.getAll("tags").map(String), behaviour = f.getAll("behaviour").map(String);
+  if (profile?.name) sub.author = profile.name;
+  if (profile?.url) sub.author_url = profile.url;
+  if (profile?.donate) sub.donate = profile.donate;
+  for (const k of ["license", "contact_note"]) if (get(k)) sub[k] = get(k);
+  const tags = f.getAll("tags").map(String), behaviour = [...form.querySelectorAll('input[name="behaviour"]:checked')].map((i) => i.value);
   if (tags.length) sub.tags = tags;
   if (behaviour.length) sub.behaviour = behaviour;
   const shots = get("screenshot_urls").split(/\s+/).filter(Boolean);
@@ -59,7 +122,7 @@ function collect() {
 
 function update() {
   const source = form.elements.namedItem("source").value;
-  for (const d of form.querySelectorAll("[data-source]")) d.hidden = d.dataset.source !== source;
+  for (const d of form.querySelectorAll("[data-source]")) d.hidden = !d.dataset.source.split(" ").includes(source);
   const { id, sub } = collect();
   const problems = validate(sub, id || undefined);
   if (!id) problems.unshift("Choose an app id.");
@@ -68,7 +131,6 @@ function update() {
     const file = form.elements.namedItem("xdc_file").files[0];
     if (!file) problems.push("Choose the .xdc file.");
     else if (file.size > 20 * 1024 * 1024) problems.push("The .xdc is larger than 20 MB.");
-    if (!sub.author) problems.push("Say who the developer is.");
   }
   $("#open-pr").hidden = upload;
   $("#upload").hidden = !upload;
@@ -97,16 +159,20 @@ function restore() {
   const field = (k) => form.elements.namedItem(k);
   field("app_id").value = d.id || "";
   field("source").value = d.source || "repo";
+  if (d.sub?.forge) field("forge").value = d.sub.forge;
   const s = d.sub || {};
   if (s.name) field("app_name").value = s.name;
   if (s.upload && s.source_code_url) field("upload_source_code_url").value = s.source_code_url;
   if (d.source === "upload" && !SERVICE) field("source").value = "repo";
-  for (const k of ["author", "repo", "asset", "xdc_url", "source_code_url", "subtitle", "description", "category", "license", "donate", "contact_note"])
+  for (const k of ["repo", "asset", "xdc_url", "source_code_url", "subtitle", "description", "category", "license", "contact_note"])
     if (s[k] && field(k)) field(k).value = s[k];
   field("screenshot_urls").value = (s.screenshot_urls || []).join("\n");
   drawTags();
   for (const i of form.querySelectorAll('input[name="tags"]')) i.checked = (s.tags || []).includes(i.value);
-  for (const i of form.querySelectorAll('input[name="behaviour"]')) i.checked = (s.behaviour || []).includes(i.value);
+  const b = s.behaviour || [];
+  form.elements.namedItem("kind").value = s.category === "game" || b.some((x) => BEHAVIOUR_GROUPS.game[0][1].includes(x) && x !== "solo") ? "game" : "app";
+  drawBehaviours();
+  for (const i of form.querySelectorAll('input[name="behaviour"]')) i.checked = b.includes(i.value);
 }
 
 cat.addEventListener("change", drawTags);
@@ -147,5 +213,7 @@ $("#upload").addEventListener("click", async () => {
   }
 });
 drawTags();
+drawBehaviours();
+showProfile();
 restore();
 update();

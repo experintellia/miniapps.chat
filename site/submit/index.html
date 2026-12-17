@@ -31,38 +31,68 @@
   </ol>
   <p class="note">Pull requests are public: everything you write here, and your GitHub name, can be seen by anyone.</p>
 
+  <!-- Step 1, once: the developer profile. Kept in this browser for now; with store accounts it
+       becomes part of the account (login, issue #24). -->
+  <form id="dev" class="dev" novalidate>
+    <fieldset>
+      <legend>Your developer profile</legend>
+      <p class="hint" style="margin:0">Before your first app: how you show up in the store, on every app you submit. You fill this in once; only the name is required.</p>
+      <label>Developer name <small>Your name, handle or team.</small>
+        <input name="dev_name" maxlength="60" required autocomplete="nickname" placeholder="Ada"></label>
+      <label>Profile link <small>Optional: your GitHub or Codeberg profile, website or Fediverse account.</small>
+        <input name="dev_url" type="url" placeholder="https://github.com/you"></label>
+      <label>Donation link <small>Optional; a Donate button on all your apps.</small>
+        <input name="dev_donate" type="url" placeholder="https://liberapay.com/you"></label>
+      <div class="actions"><button type="submit" class="btn primary" id="dev-save">Save and continue</button></div>
+    </fieldset>
+  </form>
+  <div id="dev-summary" class="dev-summary" hidden>
+    <span>Submitting as <b id="dev-shown"></b></span>
+    <button type="button" class="link" id="dev-edit">Edit profile</button>
+  </div>
+
   <form id="form" novalidate>
     <fieldset>
       <legend>The app</legend>
       <label>App id <small>Lowercase letters, digits and dashes. Becomes the file name and part of the store address.</small>
         <input name="app_id" required pattern="[a-z0-9][a-z0-9-]{1,48}[a-z0-9]" placeholder="shared-list" autocomplete="off"></label>
-      <div class="choice" role="radiogroup" aria-label="Where the .xdc comes from">
-        <label class="radio"><input type="radio" name="source" value="repo" checked> GitHub releases</label>
-        <label class="radio"><input type="radio" name="source" value="url"> A direct link to the .xdc</label>
-        <label class="radio" id="source-upload" hidden><input type="radio" name="source" value="upload"> Upload the .xdc</label>
+      <div class="sources" role="radiogroup" aria-label="Where the .xdc comes from">
+        <label class="source-card"><input type="radio" name="source" value="repo" checked>
+          <span><span class="t"><b>GitHub releases</b> <em class="rec">Recommended</em></span>
+          <small>Publish a release and the update comes to the store by itself, through a quick review.</small></span></label>
+        <label class="source-card"><input type="radio" name="source" value="codeberg">
+          <span><span class="t"><b>Codeberg releases</b> <em class="rec">Recommended</em></span>
+          <small>The same for Codeberg (and other Forgejo or Gitea hosts).</small></span></label>
+        <label class="source-card"><input type="radio" name="source" value="url">
+          <span><b>A direct link to the .xdc</b>
+          <small>For other hosts. You send each update yourself.</small></span></label>
+        <label class="source-card" id="source-upload" hidden><input type="radio" name="source" value="upload">
+          <span><b>Upload the .xdc</b>
+          <small>No hosting needed. You upload each update yourself.</small></span></label>
       </div>
-      <div data-source="repo">
-        <label>GitHub repository <small>The store takes the .xdc from your newest release, so updates arrive by publishing a release.</small>
+      <div data-source="repo codeberg">
+        <label><span data-source="repo">GitHub repository</span><span data-source="codeberg" hidden>Codeberg repository</span>
+          <small>The store watches its releases. Each new release with an .xdc becomes an update for review; after approval it's in the store.</small>
           <input name="repo" placeholder="your-name/your-app" autocomplete="off"></label>
+        <label data-source="codeberg" hidden>Host <small>codeberg.org, or another Forgejo/Gitea server.</small>
+          <input name="forge" value="codeberg.org" autocomplete="off"></label>
         <label>Release file name <small>Only if a release has more than one .xdc.</small>
           <input name="asset" placeholder="my-app.xdc" autocomplete="off"></label>
       </div>
       <div data-source="url" hidden>
-        <label>Link to the .xdc <small>https, for example a Codeberg or GitLab release file.</small>
+        <label>Link to the .xdc <small>https. The store keeps the exact file it reviewed, so for an update send the new link (or the same link again) yourself.</small>
           <input name="xdc_url" type="url" placeholder="https://codeberg.org/…/my-app.xdc"></label>
         <label>Source code <small>Required with a direct link.</small>
           <input name="source_code_url" type="url" placeholder="https://codeberg.org/you/my-app"></label>
       </div>
       <div data-source="upload" hidden>
-        <label>The .xdc file <small>Up to 20 MB. The store ships exactly this file; an update is a new upload and a new review.</small>
+        <label>The .xdc file <small>Up to 20 MB. The store ships exactly this file. For an update, upload the new file again.</small>
           <input name="xdc_file" type="file" accept=".xdc"></label>
         <label>Source code <small>Optional, https.</small>
           <input name="upload_source_code_url" type="url" placeholder="https://codeberg.org/you/my-app"></label>
       </div>
       <label>Name <small>Optional; by default the name from manifest.toml.</small>
         <input name="app_name" maxlength="40"></label>
-      <label>Developer <small>Your name or handle as it should show in the store. Required for uploads.</small>
-        <input name="author" maxlength="60" autocomplete="nickname"></label>
       <label>Subtitle <small>One line on the tiles, up to 60 characters.</small>
         <input name="subtitle" maxlength="60" required placeholder="Split bills with your group"></label>
       <label>Description <small>What it does and who it's for. Up to 1500 characters.</small>
@@ -80,8 +110,12 @@
 
     <fieldset>
       <legend>How it works in the chat</legend>
-      <p class="hint">These are the same labels the store shows on app pages. Pick what your app does; the automatic
-        checks compare it with the webxdc features your code uses, and the reviewer tries it with several people.</p>
+      <p class="hint">Shown on your app's page exactly like this. The automatic checks compare it with the webxdc
+        features your code uses, and the reviewer tries it with several people.</p>
+      <div class="kind" role="radiogroup" aria-label="Kind of app">
+        <label><input type="radio" name="kind" value="app" checked><span>An app</span></label>
+        <label><input type="radio" name="kind" value="game"><span>A game</span></label>
+      </div>
       <div id="behaviour" class="behaviours"></div>
     </fieldset>
 
@@ -89,8 +123,6 @@
       <legend>Extras</legend>
       <label>Screenshots <small>Optional, up to 5 https image links, one per line. Without them the checks take screenshots of the app in use.</small>
         <textarea name="screenshot_urls" rows="3" placeholder="https://…/screen1.png"></textarea></label>
-      <label>Donation link <small>Optional; shows as a Donate button.</small>
-        <input name="donate" type="url" placeholder="https://liberapay.com/you"></label>
       <label>Note to the reviewer <small>Optional: how to test it, what to look out for.</small>
         <textarea name="contact_note" rows="2" maxlength="300"></textarea></label>
     </fieldset>

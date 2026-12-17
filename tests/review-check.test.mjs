@@ -159,3 +159,42 @@ test("diffFiles", () => {
   const d = diffFiles([f("a", "1"), f("b", "2"), f("c", "3")], [f("a", "1"), f("b", "22"), f("d", "4")]);
   assert.deepEqual([d.unchanged, d.changed.map((x) => x.name), d.added.map((x) => x.name), d.removed.map((x) => x.name)], [1, ["b"], ["d"], ["c"]]);
 });
+
+test("release watcher: a newer release with an .xdc becomes an update", async () => {
+  const { findUpdates, bumped } = await import("../scripts/review/watch-releases.mjs");
+  const rel = (tag, names, draft = false) => ({ tag, draft, assets: names.map((name) => ({ name, size: 1, url: "u" })) });
+  const releases = async (sub) => ({
+    "a/new": [rel("v2", ["a.xdc"]), rel("v1", ["a.xdc"])],
+    "a/same": [rel("v1", ["a.xdc"])],
+    "a/draft": [rel("v2", ["a.xdc"], true), rel("v1", ["a.xdc"])],
+    "a/noxdc": [rel("v2", ["a.zip"]), rel("v1", ["a.xdc"])],
+  })[sub.repo];
+  const apps = ["new", "same", "draft", "noxdc"].map((n) => ({ id: n, sub: { repo: `a/${n}`, version: "v1", sha256: "f".repeat(64) } }));
+  const found = await findUpdates(apps, releases);
+  assert.deepEqual(found.map((f) => [f.id, f.tag]), [["new", "v2"]]);
+  assert.deepEqual(JSON.parse(bumped(found[0].sub, "v2")), { repo: "a/new", version: "v2", sha256: "f".repeat(64) });
+});
+
+test("Codeberg releases are read through the Forgejo API", async () => {
+  const { releasesOf } = await import("../scripts/review/check.mjs");
+  const seen = [];
+  const real = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    seen.push(String(url));
+    return new Response(JSON.stringify([{ tag_name: "v3", draft: false, published_at: "2026-12-01T00:00:00Z",
+      assets: [{ name: "app.xdc", size: 10, browser_download_url: "https://codeberg.org/ada/app/releases/download/v3/app.xdc" }] }]), { status: 200 });
+  };
+  try {
+    const r = await releasesOf({ repo: "ada/app", forge: "codeberg.org" });
+    assert.equal(seen[0], "https://codeberg.org/api/v1/repos/ada/app/releases?limit=20");
+    assert.deepEqual([r[0].tag, r[0].assets[0].url], ["v3", "https://codeberg.org/ada/app/releases/download/v3/app.xdc"]);
+  } finally { globalThis.fetch = real; }
+});
+
+test("schema: forge and author_url", () => {
+  const base = { subtitle: "A list", description: "Lists.", category: "organisation" };
+  assert.deepEqual(validate({ ...base, repo: "ada/app", forge: "codeberg.org", author: "Ada", author_url: "https://codeberg.org/ada" }, "my-app"), []);
+  assert.ok(validate({ ...base, xdc_url: "https://x.org/a.xdc", source_code_url: "https://x.org", forge: "codeberg.org" }, "my-app").length);
+  assert.ok(validate({ ...base, repo: "ada/app", forge: "not a host" }, "my-app").length);
+  assert.ok(validate({ ...base, repo: "ada/app", author_url: "http://x" }, "my-app").length);
+});

@@ -13,9 +13,11 @@ store build ◀── pin + screenshots commit, merge ◀── reviewer approve
 
 ## 1. Submit page (`site/submit/`)
 
-A static page in the store (Profile → Submit an app). Guided fields with explanations, live validation
-with the same rules CI uses (`site/submit/schema.js`), and the chat behaviours with the exact labels the
-store shows on app pages. Two ways to send it:
+A static page in the store (Profile → Submit an app). Before the first app it asks for the **developer
+profile** (name required; profile and donation links optional), kept in the browser until store accounts
+exist and then part of the account. Release sources (GitHub, Codeberg) are the recommended ones. Guided fields with explanations, live validation
+with the same rules CI uses (`site/submit/schema.js`), and the chat behaviours with the exact labels and icons the
+store shows on app pages, grouped, with different options for apps and games. Two ways to send it:
 
 - **Upload the .xdc** (when the store's service has uploads on): the page sends the file and the form to
   `POST /api/submit`; the service checks the basics and opens the pull request itself, through its GitHub
@@ -116,8 +118,13 @@ review UI then opens on a **Changes** tab: which files changed, were added or re
 side-by-side diff of each one. Minified code is marked; its diff says little, but "only the CSS changed"
 still says a lot. The store's screenshots stay unless the reviewer picks new ones.
 
-To send an update, change `version` to the new release tag (or upload the new `.xdc`); the old `sha256` may
-stay in the file, approving re-pins it.
+Apps from **GitHub or Codeberg releases** update by themselves: the **release watcher**
+(`.github/workflows/release-watch.yml`, `scripts/review/watch-releases.mjs`, daily) looks for a newer
+release of every pinned app and opens an update pull request that moves `version` to the new tag, then
+starts the checks on it. One update per app at a time; newer releases wait until it is merged or closed.
+(It needs Settings → Actions → General → "Allow GitHub Actions to create and approve pull requests".)
+Apps from a direct link or an upload are updated by hand: a pull request with the new link or file. The
+old `sha256` may stay in the file; approving re-pins it.
 
 ### Not every commit costs an AI run
 

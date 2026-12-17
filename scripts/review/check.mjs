@@ -20,6 +20,43 @@ async function get(url, accept) {
   return res;
 }
 
+/** The forge a `repo` lives on: github.com (default) or a Forgejo/Gitea host such as codeberg.org. */
+export const forgeOf = (sub) => (sub.forge || "github.com").toLowerCase();
+
+/**
+ * Releases of a submission's `repo`, newest first, the same shape for every forge:
+ * [{tag, published_at, draft, assets: [{name, size, url}]}]. With `tag`, only that release.
+ */
+export async function releasesOf(sub, tag = null) {
+  const forge = forgeOf(sub);
+  const t = tag && encodeURIComponent(tag);
+  if (forge === "github.com") {
+    const list = tag
+      ? [await (await get(`https://api.github.com/repos/${sub.repo}/releases/tags/${t}`, "application/json")).json()]
+      : await (await get(`https://api.github.com/repos/${sub.repo}/releases?per_page=20`, "application/json")).json();
+    return list.map((r) => ({ tag: r.tag_name, published_at: r.published_at, draft: r.draft,
+      assets: r.assets.map((a) => ({ name: a.name, size: a.size, url: a.url, browser_url: a.browser_download_url, github: true })) }));
+  }
+  // Forgejo and Gitea (Codeberg and self-hosted): /api/v1, assets download from browser_download_url
+  const api = `https://${forge}/api/v1/repos/${sub.repo}`;
+  const list = tag
+    ? [await (await get(`${api}/releases/tags/${t}`, "application/json")).json()]
+    : await (await get(`${api}/releases?limit=20`, "application/json")).json();
+  return list.map((r) => ({ tag: r.tag_name, published_at: r.published_at, draft: r.draft,
+    assets: (r.assets || []).map((a) => ({ name: a.name, size: a.size, url: a.browser_download_url, browser_url: a.browser_download_url })) }));
+}
+
+/** The release and .xdc asset a submission means: the pinned `version`, or the newest release with one .xdc. */
+export function pickRelease(sub, releases) {
+  for (const rel of releases) { // newest first; pre-releases count, drafts don't
+    if (rel.draft) continue;
+    let xdcs = rel.assets.filter((a) => a.name.endsWith(".xdc"));
+    if (sub.asset) xdcs = xdcs.filter((a) => a.name === sub.asset);
+    if (xdcs.length === 1) return { rel, asset: xdcs[0] };
+  }
+  return null;
+}
+
 /** Download the .xdc a submission points at. Returns {data, version, released_at, url}. */
 export async function fetchXdc(sub) {
   if (sub.upload) throw new Error("the uploaded .xdc (catalog/<id>.xdc) is missing from the pull request");
@@ -28,19 +65,12 @@ export async function fetchXdc(sub) {
     return { data: Buffer.from(await res.arrayBuffer()), version: null, released_at: null, url: sub.xdc_url };
   }
   // a pinned version means exactly that release; otherwise the newest one
-  const releases = sub.version
-    ? [await (await get(`https://api.github.com/repos/${sub.repo}/releases/tags/${encodeURIComponent(sub.version)}`, "application/json")).json()]
-    : await (await get(`https://api.github.com/repos/${sub.repo}/releases?per_page=20`, "application/json")).json();
-  for (const rel of releases) { // newest first; pre-releases count, drafts don't
-    if (rel.draft) continue;
-    let xdcs = rel.assets.filter((a) => a.name.endsWith(".xdc"));
-    if (sub.asset) xdcs = xdcs.filter((a) => a.name === sub.asset);
-    if (xdcs.length !== 1) continue;
-    if (xdcs[0].size > MAX_XDC) throw new Error(`${xdcs[0].name}: ${xdcs[0].size} bytes, at most ${MAX_XDC}`);
-    const res = await get(xdcs[0].url, "application/octet-stream");
-    return { data: Buffer.from(await res.arrayBuffer()), version: rel.tag_name, released_at: rel.published_at, url: xdcs[0].browser_download_url };
-  }
-  throw new Error(sub.asset ? `no release of ${sub.repo} has ${sub.asset}` : `no release of ${sub.repo} has exactly one .xdc file`);
+  const found = pickRelease(sub, await releasesOf(sub, sub.version || null));
+  if (!found) throw new Error(sub.asset ? `no release of ${sub.repo} has ${sub.asset}` : `no release of ${sub.repo} has exactly one .xdc file`);
+  const { rel, asset } = found;
+  if (asset.size > MAX_XDC) throw new Error(`${asset.name}: ${asset.size} bytes, at most ${MAX_XDC}`);
+  const res = await get(asset.url, "application/octet-stream");
+  return { data: Buffer.from(await res.arrayBuffer()), version: rel.tag, released_at: rel.published_at, url: asset.browser_url };
 }
 
 /** The top-level keys of manifest.toml. webxdc manifests are flat key = "value" files. */
