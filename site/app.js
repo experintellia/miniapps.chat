@@ -514,7 +514,7 @@ function showCategory(cat) {
   $("#cat-list").hidden = !cat;
   $("#cat-bar").hidden = !cat;
   $("#view-categories").classList.toggle("in-cat", !!cat);
-  $("#cat-bar-title").textContent = cat ? CATEGORY_LABEL[cat] || capitalize(cat) : "";
+  $("#cat-bar-title").replaceChildren(...(cat ? [catIcon(cat, 22), CATEGORY_LABEL[cat] || capitalize(cat)] : []));
   $("#cat-title").replaceChildren(...(cat ? [catIcon(cat, 40), CATEGORY_LABEL[cat] || capitalize(cat)] : ["Categories"]));
   $("#cat-title").classList.toggle("with-icon", !!cat);
   if (cat) $("#cat-list").replaceChildren(...allApps.filter((a) => inCategory(a, cat)).map((a) => tile(a)));
