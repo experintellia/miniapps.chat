@@ -20,7 +20,7 @@ pub struct Config {
     /// Fediverse login (Mastodon-compatible servers and Misskey forks). On unless XDCSTORE_FEDIVERSE=0.
     pub fediverse: bool,
     /// Login identities that get the reviewer or moderator role when they sign in, e.g.
-    /// `dc:1234ABCD…` or `fedi:@simon@mastodon.social`. Roles can also be given in the moderation UI.
+    /// `dc:1234ABCD…` or `fedi:@simon@fediverse.example`. Roles can also be given in the moderation UI.
     pub reviewers: Vec<String>,
     pub moderators: Vec<String>,
     /// Origins of the store pages a login may return to with a store token, e.g. https://apps.slothful.chat.

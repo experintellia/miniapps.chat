@@ -390,9 +390,9 @@ mod tests {
     fn login_keeps_what_the_server_said() {
         let db = Db::memory().unwrap();
         let p = Profile {
-            identity: "fedi:@a@x.social",
+            identity: "fedi:@a@fediverse.example",
             name: "A",
-            instance: "x.social",
+            instance: "fediverse.example",
             account_created_at: Some(100),
             post_count: Some(5),
         };
@@ -409,7 +409,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             (u.instance.as_str(), u.account_created_at, u.post_count),
-            ("x.social", Some(100), Some(5))
+            ("fediverse.example", Some(100), Some(5))
         );
     }
 }
