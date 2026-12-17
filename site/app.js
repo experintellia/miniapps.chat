@@ -532,6 +532,13 @@ function renderProfile() {
 // Escape, the system back gesture) always returns to exactly the previous screen and its scroll
 // position. Sheets (app, developer, all apps, setup, ...) stack on top of the current tab; a
 // category link opens that category in the Categories tab; tapping a tab goes to its start.
+// each sheet scrolls in an inner .sheet-scroll, so its bar never moves with the content
+for (const sh of document.querySelectorAll(".sheet")) {
+  const scroll = el("div", { class: "sheet-scroll" });
+  scroll.append(...[...sh.children].filter((c) => !c.classList.contains("sheet-bar")));
+  sh.append(scroll);
+}
+const scrollBox = (id) => $(`#${id} .sheet-scroll`);
 const SHEET_HASH = { setup: "#setup", test: "#test", allapps: "#all", webxdc: "#webxdc" };
 let nav = { tab: "discover", cat: null, sheet: null, d: 0 };
 let openSheet = null;
@@ -552,7 +559,7 @@ function stateFromHash() {
   for (const [id, hh] of Object.entries(SHEET_HASH)) if (h === hh) return { tab: "discover", sheet: id };
   return { tab: "discover" };
 }
-const scrollerOf = (s) => (s.sheet ? $(`#${s.sheet}`) : document.scrollingElement);
+const scrollerOf = (s) => (s.sheet ? scrollBox(s.sheet) : document.scrollingElement);
 function render(s, y = 0) {
   const full = { tab: "discover", cat: null, sheet: null, d: 0, ...s };
   if (full.sheet === "detail" && !fillDetail(full.app)) full.sheet = null;
@@ -601,10 +608,10 @@ document.addEventListener("keydown", (e) => {
 });
 
 function renderDetail(app) {
-  const y = $("#detail").scrollTop;
+  const y = scrollBox("detail").scrollTop;
   $("#detail-body").replaceChildren(...detailView(app).filter(Boolean));
   $("#d-get-mini").href = app.xdc;
-  $("#detail").scrollTop = y;
+  scrollBox("detail").scrollTop = y;
 }
 function fillDetail(id) {
   const app = findApp(id);
@@ -616,7 +623,7 @@ function fillDetail(id) {
 function openDetail(id) {
   go({ tab: nav.tab, cat: nav.cat, sheet: "detail", app: id });
 }
-$("#detail").addEventListener("scroll", () => $("#d-get-mini").classList.toggle("show", $("#detail").scrollTop > 140));
+scrollBox("detail").addEventListener("scroll", () => $("#d-get-mini").classList.toggle("show", scrollBox("detail").scrollTop > 140));
 $("#d-get-mini").addEventListener("click", (e) => {
   note("get (mini button)");
   // same as the big Get button (which knows the chosen edition)
