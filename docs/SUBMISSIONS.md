@@ -13,9 +13,11 @@ store build ◀── pin + screenshots commit, merge ◀── reviewer approve
 
 ## 1. Submit page (`site/submit/`)
 
-A static page in the store (Profile → Submit an app). Guided fields with explanations, live validation
-with the same rules CI uses (`site/submit/schema.js`), and the chat behaviours with the exact labels the
-store shows on app pages. Two ways to send it:
+A static page in the store (Profile → Submit an app). Before the first app it asks for the **developer
+profile** (name required; profile and donation links optional), kept in the browser until store accounts
+exist and then part of the account. Release sources (GitHub, Codeberg) are the recommended ones. Guided fields with explanations, live validation
+with the same rules CI uses (`site/submit/schema.js`), and the chat behaviours with the exact labels and icons the
+store shows on app pages, grouped, with different options for apps and games. Two ways to send it:
 
 - **Upload the .xdc** (when the store's service has uploads on): the page sends the file and the form to
   `POST /api/submit`; the service checks the basics and opens the pull request itself, through its GitHub
@@ -106,6 +108,32 @@ commit goes on their branch; forks can't be pushed to, so their reviewed commit 
 `review/pr-<n>` branch, gets the commit there and is merged from it (GitHub then shows the pull request as
 merged) and the branch is deleted. **Request changes** posts the reviewer's note as a comment. The store's next build picks up the app.
 
-Updates of an app are reviewed the same way: the store build only ships the pinned file
+### Updates
+
+Updates go through the same pipeline, but as a quick review: a supply-chain attack usually comes as an
+update of an app that was clean before, so updates are reviewed too, just faster. For a pull request that
+changes an existing `catalog/<id>.json`, CI also fetches the **approved version** (the pinned file on the
+base branch, checked against its `sha256`) and writes `previous/` and `changes.json` into the bundle. The
+review UI then opens on a **Changes** tab: which files changed, were added or removed (with sizes), and a
+side-by-side diff of each one. Minified code is marked; its diff says little, but "only the CSS changed"
+still says a lot. The store's screenshots stay unless the reviewer picks new ones.
+
+Apps from **GitHub or Codeberg releases** update by themselves: the **release watcher**
+(`.github/workflows/release-watch.yml`, `scripts/review/watch-releases.mjs`, daily) looks for a newer
+release of every pinned app and opens an update pull request that moves `version` to the new tag, then
+starts the checks on it. One update per app at a time; newer releases wait until it is merged or closed.
+(It needs Settings → Actions → General → "Allow GitHub Actions to create and approve pull requests".)
+Apps from a direct link or an upload are updated by hand: a pull request with the new link or file. The
+old `sha256` may stay in the file; approving re-pins it.
+
+### Not every commit costs an AI run
+
+The AI steps are the expensive part, so they aren't repeated needlessly: the ai job fetches the pull
+request's last AI bundle and keeps the AI report and AI screenshots of every app whose `.xdc`, listing text
+and AI model are unchanged (`ai-key.txt` in the bundle). A commit that only changes the license, donation link or
+screenshot links, or the commit the review UI adds when approving, doesn't rerun the agent. A manual run with
+`fresh` redoes them.
+
+Updates of an app: the store build only ships the pinned file
 (`scripts/build_apps.py` skips an app whose `.xdc` no longer matches `sha256`), so a new release reaches the
 store only through a pull request that changes `version`/`sha256`.

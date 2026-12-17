@@ -282,12 +282,15 @@ def build_catalog_apps() -> list[dict]:
             continue
         repo = item["repo"]
         try:
-            repo_info = json.loads(http_get(f"https://api.github.com/repos/{repo}"))
+            # GitHub, or a Forgejo/Gitea host such as codeberg.org ("forge"); both answer in the same shape here
+            forge = (item.get("forge") or "github.com").lower()
+            api = f"https://api.github.com/repos/{repo}" if forge == "github.com" else f"https://{forge}/api/v1/repos/{repo}"
+            repo_info = json.loads(http_get(api))
             if item.get("version"):  # pinned by the review: exactly that release, never a newer one
                 tag = urllib.parse.quote(item["version"], safe="")
-                releases = [json.loads(http_get(f"https://api.github.com/repos/{repo}/releases/tags/{tag}"))]
+                releases = [json.loads(http_get(f"{api}/releases/tags/{tag}"))]
             else:
-                releases = json.loads(http_get(f"https://api.github.com/repos/{repo}/releases?per_page=20"))
+                releases = json.loads(http_get(f"{api}/releases?per_page=20&limit=20"))
             asset = release = None
             for rel in releases:  # newest first; pre-releases count, drafts don't
                 if rel.get("draft"):
@@ -301,7 +304,7 @@ def build_catalog_apps() -> list[dict]:
             if not asset:
                 print(f"  skip {repo}: no release with a matching .xdc", file=sys.stderr)
                 continue
-            data = http_get(asset["url"], accept="application/octet-stream")
+            data = http_get(asset["url"] if forge == "github.com" else asset["browser_download_url"], accept="application/octet-stream")
             check_pin(item, data)
             app_id = item.get("id") or (asset["name"][:-4] if item.get("asset") else repo.split("/")[1].lower())
             meta = {
@@ -310,7 +313,7 @@ def build_catalog_apps() -> list[dict]:
                 or repo_info.get("description") or "",
                 "source_code_url": repo_info["html_url"],
                 # GitHub reports NOASSERTION when it can't tell which license a repo uses
-                "license": item.get("license") or ((repo_info.get("license") or {}).get("spdx_id") or "").replace("NOASSERTION", ""),
+                "license": item.get("license") or (((repo_info.get("license") or {}).get("spdx_id") or "") if forge == "github.com" else "").replace("NOASSERTION", ""),
                 "version": release["tag_name"],
                 "released": release["published_at"][:10],
                 "released_at": release["published_at"],

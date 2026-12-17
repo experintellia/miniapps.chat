@@ -4,7 +4,9 @@ name: Submission checks
 #
 #   check  no secrets. Validates, unpacks and inspects the app, takes a first screenshot, uploads the
 #          review bundle.
-#   ai     the AI suspiciousness report and AI screenshots, posted as a PR comment. It gets the AI token,
+#   ai     the AI suspiciousness report and AI screenshots, posted as a PR comment. Not repeated for
+#          every commit: an app whose .xdc, listing text and model didn't change keeps the AI results of
+#          the pull request's last AI run (a manual run with fresh: true redoes them). It gets the AI token,
 #          so it only runs when the pull request is trusted: opened by someone with write access, opened by
 #          the store's own submission service (a branch in this repository), or a maintainer added the
 #          `ai-review` label to a fork's pull request (that run covers the commit it was labelled at).
@@ -22,6 +24,10 @@ on:
       pr:
         description: Pull request number (a manual run counts as trusted)
         required: true
+      fresh:
+        description: Redo the AI report and screenshots even if nothing changed
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -87,6 +93,7 @@ jobs:
     permissions:
       contents: read
       pull-requests: write
+      actions: read # to find the last AI bundle of this pull request
     steps:
       - uses: actions/checkout@v7
         with:
@@ -99,6 +106,16 @@ jobs:
         with:
           name: ${{ needs.check.outputs.bundle }}
           path: review-out
+      - name: Fetch the last AI bundle of this pull request, to reuse what didn't change
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          id=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?per_page=100" --jq \
+            "[.artifacts[] | select(.expired | not) | select(.name | startswith(\"review-pr-$PR-\") and endswith(\"-ai\"))] | sort_by(.created_at) | last | .id // empty")
+          mkdir -p review-prev
+          if [ -n "$id" ]; then
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > prev.zip && unzip -q prev.zip -d review-prev || true
+          fi
       - name: AI report and AI screenshots
         # AI_PROVIDER / AI_MODEL / AI_BASE_URL are repository variables, so any provider works
         env:
@@ -106,7 +123,8 @@ jobs:
           AI_MODEL: ${{ vars.AI_MODEL }}
           AI_BASE_URL: ${{ vars.AI_BASE_URL }}
           AI_API_KEY: ${{ secrets.AI_API_KEY }}
-        run: node scripts/review/ai-run.mjs --bundle review-out
+          AI_FRESH: ${{ inputs.fresh && '1' || '' }}
+        run: node scripts/review/ai-run.mjs --bundle review-out --previous review-prev
       # The review UI prefers this bundle (with the AI parts) over the one from the check job.
       - uses: actions/upload-artifact@v7
         with:

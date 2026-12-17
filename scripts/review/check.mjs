@@ -20,6 +20,43 @@ async function get(url, accept) {
   return res;
 }
 
+/** The forge a `repo` lives on: github.com (default) or a Forgejo/Gitea host such as codeberg.org. */
+export const forgeOf = (sub) => (sub.forge || "github.com").toLowerCase();
+
+/**
+ * Releases of a submission's `repo`, newest first, the same shape for every forge:
+ * [{tag, published_at, draft, assets: [{name, size, url}]}]. With `tag`, only that release.
+ */
+export async function releasesOf(sub, tag = null) {
+  const forge = forgeOf(sub);
+  const t = tag && encodeURIComponent(tag);
+  if (forge === "github.com") {
+    const list = tag
+      ? [await (await get(`https://api.github.com/repos/${sub.repo}/releases/tags/${t}`, "application/json")).json()]
+      : await (await get(`https://api.github.com/repos/${sub.repo}/releases?per_page=20`, "application/json")).json();
+    return list.map((r) => ({ tag: r.tag_name, published_at: r.published_at, draft: r.draft,
+      assets: r.assets.map((a) => ({ name: a.name, size: a.size, url: a.url, browser_url: a.browser_download_url, github: true })) }));
+  }
+  // Forgejo and Gitea (Codeberg and self-hosted): /api/v1, assets download from browser_download_url
+  const api = `https://${forge}/api/v1/repos/${sub.repo}`;
+  const list = tag
+    ? [await (await get(`${api}/releases/tags/${t}`, "application/json")).json()]
+    : await (await get(`${api}/releases?limit=20`, "application/json")).json();
+  return list.map((r) => ({ tag: r.tag_name, published_at: r.published_at, draft: r.draft,
+    assets: (r.assets || []).map((a) => ({ name: a.name, size: a.size, url: a.browser_download_url, browser_url: a.browser_download_url })) }));
+}
+
+/** The release and .xdc asset a submission means: the pinned `version`, or the newest release with one .xdc. */
+export function pickRelease(sub, releases) {
+  for (const rel of releases) { // newest first; pre-releases count, drafts don't
+    if (rel.draft) continue;
+    let xdcs = rel.assets.filter((a) => a.name.endsWith(".xdc"));
+    if (sub.asset) xdcs = xdcs.filter((a) => a.name === sub.asset);
+    if (xdcs.length === 1) return { rel, asset: xdcs[0] };
+  }
+  return null;
+}
+
 /** Download the .xdc a submission points at. Returns {data, version, released_at, url}. */
 export async function fetchXdc(sub) {
   if (sub.upload) throw new Error("the uploaded .xdc (catalog/<id>.xdc) is missing from the pull request");
@@ -28,19 +65,12 @@ export async function fetchXdc(sub) {
     return { data: Buffer.from(await res.arrayBuffer()), version: null, released_at: null, url: sub.xdc_url };
   }
   // a pinned version means exactly that release; otherwise the newest one
-  const releases = sub.version
-    ? [await (await get(`https://api.github.com/repos/${sub.repo}/releases/tags/${encodeURIComponent(sub.version)}`, "application/json")).json()]
-    : await (await get(`https://api.github.com/repos/${sub.repo}/releases?per_page=20`, "application/json")).json();
-  for (const rel of releases) { // newest first; pre-releases count, drafts don't
-    if (rel.draft) continue;
-    let xdcs = rel.assets.filter((a) => a.name.endsWith(".xdc"));
-    if (sub.asset) xdcs = xdcs.filter((a) => a.name === sub.asset);
-    if (xdcs.length !== 1) continue;
-    if (xdcs[0].size > MAX_XDC) throw new Error(`${xdcs[0].name}: ${xdcs[0].size} bytes, at most ${MAX_XDC}`);
-    const res = await get(xdcs[0].url, "application/octet-stream");
-    return { data: Buffer.from(await res.arrayBuffer()), version: rel.tag_name, released_at: rel.published_at, url: xdcs[0].browser_download_url };
-  }
-  throw new Error(sub.asset ? `no release of ${sub.repo} has ${sub.asset}` : `no release of ${sub.repo} has exactly one .xdc file`);
+  const found = pickRelease(sub, await releasesOf(sub, sub.version || null));
+  if (!found) throw new Error(sub.asset ? `no release of ${sub.repo} has ${sub.asset}` : `no release of ${sub.repo} has exactly one .xdc file`);
+  const { rel, asset } = found;
+  if (asset.size > MAX_XDC) throw new Error(`${asset.name}: ${asset.size} bytes, at most ${MAX_XDC}`);
+  const res = await get(asset.url, "application/octet-stream");
+  return { data: Buffer.from(await res.arrayBuffer()), version: rel.tag, released_at: rel.published_at, url: asset.browser_url };
 }
 
 /** The top-level keys of manifest.toml. webxdc manifests are flat key = "value" files. */
@@ -139,8 +169,66 @@ export function inspect(files, sub, { size = 0, isUpdate = false } = {}) {
 
 const norm = (u) => String(u).toLowerCase().replace(/\.git$/, "").replace(/\/+$/, "");
 
-/** Full check of one submission file into outDir/<id>/: submission.json, app.xdc, files/, report.json. */
-export async function checkSubmission(id, sub, outDir, { isUpdate = false, otherChanges = [], xdc = null } = {}) {
+const sha = (data) => crypto.createHash("sha256").update(data).digest("hex");
+
+/** Minified or generated code: a diff of it says little, but that the file changed still does. */
+function looksMinified(data) {
+  if (data.includes(0)) return false;
+  const lines = data.toString("utf8").split("\n");
+  return data.length > 2000 && data.length / lines.length > 300;
+}
+
+/** Compare the files of the approved version with the new one. */
+export function diffFiles(before, after) {
+  const old = new Map(before.map((f) => [f.name, f]));
+  const out = { added: [], removed: [], changed: [], unchanged: 0 };
+  for (const f of after) {
+    const o = old.get(f.name);
+    old.delete(f.name);
+    const info = { name: f.name, size: f.size, binary: f.data.includes(0), minified: looksMinified(f.data) };
+    if (!o) out.added.push(info);
+    else if (sha(o.data) !== sha(f.data)) out.changed.push({ ...info, before_size: o.size });
+    else out.unchanged++;
+  }
+  for (const o of old.values()) out.removed.push({ name: o.name, size: o.size });
+  return out;
+}
+
+/** For an update: unpack the approved version into <dir>/previous/ and write changes.json. */
+async function compareWithApproved(dir, previous, files, report) {
+  const add = (level, code, text) => report.findings.push({ level, code, text });
+  let got;
+  try {
+    got = previous.xdc || await fetchXdc(previous.sub);
+  } catch (e) {
+    add("warn", "update-base", `The approved version could not be fetched to compare (${e.message}). Review it like a new app.`);
+    return null;
+  }
+  const oldSha = sha(got.data);
+  if (previous.sub.sha256 && previous.sub.sha256 !== oldSha) {
+    add("warn", "update-base", "The approved version's file has changed since it was approved, so there is nothing trustworthy to compare with. Review it like a new app.");
+    return null;
+  }
+  const before = readZip(got.data);
+  for (const f of before) {
+    const p = path.join(dir, "previous", f.name);
+    fs.mkdirSync(path.dirname(p), { recursive: true });
+    fs.writeFileSync(p, f.data);
+  }
+  const changes = { from: { version: got.version || previous.sub.version || null, sha256: oldSha, pinned: Boolean(previous.sub.sha256) },
+    to: { version: report.version, sha256: report.sha256 }, ...diffFiles(before, files) };
+  if (oldSha === report.sha256) add("info", "update", "The .xdc is the same as the approved version; only the store listing changed.");
+  else add("info", "update", `Update from ${changes.from.version || oldSha.slice(0, 12)}: ${changes.changed.length} changed, ${changes.added.length} added, ${changes.removed.length} removed, ${changes.unchanged} unchanged file(s).`);
+  fs.writeFileSync(path.join(dir, "changes.json"), JSON.stringify(changes, null, 2) + "\n");
+  return changes;
+}
+
+/**
+ * Full check of one submission file into outDir/<id>/: submission.json, app.xdc, files/, report.json.
+ * For an update, `previous` is the approved version ({sub, xdc?}) and the bundle also gets previous/ and
+ * changes.json, so the reviewer sees what changed.
+ */
+export async function checkSubmission(id, sub, outDir, { isUpdate = false, otherChanges = [], xdc = null, previous = null } = {}) {
   const dir = path.join(outDir, id);
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, "submission.json"), JSON.stringify(sub, null, 2) + "\n");
@@ -153,10 +241,12 @@ export async function checkSubmission(id, sub, outDir, { isUpdate = false, other
     try {
       const got = xdc || await fetchXdc(sub);
       fs.writeFileSync(path.join(dir, "app.xdc"), got.data);
-      const sha256 = crypto.createHash("sha256").update(got.data).digest("hex");
+      const sha256 = sha(got.data);
       // what the reviewer sees is pinned by this hash when the app is approved
       Object.assign(report, { xdc_url: got.url, version: got.version || sub.version || null, released_at: got.released_at, size: got.data.length, sha256 });
-      if (sub.sha256 && sub.sha256 !== sha256)
+      // an update may keep the old pin; approving it pins the new file
+      const keptOldPin = previous?.sub?.sha256 && sub.sha256 === previous.sub.sha256;
+      if (sub.sha256 && sub.sha256 !== sha256 && !keptOldPin)
         report.findings.push({ level: "error", code: "sha256", text: `The .xdc doesn't match the pinned sha256 (${sub.sha256.slice(0, 12)}…, got ${sha256.slice(0, 12)}…). A new version needs a new sha256 and a new review.` });
       const files = readZip(got.data);
       for (const f of files) {
@@ -167,6 +257,10 @@ export async function checkSubmission(id, sub, outDir, { isUpdate = false, other
       const r = inspect(files, sub, { size: got.data.length, isUpdate });
       report.findings.push(...r.findings);
       Object.assign(report, { apis: r.apis, detected: r.detected, claimed: r.claimed, manifest: r.manifest, icon: r.icon, files: r.files });
+      if (previous) {
+        const c = await compareWithApproved(dir, previous, files, report);
+        if (c) report.update = { from: c.from, changed: c.changed.length, added: c.added.length, removed: c.removed.length, unchanged: c.unchanged };
+      }
     } catch (e) {
       fail("xdc", `Could not read the app: ${e.message}`);
     }

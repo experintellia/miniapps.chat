@@ -30,6 +30,7 @@ pub const MAX_BODY: usize = MAX_XDC + 256 * 1024;
 /// The order of fields in catalog files; keep in step with FIELD_ORDER in site/submit/schema.js.
 pub const FIELD_ORDER: &[&str] = &[
     "repo",
+    "forge",
     "asset",
     "xdc_url",
     "upload",
@@ -38,6 +39,7 @@ pub const FIELD_ORDER: &[&str] = &[
     "sha256",
     "name",
     "author",
+    "author_url",
     "subtitle",
     "description",
     "category",
@@ -101,7 +103,9 @@ pub fn validate(id: &str, sub: &Map<String, Value>) -> Vec<String> {
             errs.push(format!("Unknown field \"{k}\"."));
         }
     }
-    for k in ["repo", "asset", "xdc_url", "version", "sha256", "upload"] {
+    for k in [
+        "repo", "forge", "asset", "xdc_url", "version", "sha256", "upload",
+    ] {
         if sub.contains_key(k) {
             errs.push(format!("\"{k}\" is set by the service for uploads."));
         }
@@ -128,7 +132,7 @@ pub fn validate(id: &str, sub: &Map<String, Value>) -> Vec<String> {
             CATEGORIES.join(", ")
         ));
     }
-    for k in ["source_code_url", "donate"] {
+    for k in ["source_code_url", "donate", "author_url"] {
         if sub.get(k).is_some_and(|v| !https(v)) {
             errs.push(format!("\"{k}\" must be an https link."));
         }

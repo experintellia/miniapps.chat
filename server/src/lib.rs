@@ -128,6 +128,10 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/api/submissions", get(review::list))
         .route("/api/submissions/{n}", get(review::detail))
         .route("/api/submissions/{n}/{app}/file/{*path}", get(review::file))
+        .route(
+            "/api/submissions/{n}/{app}/previous/{*path}",
+            get(review::previous_file),
+        )
         .route("/api/submissions/{n}/{app}/shot/{name}", get(review::shot))
         .route("/api/submissions/{n}/approve", post(review::approve))
         .route(
