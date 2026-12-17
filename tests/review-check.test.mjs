@@ -1,12 +1,13 @@
 // Unit tests for the submission checks (node --test tests/review-check.test.mjs).
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import zlib from "node:zlib";
 import { readZip, safeName } from "../scripts/review/zip.mjs";
-import { inspect, parseManifest, checkSubmission } from "../scripts/review/check.mjs";
+import { inspect, parseManifest, checkSubmission, diffFiles } from "../scripts/review/check.mjs";
 import { validate } from "../site/submit/schema.js";
 import { parseJson, aiConfig } from "../scripts/review/ai.mjs";
 import { comment, plain } from "../scripts/review/ai-comment.mjs";
@@ -132,4 +133,68 @@ test("AI comment is plain text: no mentions, links, images or HTML", () => {
 test("the app's driver process gets no secrets", () => {
   const env = driverEnv({ PATH: "/bin", HOME: "/h", AI_API_KEY: "sk", GITHUB_TOKEN: "t", ACTIONS_RUNTIME_TOKEN: "r" });
   assert.deepEqual(env, { PATH: "/bin", HOME: "/h" });
+});
+
+test("updates: diff against the approved version; keeping the old pin is fine", async () => {
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), "ru-"));
+  const v1 = fs.readFileSync(FIXTURE), v2 = fs.readFileSync(new URL("fixtures/shared-list-v2.xdc", import.meta.url).pathname);
+  const base = { upload: true, subtitle: "A list", description: "Lists.", category: "organisation" };
+  const oldPin = crypto.createHash("sha256").update(v1).digest("hex");
+  const r = await checkSubmission("shared-list", { ...base, sha256: oldPin }, out, { isUpdate: true, xdc: { data: v2, url: "upload" },
+    previous: { sub: { ...base, sha256: oldPin }, xdc: { data: v1, url: "approved" } } });
+  assert.equal(r.ok, true, JSON.stringify(r.findings));
+  assert.deepEqual([r.update.changed, r.update.added, r.update.removed, r.update.unchanged], [1, 1, 0, 2]);
+  const changes = JSON.parse(fs.readFileSync(path.join(out, "shared-list", "changes.json"), "utf8"));
+  assert.equal(changes.changed[0].name, "index.html");
+  assert.ok(fs.existsSync(path.join(out, "shared-list", "previous", "index.html")));
+  // an approved file that changed behind its pin can't be compared with
+  const moved = await checkSubmission("shared-list", base, out, { isUpdate: true, xdc: { data: v2, url: "upload" },
+    previous: { sub: { ...base, sha256: "0".repeat(64) }, xdc: { data: v1, url: "approved" } } });
+  assert.ok(moved.findings.some((f) => f.code === "update-base"));
+  assert.equal(moved.update, undefined);
+});
+
+test("diffFiles", () => {
+  const f = (name, text) => ({ name, size: text.length, data: Buffer.from(text) });
+  const d = diffFiles([f("a", "1"), f("b", "2"), f("c", "3")], [f("a", "1"), f("b", "22"), f("d", "4")]);
+  assert.deepEqual([d.unchanged, d.changed.map((x) => x.name), d.added.map((x) => x.name), d.removed.map((x) => x.name)], [1, ["b"], ["d"], ["c"]]);
+});
+
+test("release watcher: a newer release with an .xdc becomes an update", async () => {
+  const { findUpdates, bumped } = await import("../scripts/review/watch-releases.mjs");
+  const rel = (tag, names, draft = false) => ({ tag, draft, assets: names.map((name) => ({ name, size: 1, url: "u" })) });
+  const releases = async (sub) => ({
+    "a/new": [rel("v2", ["a.xdc"]), rel("v1", ["a.xdc"])],
+    "a/same": [rel("v1", ["a.xdc"])],
+    "a/draft": [rel("v2", ["a.xdc"], true), rel("v1", ["a.xdc"])],
+    "a/noxdc": [rel("v2", ["a.zip"]), rel("v1", ["a.xdc"])],
+  })[sub.repo];
+  const apps = ["new", "same", "draft", "noxdc"].map((n) => ({ id: n, sub: { repo: `a/${n}`, version: "v1", sha256: "f".repeat(64) } }));
+  const found = await findUpdates(apps, releases);
+  assert.deepEqual(found.map((f) => [f.id, f.tag]), [["new", "v2"]]);
+  assert.deepEqual(JSON.parse(bumped(found[0].sub, "v2")), { repo: "a/new", version: "v2", sha256: "f".repeat(64) });
+});
+
+test("Codeberg releases are read through the Forgejo API", async () => {
+  const { releasesOf } = await import("../scripts/review/check.mjs");
+  const seen = [];
+  const real = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    seen.push(String(url));
+    return new Response(JSON.stringify([{ tag_name: "v3", draft: false, published_at: "2026-12-01T00:00:00Z",
+      assets: [{ name: "app.xdc", size: 10, browser_download_url: "https://codeberg.org/ada/app/releases/download/v3/app.xdc" }] }]), { status: 200 });
+  };
+  try {
+    const r = await releasesOf({ repo: "ada/app", forge: "codeberg.org" });
+    assert.equal(seen[0], "https://codeberg.org/api/v1/repos/ada/app/releases?limit=20");
+    assert.deepEqual([r[0].tag, r[0].assets[0].url], ["v3", "https://codeberg.org/ada/app/releases/download/v3/app.xdc"]);
+  } finally { globalThis.fetch = real; }
+});
+
+test("schema: forge and author_url", () => {
+  const base = { subtitle: "A list", description: "Lists.", category: "organisation" };
+  assert.deepEqual(validate({ ...base, repo: "ada/app", forge: "codeberg.org", author: "Ada", author_url: "https://codeberg.org/ada" }, "my-app"), []);
+  assert.ok(validate({ ...base, xdc_url: "https://x.org/a.xdc", source_code_url: "https://x.org", forge: "codeberg.org" }, "my-app").length);
+  assert.ok(validate({ ...base, repo: "ada/app", forge: "not a host" }, "my-app").length);
+  assert.ok(validate({ ...base, repo: "ada/app", author_url: "http://x" }, "my-app").length);
 });
