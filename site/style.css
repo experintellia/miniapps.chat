@@ -397,3 +397,7 @@ body { padding-bottom: calc(env(safe-area-inset-bottom) + 96px); }
   transition: opacity .2s, transform .2s; pointer-events: none; line-height: 0; }
 .bar-app-icon.show { opacity: 1; transform: translateX(-50%); }
 @media (prefers-reduced-motion: reduce) { .bar-app-icon { transition: none; } }
+
+/* keyboard open: the dock rides on top of the keyboard (see fitDockToKeyboard in app.js) */
+.keyboard .dock { bottom: calc(var(--kb) + 10px); }
+.keyboard body { padding-bottom: calc(var(--kb) + 96px); }
