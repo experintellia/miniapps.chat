@@ -552,7 +552,7 @@ for (const sh of document.querySelectorAll(".sheet")) {
   sh.append(scroll);
 }
 const scrollBox = (id) => $(`#${id} .sheet-scroll`);
-const SHEET_HASH = { setup: "#setup", test: "#test", allapps: "#all", webxdc: "#webxdc", signin: "#signin", write: "#write" };
+const SHEET_HASH = { setup: "#setup", test: "#test", allapps: "#all", webxdc: "#webxdc", signin: "#signin", write: "#write", myreviews: "#reviews" };
 let nav = { tab: "discover", cat: null, sheet: null, d: 0 };
 let openSheet = null;
 function hashOf(s) {
@@ -1148,6 +1148,10 @@ $("#w-delete").addEventListener("click", async () => {
 function renderMyReviews() {
   const list = Object.entries(myReviews).map(([id, r]) => [findApp(id), r]).filter(([a]) => a);
   $("#p-reviews").hidden = !list.length;
+  const waiting = list.filter(([, r]) => r.status === "pending").length;
+  const declined = list.filter(([, r]) => r.status === "rejected").length;
+  $("#p-reviews-sum").textContent = [`${list.length} review${list.length === 1 ? "" : "s"}`,
+    waiting ? `${waiting} waiting for a moderator` : "", declined ? `${declined} not published` : ""].filter(Boolean).join(" · ");
   $("#p-reviews-list").replaceChildren(...list.map(([a, r]) => el("li", {},
     el("button", { onclick: () => openDetail(a.id) }, icon(a, 40),
       el("span", {}, el("b", {}, a.name), el("span", { class: "muted" }, r.body)),
@@ -1166,6 +1170,8 @@ accountHooks.push(async () => {
     if (app) openWrite(app);
   } catch (e) { note(`my reviews: ${e.message}`); }
 });
+
+$("#p-reviews-row").addEventListener("click", () => showSheet("myreviews"));
 
 loadMe();
 

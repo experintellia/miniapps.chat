@@ -93,19 +93,20 @@
         <ul class="menu links" id="p-staff-list"></ul>
       </section>
 
+      <section class="block">
+        <div class="block-head"><h2>Favourites</h2><span class="sub">Saved on this device</span></div>
+        <ol id="fav-list" class="chart plain"></ol>
+      </section>
+
       <section class="block" id="p-ratings" hidden>
         <div class="block-head"><h2>Your ratings</h2></div>
         <ol id="p-ratings-list" class="chart plain"></ol>
       </section>
 
       <section class="block" id="p-reviews" hidden>
-        <div class="block-head"><h2>Your reviews</h2></div>
-        <ul id="p-reviews-list" class="my-reviews"></ul>
-      </section>
-
-      <section class="block">
-        <div class="block-head"><h2>Favourites</h2><span class="sub">Saved on this device</span></div>
-        <ol id="fav-list" class="chart plain"></ol>
+        <ul class="menu links">
+          <li><button id="p-reviews-row"><span class="mi">💬</span><span><b>Your reviews</b><span class="muted" id="p-reviews-sum"></span></span><span class="chev">›</span></button></li>
+        </ul>
       </section>
 
       <section class="block">
@@ -208,6 +209,15 @@
     </div>
   </div>
 
+  <div id="myreviews" class="sheet" role="dialog" aria-modal="true" aria-labelledby="myreviews-title" hidden>
+    <div class="sheet-bar"><button class="back" data-close aria-label="Back">‹ Back</button></div>
+    <div class="sheet-body">
+      <div style="padding: 0 var(--pad)"><h2 id="myreviews-title" class="big">Your reviews</h2>
+        <p class="muted">A moderator reads each review before it's published. Tap one to see it on the app's page or change it.</p></div>
+      <ul id="p-reviews-list" class="my-reviews"></ul>
+    </div>
+  </div>
+
   <div id="webxdc" class="sheet" role="dialog" aria-modal="true" aria-labelledby="webxdc-title" hidden>
     <div class="sheet-bar"><button class="back" data-close aria-label="Back">‹ Back</button></div>
     <div class="sheet-body pad about">
@@ -246,7 +256,7 @@
       <form id="si-fedi" class="si-fedi">
         <label for="si-instance">Your server</label>
         <div class="si-row">
-          <input id="si-instance" name="instance" placeholder="mastodon.social" autocomplete="off" autocapitalize="off" spellcheck="false" inputmode="url" required>
+          <input id="si-instance" name="instance" placeholder="social.example" autocomplete="off" autocapitalize="off" spellcheck="false" inputmode="url" required>
           <button class="si-btn">Continue</button>
         </div>
         <p class="fineprint">Mastodon, GoToSocial, Akkoma, Pleroma, Pixelfed, Misskey, Sharkey and others. Your server asks you to confirm. We only read your profile and never post.</p>

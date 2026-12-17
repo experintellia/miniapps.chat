@@ -77,20 +77,37 @@ function statusBadge(r) {
 }
 function reviewCard(r) {
   const appLink = store ? el("a", { href: `${store}/#app/${encodeURIComponent(r.app_id)}`, target: "_blank", rel: "noopener" }, r.app_id, " ↗") : r.app_id;
-  const reason = el("select", { "aria-label": "Reason" }, el("option", { value: "" }, "Reason…"),
-    ...reasons.map((x) => el("option", { value: x }, REASON[x] || x)));
-  const note = el("input", { placeholder: "Note to the author (optional)", maxlength: "500", "aria-label": "Note to the author" });
   const card = el("article", { class: "card mcard", "data-id": r.id });
+  const takeDown = r.status === "approved";
+  // Rejecting is its own step: the reasons only appear after "Don't publish…" is pressed,
+  // so they can't be read as reasons for publishing.
+  const reasonName = `why-${r.id}`;
+  const reasonList = el("div", { class: "reasons", role: "radiogroup", "aria-label": "Reason" },
+    ...reasons.map((x) => el("label", { class: "reason" }, el("input", { type: "radio", name: reasonName, value: x }), " ", REASON[x] || x)));
+  const note = el("input", { placeholder: "Note to the author (optional)", maxlength: "500", "aria-label": "Note to the author" });
+  const picked = () => reasonList.querySelector("input:checked")?.value || "";
   const decide = async (action) => {
-    if (action === "reject" && !reason.value) { reason.focus(); return toast("Pick a reason first."); }
+    if (action === "reject" && !picked()) { reasonList.querySelector("input")?.focus(); return toast("Pick a reason first."); }
     try {
-      await api(`/api/moderation/reviews/${r.id}`, { action, reason: reason.value || undefined, note: note.value || undefined });
+      await api(`/api/moderation/reviews/${r.id}`, action === "reject"
+        ? { action, reason: picked(), note: note.value || undefined } : { action });
       card.replaceChildren(el("p", { class: "muted done" }, action === "approve" ? "Published. " : "Not published. ",
         el("button", { class: "link", onclick: () => decide(action === "approve" ? "reject" : "approve") }, "Undo")));
       refreshCounts();
     } catch (e) { toast(e.message); }
   };
-  const keepLabel = r.status === "approved" ? "Keep published" : "Publish";
+  const rejectLabel = takeDown ? "Take down" : "Don't publish";
+  const rejectPanel = el("fieldset", { class: "reject", hidden: "" },
+    el("legend", {}, takeDown ? "Why take it down?" : "Why not publish it?"),
+    reasonList, note,
+    el("div", { class: "row" },
+      el("button", { class: "btn danger solid", onclick: () => decide("reject") }, rejectLabel),
+      el("button", { class: "btn", onclick: () => { rejectPanel.hidden = true; actions.hidden = false; } }, "Cancel")));
+  const keepLabel = takeDown ? "Keep published" : "Publish";
+  const actions = el("div", { class: "row mactions" },
+    el("button", { class: "btn primary", onclick: () => decide("approve") }, keepLabel),
+    el("button", { class: "btn danger",
+      onclick: () => { actions.hidden = true; rejectPanel.hidden = false; reasonList.querySelector("input")?.focus(); } }, `${rejectLabel}…`));
   card.append(...[
     el("div", { class: "mhead" }, stars(r.stars), el("span", { class: "app" }, appLink), el("span", { class: "muted" }, ago(r.updated_at)), statusBadge(r)),
     el("p", { class: "body" }, r.body),
@@ -99,10 +116,7 @@ function reviewCard(r) {
     r.note ? el("p", { class: "muted" }, `Note: ${r.note}`) : null,
     r.moderated_by ? el("p", { class: "muted small" }, `${r.status === "approved" ? "Published" : "Not published"} by ${r.moderated_by}, ${ago(r.moderated_at)}`) : null,
     authorLine(r.author),
-    el("div", { class: "row mactions" },
-      el("button", { class: "btn primary", onclick: () => decide("approve") }, keepLabel),
-      reason, note,
-      el("button", { class: "btn danger", onclick: () => decide("reject") }, r.status === "approved" ? "Take down" : "Don't publish")),
+    actions, rejectPanel,
   ].filter(Boolean));
   return card;
 }

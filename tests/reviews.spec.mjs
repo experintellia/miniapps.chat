@@ -58,7 +58,14 @@ test.describe("reviews and moderation", () => {
     expect(await published("md-docs")).toEqual([]);
     await page.click("#detail-back");
     await page.click(".tabbar [data-tab=profile]");
+    await expect(page.locator("#p-reviews-sum")).toHaveText("1 review · 1 waiting for a moderator");
+    await page.click("#p-reviews-row");
+    await expect(page).toHaveURL(/#reviews$/);
     await expect(page.locator("#p-reviews-list .st")).toHaveText("Waiting for a moderator");
+    await page.click("#p-reviews-list button");
+    await expect(page.locator("#detail")).toBeVisible();
+    await page.click("#detail-back");
+    await expect(page.locator("#myreviews")).toBeVisible();
   });
 
   test("a moderator publishes it and the store shows it", async ({ browser }) => {
@@ -125,11 +132,13 @@ test.describe("reviews and moderation", () => {
     await mod.click('.tabs [data-key="reported"]');
     const card = mod.locator(".mcard").first();
     await expect(card.locator(".reports")).toHaveText("Reported: 1× Spam or advertising");
-    await card.getByRole("button", { name: "Take down" }).click();
+    await card.getByRole("button", { name: "Take down…" }).click();
+    await expect(card.locator("fieldset.reject legend")).toHaveText("Why take it down?");
+    await card.getByRole("button", { name: "Take down", exact: true }).click();
     await expect(mod.locator(".toast")).toHaveText("Pick a reason first.");
-    await card.locator("select").selectOption("off-topic");
-    await card.locator("input").fill("Please write about the app itself.");
-    await card.getByRole("button", { name: "Take down" }).click();
+    await card.getByLabel("Not about the app").check();
+    await card.getByLabel("Note to the author").fill("Please write about the app itself.");
+    await card.getByRole("button", { name: "Take down", exact: true }).click();
     await expect(card).toContainText("Not published.");
     await waitFor(async () => (await published("md-docs")).length === 0);
 
