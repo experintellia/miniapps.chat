@@ -1,8 +1,8 @@
 //! xdcstore: the one small service of the xdc store.
 //!
 //! Everything people *read* in the store stays static (JSON on a CDN). This service does the parts that
-//! need a server: today the review UI for app submissions; next login (Fediverse, Delta Chat), star
-//! ratings and moderated text reviews (see issue #24). If it is down, browsing the store still works.
+//! need a server: login (Fediverse, Delta Chat) and the review UI for app submissions; star ratings
+//! and moderated text reviews come next (see issue #24). If it is down, browsing the store still works.
 
 pub mod auth;
 pub mod bundles;
@@ -10,6 +10,7 @@ pub mod config;
 pub mod db;
 pub mod forge;
 pub mod limits;
+pub mod login;
 pub mod review;
 pub mod sandbox;
 pub mod submit;
@@ -30,12 +31,29 @@ pub struct AppState {
     /// Sandbox capabilities: random token -> unpacked app folder (see sandbox.rs).
     pub caps: Mutex<HashMap<String, PathBuf>>,
     pub limits: Limits,
+    /// Logins in progress on another server (see login/mod.rs).
+    pub logins: login::PendingLogins,
+}
+
+impl AppState {
+    pub fn new(cfg: config::Config, db: db::Db, forge: Arc<dyn forge::Forge>) -> Self {
+        Self {
+            cfg,
+            db,
+            forge,
+            caps: Default::default(),
+            limits: Default::default(),
+            logins: Default::default(),
+        }
+    }
 }
 
 /// Rate limits, in memory only (see limits.rs).
 pub struct Limits {
-    /// Failed reviewer logins: 10 per client and 200 overall per 15 minutes.
-    pub login_failures: limits::Limiter,
+    /// Started logins: 20 per client and 2000 overall per 15 minutes.
+    pub login_starts: limits::Limiter,
+    /// App registrations on Fediverse servers we haven't seen before: 100 per hour.
+    pub fedi_apps: limits::Limiter,
     /// Anonymous app uploads: 5 per client per hour, 50 overall per day.
     pub submit_client: limits::Limiter,
     pub submit_total: limits::Limiter,
@@ -45,7 +63,8 @@ impl Default for Limits {
     fn default() -> Self {
         use std::time::Duration;
         Self {
-            login_failures: limits::Limiter::new(10, 200, Duration::from_secs(15 * 60)),
+            login_starts: limits::Limiter::new(20, 2000, Duration::from_secs(15 * 60)),
+            fedi_apps: limits::Limiter::new(usize::MAX, 100, Duration::from_secs(3600)),
             submit_client: limits::Limiter::new(5, usize::MAX, Duration::from_secs(3600)),
             submit_total: limits::Limiter::new(usize::MAX, 50, Duration::from_secs(24 * 3600)),
         }
@@ -56,6 +75,7 @@ const REVIEW_HTML: &str = include_str!("../static/review.html");
 const REVIEW_JS: &str = include_str!("../static/review.js");
 const REVIEW_CSS: &str = include_str!("../static/review.css");
 const LOGIN_HTML: &str = include_str!("../static/login.html");
+const ACCOUNT_HTML: &str = include_str!("../static/account.html");
 const MONACO_CDN: &str = "https://cdn.jsdelivr.net/npm/monaco-editor@0.52.2/min/vs";
 
 const PAGE_CSP: &str = "default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; \
@@ -67,8 +87,13 @@ pub fn router(state: Arc<AppState>) -> Router {
     Router::new()
         .route("/", get(|| async { Redirect::to("/review") }))
         .route("/healthz", get(|| async { "ok" }))
-        .route("/login", get(login_page).post(auth::login))
+        .route("/login", get(login_page))
         .route("/logout", post(auth::logout))
+        .route("/account", get(account_page))
+        .route("/auth/fediverse", get(login::fediverse::start))
+        .route("/auth/fediverse/callback", get(login::fediverse::callback))
+        .route("/auth/deltachat", get(login::deltachat::start))
+        .route("/auth/deltachat/callback", get(login::deltachat::callback))
         .route("/review", get(review_page))
         .route(
             "/static/review.js",
@@ -79,7 +104,7 @@ pub fn router(state: Arc<AppState>) -> Router {
             get(|| async { asset("text/css; charset=utf-8", REVIEW_CSS) }),
         )
         .route("/vendor/monaco/{*path}", get(monaco))
-        .route("/api/me", get(auth::me))
+        .merge(store_api(state.clone()))
         .route("/api/submissions", get(review::list))
         .route("/api/submissions/{n}", get(review::detail))
         .route("/api/submissions/{n}/{app}/file/{*path}", get(review::file))
@@ -106,6 +131,17 @@ pub fn router(state: Arc<AppState>) -> Router {
         .with_state(state)
 }
 
+/// What the static store calls with its token: CORS for the store's origins.
+fn store_api(state: Arc<AppState>) -> Router<Arc<AppState>> {
+    Router::new()
+        .route("/api/me", get(auth::me).options(|| async {}))
+        .route("/api/logout", post(auth::store_logout).options(|| async {}))
+        .layer(axum::middleware::from_fn_with_state(
+            state,
+            auth::store_cors,
+        ))
+}
+
 fn asset(ct: &'static str, body: &'static str) -> Response {
     (
         [
@@ -117,10 +153,19 @@ fn asset(ct: &'static str, body: &'static str) -> Response {
         .into_response()
 }
 
+/// The sign-in page's forms go to /auth/…, which redirects to the person's own server; CSP's
+/// form-action also covers those redirects, so here it can't be limited to 'self'.
+const LOGIN_CSP: &str = "default-src 'self'; style-src 'self'; img-src 'self' data:; \
+frame-ancestors 'none'; base-uri 'none'";
+
 fn page(html: String) -> Response {
+    page_with(html, PAGE_CSP)
+}
+
+fn page_with(html: String, csp: &'static str) -> Response {
     (
         [
-            (header::CONTENT_SECURITY_POLICY, PAGE_CSP),
+            (header::CONTENT_SECURITY_POLICY, csp),
             (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
             (header::REFERRER_POLICY, "same-origin"),
         ],
@@ -138,18 +183,55 @@ async fn review_page(State(st): State<Arc<AppState>>) -> Response {
     page(REVIEW_HTML.replace("__MONACO__", monaco))
 }
 
-async fn login_page(
-    State(st): State<Arc<AppState>>,
-    Query(q): Query<HashMap<String, String>>,
-) -> Response {
-    let note = if st.cfg.reviewer_token.is_none() {
-        "<p class=warn>Reviewer login is not set up on this server (XDCSTORE_REVIEWER_TOKEN).</p>"
-    } else if q.contains_key("failed") {
-        "<p class=warn>That token didn't work.</p>"
-    } else {
+#[derive(serde::Deserialize)]
+struct LoginQuery {
+    error: Option<String>,
+    next: Option<String>,
+}
+
+fn esc(s: &str) -> String {
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+}
+
+/// The sign-in page of this service (reviewers, moderators). The store has its own sign-in sheet that
+/// goes straight to /auth/….
+async fn login_page(State(st): State<Arc<AppState>>, Query(q): Query<LoginQuery>) -> Response {
+    let next = q
+        .next
+        .filter(|n| n.starts_with('/') && !n.starts_with("//"))
+        .unwrap_or_else(|| "/".into());
+    let note = q
+        .error
+        .map(|e| format!("<p class=\"notice bad\" role=alert>{}</p>", esc(&e)))
+        .unwrap_or_default();
+    let dc = if st.cfg.deltachat.is_some() {
         ""
+    } else {
+        " disabled title=\"Not set up on this server (XDCSTORE_DELTACHAT_URL)\""
     };
-    page(LOGIN_HTML.replace("__NOTE__", note))
+    page_with(
+        LOGIN_HTML
+            .replace("__NOTE__", &note)
+            .replace("__NEXT__", &esc(&next))
+            .replace("__DC__", dc)
+            .replace("__FEDI__", if st.cfg.fediverse { "" } else { " hidden" }),
+        LOGIN_CSP,
+    )
+}
+
+/// Where a plain user lands after signing in on this service: who they are, and the way back.
+async fn account_page(user: Result<auth::SignedIn, Response>) -> Response {
+    let Ok(auth::SignedIn(u)) = user else {
+        return Redirect::to("/login?next=/account").into_response();
+    };
+    page(
+        ACCOUNT_HTML
+            .replace("__NAME__", &esc(&u.name))
+            .replace("__HANDLE__", &esc(&auth::handle(&u.identity))),
+    )
 }
 
 /// The Monaco editor from XDCSTORE_MONACO_DIR (the package's min/ folder), for instances without CDN.

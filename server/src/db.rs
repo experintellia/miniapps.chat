@@ -1,5 +1,5 @@
-//! SQLite storage. One file, no server. Tables for people and sessions now; ratings and reviews join
-//! them later (see issue #24 for the order).
+//! SQLite storage. One file, no server. People, sessions, review decisions and the OAuth apps this
+//! service registered on Fediverse servers; ratings and reviews join them (see issue #24 for the order).
 
 use anyhow::Result;
 use rusqlite::{Connection, OptionalExtension, params};
@@ -43,6 +43,44 @@ pub struct User {
     pub identity: String,
     pub name: String,
     pub role: Role,
+    /// Where the account lives: a Fediverse domain, or "deltachat".
+    pub instance: String,
+    /// When the account was created on its server (Unix time), if the server says.
+    pub account_created_at: Option<i64>,
+    /// Posts on its server at the last login, if the server says.
+    pub post_count: Option<i64>,
+}
+
+/// What a login found out about someone. Only identity, no passwords and no tokens are kept.
+pub struct Profile<'a> {
+    pub identity: &'a str,
+    pub name: &'a str,
+    pub instance: &'a str,
+    pub account_created_at: Option<i64>,
+    pub post_count: Option<i64>,
+}
+
+/// A session is either a browser cookie on this service (review and moderation pages), or a token the
+/// static store keeps and sends as `Authorization: Bearer` (rating and reviewing).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum SessionKind {
+    Cookie,
+    Store,
+}
+
+const USER_COLS: &str =
+    "u.id, u.identity, u.name, u.role, u.instance, u.account_created_at, u.post_count";
+
+fn user_row(r: &rusqlite::Row) -> rusqlite::Result<User> {
+    Ok(User {
+        id: r.get(0)?,
+        identity: r.get(1)?,
+        name: r.get(2)?,
+        role: Role::parse(&r.get::<_, String>(3)?),
+        instance: r.get(4)?,
+        account_created_at: r.get(5)?,
+        post_count: r.get(6)?,
+    })
 }
 
 pub struct Db(Mutex<Connection>);
@@ -53,13 +91,27 @@ CREATE TABLE IF NOT EXISTS users (
   identity TEXT NOT NULL UNIQUE,
   name TEXT NOT NULL,
   role TEXT NOT NULL DEFAULT 'user' CHECK (role IN ('user', 'moderator', 'reviewer')),
-  created_at INTEGER NOT NULL
+  instance TEXT NOT NULL DEFAULT '',
+  account_created_at INTEGER,
+  post_count INTEGER,
+  created_at INTEGER NOT NULL,
+  last_login_at INTEGER
 );
 CREATE TABLE IF NOT EXISTS sessions (
   token_hash TEXT PRIMARY KEY,
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL DEFAULT 'cookie' CHECK (kind IN ('cookie', 'store')),
   created_at INTEGER NOT NULL,
   expires_at INTEGER NOT NULL
+);
+-- OAuth apps this service registered on Mastodon-compatible servers, one per server and callback URL.
+CREATE TABLE IF NOT EXISTS fedi_apps (
+  instance TEXT NOT NULL,
+  redirect_uri TEXT NOT NULL,
+  client_id TEXT NOT NULL,
+  client_secret TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (instance, redirect_uri)
 );
 CREATE TABLE IF NOT EXISTS decisions (
   id INTEGER PRIMARY KEY,
@@ -74,6 +126,13 @@ CREATE TABLE IF NOT EXISTS decisions (
 );
 CREATE INDEX IF NOT EXISTS decisions_pr ON decisions(pr);
 ";
+
+fn kind_str(k: SessionKind) -> &'static str {
+    match k {
+        SessionKind::Cookie => "cookie",
+        SessionKind::Store => "store",
+    }
+}
 
 pub fn now() -> i64 {
     std::time::SystemTime::now()
@@ -107,47 +166,121 @@ impl Db {
         Ok(Db(Mutex::new(conn)))
     }
 
-    /// Find or create the user for a login identity. A new user gets `role`; an existing one keeps theirs
-    /// unless `role` is higher than "user" (roles are granted by configuration, not by logging in).
+    /// Find or create the user for a login identity, and refresh what the login told us.
+    /// A new user gets `role`; an existing one keeps theirs unless `role` is higher than "user" (roles
+    /// come from configuration or a reviewer, never from logging in).
     pub fn upsert_user(&self, identity: &str, name: &str, role: Role) -> Result<User> {
+        self.login_user(
+            &Profile {
+                identity,
+                name,
+                instance: identity.split('@').next_back().unwrap_or(""),
+                account_created_at: None,
+                post_count: None,
+            },
+            role,
+        )
+    }
+
+    pub fn login_user(&self, p: &Profile, role: Role) -> Result<User> {
         let c = self.0.lock().unwrap();
         c.execute(
-            "INSERT INTO users (identity, name, role, created_at) VALUES (?1, ?2, ?3, ?4)
-             ON CONFLICT(identity) DO UPDATE SET name = excluded.name,
+            "INSERT INTO users (identity, name, role, instance, account_created_at, post_count, created_at, last_login_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7)
+             ON CONFLICT(identity) DO UPDATE SET name = excluded.name, instance = excluded.instance,
+               account_created_at = COALESCE(excluded.account_created_at, users.account_created_at),
+               post_count = COALESCE(excluded.post_count, users.post_count),
+               last_login_at = excluded.last_login_at,
                role = CASE WHEN excluded.role = 'user' THEN users.role ELSE excluded.role END",
-            params![identity, name, role.as_str(), now()],
+            params![p.identity, p.name, role.as_str(), p.instance, p.account_created_at, p.post_count, now()],
         )?;
         Ok(c.query_row(
-            "SELECT id, identity, name, role FROM users WHERE identity = ?1",
-            [identity],
-            |r| {
-                Ok(User {
-                    id: r.get(0)?,
-                    identity: r.get(1)?,
-                    name: r.get(2)?,
-                    role: Role::parse(&r.get::<_, String>(3)?),
-                })
-            },
+            &format!("SELECT {USER_COLS} FROM users u WHERE u.identity = ?1"),
+            [p.identity],
+            user_row,
         )?)
     }
 
-    pub fn create_session(&self, token_hash: &str, user_id: i64, ttl_secs: i64) -> Result<()> {
+    pub fn user(&self, id: i64) -> Result<Option<User>> {
         let c = self.0.lock().unwrap();
-        c.execute("DELETE FROM sessions WHERE expires_at < ?1", [now()])?;
-        c.execute(
-            "INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES (?1, ?2, ?3, ?4)",
-            params![token_hash, user_id, now(), now() + ttl_secs],
+        Ok(c.query_row(
+            &format!("SELECT {USER_COLS} FROM users u WHERE u.id = ?1"),
+            [id],
+            user_row,
+        )
+        .optional()?)
+    }
+
+    /// People with a role, then everyone else matching `q` (name or identity), newest login first.
+    pub fn users(&self, q: &str, limit: i64) -> Result<Vec<User>> {
+        let c = self.0.lock().unwrap();
+        let mut st = c.prepare(&format!(
+            "SELECT {USER_COLS} FROM users u
+             WHERE (?1 = '' AND u.role != 'user') OR (?1 != '' AND (u.name LIKE '%' || ?1 || '%' OR u.identity LIKE '%' || ?1 || '%'))
+             ORDER BY u.role = 'user', u.last_login_at DESC LIMIT ?2"
+        ))?;
+        let rows = st.query_map(params![q, limit], user_row)?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn set_role(&self, user_id: i64, role: Role) -> Result<bool> {
+        let n = self.0.lock().unwrap().execute(
+            "UPDATE users SET role = ?1 WHERE id = ?2",
+            params![role.as_str(), user_id],
+        )?;
+        Ok(n == 1)
+    }
+
+    pub fn fedi_app(&self, instance: &str, redirect_uri: &str) -> Result<Option<(String, String)>> {
+        let c = self.0.lock().unwrap();
+        Ok(c.query_row(
+            "SELECT client_id, client_secret FROM fedi_apps WHERE instance = ?1 AND redirect_uri = ?2",
+            params![instance, redirect_uri],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?)
+    }
+
+    pub fn save_fedi_app(
+        &self,
+        instance: &str,
+        redirect_uri: &str,
+        id: &str,
+        secret: &str,
+    ) -> Result<()> {
+        self.0.lock().unwrap().execute(
+            "INSERT OR REPLACE INTO fedi_apps (instance, redirect_uri, client_id, client_secret, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![instance, redirect_uri, id, secret, now()],
         )?;
         Ok(())
     }
 
-    pub fn session_user(&self, token_hash: &str) -> Result<Option<User>> {
+    pub fn create_session(
+        &self,
+        token_hash: &str,
+        user_id: i64,
+        kind: SessionKind,
+        ttl_secs: i64,
+    ) -> Result<()> {
+        let c = self.0.lock().unwrap();
+        c.execute("DELETE FROM sessions WHERE expires_at < ?1", [now()])?;
+        c.execute(
+            "INSERT INTO sessions (token_hash, user_id, kind, created_at, expires_at) VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![token_hash, user_id, kind_str(kind), now(), now() + ttl_secs],
+        )?;
+        Ok(())
+    }
+
+    pub fn session_user(&self, token_hash: &str, kind: SessionKind) -> Result<Option<User>> {
         let c = self.0.lock().unwrap();
         Ok(c.query_row(
-            "SELECT u.id, u.identity, u.name, u.role FROM sessions s JOIN users u ON u.id = s.user_id
-             WHERE s.token_hash = ?1 AND s.expires_at >= ?2",
-            params![token_hash, now()],
-            |r| Ok(User { id: r.get(0)?, identity: r.get(1)?, name: r.get(2)?, role: Role::parse(&r.get::<_, String>(3)?) }),
+            &format!(
+                "SELECT {USER_COLS} FROM sessions s JOIN users u ON u.id = s.user_id
+                 WHERE s.token_hash = ?1 AND s.kind = ?2 AND s.expires_at >= ?3"
+            ),
+            params![token_hash, kind_str(kind), now()],
+            user_row,
         )
         .optional()?)
     }
@@ -219,9 +352,64 @@ mod tests {
     fn sessions_expire() {
         let db = Db::memory().unwrap();
         let u = db.upsert_user("x", "X", Role::User).unwrap();
-        db.create_session("live", u.id, 60).unwrap();
-        db.create_session("dead", u.id, -1).unwrap();
-        assert!(db.session_user("live").unwrap().is_some());
-        assert!(db.session_user("dead").unwrap().is_none());
+        db.create_session("live", u.id, SessionKind::Cookie, 60)
+            .unwrap();
+        db.create_session("dead", u.id, SessionKind::Cookie, -1)
+            .unwrap();
+        db.create_session("store", u.id, SessionKind::Store, 60)
+            .unwrap();
+        assert!(
+            db.session_user("live", SessionKind::Cookie)
+                .unwrap()
+                .is_some()
+        );
+        assert!(
+            db.session_user("dead", SessionKind::Cookie)
+                .unwrap()
+                .is_none()
+        );
+        // a store token is not a cookie session and the other way round
+        assert!(
+            db.session_user("store", SessionKind::Cookie)
+                .unwrap()
+                .is_none()
+        );
+        assert!(
+            db.session_user("live", SessionKind::Store)
+                .unwrap()
+                .is_none()
+        );
+        assert!(
+            db.session_user("store", SessionKind::Store)
+                .unwrap()
+                .is_some()
+        );
+    }
+
+    #[test]
+    fn login_keeps_what_the_server_said() {
+        let db = Db::memory().unwrap();
+        let p = Profile {
+            identity: "fedi:@a@x.social",
+            name: "A",
+            instance: "x.social",
+            account_created_at: Some(100),
+            post_count: Some(5),
+        };
+        db.login_user(&p, Role::User).unwrap();
+        // a later login that couldn't read the counts doesn't erase them
+        let u = db
+            .login_user(
+                &Profile {
+                    post_count: None,
+                    ..p
+                },
+                Role::User,
+            )
+            .unwrap();
+        assert_eq!(
+            (u.instance.as_str(), u.account_created_at, u.post_count),
+            ("x.social", Some(100), Some(5))
+        );
     }
 }

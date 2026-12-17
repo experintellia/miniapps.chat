@@ -15,13 +15,7 @@ async fn main() -> Result<()> {
     let db = db::Db::open(&cfg.data_dir.join("xdcstore.sqlite"))?;
     let listen = cfg.listen.clone();
     tracing::info!("forge: {}, data: {}", forge.name(), cfg.data_dir.display());
-    let state = Arc::new(AppState {
-        cfg,
-        db,
-        forge,
-        caps: Default::default(),
-        limits: Default::default(),
-    });
+    let state = Arc::new(AppState::new(cfg, db, forge));
     let listener = tokio::net::TcpListener::bind(&listen).await?;
     tracing::info!("listening on http://{listen}");
     axum::serve(
