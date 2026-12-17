@@ -360,36 +360,69 @@ function changesView(n, app, ch) {
     ...ch.added.map((f) => ({ ...f, kind: "added" })),
     ...ch.removed.map((f) => ({ ...f, kind: "removed" })),
   ];
-  const list = el("div", { class: "files", role: "listbox", "aria-label": "Changed files" });
+  // every file of the new version plus the removed ones, as a folder tree; unchanged files are listed
+  // too (muted), folders without changes start collapsed
+  const kindOf = new Map(rows.map((f) => [f.name, f]));
+  const all = [...rows, ...(app.report.files || []).filter((f) => !kindOf.has(f.name)).map((f) => ({ ...f, kind: "same" }))];
+  const root = { dirs: new Map(), files: [] };
+  for (const f of all) {
+    const parts = f.name.split("/");
+    let node = root;
+    for (const d of parts.slice(0, -1)) {
+      if (!node.dirs.has(d)) node.dirs.set(d, { dirs: new Map(), files: [] });
+      node = node.dirs.get(d);
+    }
+    node.files.push({ ...f, base: parts.at(-1) });
+  }
+  const changes = (node) => node.files.filter((f) => f.kind !== "same").length + [...node.dirs.values()].reduce((n, d) => n + changes(d), 0);
+  const list = el("div", { class: "files tree", role: "tree", "aria-label": "Files" });
   const pane = el("div", { class: "editor" });
   let editor = null;
   const show = async (f, btn) => {
-    for (const b of list.children) b.setAttribute("aria-selected", String(b === btn));
+    for (const b of list.querySelectorAll(".change")) b.setAttribute("aria-selected", String(b === btn));
     if (f.binary) { editor?.dispose(); editor = null; pane.replaceChildren(el("p", { class: "muted", style: "padding:16px" }, `Binary file, ${f.kind}.`)); return; }
     const get = async (where) => (await fetch(`/api/submissions/${n}/${app.id}/${where}/${enc(f.name)}`)).text();
     const [before, after] = await Promise.all([f.kind === "added" ? "" : get("previous"), f.kind === "removed" ? "" : get("file")]);
+    // (for an unchanged file both sides are the same, so the diff view just shows it)
     const lang = LANG[f.name.split(".").pop().toLowerCase()] || "plaintext";
     try {
       const monaco = await loadMonaco();
       const dark = matchMedia("(prefers-color-scheme: dark)").matches;
-      if (!editor) { pane.replaceChildren(); editor = monaco.editor.createDiffEditor(pane, { readOnly: true, originalEditable: false, automaticLayout: true, theme: dark ? "vs-dark" : "vs", renderSideBySide: pane.clientWidth > 700, scrollBeyondLastLine: false,
-        // fold away what didn't change, so the change itself is what you see
-        hideUnchangedRegions: { enabled: true, contextLineCount: 3, minimumLineCount: 3 } }); }
+      if (!editor) { pane.replaceChildren(); editor = monaco.editor.createDiffEditor(pane, { readOnly: true, originalEditable: false, automaticLayout: true, theme: dark ? "vs-dark" : "vs", renderSideBySide: pane.clientWidth > 700, scrollBeyondLastLine: false }); }
       const old = editor.getModel();
       editor.setModel({ original: monaco.editor.createModel(before, lang), modified: monaco.editor.createModel(after, lang) });
       old?.original.dispose(); old?.modified.dispose();
+      // open where the first change is (Monaco's folding of unchanged lines draws its bars over the code
+      // in this version, so the whole file stays and the change is scrolled into view instead)
+      const reveal = editor.onDidUpdateDiff(() => {
+        reveal.dispose();
+        const first = editor.getLineChanges()?.[0];
+        if (first) editor.getModifiedEditor().revealLineInCenter(first.modifiedStartLineNumber);
+      });
     } catch {
       editor = null;
       pane.replaceChildren(el("pre", {}, after || before));
     }
   };
-  for (const f of rows) {
-    const b = el("button", { role: "option", class: `change ${f.kind}`, onclick: () => show(f, b) },
-      el("span", {}, el("b", { class: `mark ${f.kind}` }, { changed: "M", added: "A", removed: "D" }[f.kind]), " ", f.name),
+  const fileButton = (f, depth) => {
+    const b = el("button", { role: "treeitem", class: `change ${f.kind}`, style: `padding-left:${8 + depth * 14}px`, onclick: () => show(f, b) },
+      el("span", {}, el("b", { class: `mark ${f.kind}` }, { changed: "M", added: "A", removed: "D", same: "" }[f.kind]), " ", f.base),
       el("small", {}, f.kind === "changed" ? `${size(f.before_size)} → ${size(f.size)}` : size(f.size), f.minified ? " · minified" : ""));
-    list.append(b);
-  }
-  if (rows.length) setTimeout(() => show(rows[0], list.children[0]), 0);
+    return b;
+  };
+  const byName = (a, b) => a.localeCompare(b);
+  const draw = (node, depth) => [
+    ...[...node.dirs.entries()].sort(([a], [b]) => byName(a, b)).map(([name, d]) => {
+      const n = changes(d);
+      return el("details", { class: "dir", open: n > 0 },
+        el("summary", { style: `padding-left:${8 + depth * 14}px` }, el("span", {}, `${name}/`), n ? el("small", { class: "count" }, `${n} change${n > 1 ? "s" : ""}`) : el("small", {}, "unchanged")),
+        ...draw(d, depth + 1));
+    }),
+    ...node.files.sort((a, b) => (a.kind === "same") - (b.kind === "same") || byName(a.base, b.base)).map((f) => fileButton(f, depth)),
+  ];
+  list.append(...draw(root, 0));
+  const firstChange = list.querySelector(".change.changed") || list.querySelector(".change:not(.same)");
+  if (firstChange) setTimeout(() => firstChange.click(), 0);
   const same = ch.from.sha256 === ch.to.sha256;
   const summary = el("p", {}, same
     ? "The .xdc is identical to the approved version; only the store listing changed."

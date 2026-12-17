@@ -120,7 +120,8 @@ test.describe("reviewer UI", () => {
     await expect(page.locator('button[data-key="changes"]')).toHaveAttribute("aria-selected", "true");
     await expect(page.locator(".change.changed")).toContainText("index.html");
     await expect(page.locator(".change.added")).toContainText("style.css");
-    await expect(page.locator(".change")).toHaveCount(2);
+    await expect(page.locator(".change:not(.same)")).toHaveCount(2);
+    await expect(page.locator(".change.same")).toHaveCount(2);
     await signIn(request);
     const before = actions().length;
     expect((await request.post("/api/submissions/9/approve", { headers: { "x-xdcstore": "1" }, data: { head_sha: "9999aaaa9999aaaa", screenshots: {} } })).status()).toBe(200);
