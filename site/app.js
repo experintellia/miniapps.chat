@@ -882,7 +882,7 @@ function renderAccount() {
     return;
   }
   avatar.textContent = (me.name.trim()[0] || "?").toUpperCase();
-  text.replaceChildren(el("b", {}, me.name), el("span", { class: "muted" }, me.handle));
+  text.replaceChildren(el("b", {}, me.name), el("span", { class: "muted" }, me.handle || "Signed in with Delta Chat"));
   buttons.hidden = true;
   const staff = me.role === "reviewer" || me.role === "moderator";
   $("#p-staff").hidden = !staff;

@@ -180,12 +180,11 @@ pub async fn me(SignedIn(u): SignedIn) -> axum::Json<serde_json::Value> {
     }))
 }
 
-/// What people see next to someone's name: `@name@instance` for the Fediverse, "Delta Chat" for a
-/// Delta Chat key (the fingerprint itself is not shown).
+/// The handle next to someone's name: `@name@instance` for the Fediverse. Delta Chat has no handle,
+/// only a display name (the key fingerprint is never shown), so it is empty there.
 pub fn handle(identity: &str) -> String {
     match identity.split_once(':') {
         Some(("fedi", h)) => h.to_string(),
-        Some(("dc", _)) => "Delta Chat".into(),
         _ => String::new(),
     }
 }
@@ -234,6 +233,6 @@ mod tests {
     #[test]
     fn handles() {
         assert_eq!(handle("fedi:@ann@social.example"), "@ann@social.example");
-        assert_eq!(handle("dc:ABCDEF0123"), "Delta Chat");
+        assert_eq!(handle("dc:ABCDEF0123"), "");
     }
 }
