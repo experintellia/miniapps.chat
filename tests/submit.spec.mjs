@@ -114,3 +114,18 @@ test("keeps a draft when the page is reloaded", async ({ page }) => {
   await expect(page.locator('input[name="app_id"]')).toHaveValue("shared-list");
   await expect(page.locator("#category")).toHaveValue("organisation");
 });
+
+test("fits a small phone: no sideways scrolling, big enough buttons", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await fill(page);
+  for (const source of ["repo", "codeberg", "url"]) {
+    await page.locator(`.source-card:has(input[value="${source}"])`).click();
+    const wide = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth);
+    expect(wide, `no overflow with source ${source}`).toBe(false);
+  }
+  await page.locator('.source-card:has(input[value="repo"])').click();
+  for (const el of await page.locator(".btn:visible, .kind span, .behaviour").all()) {
+    const box = await el.boundingBox();
+    expect(box.height, await el.textContent()).toBeGreaterThanOrEqual(44);
+  }
+});
