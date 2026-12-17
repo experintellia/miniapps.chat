@@ -25,7 +25,7 @@ GITHUB_WEBHOOK_SECRET=... XDCSTORE_DATA=/var/lib/xdcstore \
 | `XDCSTORE_PUBLIC_URL` | | e.g. `https://review.apps.slothful.chat`; with https, cookies are `Secure` |
 | `XDCSTORE_DATA` | `data` | SQLite database and cached review bundles |
 | `XDCSTORE_STORE_ORIGINS` | | comma-separated origins of the store; a login started there returns there with a store token |
-| `XDCSTORE_REVIEWERS` | | comma-separated login identities that get the reviewer role, e.g. `dc:8A1D…` or `fedi:@simon@mastodon.social` |
+| `XDCSTORE_REVIEWERS` | | comma-separated login identities that get the reviewer role, e.g. `dc:8A1D…` or `fedi:@simon@fediverse.example` |
 | `XDCSTORE_MODERATORS` | | the same for the moderator role |
 | `XDCSTORE_DELTACHAT_URL` | | base URL of a deltachat-loginbot; with `_CLIENT_ID` and `_CLIENT_SECRET` turns on Delta Chat login |
 | `XDCSTORE_FEDIVERSE` | on | `0` turns Fediverse login off |

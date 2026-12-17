@@ -13,7 +13,7 @@ use std::time::Duration;
 pub struct Instance(pub String);
 
 impl Instance {
-    /// Accepts what people type: `mastodon.social`, `https://mastodon.social/`, `@me@mastodon.social`.
+    /// Accepts what people type: `social.example`, `https://social.example/`, `@me@social.example`.
     pub fn parse(input: &str, insecure: bool) -> Result<Self> {
         let mut s = input.trim().to_ascii_lowercase();
         for p in ["https://", "http://"] {
@@ -41,7 +41,7 @@ impl Instance {
             host.len() <= 253 && (host.contains('.') || insecure) && host.split('.').all(label_ok)
         };
         if !ok {
-            bail!("that doesn't look like a server name, e.g. mastodon.social");
+            bail!("that doesn't look like a server name, e.g. social.example");
         }
         Ok(Instance(match port {
             Some(p) => format!("{host}:{p}"),
@@ -122,15 +122,15 @@ mod tests {
     #[test]
     fn parses_what_people_type() {
         for s in [
-            "mastodon.social",
-            "https://Mastodon.Social/",
-            "@me@mastodon.social",
-            "me@mastodon.social",
-            "mastodon.social/@me",
+            "social.example",
+            "https://Social.Example/",
+            "@me@social.example",
+            "me@social.example",
+            "social.example/@me",
         ] {
             assert_eq!(
                 Instance::parse(s, false).unwrap().0,
-                "mastodon.social",
+                "social.example",
                 "{s}"
             );
         }
@@ -140,7 +140,7 @@ mod tests {
             "10.0.0.1",
             "a..b",
             "-x.org",
-            "mastodon.social:8080",
+            "social.example:8080",
             "",
             "x y.org",
         ] {

@@ -915,7 +915,7 @@ mod tests {
         let p = |id: &'static str| Profile {
             identity: id,
             name: id,
-            instance: "x.social",
+            instance: "fediverse.example",
             account_created_at: Some(1),
             post_count: Some(2),
         };
@@ -943,7 +943,7 @@ mod tests {
         let v = db.recent_votes(10).unwrap();
         assert_eq!(
             (v[0].instance.as_str(), v[0].post_count),
-            ("x.social", Some(2))
+            ("fediverse.example", Some(2))
         );
     }
 
@@ -953,11 +953,13 @@ mod tests {
         let p = |id: &'static str| Profile {
             identity: id,
             name: id,
-            instance: "x.social",
+            instance: "fediverse.example",
             account_created_at: None,
             post_count: None,
         };
-        let a = db.login_user(&p("fedi:@a@x.social"), Role::User).unwrap();
+        let a = db
+            .login_user(&p("fedi:@a@fediverse.example"), Role::User)
+            .unwrap();
         let m = db.login_user(&p("m"), Role::Moderator).unwrap();
         let r = db.login_user(&p("r"), Role::User).unwrap();
         db.rate(&a, "md-docs", 5).unwrap();
@@ -987,7 +989,7 @@ mod tests {
         let pubs = db.public_reviews().unwrap();
         assert_eq!(
             (pubs[0].1[0].handle.as_str(), pubs[0].1[0].helpful),
-            ("@a@x.social", 1)
+            ("@a@fediverse.example", 1)
         );
         assert_eq!(db.my_helpful(r.id).unwrap(), vec![id]);
         assert!(db.report(id, r.id, "spam").unwrap());
@@ -1022,9 +1024,9 @@ mod tests {
     fn login_keeps_what_the_server_said() {
         let db = Db::memory().unwrap();
         let p = Profile {
-            identity: "fedi:@a@x.social",
+            identity: "fedi:@a@fediverse.example",
             name: "A",
-            instance: "x.social",
+            instance: "fediverse.example",
             account_created_at: Some(100),
             post_count: Some(5),
         };
@@ -1041,7 +1043,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             (u.instance.as_str(), u.account_created_at, u.post_count),
-            ("x.social", Some(100), Some(5))
+            ("fediverse.example", Some(100), Some(5))
         );
     }
 }
