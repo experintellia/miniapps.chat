@@ -512,12 +512,23 @@ function renderCategories() {
 function showCategory(cat) {
   $("#cat-grid").hidden = !!cat;
   $("#cat-list").hidden = !cat;
-  $("#cat-back").hidden = !cat;
+  $("#cat-bar").hidden = !cat;
+  $("#view-categories").classList.toggle("in-cat", !!cat);
+  $("#cat-bar-title").textContent = cat ? CATEGORY_LABEL[cat] || capitalize(cat) : "";
   $("#cat-title").replaceChildren(...(cat ? [catIcon(cat, 40), CATEGORY_LABEL[cat] || capitalize(cat)] : ["Categories"]));
   $("#cat-title").classList.toggle("with-icon", !!cat);
   if (cat) $("#cat-list").replaceChildren(...allApps.filter((a) => inCategory(a, cat)).map((a) => tile(a)));
 }
 $("#cat-back").addEventListener("click", () => back());
+// the bar gets its glass background once the page scrolls, and the title once the big one is under the bar
+function updateCatBar() {
+  const bar = $("#cat-bar");
+  if (bar.hidden) return;
+  const barBottom = bar.getBoundingClientRect().bottom;
+  bar.classList.toggle("scrolled", window.scrollY > 0);
+  bar.classList.toggle("titled", $("#cat-title").getBoundingClientRect().bottom <= barBottom);
+}
+window.addEventListener("scroll", updateCatBar, { passive: true });
 
 function renderProfile() {
   // favourites saved before an app got editions point at an edition id
@@ -572,6 +583,7 @@ function render(s, y = 0) {
   openSheet = full.sheet;
   // set the scroll position after the target is visible, otherwise browsers ignore it
   scrollerOf(full).scrollTop = y;
+  updateCatBar();
   if (full.sheet === "detail") $("#d-get-mini").classList.toggle("show", y > 140);
 }
 function go(next, { replace = false } = {}) {

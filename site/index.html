@@ -49,10 +49,12 @@
    </div>
 
    <div id="view-categories" class="view" hidden>
+    <!-- inside a category: a bar with Back that stays at the top; the title moves into it once the big one scrolls away -->
+    <div id="cat-bar" class="page-bar" hidden>
+      <button id="cat-back" class="back">‹ Categories</button>
+      <span id="cat-bar-title" class="page-bar-title" aria-hidden="true"></span>
+    </div>
     <header class="top">
-      <div class="top-row">
-        <button id="cat-back" class="back" hidden>‹ Categories</button>
-      </div>
       <h1 id="cat-title">Categories</h1>
     </header>
     <main>
