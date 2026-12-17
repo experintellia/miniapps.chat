@@ -58,9 +58,9 @@ test.describe("reviews and moderation", () => {
     expect(await published("md-docs")).toEqual([]);
     await page.click("#detail-back");
     await page.click(".tabbar [data-tab=profile]");
-    await expect(page.locator("#p-reviews-sum")).toHaveText("1 review · 1 waiting for a moderator");
+    await expect(page.locator("#p-reviews-sum")).toHaveText("1 review · 1 waiting");
     await page.click("#p-reviews-row");
-    await expect(page).toHaveURL(/#reviews$/);
+    await expect(page).toHaveURL(/#my-reviews$/);
     await expect(page.locator("#p-reviews-list .st")).toHaveText("Waiting for a moderator");
     await page.click("#p-reviews-list button");
     await expect(page.locator("#detail")).toBeVisible();

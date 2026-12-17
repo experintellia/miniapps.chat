@@ -524,6 +524,8 @@ $("#cat-back").addEventListener("click", () => back());
 function renderMyRatings() {
   const rated = Object.entries(myRatings).map(([id, n]) => [findApp(id), n]).filter(([a]) => a);
   $("#p-ratings").hidden = !rated.length;
+  $("#p-ratings-sum").textContent = `${rated.length} app${rated.length === 1 ? "" : "s"} rated`;
+  $("#p-mine").hidden = $("#p-ratings").hidden && $("#p-reviews").hidden;
   $("#p-ratings-list").replaceChildren(...rated.map(([a, n]) => {
     const t = tile(a);
     t.querySelector(".tile-text").append(el("span", { class: "my-stars", "aria-label": `You gave ${n} stars` }, "★".repeat(n), el("i", {}, "★".repeat(5 - n))));
@@ -552,7 +554,7 @@ for (const sh of document.querySelectorAll(".sheet")) {
   sh.append(scroll);
 }
 const scrollBox = (id) => $(`#${id} .sheet-scroll`);
-const SHEET_HASH = { setup: "#setup", test: "#test", allapps: "#all", webxdc: "#webxdc", signin: "#signin", write: "#write", myreviews: "#reviews" };
+const SHEET_HASH = { setup: "#setup", test: "#test", allapps: "#all", webxdc: "#webxdc", signin: "#signin", write: "#write", myratings: "#my-ratings", myreviews: "#my-reviews" };
 let nav = { tab: "discover", cat: null, sheet: null, d: 0 };
 let openSheet = null;
 function hashOf(s) {
@@ -1151,7 +1153,8 @@ function renderMyReviews() {
   const waiting = list.filter(([, r]) => r.status === "pending").length;
   const declined = list.filter(([, r]) => r.status === "rejected").length;
   $("#p-reviews-sum").textContent = [`${list.length} review${list.length === 1 ? "" : "s"}`,
-    waiting ? `${waiting} waiting for a moderator` : "", declined ? `${declined} not published` : ""].filter(Boolean).join(" · ");
+    waiting ? `${waiting} waiting` : "", declined ? `${declined} not published` : ""].filter(Boolean).join(" · ");
+  $("#p-mine").hidden = $("#p-ratings").hidden && $("#p-reviews").hidden;
   $("#p-reviews-list").replaceChildren(...list.map(([a, r]) => el("li", {},
     el("button", { onclick: () => openDetail(a.id) }, icon(a, 40),
       el("span", {}, el("b", {}, a.name), el("span", { class: "muted" }, r.body)),
@@ -1171,6 +1174,7 @@ accountHooks.push(async () => {
   } catch (e) { note(`my reviews: ${e.message}`); }
 });
 
+$("#p-ratings-row").addEventListener("click", () => showSheet("myratings"));
 $("#p-reviews-row").addEventListener("click", () => showSheet("myreviews"));
 
 loadMe();

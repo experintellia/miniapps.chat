@@ -98,14 +98,10 @@
         <ol id="fav-list" class="chart plain"></ol>
       </section>
 
-      <section class="block" id="p-ratings" hidden>
-        <div class="block-head"><h2>Your ratings</h2></div>
-        <ol id="p-ratings-list" class="chart plain"></ol>
-      </section>
-
-      <section class="block" id="p-reviews" hidden>
+      <section class="block" id="p-mine" hidden>
         <ul class="menu links">
-          <li><button id="p-reviews-row"><span class="mi">💬</span><span><b>Your reviews</b><span class="muted" id="p-reviews-sum"></span></span><span class="chev">›</span></button></li>
+          <li id="p-ratings" hidden><button id="p-ratings-row"><span class="mi">★</span><span><b>Your ratings</b><span class="muted" id="p-ratings-sum"></span></span><span class="chev">›</span></button></li>
+          <li id="p-reviews" hidden><button id="p-reviews-row"><span class="mi">💬</span><span><b>Your reviews</b><span class="muted" id="p-reviews-sum"></span></span><span class="chev">›</span></button></li>
         </ul>
       </section>
 
@@ -206,6 +202,15 @@
       <div style="padding: 0 var(--pad)"><h2 id="allapps-title" class="big">All apps</h2>
         <p class="muted">Newest first. A handpicked test selection, not a ranking.</p></div>
       <ul id="chart" class="chart plain"></ul>
+    </div>
+  </div>
+
+  <div id="myratings" class="sheet" role="dialog" aria-modal="true" aria-labelledby="myratings-title" hidden>
+    <div class="sheet-bar"><button class="back" data-close aria-label="Back">‹ Back</button></div>
+    <div class="sheet-body">
+      <div style="padding: 0 var(--pad)"><h2 id="myratings-title" class="big">Your ratings</h2>
+        <p class="muted">Your stars count right away. Tap an app to change them.</p></div>
+      <ol id="p-ratings-list" class="chart plain"></ol>
     </div>
   </div>
 
