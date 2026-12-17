@@ -139,8 +139,66 @@ export function inspect(files, sub, { size = 0, isUpdate = false } = {}) {
 
 const norm = (u) => String(u).toLowerCase().replace(/\.git$/, "").replace(/\/+$/, "");
 
-/** Full check of one submission file into outDir/<id>/: submission.json, app.xdc, files/, report.json. */
-export async function checkSubmission(id, sub, outDir, { isUpdate = false, otherChanges = [], xdc = null } = {}) {
+const sha = (data) => crypto.createHash("sha256").update(data).digest("hex");
+
+/** Minified or generated code: a diff of it says little, but that the file changed still does. */
+function looksMinified(data) {
+  if (data.includes(0)) return false;
+  const lines = data.toString("utf8").split("\n");
+  return data.length > 2000 && data.length / lines.length > 300;
+}
+
+/** Compare the files of the approved version with the new one. */
+export function diffFiles(before, after) {
+  const old = new Map(before.map((f) => [f.name, f]));
+  const out = { added: [], removed: [], changed: [], unchanged: 0 };
+  for (const f of after) {
+    const o = old.get(f.name);
+    old.delete(f.name);
+    const info = { name: f.name, size: f.size, binary: f.data.includes(0), minified: looksMinified(f.data) };
+    if (!o) out.added.push(info);
+    else if (sha(o.data) !== sha(f.data)) out.changed.push({ ...info, before_size: o.size });
+    else out.unchanged++;
+  }
+  for (const o of old.values()) out.removed.push({ name: o.name, size: o.size });
+  return out;
+}
+
+/** For an update: unpack the approved version into <dir>/previous/ and write changes.json. */
+async function compareWithApproved(dir, previous, files, report) {
+  const add = (level, code, text) => report.findings.push({ level, code, text });
+  let got;
+  try {
+    got = previous.xdc || await fetchXdc(previous.sub);
+  } catch (e) {
+    add("warn", "update-base", `The approved version could not be fetched to compare (${e.message}). Review it like a new app.`);
+    return null;
+  }
+  const oldSha = sha(got.data);
+  if (previous.sub.sha256 && previous.sub.sha256 !== oldSha) {
+    add("warn", "update-base", "The approved version's file has changed since it was approved, so there is nothing trustworthy to compare with. Review it like a new app.");
+    return null;
+  }
+  const before = readZip(got.data);
+  for (const f of before) {
+    const p = path.join(dir, "previous", f.name);
+    fs.mkdirSync(path.dirname(p), { recursive: true });
+    fs.writeFileSync(p, f.data);
+  }
+  const changes = { from: { version: got.version || previous.sub.version || null, sha256: oldSha, pinned: Boolean(previous.sub.sha256) },
+    to: { version: report.version, sha256: report.sha256 }, ...diffFiles(before, files) };
+  if (oldSha === report.sha256) add("info", "update", "The .xdc is the same as the approved version; only the store listing changed.");
+  else add("info", "update", `Update from ${changes.from.version || oldSha.slice(0, 12)}: ${changes.changed.length} changed, ${changes.added.length} added, ${changes.removed.length} removed, ${changes.unchanged} unchanged file(s).`);
+  fs.writeFileSync(path.join(dir, "changes.json"), JSON.stringify(changes, null, 2) + "\n");
+  return changes;
+}
+
+/**
+ * Full check of one submission file into outDir/<id>/: submission.json, app.xdc, files/, report.json.
+ * For an update, `previous` is the approved version ({sub, xdc?}) and the bundle also gets previous/ and
+ * changes.json, so the reviewer sees what changed.
+ */
+export async function checkSubmission(id, sub, outDir, { isUpdate = false, otherChanges = [], xdc = null, previous = null } = {}) {
   const dir = path.join(outDir, id);
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, "submission.json"), JSON.stringify(sub, null, 2) + "\n");
@@ -153,10 +211,12 @@ export async function checkSubmission(id, sub, outDir, { isUpdate = false, other
     try {
       const got = xdc || await fetchXdc(sub);
       fs.writeFileSync(path.join(dir, "app.xdc"), got.data);
-      const sha256 = crypto.createHash("sha256").update(got.data).digest("hex");
+      const sha256 = sha(got.data);
       // what the reviewer sees is pinned by this hash when the app is approved
       Object.assign(report, { xdc_url: got.url, version: got.version || sub.version || null, released_at: got.released_at, size: got.data.length, sha256 });
-      if (sub.sha256 && sub.sha256 !== sha256)
+      // an update may keep the old pin; approving it pins the new file
+      const keptOldPin = previous?.sub?.sha256 && sub.sha256 === previous.sub.sha256;
+      if (sub.sha256 && sub.sha256 !== sha256 && !keptOldPin)
         report.findings.push({ level: "error", code: "sha256", text: `The .xdc doesn't match the pinned sha256 (${sub.sha256.slice(0, 12)}…, got ${sha256.slice(0, 12)}…). A new version needs a new sha256 and a new review.` });
       const files = readZip(got.data);
       for (const f of files) {
@@ -167,6 +227,10 @@ export async function checkSubmission(id, sub, outDir, { isUpdate = false, other
       const r = inspect(files, sub, { size: got.data.length, isUpdate });
       report.findings.push(...r.findings);
       Object.assign(report, { apis: r.apis, detected: r.detected, claimed: r.claimed, manifest: r.manifest, icon: r.icon, files: r.files });
+      if (previous) {
+        const c = await compareWithApproved(dir, previous, files, report);
+        if (c) report.update = { from: c.from, changed: c.changed.length, added: c.added.length, removed: c.removed.length, unchanged: c.unchanged };
+      }
     } catch (e) {
       fail("xdc", `Could not read the app: ${e.message}`);
     }

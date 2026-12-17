@@ -27,6 +27,7 @@ function args(argv) {
     else if (argv[i] === "--repo") a.repo = argv[++i];
     else if (argv[i] === "--no-shots") a.noShots = true;
     else if (argv[i] === "--xdc") a.xdc = argv[++i]; // local testing: use this file instead of downloading
+    else if (argv[i] === "--previous") a.previous = argv[++i]; // local testing: the approved version's json (an .xdc beside it is used)
     else a.files.push(argv[i]);
   }
   if (!a.out) throw new Error("--out is required");
@@ -66,7 +67,19 @@ async function fromPr(repo, pr) {
         xdc = { data, url: `catalog/${m[1]}.xdc${uploads.has(m[1]) ? "" : " (unchanged)"}` };
       } catch { /* reported as missing by the check */ }
     }
-    subs.push({ id: m[1], raw, xdc, isUpdate: f.status !== "added" });
+    // an update: the approved version on the base branch, to compare with
+    let previous = null;
+    if (f.status !== "added") {
+      try {
+        const old = JSON.parse((await gh(`repos/${repo}/contents/${f.filename}?ref=${info.base.sha}`, "application/vnd.github.raw")).toString("utf8"));
+        previous = { sub: old, xdc: null };
+        if (old.upload) {
+          const data = await gh(`repos/${repo}/contents/catalog/${m[1]}.xdc?ref=${info.base.sha}`, "application/vnd.github.raw");
+          previous.xdc = { data, url: `catalog/${m[1]}.xdc (approved)` };
+        }
+      } catch { /* not readable: reviewed like a new app */ }
+    }
+    subs.push({ id: m[1], raw, xdc, isUpdate: f.status !== "added", previous });
   }
   // an .xdc changed without its .json is still a change to review
   for (const id of uploads) if (!subs.some((x) => x.id === id) && !removed.includes(id)) other.push(`catalog/${id}.xdc (without catalog/${id}.json)`);
@@ -74,18 +87,25 @@ async function fromPr(repo, pr) {
     same_repo: info.head.repo?.full_name === repo, subs, other, removed };
 }
 
-function fromFiles(files) {
+function fromFiles(files, prev) {
   const existing = new Set(JSON.parse(fs.readFileSync(path.join(ROOT, "catalog.json"), "utf8")).apps.map((a) => a.xdcget || a.repo?.split("/")[1].toLowerCase()));
   return { subs: files.map((f) => {
     const id = path.basename(f, ".json");
     const beside = f.replace(/\.json$/, ".xdc");
     const xdc = fs.existsSync(beside) ? { data: fs.readFileSync(beside), url: path.basename(beside) } : null;
-    return { id, raw: fs.readFileSync(f, "utf8"), xdc, isUpdate: existing.has(id) };
+    return { id, raw: fs.readFileSync(f, "utf8"), xdc, isUpdate: existing.has(id) || Boolean(prev), previous: prev };
   }), other: [], removed: [] };
 }
 
+function previousFromFile(file) {
+  if (!file) return null;
+  const beside = file.replace(/\.json$/, ".xdc");
+  return { sub: JSON.parse(fs.readFileSync(file, "utf8")),
+    xdc: fs.existsSync(beside) ? { data: fs.readFileSync(beside), url: path.basename(beside) } : null };
+}
+
 const a = args(process.argv.slice(2));
-const src = a.pr ? await fromPr(a.repo || process.env.GITHUB_REPOSITORY, a.pr) : fromFiles(a.files);
+const src = a.pr ? await fromPr(a.repo || process.env.GITHUB_REPOSITORY, a.pr) : fromFiles(a.files, previousFromFile(a.previous));
 fs.mkdirSync(a.out, { recursive: true });
 
 let browser = null;
@@ -100,12 +120,12 @@ for (const s of src.subs) {
   const report = sub._unparsable !== undefined
     ? writeBroken(a.out, s.id)
     : await checkSubmission(s.id, sub, a.out, { isUpdate: s.isUpdate, otherChanges: src.other,
-        xdc: a.xdc ? { data: fs.readFileSync(a.xdc), url: `file:${path.basename(a.xdc)}` } : s.xdc });
+        xdc: a.xdc ? { data: fs.readFileSync(a.xdc), url: `file:${path.basename(a.xdc)}` } : s.xdc, previous: s.previous });
   const dir = path.join(a.out, s.id);
   const shots = browser && report.files ? await baseShots(browser, dir) : { shots: [], notes: ["no screenshots"] };
   apps.push({ id: s.id, ok: report.ok, update: s.isUpdate, errors: report.findings.filter((f) => f.level === "error").length,
     warnings: report.findings.filter((f) => f.level === "warn").length, ai_risk: null, screenshots: shots.shots.length,
-    sha256: report.sha256 || null, version: report.version || null });
+    sha256: report.sha256 || null, version: report.version || null, update_from: report.update?.from || null });
   console.log(`${s.id}: ${report.ok ? "ok" : "problems"}, ${apps.at(-1).warnings} warnings, ${shots.shots.length} screenshots`);
 }
 await browser?.close();
@@ -132,7 +152,7 @@ function summary(ix) {
   const lines = ["## Submission checks", ""];
   if (!ix.apps.length) lines.push("No app submissions (catalog/*.json) in this change.");
   for (const x of ix.apps) {
-    lines.push(`- **${x.id}**${x.update ? " (update)" : ""}: ${x.ok ? "✅ checks passed" : `❌ ${x.errors} problem(s)`}, ${x.warnings} warning(s), ${x.screenshots} screenshot candidate(s)`);
+    lines.push(`- **${x.id}**${x.update ? ` (update${x.update_from?.version ? ` from ${x.update_from.version}` : ""})` : ""}: ${x.ok ? "✅ checks passed" : `❌ ${x.errors} problem(s)`}, ${x.warnings} warning(s), ${x.screenshots} screenshot candidate(s)`);
   }
   for (const id of ix.removed) lines.push(`- **${id}**: removed from the catalog`);
   if (ix.other_changes.length) lines.push("", `⚠️ Also changes: ${ix.other_changes.join(", ")}`);

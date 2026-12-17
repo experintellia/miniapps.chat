@@ -116,7 +116,8 @@ async function showPr(n) {
 
 function appSection(n, app, picks) {
   const r = app.report, sub = r.submission || {};
-  const tabs = [["checks", "Checks"], ["ai", "AI report"], ["test", "Test"], ["shots", "Screenshots"], ["code", "Code"]];
+  const ch = app.changes && app.changes.from ? app.changes : null;
+  const tabs = [...(ch ? [["changes", "Changes"]] : []), ["checks", "Checks"], ["ai", "AI report"], ["test", "Test"], ["shots", "Screenshots"], ["code", "Code"]];
   const body = el("div");
   const bar = el("div", { class: "tabs", role: "tablist" });
   const views = {};
@@ -132,6 +133,7 @@ function appSection(n, app, picks) {
     test: () => emulatorView(app),
     shots: () => shotsView(n, app, picks),
     code: () => codeView(n, app),
+    changes: () => changesView(n, app, ch),
   };
   // build the screenshot picks right away so Approve sends the defaults even if the tab is never opened
   defaultPicks(app, picks);
@@ -139,10 +141,11 @@ function appSection(n, app, picks) {
     el("div", { class: "row" },
       el("h2", { style: "margin:0" }, sub.name || r.manifest?.name || app.id),
       el("span", { class: `badge ${r.ok ? "ok" : "error"}` }, r.ok ? "checks passed" : "checks failed"),
+      ch ? el("span", { class: "badge update" }, `update ${ch.from.version || ch.from.sha256.slice(0, 8)} → ${ch.to.version || ch.to.sha256.slice(0, 8)}`) : null,
       app.ai?.risk ? el("span", { class: `badge ${app.ai.risk}` }, `AI risk: ${app.ai.risk}`) : null,
       el("span", { class: "muted mono" }, `catalog/${app.id}.json`)),
     bar, body);
-  open("checks");
+  open(ch ? "changes" : "checks");
   return s;
 }
 
@@ -263,6 +266,8 @@ class Chat {
 // ---------- screenshots ----------
 function defaultPicks(app, picks) {
   if (picks.has(app.id)) return;
+  // an update keeps the store's current screenshots unless the reviewer picks new ones
+  if (app.changes?.from) { picks.set(app.id, []); return; }
   const shots = app.screenshots?.shots || [];
   const preferred = shots.filter((s) => s.by !== "auto");
   picks.set(app.id, (preferred.length ? preferred : shots).map((s) => s.file));
@@ -290,7 +295,9 @@ function shotsView(n, app, picks) {
   };
   draw();
   return el("div", {},
-    el("p", { class: "muted" }, "Pick the screenshots the store shows, in order. They are committed to the store with the merge."),
+    el("p", { class: "muted" }, app.changes?.from
+      ? "This is an update: the store keeps its current screenshots unless you pick new ones here."
+      : "Pick the screenshots the store shows, in order. They are committed to the store with the merge."),
     (app.screenshots?.notes || []).map((t) => el("p", { class: "muted" }, t)),
     shots.length ? grid : el("p", {}, "No screenshot candidates."));
 }
@@ -342,6 +349,51 @@ function codeView(n, app) {
   const first = files.find((f) => f.name === "index.html") || files[0];
   if (first) setTimeout(() => show(first, [...list.children][files.indexOf(first)]), 0);
   return el("div", { class: "code" }, list, pane);
+}
+
+// ---------- update review: what changed since the approved version ----------
+function changesView(n, app, ch) {
+  const enc = (name) => name.split("/").map(encodeURIComponent).join("/");
+  const size = (b) => (b > 1024 ? `${(b / 1024).toFixed(0)} KB` : `${b} B`);
+  const rows = [
+    ...ch.changed.map((f) => ({ ...f, kind: "changed" })),
+    ...ch.added.map((f) => ({ ...f, kind: "added" })),
+    ...ch.removed.map((f) => ({ ...f, kind: "removed" })),
+  ];
+  const list = el("div", { class: "files", role: "listbox", "aria-label": "Changed files" });
+  const pane = el("div", { class: "editor" });
+  let editor = null;
+  const show = async (f, btn) => {
+    for (const b of list.children) b.setAttribute("aria-selected", String(b === btn));
+    if (f.binary) { editor?.dispose(); editor = null; pane.replaceChildren(el("p", { class: "muted", style: "padding:16px" }, `Binary file, ${f.kind}.`)); return; }
+    const get = async (where) => (await fetch(`/api/submissions/${n}/${app.id}/${where}/${enc(f.name)}`)).text();
+    const [before, after] = await Promise.all([f.kind === "added" ? "" : get("previous"), f.kind === "removed" ? "" : get("file")]);
+    const lang = LANG[f.name.split(".").pop().toLowerCase()] || "plaintext";
+    try {
+      const monaco = await loadMonaco();
+      const dark = matchMedia("(prefers-color-scheme: dark)").matches;
+      if (!editor) { pane.replaceChildren(); editor = monaco.editor.createDiffEditor(pane, { readOnly: true, originalEditable: false, automaticLayout: true, theme: dark ? "vs-dark" : "vs", wordWrap: "on", renderSideBySide: pane.clientWidth > 700, scrollBeyondLastLine: false }); }
+      const old = editor.getModel();
+      editor.setModel({ original: monaco.editor.createModel(before, lang), modified: monaco.editor.createModel(after, lang) });
+      old?.original.dispose(); old?.modified.dispose();
+    } catch {
+      editor = null;
+      pane.replaceChildren(el("pre", {}, after || before));
+    }
+  };
+  for (const f of rows) {
+    const b = el("button", { role: "option", class: `change ${f.kind}`, onclick: () => show(f, b) },
+      el("span", {}, el("b", { class: `mark ${f.kind}` }, { changed: "M", added: "A", removed: "D" }[f.kind]), " ", f.name),
+      el("small", {}, f.kind === "changed" ? `${size(f.before_size)} → ${size(f.size)}` : size(f.size), f.minified ? " · minified" : ""));
+    list.append(b);
+  }
+  if (rows.length) setTimeout(() => show(rows[0], list.children[0]), 0);
+  const same = ch.from.sha256 === ch.to.sha256;
+  const summary = el("p", {}, same
+    ? "The .xdc is identical to the approved version; only the store listing changed."
+    : `${ch.changed.length} changed, ${ch.added.length} added, ${ch.removed.length} removed, ${ch.unchanged} unchanged file(s) since the approved version${ch.from.version ? ` ${ch.from.version}` : ""}.`);
+  const hint = rows.some((f) => f.minified) ? el("p", { class: "muted" }, "Minified files are hard to read in a diff, but which files changed, and how much, still tells you a lot.") : null;
+  return el("div", {}, summary, hint || "", rows.length ? el("div", { class: "code" }, list, pane) : "");
 }
 
 // ---------- routing ----------

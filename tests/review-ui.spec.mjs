@@ -30,6 +30,19 @@ test.describe("reviewer UI", () => {
     // the same submission again, as a pull request from a fork
     fs.cpSync(bundle, path.join(dir, "forge", "8"), { recursive: true });
     fs.writeFileSync(path.join(dir, "forge", "8", "index.json"), JSON.stringify({ ...ix, title: "Add Shared List", author: "bob-dev", head_sha: "f0f0f0f0f0f0f0f0", head_ref: "main", same_repo: false }));
+    // an update of an approved app: v1 is approved and pinned, the pull request brings v2
+    const prev = path.join(dir, "approved");
+    fs.mkdirSync(prev);
+    fs.writeFileSync(path.join(prev, "shared-list.json"), JSON.stringify({ upload: true, sha256: sha256("tests/fixtures/shared-list.xdc"),
+      subtitle: "A shared shopping list", description: "Add items together.", category: "organisation", behaviour: ["collaborative", "realtime"] }));
+    fs.copyFileSync("tests/fixtures/shared-list.xdc", path.join(prev, "shared-list.xdc"));
+    const upd = path.join(dir, "forge", "9");
+    const updSub = path.join(dir, "update", "shared-list.json");
+    fs.mkdirSync(path.dirname(updSub));
+    fs.writeFileSync(updSub, JSON.stringify({ upload: true, subtitle: "A shared shopping list", description: "Add items together.", category: "organisation", behaviour: ["collaborative", "realtime"] }));
+    execFileSync("node", ["scripts/review/run.mjs", "--out", upd, "--xdc", "tests/fixtures/shared-list-v2.xdc", "--previous", path.join(prev, "shared-list.json"), updSub], { stdio: "inherit", env: { ...process.env, AI_API_KEY: "" } });
+    const uix = JSON.parse(fs.readFileSync(path.join(upd, "index.json"), "utf8"));
+    fs.writeFileSync(path.join(upd, "index.json"), JSON.stringify({ ...uix, title: "Update Shared List", author: "alice-dev", head_sha: "9999aaaa9999aaaa" }));
     server = spawn(BIN, [], { stdio: "inherit", env: { ...process.env, XDCSTORE_FORGE: "local", XDCSTORE_LOCAL_DIR: path.join(dir, "forge"),
       XDCSTORE_DATA: path.join(dir, "data"), XDCSTORE_REVIEWER_TOKEN: "t0ken", XDCSTORE_LISTEN: `127.0.0.1:${PORT}`, XDCSTORE_SUBMIT: "1", XDCSTORE_SUBMIT_ORIGINS: "https://apps.example.org" } });
     for (let i = 0; i < 50; i++) {
@@ -96,6 +109,23 @@ test.describe("reviewer UI", () => {
     expect(done[0]).toMatchObject({ branch: "review/pr-8", sha: "f0f0f0f0f0f0f0f0" });
     expect(done[2]).toMatchObject({ branch: "review/pr-8", pr: 8 });
     expect((await (await request.get("/api/submissions/8")).json()).pr.state).toBe("merged");
+  });
+
+  test("an update shows what changed and keeps the store's screenshots", async ({ page, request }) => {
+    await page.goto("/review");
+    await page.fill('input[name="token"]', "t0ken");
+    await page.click("button.primary");
+    await page.click('.list a.card:has-text("Update Shared List")');
+    await expect(page.locator(".badge.update")).toBeVisible();
+    await expect(page.locator('button[data-key="changes"]')).toHaveAttribute("aria-selected", "true");
+    await expect(page.locator(".change.changed")).toContainText("index.html");
+    await expect(page.locator(".change.added")).toContainText("style.css");
+    await expect(page.locator(".change")).toHaveCount(2);
+    await signIn(request);
+    const before = actions().length;
+    expect((await request.post("/api/submissions/9/approve", { headers: { "x-xdcstore": "1" }, data: { head_sha: "9999aaaa9999aaaa", screenshots: {} } })).status()).toBe(200);
+    const commit = actions().slice(before).find((a) => a.action === "commit");
+    expect(commit.files).toEqual(["catalog/shared-list.json"]);
   });
 
   test("upload an .xdc and the service opens the pull request", async ({ request }) => {

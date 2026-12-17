@@ -106,6 +106,27 @@ commit goes on their branch; forks can't be pushed to, so their reviewed commit 
 `review/pr-<n>` branch, gets the commit there and is merged from it (GitHub then shows the pull request as
 merged) and the branch is deleted. **Request changes** posts the reviewer's note as a comment. The store's next build picks up the app.
 
-Updates of an app are reviewed the same way: the store build only ships the pinned file
+### Updates
+
+Updates go through the same pipeline, but as a quick review: a supply-chain attack usually comes as an
+update of an app that was clean before, so updates are reviewed too, just faster. For a pull request that
+changes an existing `catalog/<id>.json`, CI also fetches the **approved version** (the pinned file on the
+base branch, checked against its `sha256`) and writes `previous/` and `changes.json` into the bundle. The
+review UI then opens on a **Changes** tab: which files changed, were added or removed (with sizes), and a
+side-by-side diff of each one. Minified code is marked; its diff says little, but "only the CSS changed"
+still says a lot. The store's screenshots stay unless the reviewer picks new ones.
+
+To send an update, change `version` to the new release tag (or upload the new `.xdc`); the old `sha256` may
+stay in the file, approving re-pins it.
+
+### Not every commit costs an AI run
+
+The AI steps are the expensive part, so they aren't repeated needlessly: the ai job fetches the pull
+request's last AI bundle and keeps the AI report and AI screenshots of every app whose `.xdc`, listing text
+and AI model are unchanged (`ai-key.txt` in the bundle). A commit that only changes the license, donation link or
+screenshot links, or the commit the review UI adds when approving, doesn't rerun the agent. A manual run with
+`fresh` redoes them.
+
+Updates of an app: the store build only ships the pinned file
 (`scripts/build_apps.py` skips an app whose `.xdc` no longer matches `sha256`), so a new release reaches the
 store only through a pull request that changes `version`/`sha256`.
