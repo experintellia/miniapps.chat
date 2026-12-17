@@ -28,6 +28,28 @@ export const BEHAVIOURS = {
   "live-only": ["Needs others online", "Only works while the others have it open at the same time."],
 };
 // which webxdc API a behaviour needs, for the check and as a hint on the submit page
+/** Icon (24px SVG path) and colour per behaviour; the same as BEHAVIOUR in site/app.js. */
+const I = {
+  people: "M16 11c1.66 0 3-1.34 3-3s-1.34-3-3-3-3 1.34-3 3 1.34 3 3 3Zm-8 0c1.66 0 3-1.34 3-3S9.66 5 8 5 5 6.34 5 8s1.34 3 3 3Zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5Zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5Z",
+  bolt: "M7 2v11h3v9l7-12h-4l4-8H7Z",
+  trophy: "M19 5h-2V3H7v2H5c-1.1 0-2 .9-2 2v1c0 2.55 1.92 4.63 4.39 4.94A5 5 0 0 0 11 15.9V19H7v2h10v-2h-4v-3.1a5 5 0 0 0 3.61-2.96C19.08 12.63 21 10.55 21 8V7c0-1.1-.9-2-2-2ZM5 8V7h2v3.82C5.84 10.4 5 9.3 5 8Zm14 0c0 1.3-.84 2.4-2 2.82V7h2v1Z",
+  hourglass: "M6 2v6l4 4-4 4v6h12v-6l-4-4 4-4V2H6Zm10 14.5V20H8v-3.5l4-4 4 4Z",
+  person: "M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4Zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4Z",
+  phone: "M17 1H7c-1.1 0-2 .9-2 2v18c0 1.1.9 2 2 2h10c1.1 0 2-.9 2-2V3c0-1.1-.9-2-2-2Zm0 18H7V5h10v14Z",
+  wifi: "M1 9l2 2a12.73 12.73 0 0 1 18 0l2-2C16.93 2.93 7.08 2.93 1 9Zm8 8 3 3 3-3a4.24 4.24 0 0 0-6 0Zm-4-4 2 2a7.07 7.07 0 0 1 10 0l2-2a9.9 9.9 0 0 0-14 0Z",
+  game: "M7.5 6h9A5.5 5.5 0 0 1 22 11.5v1.2a4.3 4.3 0 0 1-7.6 2.8L13.5 14.5h-3l-.9 1a4.3 4.3 0 0 1-7.6-2.8v-1.2A5.5 5.5 0 0 1 7.5 6ZM7 9v2H5v2h2v2h2v-2h2v-2H9V9H7Zm9.5 0a1.25 1.25 0 1 0 0 2.5 1.25 1.25 0 0 0 0-2.5Zm-2 3a1.25 1.25 0 1 0 0 2.5 1.25 1.25 0 0 0 0-2.5Z",
+};
+export const BEHAVIOUR_ICONS = {
+  collaborative: [I.people, "#0ea5e9"], realtime: [I.bolt, "#f59e0b"], multiplayer: [I.game, "#db2777"],
+  "game:turn-based": [I.hourglass, "#8b5cf6"], "game:realtime": [I.bolt, "#f59e0b"], highscore: [I.trophy, "#eab308"],
+  solo: [I.person, "#64748b"], "this-device-only": [I.phone, "#64748b"], "live-only": [I.wifi, "#ef4444"],
+};
+/** The behaviours the submit page offers, grouped, for apps and for games. */
+export const BEHAVIOUR_GROUPS = {
+  app: [["Who sees what", ["collaborative", "solo"]], ["Live and offline", ["realtime", "live-only", "this-device-only"]]],
+  game: [["Playing together", ["multiplayer", "game:turn-based", "game:realtime", "solo"]], ["Extras", ["highscore", "live-only", "this-device-only"]]],
+};
+
 export const NEEDS_UPDATES = ["collaborative", "highscore", "game:turn-based"];
 export const NEEDS_REALTIME = ["realtime", "game:realtime", "live-only"];
 export const SHARES_NOTHING = ["solo", "this-device-only"];
@@ -35,6 +57,9 @@ export const SHARES_NOTHING = ["solo", "this-device-only"];
 export const LIMITS = { subtitle: 60, description: 1500, tags: 5, screenshots: 5, name: 40 };
 export const ID_RE = /^[a-z0-9][a-z0-9-]{1,48}[a-z0-9]$/;
 const REPO_RE = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
+const HOST_RE = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/;
+/** Forges whose releases the store reads (`forge` next to `repo`); any other Forgejo/Gitea host works too. */
+export const FORGES = { "github.com": "GitHub", "codeberg.org": "Codeberg" };
 
 const https = (u) => { try { return new URL(u).protocol === "https:"; } catch { return false; } };
 
@@ -48,7 +73,7 @@ export function validate(sub, id) {
 
   const hasRepo = typeof sub.repo === "string", hasUrl = typeof sub.xdc_url === "string", hasUpload = sub.upload === true;
   if (hasRepo + hasUrl + hasUpload !== 1)
-    errs.push('Give exactly one of "repo" (a GitHub repo with .xdc releases), "xdc_url" (a direct https link to the .xdc) or "upload": true (the .xdc is catalog/<id>.xdc next to this file).');
+    errs.push('Give exactly one of "repo" (a GitHub or Codeberg repo with .xdc releases), "xdc_url" (a direct https link to the .xdc) or "upload": true (the .xdc is catalog/<id>.xdc next to this file).');
   if (sub.upload !== undefined && sub.upload !== true) errs.push('"upload" can only be true.');
   if (sub.author !== undefined && (typeof sub.author !== "string" || !sub.author.trim() || sub.author.length > 60)) errs.push('"author" is the developer\'s name, up to 60 characters.');
   // Set by the reviewer when the app is approved: the store then serves exactly the reviewed file.
@@ -56,6 +81,8 @@ export function validate(sub, id) {
   if (sub.sha256 !== undefined && !/^[0-9a-f]{64}$/.test(sub.sha256)) errs.push('"sha256" must be 64 lowercase hex digits.');
   if (sub.version !== undefined && (typeof sub.version !== "string" || !sub.version || sub.version.length > 60)) errs.push('"version" is the release tag, up to 60 characters.');
   if (hasRepo && !REPO_RE.test(sub.repo)) errs.push('"repo" must look like "owner/name".');
+  if (sub.forge !== undefined && (!hasRepo || typeof sub.forge !== "string" || !HOST_RE.test(sub.forge)))
+    errs.push('"forge" is the host of "repo" (default github.com, e.g. codeberg.org) and only goes with "repo".');
   if (sub.asset !== undefined && (!hasRepo || typeof sub.asset !== "string" || !sub.asset.endsWith(".xdc")))
     errs.push('"asset" is the release file name (ending in .xdc) and only goes with "repo".');
   if (hasUrl && !https(sub.xdc_url)) errs.push('"xdc_url" must be an https link.');
@@ -87,6 +114,7 @@ export function validate(sub, id) {
   list("behaviour", (b) => b in BEHAVIOURS, 6);
   list("screenshot_urls", https, LIMITS.screenshots);
   if (sub.donate !== undefined && !https(sub.donate)) errs.push('"donate" must be an https link.');
+  if (sub.author_url !== undefined && !https(sub.author_url)) errs.push('"author_url" (the developer\'s profile link) must be an https link.');
   const b = new Set(sub.behaviour || []);
   if (b.has("solo") && [...b].some((x) => !SHARES_NOTHING.includes(x)))
     errs.push('"solo" means nothing is shared, so it can\'t go with shared or live behaviours.');
@@ -94,7 +122,7 @@ export function validate(sub, id) {
 }
 
 /** Field order for the file the submit page writes, so diffs stay readable. */
-export const FIELD_ORDER = ["repo", "asset", "xdc_url", "upload", "source_code_url", "version", "sha256", "name", "author",
+export const FIELD_ORDER = ["repo", "forge", "asset", "xdc_url", "upload", "source_code_url", "version", "sha256", "name", "author", "author_url",
   "subtitle", "description", "category", "tags", "behaviour", "license", "screenshot_urls", "donate", "contact_note"];
 
 export function toFile(sub) {

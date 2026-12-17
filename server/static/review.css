@@ -96,3 +96,15 @@ body.auth main.narrow { padding-top: 8vh; max-width: 440px; }
 .top nav { display: flex; gap: 14px; }
 .top nav a { color: var(--muted); text-decoration: none; font-weight: 600; }
 .top nav a[aria-current="page"] { color: var(--fg); }
+.badge.update { background: color-mix(in srgb, var(--info) 15%, transparent); color: var(--info); }
+.mark { display: inline-block; width: 1.5em; text-align: center; border-radius: 4px; font-size: 11px; }
+.mark.changed { background: color-mix(in srgb, var(--warn) 22%, transparent); color: var(--warn); }
+.mark.added { background: color-mix(in srgb, var(--ok) 20%, transparent); color: var(--ok); }
+.mark.removed { background: color-mix(in srgb, var(--bad) 18%, transparent); color: var(--bad); }
+.tree .dir summary { display: flex; justify-content: space-between; gap: 8px; padding: 6px 8px; cursor: pointer; font-weight: 600; font-size: 13px; border-radius: 8px; list-style-position: inside; }
+.tree .dir summary:hover { background: var(--line); }
+.tree .dir summary span { flex: 1; }
+.tree .dir summary small { color: var(--muted); font-weight: 400; }
+.tree .dir summary .count { color: var(--warn); font-weight: 600; }
+.tree .change.same { color: var(--muted); }
+.tree .change.same .mark { visibility: hidden; }

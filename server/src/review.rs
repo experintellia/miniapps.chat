@@ -69,6 +69,7 @@ pub async fn detail(
             "report": read_json(&app_dir.join("report.json")),
             "ai": read_json(&app_dir.join("ai-report.json")),
             "screenshots": read_json(&app_dir.join("screenshots.json")),
+            "changes": read_json(&app_dir.join("changes.json")),
             "sandbox": format!("/sandbox/{cap}"),
         }));
     }
@@ -107,11 +108,24 @@ pub async fn file(
     Reviewer(_): Reviewer,
     Path((n, app, rel)): Path<(u64, String, String)>,
 ) -> ApiResult {
-    if !valid_app_id(&app) {
+    text_file(&st, n, &app, "files", &rel).await
+}
+
+/// The same for the approved version of an update (previous/), for the diff view.
+pub async fn previous_file(
+    State(st): State<Arc<AppState>>,
+    Reviewer(_): Reviewer,
+    Path((n, app, rel)): Path<(u64, String, String)>,
+) -> ApiResult {
+    text_file(&st, n, &app, "previous", &rel).await
+}
+
+async fn text_file(st: &AppState, n: u64, app: &str, folder: &str, rel: &str) -> ApiResult {
+    if !valid_app_id(app) {
         return Err(err(StatusCode::BAD_REQUEST, "bad app id"));
     }
-    let (_, dir) = bundle_dir(&st, n).await?;
-    let p = safe_join(&dir.join(&app).join("files"), &rel)
+    let (_, dir) = bundle_dir(st, n).await?;
+    let p = safe_join(&dir.join(app).join(folder), rel)
         .ok_or_else(|| err(StatusCode::BAD_REQUEST, "bad path"))?;
     let data = std::fs::read(&p).map_err(|_| err(StatusCode::NOT_FOUND, "no such file"))?;
     let binary = data.iter().take(8000).any(|&b| b == 0);
