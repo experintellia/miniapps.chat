@@ -1,8 +1,8 @@
 //! xdcstore: the one small service of the xdc store.
 //!
 //! Everything people *read* in the store stays static (JSON on a CDN). This service does the parts that
-//! need a server: login (Fediverse, Delta Chat) and the review UI for app submissions; star ratings
-//! and moderated text reviews come next (see issue #24). If it is down, browsing the store still works.
+//! need a server: login (Fediverse, Delta Chat), star ratings, written reviews with their moderation,
+//! and the review UI for app submissions (see issue #24). If it is down, browsing the store still works.
 
 pub mod auth;
 pub mod bundles;
@@ -14,6 +14,7 @@ pub mod limits;
 pub mod login;
 pub mod ratings;
 pub mod review;
+pub mod reviews;
 pub mod sandbox;
 pub mod submit;
 
@@ -65,6 +66,9 @@ pub struct Limits {
     pub fedi_apps: limits::Limiter,
     /// Rating changes: 200 per person per hour.
     pub ratings: limits::UserLimiter,
+    /// Written reviews: 20 per person per day. Reports: 50 per person per day.
+    pub reviews: limits::UserLimiter,
+    pub reports: limits::UserLimiter,
     /// Anonymous app uploads: 5 per client per hour, 50 overall per day.
     pub submit_client: limits::Limiter,
     pub submit_total: limits::Limiter,
@@ -77,6 +81,8 @@ impl Default for Limits {
             login_starts: limits::Limiter::new(20, 2000, Duration::from_secs(15 * 60)),
             fedi_apps: limits::Limiter::new(usize::MAX, 100, Duration::from_secs(3600)),
             ratings: limits::UserLimiter::new(200, Duration::from_secs(3600)),
+            reviews: limits::UserLimiter::new(20, Duration::from_secs(24 * 3600)),
+            reports: limits::UserLimiter::new(50, Duration::from_secs(24 * 3600)),
             submit_client: limits::Limiter::new(5, usize::MAX, Duration::from_secs(3600)),
             submit_total: limits::Limiter::new(usize::MAX, 50, Duration::from_secs(24 * 3600)),
         }
@@ -87,6 +93,8 @@ const REVIEW_HTML: &str = include_str!("../static/review.html");
 const REVIEW_JS: &str = include_str!("../static/review.js");
 const REVIEW_CSS: &str = include_str!("../static/review.css");
 const LOGIN_HTML: &str = include_str!("../static/login.html");
+const MODERATE_HTML: &str = include_str!("../static/moderate.html");
+const MODERATE_JS: &str = include_str!("../static/moderate.js");
 const ACCOUNT_HTML: &str = include_str!("../static/account.html");
 const MONACO_CDN: &str = "https://cdn.jsdelivr.net/npm/monaco-editor@0.52.2/min/vs";
 
@@ -129,6 +137,15 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/webhook", post(review::webhook))
         .route("/public/{*path}", get(export::serve))
         .route("/api/moderation/votes", get(ratings::votes))
+        .route("/api/moderation/queue", get(reviews::queue))
+        .route("/api/moderation/reviews/{id}", post(reviews::decide))
+        .route("/api/moderation/users", get(reviews::users))
+        .route("/api/moderation/users/{id}/role", post(reviews::set_role))
+        .route("/moderate", get(moderate_page))
+        .route(
+            "/static/moderate.js",
+            get(|| async { asset("text/javascript; charset=utf-8", MODERATE_JS) }),
+        )
         .route(
             "/api/submit",
             post(submit::submit)
@@ -156,6 +173,17 @@ fn store_api(state: Arc<AppState>) -> Router<Arc<AppState>> {
             axum::routing::put(ratings::put)
                 .delete(ratings::delete)
                 .options(|| async {}),
+        )
+        .route("/api/reviews/mine", get(reviews::mine).options(|| async {}))
+        .route(
+            "/api/reviews/{app}",
+            axum::routing::put(reviews::put)
+                .delete(reviews::delete)
+                .options(|| async {}),
+        )
+        .route(
+            "/api/reviews/{id}/report",
+            post(reviews::report).options(|| async {}),
         )
         .layer(axum::middleware::from_fn_with_state(
             state,
@@ -241,6 +269,10 @@ async fn login_page(State(st): State<Arc<AppState>>, Query(q): Query<LoginQuery>
             .replace("__FEDI__", if st.cfg.fediverse { "" } else { " hidden" }),
         LOGIN_CSP,
     )
+}
+
+async fn moderate_page() -> Response {
+    page(MODERATE_HTML.to_string())
 }
 
 /// Where a plain user lands after signing in on this service: who they are, and the way back.

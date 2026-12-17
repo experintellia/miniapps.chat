@@ -6,7 +6,9 @@
 //! `sh -c`, in the export folder), e.g. an rsync or a CDN upload. The service also serves the folder at
 //! /public/ with open CORS, for setups that put the CDN straight in front of it.
 //!
-//! - `ratings.json`: `{ "generated_at": …, "apps": { "<id>": { "count", "average", "histogram" } } }`
+//! - `ratings.json`: `{ "generated_at": …, "apps": { "<id>": { "count", "average", "histogram", "reviews" } } }`
+//! - `reviews/<id>.json`: `{ "generated_at": …, "reviews": [{ "id", "name", "handle", "stars", "body", "date" }] }`,
+//!   published reviews only, newest first, for every app that has any.
 
 use crate::AppState;
 use crate::bundles::safe_join;
@@ -65,17 +67,41 @@ pub fn export_all(st: &AppState) -> Result<()> {
     let dir = &st.export.dir;
     std::fs::create_dir_all(dir)?;
     let generated_at = crate::db::now();
-    let apps: serde_json::Map<String, Value> = st
+    let reviews = st.db.public_reviews()?;
+    let mut apps: serde_json::Map<String, Value> = st
         .db
         .summaries()?
         .into_iter()
         .map(|(id, s)| (id, json!(s)))
         .collect();
+    for (id, list) in &reviews {
+        if let Some(a) = apps.get_mut(id) {
+            a["reviews"] = json!(list.len());
+        }
+    }
     write_json(
         dir,
         "ratings.json",
         &json!({ "generated_at": generated_at, "apps": apps }),
     )?;
+    // one file per app with published reviews; files of apps that have none left go away
+    let rdir = dir.join("reviews");
+    std::fs::create_dir_all(&rdir)?;
+    let keep: std::collections::HashSet<String> =
+        reviews.iter().map(|(id, _)| format!("{id}.json")).collect();
+    for e in std::fs::read_dir(&rdir)? {
+        let name = e?.file_name().to_string_lossy().to_string();
+        if !keep.contains(&name) {
+            let _ = std::fs::remove_file(rdir.join(name));
+        }
+    }
+    for (id, list) in reviews {
+        write_json(
+            &rdir,
+            &format!("{id}.json"),
+            &json!({ "generated_at": generated_at, "reviews": list }),
+        )?;
+    }
     Ok(())
 }
 

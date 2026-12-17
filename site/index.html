@@ -94,6 +94,11 @@
         <ol id="p-ratings-list" class="chart plain"></ol>
       </section>
 
+      <section class="block" id="p-reviews" hidden>
+        <div class="block-head"><h2>Your reviews</h2></div>
+        <ul id="p-reviews-list" class="my-reviews"></ul>
+      </section>
+
       <section class="block">
         <div class="block-head"><h2>Favourites</h2><span class="sub">Saved on this device</span></div>
         <ol id="fav-list" class="chart plain"></ol>
@@ -103,7 +108,7 @@
         <div class="block-head"><h2>Coming soon</h2></div>
         <ul class="menu">
           <li id="p-soon-ratings"><span class="mi">★</span><span><b>Your ratings</b><span class="muted">Rate apps you've used.</span></span><span class="soon">Soon</span></li>
-          <li><span class="mi">💬</span><span><b>Your reviews</b><span class="muted">Write reviews, see replies and moderation status.</span></span><span class="soon">Soon</span></li>
+          <li id="p-soon-reviews"><span class="mi">💬</span><span><b>Your reviews</b><span class="muted">Write reviews, see replies and moderation status.</span></span><span class="soon">Soon</span></li>
           <li><span class="mi">☰</span><span><b>Your lists</b><span class="muted">Collections you can share, synced across devices.</span></span><span class="soon">Soon</span></li>
         </ul>
       </section>
@@ -251,6 +256,25 @@
         </ul>
         <p class="fineprint">No password, no email address, no IP addresses.</p>
       </div>
+    </div>
+  </div>
+
+  <!-- Write a review -->
+  <div id="write" class="sheet" role="dialog" aria-modal="true" aria-labelledby="write-title" hidden>
+    <div class="sheet-bar"><button class="back" data-close aria-label="Back">‹ Back</button></div>
+    <div class="sheet-body pad write-sheet">
+      <div class="w-app" id="w-app"></div>
+      <h2 id="write-title" class="big">Write a review</h2>
+      <form id="w-form">
+        <div class="w-stars" role="radiogroup" aria-label="Your rating" id="w-stars"></div>
+        <label for="w-body" class="w-label">What do you like, what could be better?</label>
+        <textarea id="w-body" rows="7" maxlength="2000" required placeholder="We use it to plan our weekly shopping. Syncing between two phones works well, but …"></textarea>
+        <div class="w-foot"><span id="w-count" class="muted">0 / 2000</span></div>
+        <p class="w-note">A moderator checks every review before it shows up. Once published, it shows your name and handle. Please leave out personal details about yourself or others.</p>
+        <p id="w-error" class="si-error" role="alert" hidden></p>
+        <button class="si-btn primary" id="w-send">Send for review</button>
+        <button type="button" class="linklike w-delete" id="w-delete" hidden>Delete my review</button>
+      </form>
     </div>
   </div>
 

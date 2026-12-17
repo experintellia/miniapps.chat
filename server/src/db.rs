@@ -139,6 +139,32 @@ CREATE TABLE IF NOT EXISTS ratings (
   PRIMARY KEY (user_id, app_id)
 );
 CREATE INDEX IF NOT EXISTS ratings_app ON ratings(app_id);
+-- Written reviews, one per account per app. Nothing is public until a moderator approved it; editing
+-- sends it back to the queue.
+CREATE TABLE IF NOT EXISTS reviews (
+  id INTEGER PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  app_id TEXT NOT NULL,
+  body TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected')),
+  reason TEXT,
+  note TEXT,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  moderated_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  moderated_at INTEGER,
+  UNIQUE (user_id, app_id)
+);
+CREATE INDEX IF NOT EXISTS reviews_status ON reviews(status, updated_at);
+-- Reports of published reviews by readers. Open until a moderator looked at the review again.
+CREATE TABLE IF NOT EXISTS reports (
+  review_id INTEGER NOT NULL REFERENCES reviews(id) ON DELETE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  reason TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  resolved INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (review_id, user_id)
+);
 ";
 
 fn kind_str(k: SessionKind) -> &'static str {
@@ -461,6 +487,298 @@ impl Db {
     }
 }
 
+/// Why a moderator didn't publish a review. The author sees it.
+pub const REJECT_REASONS: &[&str] = &["spam", "off-topic", "abusive", "personal-data", "other"];
+/// Why a reader reports a published review.
+pub const REPORT_REASONS: &[&str] = &["spam", "abusive", "off-topic", "personal-data", "other"];
+
+/// Someone's own review, as they see it in the store.
+#[derive(Serialize)]
+pub struct MyReview {
+    pub id: i64,
+    pub app_id: String,
+    pub body: String,
+    pub stars: Option<i64>,
+    pub status: String,
+    pub reason: Option<String>,
+    pub note: Option<String>,
+    pub updated_at: i64,
+}
+
+/// A published review, as the static export has it.
+#[derive(Serialize)]
+pub struct PublicReview {
+    pub id: i64,
+    pub name: String,
+    pub handle: String,
+    pub stars: Option<i64>,
+    pub body: String,
+    pub date: i64,
+}
+
+/// A review in the moderation queue, with what helps to judge it.
+#[derive(Serialize)]
+pub struct QueuedReview {
+    pub id: i64,
+    pub app_id: String,
+    pub body: String,
+    pub stars: Option<i64>,
+    pub status: String,
+    pub reason: Option<String>,
+    pub note: Option<String>,
+    pub updated_at: i64,
+    pub moderated_by: Option<String>,
+    pub moderated_at: Option<i64>,
+    pub author: Author,
+    /// Open reports: (reason, count).
+    pub reports: Vec<(String, i64)>,
+}
+
+#[derive(Serialize)]
+pub struct Author {
+    pub id: i64,
+    pub name: String,
+    pub identity: String,
+    pub instance: String,
+    pub account_created_at: Option<i64>,
+    pub post_count: Option<i64>,
+    /// Their reviews here: all, published, not published.
+    pub reviews: i64,
+    pub approved: i64,
+    pub rejected: i64,
+}
+
+/// Which part of the queue.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Queue {
+    Waiting,
+    Reported,
+    Decided,
+}
+
+pub fn clean_text(s: &str, max: usize) -> String {
+    let t: String = s
+        .replace("\r\n", "\n")
+        .chars()
+        .filter(|c| !c.is_control() || *c == '\n')
+        .collect();
+    // at most one empty line in a row
+    let mut out = String::new();
+    for line in t.trim().split('\n') {
+        if line.trim().is_empty() && out.ends_with("\n\n") {
+            continue;
+        }
+        out.push_str(line.trim_end());
+        out.push('\n');
+    }
+    out.trim_end().chars().take(max).collect()
+}
+
+impl Db {
+    /// Write or replace this person's review of `app`. It (again) waits for a moderator.
+    pub fn save_review(&self, user_id: i64, app: &str, body: &str) -> Result<i64> {
+        let c = self.0.lock().unwrap();
+        c.execute(
+            "INSERT INTO reviews (user_id, app_id, body, status, created_at, updated_at) VALUES (?1, ?2, ?3, 'pending', ?4, ?4)
+             ON CONFLICT(user_id, app_id) DO UPDATE SET body = excluded.body, status = 'pending', reason = NULL,
+               note = NULL, moderated_by = NULL, moderated_at = NULL, updated_at = excluded.updated_at",
+            params![user_id, app, body, now()],
+        )?;
+        let id: i64 = c.query_row(
+            "SELECT id FROM reviews WHERE user_id = ?1 AND app_id = ?2",
+            params![user_id, app],
+            |r| r.get(0),
+        )?;
+        c.execute("UPDATE reports SET resolved = 1 WHERE review_id = ?1", [id])?;
+        Ok(id)
+    }
+
+    /// Delete this person's review of `app`. True if it was published (the export changes).
+    pub fn delete_review(&self, user_id: i64, app: &str) -> Result<bool> {
+        let c = self.0.lock().unwrap();
+        let was: Option<String> = c
+            .query_row(
+                "SELECT status FROM reviews WHERE user_id = ?1 AND app_id = ?2",
+                params![user_id, app],
+                |r| r.get(0),
+            )
+            .optional()?;
+        c.execute(
+            "DELETE FROM reviews WHERE user_id = ?1 AND app_id = ?2",
+            params![user_id, app],
+        )?;
+        Ok(was.as_deref() == Some("approved"))
+    }
+
+    pub fn my_reviews(&self, user_id: i64) -> Result<Vec<MyReview>> {
+        let c = self.0.lock().unwrap();
+        let mut st = c.prepare(
+            "SELECT v.id, v.app_id, v.body, r.stars, v.status, v.reason, v.note, v.updated_at FROM reviews v
+             LEFT JOIN ratings r ON r.user_id = v.user_id AND r.app_id = v.app_id
+             WHERE v.user_id = ?1 ORDER BY v.updated_at DESC",
+        )?;
+        let rows = st.query_map([user_id], |r| {
+            Ok(MyReview {
+                id: r.get(0)?,
+                app_id: r.get(1)?,
+                body: r.get(2)?,
+                stars: r.get(3)?,
+                status: r.get(4)?,
+                reason: r.get(5)?,
+                note: r.get(6)?,
+                updated_at: r.get(7)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Published reviews of every app, newest first, for the export.
+    pub fn public_reviews(&self) -> Result<Vec<(String, Vec<PublicReview>)>> {
+        let c = self.0.lock().unwrap();
+        let mut st = c.prepare(
+            "SELECT v.app_id, v.id, u.name, u.identity, r.stars, v.body, v.updated_at FROM reviews v
+             JOIN users u ON u.id = v.user_id
+             LEFT JOIN ratings r ON r.user_id = v.user_id AND r.app_id = v.app_id
+             WHERE v.status = 'approved' ORDER BY v.app_id, v.updated_at DESC",
+        )?;
+        let rows = st.query_map([], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                PublicReview {
+                    id: r.get(1)?,
+                    name: r.get(2)?,
+                    handle: crate::auth::handle(&r.get::<_, String>(3)?),
+                    stars: r.get(4)?,
+                    body: r.get(5)?,
+                    date: r.get(6)?,
+                },
+            ))
+        })?;
+        let mut out: Vec<(String, Vec<PublicReview>)> = Vec::new();
+        for row in rows {
+            let (app, rev) = row?;
+            match out.last_mut() {
+                Some((a, list)) if *a == app => list.push(rev),
+                _ => out.push((app, vec![rev])),
+            }
+        }
+        Ok(out)
+    }
+
+    /// Reviews to moderate: waiting (oldest first), published with open reports, or decided (newest first).
+    pub fn queue(&self, which: Queue, limit: i64) -> Result<Vec<QueuedReview>> {
+        let c = self.0.lock().unwrap();
+        let filter = match which {
+            Queue::Waiting => "v.status = 'pending' ORDER BY v.updated_at ASC",
+            Queue::Reported => {
+                "v.status = 'approved' AND EXISTS (SELECT 1 FROM reports p WHERE p.review_id = v.id AND p.resolved = 0)
+                 ORDER BY v.updated_at ASC"
+            }
+            Queue::Decided => "v.status != 'pending' ORDER BY v.moderated_at DESC",
+        };
+        let mut st = c.prepare(&format!(
+            "SELECT v.id, v.app_id, v.body, r.stars, v.status, v.reason, v.note, v.updated_at, m.name, v.moderated_at,
+               u.id, u.name, u.identity, u.instance, u.account_created_at, u.post_count,
+               (SELECT COUNT(*) FROM reviews x WHERE x.user_id = u.id),
+               (SELECT COUNT(*) FROM reviews x WHERE x.user_id = u.id AND x.status = 'approved'),
+               (SELECT COUNT(*) FROM reviews x WHERE x.user_id = u.id AND x.status = 'rejected')
+             FROM reviews v JOIN users u ON u.id = v.user_id
+             LEFT JOIN users m ON m.id = v.moderated_by
+             LEFT JOIN ratings r ON r.user_id = v.user_id AND r.app_id = v.app_id
+             WHERE {filter} LIMIT ?1"
+        ))?;
+        let mut list = st
+            .query_map([limit], |r| {
+                Ok(QueuedReview {
+                    id: r.get(0)?,
+                    app_id: r.get(1)?,
+                    body: r.get(2)?,
+                    stars: r.get(3)?,
+                    status: r.get(4)?,
+                    reason: r.get(5)?,
+                    note: r.get(6)?,
+                    updated_at: r.get(7)?,
+                    moderated_by: r.get(8)?,
+                    moderated_at: r.get(9)?,
+                    author: Author {
+                        id: r.get(10)?,
+                        name: r.get(11)?,
+                        identity: r.get(12)?,
+                        instance: r.get(13)?,
+                        account_created_at: r.get(14)?,
+                        post_count: r.get(15)?,
+                        reviews: r.get(16)?,
+                        approved: r.get(17)?,
+                        rejected: r.get(18)?,
+                    },
+                    reports: vec![],
+                })
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        let mut rep = c.prepare(
+            "SELECT reason, COUNT(*) FROM reports WHERE review_id = ?1 AND resolved = 0 GROUP BY reason ORDER BY 2 DESC",
+        )?;
+        for q in &mut list {
+            q.reports = rep
+                .query_map([q.id], |r| Ok((r.get(0)?, r.get(1)?)))?
+                .collect::<rusqlite::Result<_>>()?;
+        }
+        Ok(list)
+    }
+
+    /// How many are waiting and how many published reviews have open reports.
+    pub fn queue_counts(&self) -> Result<(i64, i64)> {
+        let c = self.0.lock().unwrap();
+        Ok(c.query_row(
+            "SELECT (SELECT COUNT(*) FROM reviews WHERE status = 'pending'),
+                    (SELECT COUNT(DISTINCT p.review_id) FROM reports p JOIN reviews v ON v.id = p.review_id
+                     WHERE p.resolved = 0 AND v.status = 'approved')",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?)
+    }
+
+    /// Publish or reject a review. Closes its open reports. False if there is no such review.
+    pub fn moderate(
+        &self,
+        id: i64,
+        moderator: i64,
+        approve: bool,
+        reason: Option<&str>,
+        note: Option<&str>,
+    ) -> Result<bool> {
+        let c = self.0.lock().unwrap();
+        let n = c.execute(
+            "UPDATE reviews SET status = ?1, reason = ?2, note = ?3, moderated_by = ?4, moderated_at = ?5 WHERE id = ?6",
+            params![if approve { "approved" } else { "rejected" }, reason, note, moderator, now(), id],
+        )?;
+        c.execute("UPDATE reports SET resolved = 1 WHERE review_id = ?1", [id])?;
+        Ok(n == 1)
+    }
+
+    /// A reader reports a published review (once per reader). False if it isn't published.
+    pub fn report(&self, review_id: i64, user_id: i64, reason: &str) -> Result<bool> {
+        let c = self.0.lock().unwrap();
+        let published: bool = c
+            .query_row(
+                "SELECT status = 'approved' FROM reviews WHERE id = ?1",
+                [review_id],
+                |r| r.get(0),
+            )
+            .optional()?
+            .unwrap_or(false);
+        if !published {
+            return Ok(false);
+        }
+        c.execute(
+            "INSERT INTO reports (review_id, user_id, reason, created_at) VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT(review_id, user_id) DO UPDATE SET reason = excluded.reason, resolved = 0, created_at = excluded.created_at",
+            params![review_id, user_id, reason, now()],
+        )?;
+        Ok(true)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -550,6 +868,61 @@ mod tests {
             (v[0].instance.as_str(), v[0].post_count),
             ("x.social", Some(2))
         );
+    }
+
+    #[test]
+    fn reviews_wait_for_a_moderator() {
+        let db = Db::memory().unwrap();
+        let p = |id: &'static str| Profile {
+            identity: id,
+            name: id,
+            instance: "x.social",
+            account_created_at: None,
+            post_count: None,
+        };
+        let a = db.login_user(&p("fedi:@a@x.social"), Role::User).unwrap();
+        let m = db.login_user(&p("m"), Role::Moderator).unwrap();
+        let r = db.login_user(&p("r"), Role::User).unwrap();
+        db.rate(&a, "md-docs", 5).unwrap();
+        let id = db.save_review(a.id, "md-docs", "Great").unwrap();
+        assert!(db.public_reviews().unwrap().is_empty());
+        assert_eq!(db.queue_counts().unwrap(), (1, 0));
+        assert!(
+            !db.report(id, r.id, "spam").unwrap(),
+            "can't report what isn't published"
+        );
+        assert!(db.moderate(id, m.id, true, None, None).unwrap());
+        let pubs = db.public_reviews().unwrap();
+        assert_eq!(
+            (pubs[0].1[0].handle.as_str(), pubs[0].1[0].stars),
+            ("@a@x.social", Some(5))
+        );
+        assert!(db.report(id, r.id, "spam").unwrap());
+        assert!(db.report(id, r.id, "abusive").unwrap()); // once per reader: replaces
+        let rep = db.queue(Queue::Reported, 10).unwrap();
+        assert_eq!(rep[0].reports, vec![("abusive".to_string(), 1)]);
+        // keeping it closes the reports
+        db.moderate(id, m.id, true, None, None).unwrap();
+        assert_eq!(db.queue_counts().unwrap(), (0, 0));
+        // editing sends it back to the queue and takes it off the store
+        db.save_review(a.id, "md-docs", "Great, but").unwrap();
+        assert!(db.public_reviews().unwrap().is_empty());
+        let w = db.queue(Queue::Waiting, 10).unwrap();
+        assert_eq!((w[0].author.reviews, w[0].author.approved), (1, 0));
+        db.moderate(id, m.id, false, Some("spam"), Some("links"))
+            .unwrap();
+        let mine = db.my_reviews(a.id).unwrap();
+        assert_eq!(
+            (mine[0].status.as_str(), mine[0].reason.as_deref()),
+            ("rejected", Some("spam"))
+        );
+        assert!(!db.delete_review(a.id, "md-docs").unwrap());
+    }
+
+    #[test]
+    fn text_is_cleaned() {
+        assert_eq!(clean_text("  a\r\n\n\n\nb\u{7}c  ", 100), "a\n\nbc");
+        assert_eq!(clean_text("abcdef", 3), "abc");
     }
 
     #[test]

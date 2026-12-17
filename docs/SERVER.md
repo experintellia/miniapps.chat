@@ -1,6 +1,6 @@
 # The service (`server/`)
 
-> Status: first version. It runs login (Delta Chat, Fediverse), star ratings and the review UI; written reviews come next (issue #24).
+> Status: first version. It runs login (Delta Chat, Fediverse), star ratings, written reviews with moderation and the review UI (issue #24).
 
 One binary (Rust) with an SQLite file. Everything people *read* in the store stays static, so if the
 service is down, browsing still works. The domain isn't decided yet, so nothing in the code assumes one:
@@ -29,7 +29,7 @@ GITHUB_WEBHOOK_SECRET=... XDCSTORE_DATA=/var/lib/xdcstore \
 | `XDCSTORE_MODERATORS` | | the same for the moderator role |
 | `XDCSTORE_DELTACHAT_URL` | | base URL of a deltachat-loginbot; with `_CLIENT_ID` and `_CLIENT_SECRET` turns on Delta Chat login |
 | `XDCSTORE_FEDIVERSE` | on | `0` turns Fediverse login off |
-| `XDCSTORE_EXPORT_DIR` | `<data>/public` | where the static JSON (rating averages) is written |
+| `XDCSTORE_EXPORT_DIR` | `<data>/public` | where the static JSON (rating averages, published reviews) is written |
 | `XDCSTORE_EXPORT_SECS` | `300` | how often to write it, when something changed |
 | `XDCSTORE_EXPORT_HOOK` | | shell command run in the export folder after each export, e.g. an rsync or CDN upload |
 | `XDCSTORE_INSECURE_FEDIVERSE` | | tests only: Fediverse login over plain http to local mock servers |
@@ -112,6 +112,29 @@ is down, the store still shows the last averages; only rating stops working.
 
 API for the store (bearer token): `GET /api/ratings/mine`, `PUT /api/ratings/{app}` with
 `{"stars": 1..5}`, `DELETE /api/ratings/{app}`. 200 rating changes per person per hour.
+
+## Written reviews and moderation
+
+Someone writes a review together with their stars (`PUT /api/reviews/{app}` with `{"stars", "body"}`,
+up to 2000 characters, 20 per person per day). Nothing is public until a moderator published it; editing
+sends it back to the queue and off the store. Readers can report a published review
+(`POST /api/reviews/{id}/report`, reasons spam / abusive / off-topic / personal-data / other), which puts
+it in front of a moderator again. Authors see the status of their reviews (`GET /api/reviews/mine`) and,
+when one wasn't published, the reason and the moderator's note.
+
+Published reviews go into the export as `reviews/<app>.json` (name, handle, stars, text, date; never the
+Delta Chat fingerprint), and `ratings.json` gets a `reviews` count per app so the store only fetches
+files that exist.
+
+The moderation page is `/moderate` (moderators and reviewers, cookie sign-in):
+- **Waiting**: new and edited reviews, oldest first. Each shows the stars, the app, the text and the
+  author: server, account age, post count and their earlier reviews here, with young accounts, few posts
+  and earlier rejections highlighted. Publish, or don't publish with a reason and an optional note.
+- **Reported**: published reviews with open reports. Keep published (closes the reports) or take down.
+- **Decided**: everything decided, newest first, to change a decision.
+- **Votes**: the newest star ratings with what was known about each account, and votes per server.
+- **People** (reviewers only): give and take the moderator and reviewer roles. Nobody can change their
+  own role.
 
 ## Forges are adapters
 
