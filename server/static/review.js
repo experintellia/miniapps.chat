@@ -354,7 +354,7 @@ function codeView(n, app) {
 // ---------- update review: what changed since the approved version ----------
 function changesView(n, app, ch) {
   const enc = (name) => name.split("/").map(encodeURIComponent).join("/");
-  const size = (b) => (b > 1024 ? `${(b / 1024).toFixed(0)} KB` : `${b} B`);
+  const size = (b) => (b >= 10240 ? `${(b / 1024).toFixed(0)} KB` : b >= 1024 ? `${(b / 1024).toFixed(1)} KB` : `${b} B`);
   const rows = [
     ...ch.changed.map((f) => ({ ...f, kind: "changed" })),
     ...ch.added.map((f) => ({ ...f, kind: "added" })),
@@ -372,7 +372,9 @@ function changesView(n, app, ch) {
     try {
       const monaco = await loadMonaco();
       const dark = matchMedia("(prefers-color-scheme: dark)").matches;
-      if (!editor) { pane.replaceChildren(); editor = monaco.editor.createDiffEditor(pane, { readOnly: true, originalEditable: false, automaticLayout: true, theme: dark ? "vs-dark" : "vs", wordWrap: "on", renderSideBySide: pane.clientWidth > 700, scrollBeyondLastLine: false }); }
+      if (!editor) { pane.replaceChildren(); editor = monaco.editor.createDiffEditor(pane, { readOnly: true, originalEditable: false, automaticLayout: true, theme: dark ? "vs-dark" : "vs", renderSideBySide: pane.clientWidth > 700, scrollBeyondLastLine: false,
+        // fold away what didn't change, so the change itself is what you see
+        hideUnchangedRegions: { enabled: true, contextLineCount: 3, minimumLineCount: 3 } }); }
       const old = editor.getModel();
       editor.setModel({ original: monaco.editor.createModel(before, lang), modified: monaco.editor.createModel(after, lang) });
       old?.original.dispose(); old?.modified.dispose();

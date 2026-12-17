@@ -73,6 +73,7 @@ function update() {
   $("#open-pr").hidden = upload;
   $("#upload").hidden = !upload;
   $("#accept-row").hidden = !upload;
+  $("#github-hint").hidden = upload;
   $("#upload").disabled = problems.length > 0 || !form.elements.namedItem("accept_public").checked;
   $("#problems").replaceChildren(...problems.map((p) => el("li", {}, p)));
   const file = toFile(sub);
