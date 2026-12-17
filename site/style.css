@@ -58,6 +58,7 @@ a.get.small { min-width: 64px; padding: 4px 14px; font-size: 13px; }
 
 /* ---------- hero carousel ---------- */
 .hero { padding: 14px 0 4px; }
+.hero-track, .row-track, .shots { overscroll-behavior-x: contain; }
 .hero-track { display: flex; gap: 14px; overflow-x: auto; scroll-snap-type: x mandatory;
   padding: 4px var(--pad) 14px; scroll-padding: 0 var(--pad); scrollbar-width: none; }
 .hero-track::-webkit-scrollbar, .row-track::-webkit-scrollbar, .shots::-webkit-scrollbar { display: none; }
@@ -116,11 +117,17 @@ a.get.small { min-width: 64px; padding: 4px 14px; font-size: 13px; }
 .empty { color: var(--muted); padding: 20px 0; }
 
 /* ---------- sheets (detail, setup, test) ---------- */
-.sheet { position: fixed; inset: 0; z-index: 10; background: var(--bg); overflow-y: auto;
-  -webkit-overflow-scrolling: touch; animation: up .28s cubic-bezier(.2,.8,.2,1); }
+/* A sheet is a fixed frame: its bar stays put and only .sheet-scroll moves (and bounces), like a
+   native navigation bar. overscroll-behavior: contain keeps the bounce inside the sheet instead of
+   dragging the page behind it. */
+.sheet { position: fixed; inset: 0; z-index: 10; background: var(--bg); overflow: hidden;
+  animation: up .28s cubic-bezier(.2,.8,.2,1); --bar-h: calc(env(safe-area-inset-top) + 52px); }
+.sheet-scroll { position: absolute; inset: 0; overflow-y: auto; overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch; padding-top: var(--bar-h); }
 @keyframes up { from { transform: translateY(24px); opacity: 0; } to { transform: none; opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .sheet { animation: none; } }
-.sheet-bar { position: sticky; top: 0; z-index: 2; display: flex; justify-content: space-between; align-items: center;
+.sheet-bar { position: absolute; top: 0; left: 0; right: 0; z-index: 2; box-sizing: border-box; height: var(--bar-h);
+  touch-action: none; /* a bar is not something to drag */ display: flex; justify-content: space-between; align-items: center;
   padding: calc(env(safe-area-inset-top) + 8px) 12px 8px; background: color-mix(in srgb, var(--bg) 82%, transparent);
   backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); }
 .back { border: 0; background: none; color: var(--accent); font-size: 17px; cursor: pointer; padding: 6px 8px; }
@@ -177,7 +184,7 @@ h2.big { font-size: 28px; font-weight: 800; margin: 8px 0 8px; }
 .lab-buttons { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
 .lab-buttons button { border: 1px solid var(--line); background: var(--surface); border-radius: 999px; padding: 5px 12px; cursor: pointer; font-size: 13px; }
 pre { white-space: pre-wrap; word-break: break-word; font-size: 12px; background: var(--surface); padding: 12px;
-  border-radius: 12px; max-height: 50vh; overflow: auto; }
+  border-radius: 12px; max-height: 50vh; overflow: auto; overscroll-behavior: contain; }
 
 footer { padding: 36px var(--pad) calc(env(safe-area-inset-bottom) + 30px); color: var(--muted); font-size: 13px; text-align: center; }
 footer a { color: var(--muted); }
@@ -206,6 +213,7 @@ body { padding-bottom: calc(env(safe-area-inset-bottom) + 96px); }
   .glass { background: rgba(44, 44, 48, .58); border-color: rgba(255, 255, 255, .12);
     box-shadow: 0 10px 30px rgba(0, 0, 0, .5), 0 1px 0 rgba(255, 255, 255, .12) inset; }
 }
+.tabbar, .search-icon, .search-close { touch-action: none; } /* floating controls don't pan the page */
 .dock { position: fixed; z-index: 5; left: 50%; transform: translateX(-50%);
   bottom: calc(env(safe-area-inset-bottom) + 14px); width: min(calc(100% - 28px), 460px);
   display: flex; gap: 10px; align-items: center; }

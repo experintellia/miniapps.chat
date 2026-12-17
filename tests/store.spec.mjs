@@ -35,12 +35,12 @@ test.describe("Detail and back navigation", () => {
   test("a new app always opens at the top", async ({ page }) => {
     await open(page);
     await tile(page, "#new-row", "Test Game 0").click();
-    await page.$eval("#detail", (e) => (e.scrollTop = 1500));
+    await page.$eval("#detail .sheet-scroll", (e) => (e.scrollTop = 1500));
     await page.click("#detail-back");
     await expect(page.locator("#detail")).toBeHidden();
     await tile(page, "#new-row", "Test Tool 5").click();
     await expect(detailName(page)).toHaveText("Test Tool 5");
-    expect(await scrollOf(page, "#detail")).toBe(0);
+    expect(await scrollOf(page, "#detail .sheet-scroll")).toBe(0);
   });
 
   test("Back returns to the list at the same scroll position", async ({ page }) => {
@@ -58,18 +58,18 @@ test.describe("Detail and back navigation", () => {
   test("Back from an app opened on top of another app restores the first one and its scroll", async ({ page }) => {
     await open(page);
     await tile(page, "#new-row", "Test Game 0").click();
-    await page.$eval("#detail", (e) => (e.scrollTop = 600));
+    await page.$eval("#detail .sheet-scroll", (e) => (e.scrollTop = 600));
     // developer page, then another of their apps (a DOM click, so the page doesn't scroll to the link first)
     await page.$eval("#detail .author-link", (e) => e.click());
     await expect(page.locator("#author")).toBeVisible();
     await tile(page, "#author", "Test Organisation 4").click();
     await expect(detailName(page)).toHaveText("Test Organisation 4");
-    expect(await scrollOf(page, "#detail")).toBe(0);
+    expect(await scrollOf(page, "#detail .sheet-scroll")).toBe(0);
     await page.click("#detail-back");
     await expect(page.locator("#author")).toBeVisible();
     await page.click("#author [data-close]");
     await expect(detailName(page)).toHaveText("Test Game 0");
-    expect(await scrollOf(page, "#detail")).toBe(600);
+    expect(await scrollOf(page, "#detail .sheet-scroll")).toBe(600);
     await page.click("#detail-back");
     await expect(page.locator("#detail")).toBeHidden();
   });
@@ -90,6 +90,28 @@ test.describe("Detail and back navigation", () => {
     await page.goBack();
     await expect(page.locator("#detail")).toBeHidden();
     await expect(page.locator("#view-discover")).toBeVisible();
+  });
+});
+
+test.describe("Scrolling", () => {
+  test("sheet bars stay put and only the content scrolls, without chaining to the page", async ({ page }) => {
+    await open(page, "#app/md-docs");
+    const bar = page.locator("#detail .sheet-bar");
+    await page.waitForTimeout(400); // opening animation
+    const top = (await bar.boundingBox()).y;
+    await page.$eval("#detail .sheet-scroll", (e) => (e.scrollTop = 800));
+    expect((await bar.boundingBox()).y).toBe(top);
+    const css = await page.evaluate(() => {
+      const g = (sel, p) => getComputedStyle(document.querySelector(sel))[p];
+      return {
+        sheet: g("#detail .sheet-scroll", "overscrollBehaviorY"),
+        bar: g("#detail .sheet-bar", "touchAction"),
+        tabbar: g(".tabbar", "touchAction"),
+        row: g(".row-track", "overscrollBehaviorX"),
+        page: g("html", "overscrollBehaviorY"),
+      };
+    });
+    expect(css).toEqual({ sheet: "contain", bar: "none", tabbar: "none", row: "contain", page: "auto" });
   });
 });
 
