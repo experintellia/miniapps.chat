@@ -26,6 +26,10 @@ pub struct Config {
     /// Origins of the store pages a login may return to with a store token, e.g. https://apps.slothful.chat.
     /// The store is static and usually on another origin than this service.
     pub store_origins: Vec<String>,
+    /// Where the static JSON (rating averages, approved reviews) is written; see export.rs.
+    pub export_dir: PathBuf,
+    pub export_secs: u64,
+    pub export_hook: Option<String>,
     /// Tests only: let Fediverse login talk plain http to loopback addresses (mock servers).
     pub insecure_fediverse: bool,
     /// Serve the Monaco editor from this local directory (the package's min/vs folder) instead of the
@@ -68,12 +72,20 @@ fn origins(name: &str) -> Vec<String> {
 
 impl Config {
     pub fn from_env() -> Result<Self> {
+        let data_dir: PathBuf = var("XDCSTORE_DATA")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| "data".into());
         Ok(Self {
+            export_dir: var("XDCSTORE_EXPORT_DIR")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| data_dir.join("public")),
+            export_secs: var("XDCSTORE_EXPORT_SECS")
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(300),
+            export_hook: var("XDCSTORE_EXPORT_HOOK"),
             listen: var("XDCSTORE_LISTEN").unwrap_or_else(|| "127.0.0.1:8080".into()),
             public_url: var("XDCSTORE_PUBLIC_URL").map(|u| u.trim_end_matches('/').to_string()),
-            data_dir: var("XDCSTORE_DATA")
-                .map(PathBuf::from)
-                .unwrap_or_else(|| "data".into()),
+            data_dir,
             deltachat: match (
                 var("XDCSTORE_DELTACHAT_URL"),
                 var("XDCSTORE_DELTACHAT_CLIENT_ID"),

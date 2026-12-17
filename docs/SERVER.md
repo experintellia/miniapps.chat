@@ -1,6 +1,6 @@
 # The service (`server/`)
 
-> Status: first version. It runs login (Delta Chat, Fediverse) and the review UI; ratings and reviews come next (issue #24).
+> Status: first version. It runs login (Delta Chat, Fediverse), star ratings and the review UI; written reviews come next (issue #24).
 
 One binary (Rust) with an SQLite file. Everything people *read* in the store stays static, so if the
 service is down, browsing still works. The domain isn't decided yet, so nothing in the code assumes one:
@@ -29,6 +29,9 @@ GITHUB_WEBHOOK_SECRET=... XDCSTORE_DATA=/var/lib/xdcstore \
 | `XDCSTORE_MODERATORS` | | the same for the moderator role |
 | `XDCSTORE_DELTACHAT_URL` | | base URL of a deltachat-loginbot; with `_CLIENT_ID` and `_CLIENT_SECRET` turns on Delta Chat login |
 | `XDCSTORE_FEDIVERSE` | on | `0` turns Fediverse login off |
+| `XDCSTORE_EXPORT_DIR` | `<data>/public` | where the static JSON (rating averages) is written |
+| `XDCSTORE_EXPORT_SECS` | `300` | how often to write it, when something changed |
+| `XDCSTORE_EXPORT_HOOK` | | shell command run in the export folder after each export, e.g. an rsync or CDN upload |
 | `XDCSTORE_INSECURE_FEDIVERSE` | | tests only: Fediverse login over plain http to local mock servers |
 | `XDCSTORE_FORGE` | `github` | which forge adapter: `github` or `local` |
 | `XDCSTORE_MONACO_DIR` | | serve the code editor from here (`monaco-editor/min`) instead of jsDelivr |
@@ -87,6 +90,28 @@ everything a moderator can do). Give them with `XDCSTORE_REVIEWERS` / `XDCSTORE_
 configuration is applied at each login.
 
 The store shows sign-in when its `<meta name="xdcstore-service">` names this service.
+
+## Ratings and the static export
+
+One star rating (1 to 5) per account per app; rating again replaces it. Each vote also keeps what the
+account looked like when it voted: its server, when it was made and its post count. No IP addresses.
+Every vote counts the same for now; weighting and caps per server come later and only change
+`Db::summaries`. Moderators can read the raw votes at `GET /api/moderation/votes`.
+
+The store never asks the service for averages. Every few minutes, when something changed, the service
+writes `ratings.json` into the export folder:
+
+```json
+{ "generated_at": 1797600000, "apps": { "md-docs": { "count": 2, "average": 3.0, "histogram": [0, 1, 0, 1, 0] } } }
+```
+
+Put that folder on the CDN (with `XDCSTORE_EXPORT_HOOK`), or let the CDN fetch it from `/public/` on the
+service (served with `Access-Control-Allow-Origin: *`). The store reads it from
+`<meta name="xdcstore-public">`, or from `<service>/public` when that meta tag is empty. If the service
+is down, the store still shows the last averages; only rating stops working.
+
+API for the store (bearer token): `GET /api/ratings/mine`, `PUT /api/ratings/{app}` with
+`{"stars": 1..5}`, `DELETE /api/ratings/{app}`. 200 rating changes per person per hour.
 
 ## Forges are adapters
 

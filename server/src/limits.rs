@@ -70,6 +70,39 @@ impl Limiter {
     }
 }
 
+/// At most `max` events per signed-in person in any `window` (by user id, so no addresses at all).
+pub struct UserLimiter {
+    max: usize,
+    window: Duration,
+    events: Mutex<HashMap<i64, Vec<Instant>>>,
+}
+
+impl UserLimiter {
+    pub fn new(max: usize, window: Duration) -> Self {
+        Self {
+            max,
+            window,
+            events: Mutex::default(),
+        }
+    }
+
+    /// Count one event for `user` if they are under the limit.
+    pub fn take_user(&self, user: i64) -> bool {
+        let now = Instant::now();
+        let mut ev = self.events.lock().unwrap();
+        ev.retain(|_, v| {
+            v.retain(|t| now.duration_since(*t) < self.window);
+            !v.is_empty()
+        });
+        let mine = ev.entry(user).or_default();
+        if mine.len() >= self.max {
+            return false;
+        }
+        mine.push(now);
+        true
+    }
+}
+
 /// The client's address: the peer address, or with XDCSTORE_TRUST_PROXY=1 (behind a reverse proxy
 /// that appends to X-Forwarded-For) the last address in that header. None when neither is known, in
 /// which case only the overall limits apply.
@@ -112,5 +145,13 @@ mod tests {
         assert!(!l.take(a), "third from the same client");
         assert!(l.take(b));
         assert!(!l.take(b), "overall cap reached");
+    }
+
+    #[test]
+    fn per_user() {
+        let l = UserLimiter::new(2, Duration::from_secs(60));
+        assert!(l.take_user(1) && l.take_user(1));
+        assert!(!l.take_user(1));
+        assert!(l.take_user(2));
     }
 }
