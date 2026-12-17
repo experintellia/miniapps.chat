@@ -512,12 +512,23 @@ function renderCategories() {
 function showCategory(cat) {
   $("#cat-grid").hidden = !!cat;
   $("#cat-list").hidden = !cat;
-  $("#cat-back").hidden = !cat;
+  $("#cat-bar").hidden = !cat;
+  $("#view-categories").classList.toggle("in-cat", !!cat);
+  $("#cat-bar-title").replaceChildren(...(cat ? [catIcon(cat, 22), CATEGORY_LABEL[cat] || capitalize(cat)] : []));
   $("#cat-title").replaceChildren(...(cat ? [catIcon(cat, 40), CATEGORY_LABEL[cat] || capitalize(cat)] : ["Categories"]));
   $("#cat-title").classList.toggle("with-icon", !!cat);
   if (cat) $("#cat-list").replaceChildren(...allApps.filter((a) => inCategory(a, cat)).map((a) => tile(a)));
 }
 $("#cat-back").addEventListener("click", () => back());
+// the bar gets its glass background once the page scrolls, and the title once the big one is under the bar
+function updateCatBar() {
+  const bar = $("#cat-bar");
+  if (bar.hidden) return;
+  const barBottom = bar.getBoundingClientRect().bottom;
+  bar.classList.toggle("scrolled", window.scrollY > 0);
+  bar.classList.toggle("titled", $("#cat-title").getBoundingClientRect().bottom <= barBottom);
+}
+window.addEventListener("scroll", updateCatBar, { passive: true });
 
 function renderProfile() {
   // favourites saved before an app got editions point at an edition id
@@ -572,7 +583,8 @@ function render(s, y = 0) {
   openSheet = full.sheet;
   // set the scroll position after the target is visible, otherwise browsers ignore it
   scrollerOf(full).scrollTop = y;
-  if (full.sheet === "detail") $("#d-get-mini").classList.toggle("show", y > 140);
+  updateCatBar();
+  if (full.sheet === "detail") showDetailBar(y > 140);
 }
 function go(next, { replace = false } = {}) {
   const s = { tab: "discover", cat: null, sheet: null, ...next, d: replace ? nav.d : nav.d + 1 };
@@ -618,12 +630,18 @@ function fillDetail(id) {
   if (!app) return false;
   $("#detail-body").replaceChildren(...detailView(app).filter(Boolean));
   $("#d-get-mini").href = app.xdc;
+  $("#d-bar-icon").replaceChildren(icon(app, 30));
   return true;
 }
 function openDetail(id) {
   go({ tab: nav.tab, cat: nav.cat, sheet: "detail", app: id });
 }
-scrollBox("detail").addEventListener("scroll", () => $("#d-get-mini").classList.toggle("show", scrollBox("detail").scrollTop > 140));
+// once the big header scrolls away, the bar shows the app icon in the middle and a small Get, like the App Store
+function showDetailBar(on) {
+  $("#d-get-mini").classList.toggle("show", on);
+  $("#d-bar-icon").classList.toggle("show", on);
+}
+scrollBox("detail").addEventListener("scroll", () => showDetailBar(scrollBox("detail").scrollTop > 140));
 $("#d-get-mini").addEventListener("click", (e) => {
   note("get (mini button)");
   // same as the big Get button (which knows the chosen edition)
