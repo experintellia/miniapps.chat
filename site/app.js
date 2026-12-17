@@ -584,7 +584,7 @@ function render(s, y = 0) {
   // set the scroll position after the target is visible, otherwise browsers ignore it
   scrollerOf(full).scrollTop = y;
   updateCatBar();
-  if (full.sheet === "detail") $("#d-get-mini").classList.toggle("show", y > 140);
+  if (full.sheet === "detail") showDetailBar(y > 140);
 }
 function go(next, { replace = false } = {}) {
   const s = { tab: "discover", cat: null, sheet: null, ...next, d: replace ? nav.d : nav.d + 1 };
@@ -630,12 +630,18 @@ function fillDetail(id) {
   if (!app) return false;
   $("#detail-body").replaceChildren(...detailView(app).filter(Boolean));
   $("#d-get-mini").href = app.xdc;
+  $("#d-bar-icon").replaceChildren(icon(app, 30));
   return true;
 }
 function openDetail(id) {
   go({ tab: nav.tab, cat: nav.cat, sheet: "detail", app: id });
 }
-scrollBox("detail").addEventListener("scroll", () => $("#d-get-mini").classList.toggle("show", scrollBox("detail").scrollTop > 140));
+// once the big header scrolls away, the bar shows the app icon in the middle and a small Get, like the App Store
+function showDetailBar(on) {
+  $("#d-get-mini").classList.toggle("show", on);
+  $("#d-bar-icon").classList.toggle("show", on);
+}
+scrollBox("detail").addEventListener("scroll", () => showDetailBar(scrollBox("detail").scrollTop > 140));
 $("#d-get-mini").addEventListener("click", (e) => {
   note("get (mini button)");
   // same as the big Get button (which knows the chosen edition)

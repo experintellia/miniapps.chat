@@ -393,3 +393,7 @@ body { padding-bottom: calc(env(safe-area-inset-bottom) + 96px); }
   align-items: center; justify-content: center; border-radius: 999px; color: var(--accent);
   background: rgba(250, 250, 252, .62); border: 1px solid rgba(255, 255, 255, .7); }
 @media (prefers-color-scheme: dark) { .sheet-bar a.get.glass { background: rgba(44, 44, 48, .58); border-color: rgba(255, 255, 255, .12); } }
+.bar-app-icon { position: absolute; left: 50%; top: calc(env(safe-area-inset-top) + 11px); transform: translateX(-50%) scale(.85); opacity: 0;
+  transition: opacity .2s, transform .2s; pointer-events: none; line-height: 0; }
+.bar-app-icon.show { opacity: 1; transform: translateX(-50%); }
+@media (prefers-reduced-motion: reduce) { .bar-app-icon { transition: none; } }

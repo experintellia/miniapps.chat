@@ -115,6 +115,15 @@ test.describe("Scrolling", () => {
   });
 });
 
+test("app page bar shows the app icon and a small Get once scrolled", async ({ page }) => {
+  await open(page, "#app/md-docs");
+  await expect(page.locator("#d-bar-icon")).not.toHaveClass(/show/);
+  await page.locator("#detail .sheet-scroll").evaluate((e) => (e.scrollTop = 300));
+  await expect(page.locator("#d-bar-icon")).toHaveClass(/show/);
+  await expect(page.locator("#d-bar-icon img")).toHaveCount(1);
+  await expect(page.locator("#d-get-mini")).toBeVisible();
+});
+
 test("category pages keep Back in a bar and move the title into it when scrolling", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 360 }); // the fixture category is short
   await open(page, "#category/game");
