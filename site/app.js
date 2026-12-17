@@ -800,6 +800,20 @@ $("#search").addEventListener("keydown", (e) => { if (e.key === "Escape") { e.pr
 $(".tabbar").addEventListener("click", (e) => {
   if ($("#dock").classList.contains("searching")) { e.stopPropagation(); closeSearch(); }
 }, true);
+// iOS (and Android Chrome) draw the keyboard over the page without shrinking it, so the fixed dock
+// with the search field would sit under the keyboard. The visual viewport is the part still visible:
+// lift the dock by the height the keyboard covers.
+function fitDockToKeyboard() {
+  const vv = window.visualViewport;
+  if (!vv) return;
+  const covered = Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop));
+  const kb = covered > 80 ? covered : 0; // ignore small changes such as Safari's toolbar collapsing
+  document.documentElement.style.setProperty("--kb", kb + "px");
+  document.documentElement.classList.toggle("keyboard", kb > 0);
+}
+window.visualViewport?.addEventListener("resize", fitDockToKeyboard);
+window.visualViewport?.addEventListener("scroll", fitDockToKeyboard);
+$("#search").addEventListener("blur", () => setTimeout(fitDockToKeyboard, 300));
 setupSetup();
 
 // Skip the service worker inside Delta Chat's picker: there all requests are

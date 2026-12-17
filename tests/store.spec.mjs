@@ -275,3 +275,23 @@ test.describe("Get link", () => {
     await ctx.close();
   });
 });
+
+test("search field stays above the on-screen keyboard", async ({ page }) => {
+  // fake a keyboard covering the bottom 300 px of the screen via the visual viewport
+  await page.addInitScript(() => {
+    const vv = new EventTarget();
+    let h = window.innerHeight;
+    Object.defineProperties(vv, { height: { get: () => h }, width: { get: () => window.innerWidth }, offsetTop: { get: () => 0 } });
+    Object.defineProperty(window, "visualViewport", { value: vv });
+    window.__keyboard = (px) => { h = window.innerHeight - px; vv.dispatchEvent(new Event("resize")); };
+  });
+  await open(page);
+  await page.click("#search-open");
+  await page.evaluate(() => window.__keyboard(300));
+  const vh = await page.evaluate(() => window.innerHeight);
+  const box = await page.locator("#dock").boundingBox();
+  expect(box.y + box.height).toBeLessThanOrEqual(vh - 300);
+  await page.evaluate(() => window.__keyboard(0));
+  const after = await page.locator("#dock").boundingBox();
+  expect(after.y + after.height).toBeGreaterThan(vh - 100);
+});
