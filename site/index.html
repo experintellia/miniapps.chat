@@ -81,6 +81,10 @@
           <button class="get" id="p-signin-fedi" disabled>Fediverse</button>
           <span class="soon" id="p-signin-soon">Coming soon</span>
         </div>
+        <label class="show-handle" id="p-show-handle" hidden>
+          <span><b>Show my handle on my reviews</b><span class="muted">Off: your reviews show only your name. Moderators always see your handle.</span></span>
+          <input type="checkbox" role="switch">
+        </label>
         <button class="linklike signout" id="p-signout">Sign out</button>
       </section>
 
@@ -250,7 +254,7 @@
       <div class="si-keep">
         <h3>What the store keeps</h3>
         <ul>
-          <li><b>Your name and handle</b>, shown next to your reviews.</li>
+          <li><b>Your name</b>, shown next to your reviews. Your Fediverse handle only if you turn that on.</li>
           <li><b>When your account was made and how many posts it has</b>, so fake ratings are easier to spot.</li>
           <li><b>Your ratings and reviews.</b></li>
         </ul>
@@ -270,7 +274,7 @@
         <label for="w-body" class="w-label">What do you like, what could be better?</label>
         <textarea id="w-body" rows="7" maxlength="2000" required placeholder="We use it to plan our weekly shopping. Syncing between two phones works well, but …"></textarea>
         <div class="w-foot"><span id="w-count" class="muted">0 / 2000</span></div>
-        <p class="w-note">A moderator checks every review before it shows up. Once published, it shows your name and handle. Please leave out personal details about yourself or others.</p>
+        <p class="w-note">A moderator checks every review before it shows up. Once published, it shows your name (and your Fediverse handle, if you turned that on in your profile). Please leave out personal details about yourself or others.</p>
         <p id="w-error" class="si-error" role="alert" hidden></p>
         <button class="si-btn primary" id="w-send">Send for review</button>
         <button type="button" class="linklike w-delete" id="w-delete" hidden>Delete my review</button>

@@ -52,7 +52,8 @@ function age(t) {
   return `${Math.round(d / 365)} years old`;
 }
 const stars = (n) => el("span", { class: "mstars", "aria-label": n ? `${n} of 5 stars` : "no rating" }, "★".repeat(n || 0), el("i", {}, "★".repeat(5 - (n || 0))));
-const handleOf = (identity) => identity.startsWith("fedi:") ? identity.slice(5) : identity.startsWith("dc:") ? `Delta Chat key ${identity.slice(3, 11)}…` : identity;
+// Delta Chat has no handle, only a name; the key fingerprint isn't shown
+const handleOf = (identity) => identity.startsWith("fedi:") ? identity.slice(5) : "";
 
 // ---------- reviews ----------
 function authorLine(a) {
@@ -63,6 +64,7 @@ function authorLine(a) {
     a.instance === "deltachat" ? el("span", { class: "muted" }, "Delta Chat (no account age)") : null,
     age(a.account_created_at) ? el("span", { class: young ? "flag" : "muted" }, `account ${age(a.account_created_at)}`) : null,
     a.post_count != null ? el("span", { class: quiet ? "flag" : "muted" }, `${a.post_count} posts`) : null,
+    el("span", { class: "muted" }, `gave ${a.helpful_given} helpful vote${a.helpful_given === 1 ? "" : "s"}`),
     el("span", { class: a.rejected ? "flag" : "muted" }, a.reviews <= 1 ? "first review" : `${a.reviews} reviews, ${a.approved} published${a.rejected ? `, ${a.rejected} not` : ""}`),
   ];
   return el("div", { class: "author" }, el("span", { class: "avatar", "aria-hidden": "true" }, (a.name.trim()[0] || "?").toUpperCase()),
@@ -92,6 +94,7 @@ function reviewCard(r) {
   card.append(...[
     el("div", { class: "mhead" }, stars(r.stars), el("span", { class: "app" }, appLink), el("span", { class: "muted" }, ago(r.updated_at)), statusBadge(r)),
     el("p", { class: "body" }, r.body),
+    r.helpful ? el("p", { class: "muted small" }, `${r.helpful} found it helpful`) : null,
     r.reports.length ? el("p", { class: "reports" }, "Reported: ", r.reports.map(([why, n]) => `${n}× ${REASON[why] || why}`).join(", ")) : null,
     r.note ? el("p", { class: "muted" }, `Note: ${r.note}`) : null,
     r.moderated_by ? el("p", { class: "muted small" }, `${r.status === "approved" ? "Published" : "Not published"} by ${r.moderated_by}, ${ago(r.moderated_at)}`) : null,

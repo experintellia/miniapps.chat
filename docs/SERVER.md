@@ -122,9 +122,16 @@ sends it back to the queue and off the store. Readers can report a published rev
 it in front of a moderator again. Authors see the status of their reviews (`GET /api/reviews/mine`) and,
 when one wasn't published, the reason and the moderator's note.
 
-Published reviews go into the export as `reviews/<app>.json` (name, handle, stars, text, date; never the
-Delta Chat fingerprint), and `ratings.json` gets a `reviews` count per app so the store only fetches
-files that exist.
+Published reviews go into the export as `reviews/<app>.json` (name, stars, text, date, helpful count),
+most helpful first, and `ratings.json` gets a `reviews` count per app so the store only fetches files
+that exist. The Fediverse handle is only exported when its owner turned on "Show my handle on my
+reviews" in the store's profile (`PUT /api/me {"show_handle": true}`, off by default); moderators always
+see it. Delta Chat accounts have no handle, only a name, and the key fingerprint is never shown.
+
+Readers can mark a published review as helpful, once each and not their own
+(`POST /api/reviews/{id}/helpful {"on": bool}`, `GET /api/helpful/mine`). Each vote is kept with who and
+when; moderators see how many helpful votes an author gave, as one more sign of a real person.
+Replies from developers are an idea for later and not built.
 
 The moderation page is `/moderate` (moderators and reviewers, cookie sign-in):
 - **Waiting**: new and edited reviews, oldest first. Each shows the stars, the app, the text and the

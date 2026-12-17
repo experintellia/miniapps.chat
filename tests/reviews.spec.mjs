@@ -75,11 +75,38 @@ test.describe("reviews and moderation", () => {
     await expect(card).toContainText("Published.");
     await expect(page.locator('.tabs [data-key="waiting"]')).toHaveText("Waiting (0)");
     await waitFor(async () => (await published("md-docs")).length === 1);
-    expect((await published("md-docs"))[0]).toMatchObject({ name: "Ann Example", handle: "@ann@127.0.0.1:8222", stars: 5 });
+    // the handle stays private until Ann turns it on
+    expect((await published("md-docs"))[0]).toMatchObject({ name: "Ann Example", handle: "", stars: 5, helpful: 0 });
     const shop = await context.newPage();
     await shop.goto(`${store.base}/#app/md-docs`);
     await expect(shop.locator(".rv-list .rv")).toHaveCount(1);
-    await expect(shop.locator(".rv-list .rv .rv-who")).toContainText("Ann Example");
+    await expect(shop.locator(".rv-list .rv .rv-who")).toHaveText("Ann Example");
+  });
+
+  test("Ann shows her handle; a reader marks the review helpful", async ({ page }) => {
+    await page.goto(`${store.base}/`);
+    await page.evaluate(() => openSignIn());
+    await storeSignIn(page, { username: "ann", display_name: "Ann Example" });
+    await page.click(".tabbar [data-tab=profile]");
+    await expect(page.locator("#p-show-handle input")).not.toBeChecked();
+    await page.locator("#p-show-handle").click();
+    await expect(page.locator("#p-show-handle input")).toBeChecked();
+    await waitFor(async () => (await published("md-docs"))[0]?.handle === "@ann@127.0.0.1:8222");
+    // her own review has no Helpful button
+    await page.goto(`${store.base}/#app/md-docs`);
+    await expect(page.locator(".rv-list .rv")).toHaveCount(1);
+    await expect(page.locator(".rv-helpful")).toHaveCount(0);
+
+    await page.evaluate(() => signOut());
+    await page.evaluate(() => openSignIn());
+    await storeSignIn(page, { username: "zoe", display_name: "Zoe" });
+    await page.goto(`${store.base}/#app/md-docs`);
+    await page.click(".rv-helpful");
+    await expect(page.locator(".rv-helpful")).toHaveText("👍Helpful · 1");
+    await expect(page.locator(".rv-helpful")).toHaveAttribute("aria-pressed", "true");
+    await waitFor(async () => (await published("md-docs"))[0]?.helpful === 1);
+    await page.reload();
+    await expect(page.locator(".rv-helpful")).toHaveText("👍Helpful · 1"); // counted once, not twice
   });
 
   test("a reader reports it, a moderator takes it down, the author sees why", async ({ page, browser }) => {

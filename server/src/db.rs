@@ -95,7 +95,9 @@ CREATE TABLE IF NOT EXISTS users (
   account_created_at INTEGER,
   post_count INTEGER,
   created_at INTEGER NOT NULL,
-  last_login_at INTEGER
+  last_login_at INTEGER,
+  -- show the Fediverse handle next to published reviews; off by default (moderators always see it)
+  show_handle INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS sessions (
   token_hash TEXT PRIMARY KEY,
@@ -156,6 +158,13 @@ CREATE TABLE IF NOT EXISTS reviews (
   UNIQUE (user_id, app_id)
 );
 CREATE INDEX IF NOT EXISTS reviews_status ON reviews(status, updated_at);
+-- Helpful votes on published reviews, one per reader. Also a trust signal: real people interact.
+CREATE TABLE IF NOT EXISTS helpful (
+  review_id INTEGER NOT NULL REFERENCES reviews(id) ON DELETE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (review_id, user_id)
+);
 -- Reports of published reviews by readers. Open until a moderator looked at the review again.
 CREATE TABLE IF NOT EXISTS reports (
   review_id INTEGER NOT NULL REFERENCES reviews(id) ON DELETE CASCADE,
@@ -510,10 +519,13 @@ pub struct MyReview {
 pub struct PublicReview {
     pub id: i64,
     pub name: String,
+    /// Empty unless the author chose to show it (and always for Delta Chat, which has none).
     pub handle: String,
     pub stars: Option<i64>,
     pub body: String,
     pub date: i64,
+    /// How many readers found it helpful.
+    pub helpful: i64,
 }
 
 /// A review in the moderation queue, with what helps to judge it.
@@ -530,6 +542,8 @@ pub struct QueuedReview {
     pub moderated_by: Option<String>,
     pub moderated_at: Option<i64>,
     pub author: Author,
+    /// Readers who found it helpful.
+    pub helpful: i64,
     /// Open reports: (reason, count).
     pub reports: Vec<(String, i64)>,
 }
@@ -546,6 +560,8 @@ pub struct Author {
     pub reviews: i64,
     pub approved: i64,
     pub rejected: i64,
+    /// "Helpful" votes they gave on others' reviews (a sign of a real, reading person).
+    pub helpful_given: i64,
 }
 
 /// Which part of the queue.
@@ -636,10 +652,12 @@ impl Db {
     pub fn public_reviews(&self) -> Result<Vec<(String, Vec<PublicReview>)>> {
         let c = self.0.lock().unwrap();
         let mut st = c.prepare(
-            "SELECT v.app_id, v.id, u.name, u.identity, r.stars, v.body, v.updated_at FROM reviews v
+            "SELECT v.app_id, v.id, u.name, CASE WHEN u.show_handle = 1 THEN u.identity ELSE '' END, r.stars, v.body,
+               v.updated_at, (SELECT COUNT(*) FROM helpful h WHERE h.review_id = v.id) AS n
+             FROM reviews v
              JOIN users u ON u.id = v.user_id
              LEFT JOIN ratings r ON r.user_id = v.user_id AND r.app_id = v.app_id
-             WHERE v.status = 'approved' ORDER BY v.app_id, v.updated_at DESC",
+             WHERE v.status = 'approved' ORDER BY v.app_id, n DESC, v.updated_at DESC",
         )?;
         let rows = st.query_map([], |r| {
             Ok((
@@ -651,6 +669,7 @@ impl Db {
                     stars: r.get(4)?,
                     body: r.get(5)?,
                     date: r.get(6)?,
+                    helpful: r.get(7)?,
                 },
             ))
         })?;
@@ -681,7 +700,9 @@ impl Db {
                u.id, u.name, u.identity, u.instance, u.account_created_at, u.post_count,
                (SELECT COUNT(*) FROM reviews x WHERE x.user_id = u.id),
                (SELECT COUNT(*) FROM reviews x WHERE x.user_id = u.id AND x.status = 'approved'),
-               (SELECT COUNT(*) FROM reviews x WHERE x.user_id = u.id AND x.status = 'rejected')
+               (SELECT COUNT(*) FROM reviews x WHERE x.user_id = u.id AND x.status = 'rejected'),
+               (SELECT COUNT(*) FROM helpful h WHERE h.user_id = u.id),
+               (SELECT COUNT(*) FROM helpful h WHERE h.review_id = v.id)
              FROM reviews v JOIN users u ON u.id = v.user_id
              LEFT JOIN users m ON m.id = v.moderated_by
              LEFT JOIN ratings r ON r.user_id = v.user_id AND r.app_id = v.app_id
@@ -710,7 +731,9 @@ impl Db {
                         reviews: r.get(16)?,
                         approved: r.get(17)?,
                         rejected: r.get(18)?,
+                        helpful_given: r.get(19)?,
                     },
+                    helpful: r.get(20)?,
                     reports: vec![],
                 })
             })?
@@ -754,6 +777,60 @@ impl Db {
         )?;
         c.execute("UPDATE reports SET resolved = 1 WHERE review_id = ?1", [id])?;
         Ok(n == 1)
+    }
+
+    pub fn show_handle(&self, user_id: i64) -> Result<bool> {
+        let c = self.0.lock().unwrap();
+        Ok(c.query_row(
+            "SELECT show_handle = 1 FROM users WHERE id = ?1",
+            [user_id],
+            |r| r.get(0),
+        )?)
+    }
+
+    pub fn set_show_handle(&self, user_id: i64, on: bool) -> Result<()> {
+        self.0.lock().unwrap().execute(
+            "UPDATE users SET show_handle = ?1 WHERE id = ?2",
+            params![on as i64, user_id],
+        )?;
+        Ok(())
+    }
+
+    /// Mark a published review as helpful, or take that back. Not for your own review.
+    /// Ok(false) if there is no such published review of someone else.
+    pub fn set_helpful(&self, review_id: i64, user_id: i64, on: bool) -> Result<bool> {
+        let c = self.0.lock().unwrap();
+        let ok: bool = c
+            .query_row(
+                "SELECT status = 'approved' AND user_id != ?2 FROM reviews WHERE id = ?1",
+                params![review_id, user_id],
+                |r| r.get(0),
+            )
+            .optional()?
+            .unwrap_or(false);
+        if !ok {
+            return Ok(false);
+        }
+        if on {
+            c.execute(
+                "INSERT OR IGNORE INTO helpful (review_id, user_id, created_at) VALUES (?1, ?2, ?3)",
+                params![review_id, user_id, now()],
+            )?;
+        } else {
+            c.execute(
+                "DELETE FROM helpful WHERE review_id = ?1 AND user_id = ?2",
+                params![review_id, user_id],
+            )?;
+        }
+        Ok(true)
+    }
+
+    /// The reviews this person found helpful.
+    pub fn my_helpful(&self, user_id: i64) -> Result<Vec<i64>> {
+        let c = self.0.lock().unwrap();
+        let mut st = c.prepare("SELECT review_id FROM helpful WHERE user_id = ?1")?;
+        let rows = st.query_map([user_id], |r| r.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
     /// A reader reports a published review (once per reader). False if it isn't published.
@@ -895,8 +972,24 @@ mod tests {
         let pubs = db.public_reviews().unwrap();
         assert_eq!(
             (pubs[0].1[0].handle.as_str(), pubs[0].1[0].stars),
-            ("@a@x.social", Some(5))
+            ("", Some(5)),
+            "the handle is private until the author shows it"
         );
+        // the handle is private until the author shows it
+        assert_eq!(pubs[0].1[0].handle, "");
+        assert!(
+            !db.set_helpful(id, a.id, true).unwrap(),
+            "not your own review"
+        );
+        assert!(db.set_helpful(id, r.id, true).unwrap());
+        assert!(db.set_helpful(id, r.id, true).unwrap()); // once per reader
+        db.set_show_handle(a.id, true).unwrap();
+        let pubs = db.public_reviews().unwrap();
+        assert_eq!(
+            (pubs[0].1[0].handle.as_str(), pubs[0].1[0].helpful),
+            ("@a@x.social", 1)
+        );
+        assert_eq!(db.my_helpful(r.id).unwrap(), vec![id]);
         assert!(db.report(id, r.id, "spam").unwrap());
         assert!(db.report(id, r.id, "abusive").unwrap()); // once per reader: replaces
         let rep = db.queue(Queue::Reported, 10).unwrap();

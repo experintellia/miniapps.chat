@@ -109,6 +109,59 @@ pub async fn report(
     }
 }
 
+/// POST /api/reviews/{id}/helpful {"on": bool}
+#[derive(Deserialize)]
+pub struct Helpful {
+    on: bool,
+}
+
+pub async fn helpful(
+    State(st): State<Arc<AppState>>,
+    SignedIn(u): SignedIn,
+    Path(id): Path<i64>,
+    Json(h): Json<Helpful>,
+) -> Response {
+    if !st.limits.ratings.take_user(u.id) {
+        return err(StatusCode::TOO_MANY_REQUESTS, "Try again in a while.");
+    }
+    match st.db.set_helpful(id, u.id, h.on) {
+        Ok(true) => {
+            st.export.dirty();
+            Json(json!({ "id": id, "helpful": h.on })).into_response()
+        }
+        Ok(false) => err(StatusCode::NOT_FOUND, "no such review"),
+        Err(e) => err(StatusCode::INTERNAL_SERVER_ERROR, e),
+    }
+}
+
+/// GET /api/helpful/mine: ids of the reviews you found helpful.
+pub async fn my_helpful(State(st): State<Arc<AppState>>, SignedIn(u): SignedIn) -> Response {
+    match st.db.my_helpful(u.id) {
+        Ok(ids) => Json(json!({ "reviews": ids })).into_response(),
+        Err(e) => err(StatusCode::INTERNAL_SERVER_ERROR, e),
+    }
+}
+
+#[derive(Deserialize)]
+pub struct Settings {
+    show_handle: bool,
+}
+
+/// PUT /api/me {"show_handle": bool}: show your Fediverse handle next to your published reviews.
+pub async fn settings(
+    State(st): State<Arc<AppState>>,
+    SignedIn(u): SignedIn,
+    Json(s): Json<Settings>,
+) -> Response {
+    match st.db.set_show_handle(u.id, s.show_handle) {
+        Ok(()) => {
+            st.export.dirty();
+            Json(json!({ "show_handle": s.show_handle })).into_response()
+        }
+        Err(e) => err(StatusCode::INTERNAL_SERVER_ERROR, e),
+    }
+}
+
 // ---------- moderation (cookie sessions on this service only, see auth.rs) ----------
 
 #[derive(Deserialize)]

@@ -474,3 +474,19 @@ body { padding-bottom: calc(env(safe-area-inset-bottom) + 96px); }
 .my-reviews b, .my-reviews .muted { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .my-reviews .muted { font-size: 13px; }
 .my-reviews button > span:nth-child(2) { min-width: 0; }
+
+.show-handle { grid-column: 1 / -1; display: none; align-items: center; gap: 12px; margin-top: 10px; padding-top: 12px; border-top: 1px solid var(--line); cursor: pointer; }
+.signin.signed-in .show-handle:not([hidden]) { display: flex; }
+.show-handle > span { flex: 1; min-width: 0; }
+.show-handle b { display: block; font-size: 15px; font-weight: 600; }
+.show-handle .muted { display: block; font-size: 13px; }
+.show-handle input { appearance: none; -webkit-appearance: none; width: 51px; height: 31px; border-radius: 999px; background: var(--line);
+  position: relative; cursor: pointer; flex: 0 0 auto; transition: background .2s; margin: 0; }
+.show-handle input::after { content: ""; position: absolute; top: 2px; left: 2px; width: 27px; height: 27px; border-radius: 50%; background: #fff;
+  box-shadow: 0 1px 3px rgba(0,0,0,.3); transition: transform .2s; }
+.show-handle input:checked { background: #34c759; }
+.show-handle input:checked::after { transform: translateX(20px); }
+.rv-helpful { align-self: flex-start; display: inline-flex; gap: 6px; align-items: center; border: 1px solid var(--line); background: none; color: var(--muted);
+  border-radius: 999px; padding: 4px 11px; font: inherit; font-size: 13px; cursor: pointer; }
+.rv-helpful.on { border-color: var(--accent); color: var(--accent); background: var(--get-bg); }
+.rv-helpful-n { font-size: 13px; color: var(--muted); }

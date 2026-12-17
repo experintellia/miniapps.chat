@@ -165,7 +165,18 @@ pub fn router(state: Arc<AppState>) -> Router {
 /// What the static store calls with its token: CORS for the store's origins.
 fn store_api(state: Arc<AppState>) -> Router<Arc<AppState>> {
     Router::new()
-        .route("/api/me", get(auth::me).options(|| async {}))
+        .route(
+            "/api/me",
+            get(auth::me).put(reviews::settings).options(|| async {}),
+        )
+        .route(
+            "/api/helpful/mine",
+            get(reviews::my_helpful).options(|| async {}),
+        )
+        .route(
+            "/api/reviews/{id}/helpful",
+            post(reviews::helpful).options(|| async {}),
+        )
         .route("/api/logout", post(auth::store_logout).options(|| async {}))
         .route("/api/ratings/mine", get(ratings::mine).options(|| async {}))
         .route(

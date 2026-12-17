@@ -881,10 +881,21 @@ function renderAccount() {
       el("span", { class: "muted" }, "With Delta Chat or your Fediverse account. No password, no email."));
     buttons.hidden = false;
     $("#p-staff").hidden = true;
+    $("#p-show-handle").hidden = true;
     return;
   }
   avatar.textContent = (me.name.trim()[0] || "?").toUpperCase();
   text.replaceChildren(el("b", {}, me.name), el("span", { class: "muted" }, me.handle || "Signed in with Delta Chat"));
+  const toggle = $("#p-show-handle");
+  toggle.hidden = !me.handle; // Delta Chat has no handle to show
+  if (me.handle) {
+    const box = toggle.querySelector("input");
+    box.checked = !!me.show_handle;
+    box.onchange = async () => {
+      try { await svc("/api/me", { method: "PUT", body: { show_handle: box.checked } }); me.show_handle = box.checked; }
+      catch (e) { box.checked = !box.checked; note(`setting: ${e.message}`); }
+    };
+  }
   buttons.hidden = true;
   const staff = me.role === "reviewer" || me.role === "moderator";
   $("#p-staff").hidden = !staff;
@@ -1035,8 +1046,30 @@ function reviewCard(rv) {
     el("div", { class: "rv-head" }, rv.stars ? el("span", { class: "rv-stars", "aria-label": plural(rv.stars, "star") }, "★".repeat(rv.stars), el("i", {}, "★".repeat(5 - rv.stars))) : null,
       el("span", { class: "rv-date" }, fmtDate(rv.date))),
     body,
-    el("div", { class: "rv-foot" }, el("span", { class: "rv-who" }, el("b", {}, rv.name), " ", el("span", {}, rv.handle)),
-      SERVICE ? el("button", { class: "rv-report", "aria-label": `Report review by ${rv.name}`, onclick: (e) => reportReview(rv, e.currentTarget) }, "Report") : null));
+    el("div", { class: "rv-foot" }, el("span", { class: "rv-who" }, el("b", {}, rv.name), rv.handle ? el("span", {}, ` ${rv.handle}`) : null),
+      SERVICE ? el("button", { class: "rv-report", "aria-label": `Report review by ${rv.name}`, onclick: (e) => reportReview(rv, e.currentTarget) }, "Report") : null),
+    helpfulButton(rv));
+}
+// "Helpful": one per reader, sorts the reviews (the export orders by it)
+let myHelpful = new Set();
+function helpfulButton(rv) {
+  if (!SERVICE) return rv.helpful ? el("span", { class: "rv-helpful-n" }, `${plural(rv.helpful, "person", "people")} found this helpful`) : null;
+  const own = Object.values(myReviews).some((r) => r.id === rv.id);
+  const on = myHelpful.has(rv.id);
+  const n = (rv.helpful || 0) + (on && !rv._counted ? 1 : 0) - (!on && rv._counted ? 1 : 0);
+  const label = n ? `Helpful · ${n}` : "Helpful";
+  if (own) return n ? el("span", { class: "rv-helpful-n" }, `${plural(n, "person", "people")} found this helpful`) : null;
+  return el("button", { class: `rv-helpful${on ? " on" : ""}`, "aria-pressed": String(on), onclick: () => toggleHelpful(rv) },
+    el("span", { "aria-hidden": "true" }, "👍"), label);
+}
+async function toggleHelpful(rv) {
+  if (!me) return openSignIn("Sign in to mark reviews as helpful.");
+  const on = !myHelpful.has(rv.id);
+  try {
+    await svc(`/api/reviews/${rv.id}/helpful`, { method: "POST", body: { on } });
+    on ? myHelpful.add(rv.id) : myHelpful.delete(rv.id);
+    refreshRatings();
+  } catch (e) { note(`helpful: ${e.message}`); }
 }
 function reviewList(app) {
   const list = appReviews[app.id];
@@ -1051,7 +1084,7 @@ async function loadAppReviews(app) {
   appReviews[app.id] = [];
   try {
     const data = await (await fetch(`${PUBLIC}/reviews/${encodeURIComponent(app.id)}.json`, { cache: "no-cache" })).json();
-    appReviews[app.id] = data.reviews || [];
+    appReviews[app.id] = (data.reviews || []).map((r) => ({ ...r, _counted: myHelpful.has(r.id) }));
     if (nav.sheet === "detail" && findApp(nav.app)?.id === app.id) renderDetail(findApp(nav.app));
   } catch (e) { note(`reviews: ${e}`); }
 }
@@ -1124,6 +1157,8 @@ accountHooks.push(async () => {
   try {
     const { reviews } = await svc("/api/reviews/mine");
     myReviews = Object.fromEntries(reviews.map((r) => [r.app_id, r]));
+    myHelpful = new Set((await svc("/api/helpful/mine")).reviews);
+    for (const list of Object.values(appReviews)) for (const r of list) r._counted = myHelpful.has(r.id);
     refreshRatings();
     const pending = sessionStorage.getItem("xs_pending_write");
     sessionStorage.removeItem("xs_pending_write");
