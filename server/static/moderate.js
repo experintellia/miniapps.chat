@@ -89,7 +89,7 @@ function reviewCard(r) {
     } catch (e) { toast(e.message); }
   };
   const keepLabel = r.status === "approved" ? "Keep published" : "Publish";
-  card.append(
+  card.append(...[
     el("div", { class: "mhead" }, stars(r.stars), el("span", { class: "app" }, appLink), el("span", { class: "muted" }, ago(r.updated_at)), statusBadge(r)),
     el("p", { class: "body" }, r.body),
     r.reports.length ? el("p", { class: "reports" }, "Reported: ", r.reports.map(([why, n]) => `${n}× ${REASON[why] || why}`).join(", ")) : null,
@@ -100,7 +100,7 @@ function reviewCard(r) {
       el("button", { class: "btn primary", onclick: () => decide("approve") }, keepLabel),
       reason, note,
       el("button", { class: "btn danger", onclick: () => decide("reject") }, r.status === "approved" ? "Take down" : "Don't publish")),
-  );
+  ].filter(Boolean));
   return card;
 }
 
