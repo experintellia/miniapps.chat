@@ -473,3 +473,4 @@ body { padding-bottom: calc(env(safe-area-inset-bottom) + 96px); }
 .my-reviews .icon { width: 40px; height: 40px; }
 .my-reviews b, .my-reviews .muted { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .my-reviews .muted { font-size: 13px; }
+.my-reviews button > span:nth-child(2) { min-width: 0; }
