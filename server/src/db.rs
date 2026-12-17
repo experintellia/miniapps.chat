@@ -520,7 +520,7 @@ mod tests {
         let p = |id: &'static str| Profile {
             identity: id,
             name: id,
-            instance: "x.social",
+            instance: "fediverse.example",
             account_created_at: Some(1),
             post_count: Some(2),
         };
@@ -548,7 +548,7 @@ mod tests {
         let v = db.recent_votes(10).unwrap();
         assert_eq!(
             (v[0].instance.as_str(), v[0].post_count),
-            ("x.social", Some(2))
+            ("fediverse.example", Some(2))
         );
     }
 
