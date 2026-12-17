@@ -5,6 +5,8 @@ import { BIN, startService, startStore } from "./service.mjs";
 
 const PORT = 8221, STORE = 4183, MASTODON = 8222;
 const MOD = { username: "mo", display_name: "Mo Derator" };
+// the moderation page is a desktop tool; the store pages use the default phone
+const DESK = { viewport: { width: 1280, height: 900 }, isMobile: false, hasTouch: false };
 let svc, store;
 
 async function storeSignIn(page, who) {
@@ -59,7 +61,9 @@ test.describe("reviews and moderation", () => {
     await expect(page.locator("#p-reviews-list .st")).toHaveText("Waiting for a moderator");
   });
 
-  test("a moderator publishes it and the store shows it", async ({ page, context }) => {
+  test("a moderator publishes it and the store shows it", async ({ browser }) => {
+    const page = await (await browser.newContext(DESK)).newPage();
+    const context = await browser.newContext();
     await modSignIn(page);
     await expect(page.locator('.tabs [data-key="waiting"]')).toHaveText("Waiting (1)");
     const card = page.locator(".mcard").first();
@@ -79,6 +83,7 @@ test.describe("reviews and moderation", () => {
   });
 
   test("a reader reports it, a moderator takes it down, the author sees why", async ({ page, browser }) => {
+    test.setTimeout(45_000); // three people in three browsers
     await page.goto(`${store.base}/`);
     await page.evaluate(() => openSignIn());
     await page.click("#si-dc");
@@ -88,7 +93,7 @@ test.describe("reviews and moderation", () => {
     await page.click(".rv-reasons >> text=Spam or advertising");
     await expect(page.locator(".rv-reported")).toHaveText("Thanks, a moderator will look at it.");
 
-    const mod = await (await browser.newContext()).newPage();
+    const mod = await (await browser.newContext(DESK)).newPage();
     await modSignIn(mod);
     await mod.click('.tabs [data-key="reported"]');
     const card = mod.locator(".mcard").first();
@@ -114,7 +119,8 @@ test.describe("reviews and moderation", () => {
     await expect(ann.locator("#ratings .mr-why")).toContainText("Please write about the app itself.");
   });
 
-  test("reviewers give roles, not to themselves; others can't moderate", async ({ page, browser }) => {
+  test("reviewers give roles, not to themselves; others can't moderate", async ({ browser }) => {
+    const page = await (await browser.newContext(DESK)).newPage();
     await modSignIn(page);
     await page.click('.tabs [data-key="people"]');
     await page.fill('input[type="search"]', "Simon");
@@ -124,7 +130,7 @@ test.describe("reviews and moderation", () => {
     await page.fill('input[type="search"]', "");
     await expect(page.locator('select[aria-label="Role of Mo Derator"]')).toBeDisabled();
 
-    const pat = await (await browser.newContext()).newPage();
+    const pat = await (await browser.newContext(DESK)).newPage();
     await modSignIn(pat, { username: "pat", display_name: "Pat" }).catch(() => {});
     await pat.goto(`${svc.base}/moderate`);
     await expect(pat.locator("#tabbody")).toHaveText("Your account isn't a moderator.");
