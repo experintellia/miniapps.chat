@@ -52,8 +52,10 @@ impl AppState {
 pub struct Limits {
     /// Started logins: 20 per client and 2000 overall per 15 minutes.
     pub login_starts: limits::Limiter,
-    /// App registrations on Fediverse servers we haven't seen before: 100 per hour.
+    /// App registrations on Fediverse servers we haven't seen before, per hour: 5 per client and
+    /// 500 overall, and 3 per domain (so wildcard DNS under one domain can't use up the overall limit).
     pub fedi_apps: limits::Limiter,
+    pub fedi_app_domains: limits::Limiter<String>,
     /// Anonymous app uploads: 5 per client per hour, 50 overall per day.
     pub submit_client: limits::Limiter,
     pub submit_total: limits::Limiter,
@@ -64,7 +66,8 @@ impl Default for Limits {
         use std::time::Duration;
         Self {
             login_starts: limits::Limiter::new(20, 2000, Duration::from_secs(15 * 60)),
-            fedi_apps: limits::Limiter::new(usize::MAX, 100, Duration::from_secs(3600)),
+            fedi_apps: limits::Limiter::new(5, 500, Duration::from_secs(3600)),
+            fedi_app_domains: limits::Limiter::new(3, usize::MAX, Duration::from_secs(3600)),
             submit_client: limits::Limiter::new(5, usize::MAX, Duration::from_secs(3600)),
             submit_total: limits::Limiter::new(usize::MAX, 50, Duration::from_secs(24 * 3600)),
         }
@@ -205,8 +208,10 @@ fn esc(s: &str) -> String {
 async fn login_page(State(st): State<Arc<AppState>>, Query(q): Query<LoginQuery>) -> Response {
     let next = q
         .next
-        .filter(|n| n.starts_with('/') && !n.starts_with("//"))
-        .unwrap_or_else(|| "/".into());
+        .as_deref()
+        .and_then(login::local_path)
+        .unwrap_or("/")
+        .to_string();
     let note = q
         .error
         .map(|e| format!("<p class=\"notice bad\" role=alert>{}</p>", esc(&e)))

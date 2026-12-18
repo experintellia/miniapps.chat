@@ -6,12 +6,13 @@
 //! Only the account's name, handle, creation date and post count are kept (for spam handling later).
 
 use super::net::{self, Instance};
-use super::{Flow, Q, Return, S, fail, finish, parse_return};
+use super::{Browser, Flow, Q, Return, S, fail, finish, parse_return, take_pending};
 use crate::db::Profile;
 use crate::limits::ClientIp;
 use anyhow::{Context, Result, bail};
 use axum::extract::Query;
-use axum::response::{IntoResponse, Redirect, Response};
+use axum::http::HeaderMap;
+use axum::response::Response;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -49,32 +50,28 @@ pub fn kind_of(software: &str) -> Kind {
 }
 
 /// NodeInfo's software name, or "" if the server doesn't say (then we try the Mastodon API).
-async fn software(c: &reqwest::Client, base: &str, inst: &Instance) -> String {
+async fn software(c: &reqwest::Client, base: &str) -> String {
     let get = async {
-        let wk: Value = c
-            .get(format!("{base}/.well-known/nodeinfo"))
-            .send()
-            .await?
-            .json()
-            .await?;
+        let wk = net::json(c.get(format!("{base}/.well-known/nodeinfo")).send().await?).await?;
         let href = wk["links"]
             .as_array()
             .and_then(|l| l.iter().rev().find_map(|x| x["href"].as_str()))
             .context("no nodeinfo link")?
             .to_string();
-        // only follow a link to the same server
+        // only follow a link to the same server: same scheme, host and port
         let u = reqwest::Url::parse(&href)?;
-        if u.host_str() != Some(inst.host()) {
-            bail!("nodeinfo on another host");
+        if u.origin() != reqwest::Url::parse(base)?.origin() {
+            bail!("nodeinfo on another server");
         }
-        let ni: Value = c.get(u).send().await?.json().await?;
+        let ni = net::json(c.get(u).send().await?).await?;
         Ok::<_, anyhow::Error>(ni["software"]["name"].as_str().unwrap_or("").to_string())
     };
     get.await.unwrap_or_default()
 }
 
 /// GET /auth/fediverse?instance=…: send the browser to the person's server to confirm.
-pub async fn start(st: S, ip: ClientIp, q: Q) -> Response {
+pub async fn start(st: S, ip: ClientIp, headers: HeaderMap, q: Q) -> Response {
+    let client = ip.0;
     let ret = parse_return(&st, &q);
     if !st.cfg.fediverse {
         return fail(&ret, "Fediverse login is turned off on this server.");
@@ -87,8 +84,9 @@ pub async fn start(st: S, ip: ClientIp, q: Q) -> Response {
         Ok(i) => i,
         Err(e) => return fail(&ret, &e.to_string()),
     };
-    match start_flow(&st, &inst, ret.clone()).await {
-        Ok(url) => Redirect::to(&url).into_response(),
+    let browser = Browser::of(&headers);
+    match start_flow(&st, &inst, ret.clone(), &browser, client).await {
+        Ok(url) => browser.redirect(&st, &url),
         Err(e) => fail(
             &ret,
             &format!("Couldn't sign in with {}: {}", inst.0, friendly(&e)),
@@ -96,9 +94,15 @@ pub async fn start(st: S, ip: ClientIp, q: Q) -> Response {
     }
 }
 
-async fn start_flow(st: &crate::AppState, inst: &Instance, ret: Return) -> Result<String> {
+async fn start_flow(
+    st: &crate::AppState,
+    inst: &Instance,
+    ret: Return,
+    browser: &Browser,
+    ip: Option<std::net::IpAddr>,
+) -> Result<String> {
     let (c, base) = net::client_for(inst, st.cfg.insecure_fediverse).await?;
-    let kind = kind_of(&software(&c, &base, inst).await);
+    let kind = kind_of(&software(&c, &base).await);
     let callback = format!("{}/auth/fediverse/callback", st.cfg.base_url());
     if kind == Kind::Misskey {
         let session = st.logins.put(
@@ -106,6 +110,7 @@ async fn start_flow(st: &crate::AppState, inst: &Instance, ret: Return) -> Resul
                 instance: inst.clone(),
             },
             ret,
+            browser,
         );
         return Ok(format!(
             "{base}/miauth/{session}?name={}&callback={}&permission=read:account",
@@ -122,9 +127,13 @@ async fn start_flow(st: &crate::AppState, inst: &Instance, ret: Return) -> Resul
     let (client_id, client_secret) = match st.db.fedi_app(&inst.0, &callback)? {
         Some(app) => app,
         None => {
-            if !st.limits.fedi_apps.take(None) {
+            let (by_ip, by_domain) = (&st.limits.fedi_apps, &st.limits.fedi_app_domains);
+            let domain = inst.domain();
+            if !by_ip.allowed(ip.as_ref()) || !by_domain.allowed(Some(&domain)) {
                 bail!("too many new servers at once, try again later");
             }
+            by_ip.record(ip);
+            by_domain.record(Some(domain));
             let res = c
                 .post(format!("{base}/api/v1/apps"))
                 .json(&json!({ "client_name": APP_NAME, "redirect_uris": callback, "scopes": scope, "website": st.cfg.base_url() }))
@@ -136,7 +145,7 @@ async fn start_flow(st: &crate::AppState, inst: &Instance, ret: Return) -> Resul
                     res.status()
                 );
             }
-            let v: Value = res.json().await?;
+            let v = net::json(res).await?;
             let id = v["client_id"].as_str().context("no client_id")?.to_string();
             let secret = v["client_secret"]
                 .as_str()
@@ -155,6 +164,7 @@ async fn start_flow(st: &crate::AppState, inst: &Instance, ret: Return) -> Resul
             scope,
         },
         ret,
+        browser,
     );
     Ok(format!(
         "{base}/oauth/authorize?response_type=code&client_id={}&redirect_uri={}&scope={}&state={state}",
@@ -174,13 +184,11 @@ pub struct Callback {
 }
 
 /// GET /auth/fediverse/callback: the server sent the browser back.
-pub async fn callback(st: S, Query(cb): Query<Callback>) -> Response {
+pub async fn callback(st: S, headers: HeaderMap, Query(cb): Query<Callback>) -> Response {
     let key = cb.state.as_deref().or(cb.session.as_deref()).unwrap_or("");
-    let Some(p) = st.logins.take(key) else {
-        return fail(
-            &Return::Page("/".into()),
-            "That sign-in link expired. Please start again.",
-        );
+    let p = match take_pending(&st, key, &headers) {
+        Ok(p) => p,
+        Err(res) => return res,
     };
     if cb.error.is_some() {
         return fail(&p.ret, "Sign-in was cancelled.");
@@ -291,30 +299,30 @@ async fn mastodon_account(
     code: &str,
 ) -> Result<Account> {
     let (c, base) = net::client_for(inst, insecure).await?;
-    let tok: Value = c
-        .post(format!("{base}/oauth/token"))
-        .form(&[
-            ("grant_type", "authorization_code"),
-            ("code", code),
-            ("client_id", client_id),
-            ("client_secret", client_secret),
-            ("redirect_uri", redirect_uri),
-            ("scope", scope),
-        ])
-        .send()
-        .await?
-        .error_for_status()?
-        .json()
-        .await?;
+    let tok = net::json(
+        c.post(format!("{base}/oauth/token"))
+            .form(&[
+                ("grant_type", "authorization_code"),
+                ("code", code),
+                ("client_id", client_id),
+                ("client_secret", client_secret),
+                ("redirect_uri", redirect_uri),
+                ("scope", scope),
+            ])
+            .send()
+            .await?
+            .error_for_status()?,
+    )
+    .await?;
     let token = tok["access_token"].as_str().context("no access token")?;
-    let me: Value = c
-        .get(format!("{base}/api/v1/accounts/verify_credentials"))
-        .bearer_auth(token)
-        .send()
-        .await?
-        .error_for_status()?
-        .json()
-        .await?;
+    let me = net::json(
+        c.get(format!("{base}/api/v1/accounts/verify_credentials"))
+            .bearer_auth(token)
+            .send()
+            .await?
+            .error_for_status()?,
+    )
+    .await?;
     // identity only: we don't keep the token, so give it back
     let _ = c
         .post(format!("{base}/oauth/revoke"))
@@ -336,14 +344,14 @@ async fn mastodon_account(
 
 async fn misskey_account(inst: &Instance, insecure: bool, session: &str) -> Result<Account> {
     let (c, base) = net::client_for(inst, insecure).await?;
-    let v: Value = c
-        .post(format!("{base}/api/miauth/{session}/check"))
-        .json(&json!({}))
-        .send()
-        .await?
-        .error_for_status()?
-        .json()
-        .await?;
+    let v = net::json(
+        c.post(format!("{base}/api/miauth/{session}/check"))
+            .json(&json!({}))
+            .send()
+            .await?
+            .error_for_status()?,
+    )
+    .await?;
     if v["ok"] != json!(true) {
         bail!("the server didn't confirm the sign-in");
     }
