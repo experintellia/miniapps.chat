@@ -34,7 +34,9 @@ pub struct AppState {
 
 /// Rate limits, in memory only (see limits.rs).
 pub struct Limits {
-    /// Failed reviewer logins: 10 per client and 200 overall per 15 minutes.
+    /// Failed reviewer logins: 10 per client per 15 minutes. No overall cap: it would let anyone lock
+    /// the reviewers out, and the token is long and random (docs/SERVER.md), so per-client limits are
+    /// enough. Clients whose address isn't known share one budget.
     pub login_failures: limits::Limiter,
     /// Anonymous app uploads: 5 per client per hour, 50 overall per day.
     pub submit_client: limits::Limiter,
@@ -45,7 +47,7 @@ impl Default for Limits {
     fn default() -> Self {
         use std::time::Duration;
         Self {
-            login_failures: limits::Limiter::new(10, 200, Duration::from_secs(15 * 60)),
+            login_failures: limits::Limiter::new(10, usize::MAX, Duration::from_secs(15 * 60)),
             submit_client: limits::Limiter::new(5, usize::MAX, Duration::from_secs(3600)),
             submit_total: limits::Limiter::new(usize::MAX, 50, Duration::from_secs(24 * 3600)),
         }
