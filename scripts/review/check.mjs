@@ -62,7 +62,7 @@ export async function fetchXdc(sub) {
   if (sub.upload) throw new Error("the uploaded .xdc (catalog/<id>.xdc) is missing from the pull request");
   if (sub.xdc_url) {
     const res = await get(sub.xdc_url, "application/octet-stream");
-    return { data: Buffer.from(await res.arrayBuffer()), version: null, released_at: null, url: sub.xdc_url };
+    return { data: await readCapped(res), version: null, released_at: null, url: sub.xdc_url };
   }
   // a pinned version means exactly that release; otherwise the newest one
   const found = pickRelease(sub, await releasesOf(sub, sub.version || null));
@@ -70,7 +70,22 @@ export async function fetchXdc(sub) {
   const { rel, asset } = found;
   if (asset.size > MAX_XDC) throw new Error(`${asset.name}: ${asset.size} bytes, at most ${MAX_XDC}`);
   const res = await get(asset.url, "application/octet-stream");
-  return { data: Buffer.from(await res.arrayBuffer()), version: rel.tag, released_at: rel.published_at, url: asset.browser_url };
+  return { data: await readCapped(res), version: rel.tag, released_at: rel.published_at, url: asset.browser_url };
+}
+
+/** The response body, at most MAX_XDC bytes even when the server sends no (or a wrong) content-length. */
+export async function readCapped(res, max = MAX_XDC) {
+  const parts = [];
+  let total = 0;
+  for await (const chunk of res.body ?? []) {
+    total += chunk.length;
+    if (total > max) {
+      await res.body.cancel?.().catch(() => {});
+      throw new Error(`${res.url || "download"}: more than ${max} bytes`);
+    }
+    parts.push(chunk);
+  }
+  return Buffer.concat(parts);
 }
 
 /** The top-level keys of manifest.toml. webxdc manifests are flat key = "value" files. */

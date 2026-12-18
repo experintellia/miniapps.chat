@@ -29,7 +29,7 @@ input:not([type=checkbox]):not([type=radio]), textarea, select { font: inherit; 
 .chip:has(input:checked) { border-color: var(--accent); color: var(--accent); }
 .behaviours { display: grid; gap: 16px; }
 .bgroup h3 { margin: 0 0 8px; font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
-.btiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 10px; }
+.btiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr)); gap: 10px; }
 .behaviour { position: relative; display: flex; gap: 12px; align-items: flex-start; padding: 12px 14px; background: var(--bg);
   border: 1.5px solid transparent; border-radius: 14px; cursor: pointer; font-weight: 400; transition: border-color .15s, background .15s; }
 .behaviour:hover { border-color: var(--line); }
@@ -58,7 +58,7 @@ input:not([type=checkbox]):not([type=radio]), textarea, select { font: inherit; 
 .btn { font: inherit; font-weight: 600; padding: 10px 16px; border-radius: 999px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); cursor: pointer; text-decoration: none; }
 .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
 .btn[aria-disabled="true"] { opacity: .45; pointer-events: none; }
-.sources { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 8px; }
+.sources { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); gap: 8px; }
 .source-card { display: flex; gap: 10px; align-items: flex-start; padding: 12px; border: 1px solid var(--line); border-radius: 14px; cursor: pointer; font-weight: 400; }
 .source-card:has(input:checked) { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
 .source-card input { margin-top: 4px; }
@@ -68,3 +68,26 @@ input:not([type=checkbox]):not([type=radio]), textarea, select { font: inherit; 
 .dev-summary { display: flex; justify-content: space-between; align-items: center; background: var(--surface); border-radius: 18px; padding: 12px 18px; margin: 18px 0; }
 .link { font: inherit; background: none; border: 0; color: var(--accent); cursor: pointer; padding: 0; }
 .source-card .t { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+
+/* Phones: one column, room for thumbs, no zoom on focus. */
+.source-card input, .radio input, .chip input { width: 20px; height: 20px; flex: none; }
+.btn { min-height: 44px; display: inline-flex; align-items: center; justify-content: center; }
+.link { min-height: 44px; white-space: nowrap; }
+.behaviour, .source-card, .chip, .kind span, .btn { -webkit-tap-highlight-color: transparent; }
+@media (max-width: 600px) {
+  main { padding-left: max(12px, env(safe-area-inset-left)); padding-right: max(12px, env(safe-area-inset-right));
+    padding-bottom: max(40px, env(safe-area-inset-bottom)); }
+  h1 { font-size: 26px; }
+  .steps { gap: 6px; font-size: 15px; }
+  fieldset, .result { padding: 14px; border-radius: 16px; margin: 12px 0; }
+  .dev-summary { padding: 8px 14px; gap: 8px; margin: 12px 0; }
+  input:not([type=checkbox]):not([type=radio]), textarea, select { font-size: 16px; min-height: 44px; }
+  .kind { display: grid; grid-template-columns: 1fr 1fr; justify-self: stretch; }
+  .kind span { text-align: center; padding: 10px 12px; min-height: 44px; }
+  .chip { padding: 9px 14px; }
+  .radio { min-height: 44px; }
+  .behaviour .fi { width: 32px; height: 32px; }
+  .preview { font-size: 12px; max-height: 50vh; }
+  .actions .btn { flex: 1 1 100%; }
+}
+#accept-row { margin-top: 12px; }

@@ -35,6 +35,17 @@ pub async fn ensure(
             if !tmp.join("index.json").exists() {
                 bail!("the review bundle has no index.json");
             }
+            // the artifact's name only carries 12 characters of the commit; the bundle names all of it
+            let index: serde_json::Value =
+                serde_json::from_slice(&std::fs::read(tmp.join("index.json"))?)?;
+            if index["head_sha"].as_str() != Some(pr.head_sha.as_str()) {
+                let _ = std::fs::remove_dir_all(&tmp);
+                bail!(
+                    "the review bundle is for commit {}, not {}",
+                    index["head_sha"],
+                    pr.head_sha
+                );
+            }
             let _ = std::fs::remove_dir_all(&dir);
             std::fs::rename(&tmp, &dir)?;
             Ok(Some(dir))

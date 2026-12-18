@@ -12,6 +12,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { releasesOf, pickRelease } from "./check.mjs";
+import { plain } from "./ai-comment.mjs";
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../..");
 
@@ -77,7 +78,8 @@ async function main() {
     const next = await gh("POST", "git/commits", { message: `Update ${name} to ${u.tag}`, tree: tree.sha, parents: [head.object.sha] });
     await gh("POST", "git/refs", { ref: `refs/heads/${branch}`, sha: next.sha });
     const pr = await gh("POST", "pulls", { title: `Update ${name} to ${u.tag}`, head: branch, base,
-      body: `A new release of \`${u.sub.repo}\`${u.sub.forge ? ` on ${u.sub.forge}` : ""}: **${u.tag}** (the store has ${u.sub.version}).\n\n` +
+      // the tag and the rest come from the app's repository and catalog file: plain text only (no mentions, links, HTML)
+      body: `A new release of ${plain(u.sub.repo, 100)}${u.sub.forge ? ` on ${plain(u.sub.forge, 100)}` : ""}: **${plain(u.tag, 100)}** (the store has ${plain(u.sub.version, 100)}).\n\n` +
         "Opened by the release watcher. The checks compare it with the approved version; approving it in the review UI pins the new file." });
     // pull requests opened with the workflow token don't start workflows by themselves
     await gh("POST", "actions/workflows/submission.yml/dispatches", { ref: base, inputs: { pr: String(pr.number) } });
