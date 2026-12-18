@@ -1049,7 +1049,7 @@ function reviewCard(rv) {
       el("span", { class: "rv-date" }, fmtDate(rv.date))),
     body,
     el("div", { class: "rv-foot" }, el("span", { class: "rv-who" }, el("b", {}, rv.name), rv.handle ? el("span", {}, ` ${rv.handle}`) : null),
-      SERVICE ? el("button", { class: "rv-report", "aria-label": `Report review by ${rv.name}`, onclick: (e) => reportReview(rv, e.currentTarget) }, "Report") : null),
+      SERVICE && !Object.values(myReviews).some((r) => r.id === rv.id) ? el("button", { class: "rv-report", "aria-label": `Report review by ${rv.name}`, onclick: (e) => reportReview(rv, e.currentTarget) }, "Report") : null),
     helpfulButton(rv));
 }
 // "Helpful": one per reader, sorts the reviews (the export orders by it)

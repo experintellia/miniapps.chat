@@ -37,7 +37,8 @@ test.describe("reviews and moderation", () => {
 
   test.beforeAll(async () => {
     svc = await startService({ port: PORT, mockPorts: { mastodon: MASTODON, misskey: 8223, loginbot: 8224 }, env: {
-      XDCSTORE_STORE_ORIGINS: `http://127.0.0.1:${STORE}`, XDCSTORE_EXPORT_SECS: "1", XDCSTORE_REVIEWERS: `fedi:@mo@127.0.0.1:${MASTODON}` } });
+      XDCSTORE_STORE_ORIGINS: `http://127.0.0.1:${STORE}`, XDCSTORE_EXPORT_SECS: "1", XDCSTORE_REVIEWERS: `fedi:@mo@127.0.0.1:${MASTODON}`,
+      XDCSTORE_MODERATORS: `fedi:@cat@127.0.0.1:${MASTODON}` } });
     store = await startStore({ port: STORE, service: svc.base });
   });
   test.afterAll(async () => { store?.stop(); await svc?.stop(); });
@@ -81,6 +82,15 @@ test.describe("reviews and moderation", () => {
     await card.getByRole("button", { name: "Publish", exact: true }).click();
     await expect(card).toContainText("Published.");
     await expect(page.locator('.tabs [data-key="waiting"]')).toHaveText("Waiting (0)");
+    // Undo puts it back in the queue, unpublished, ready to decide again
+    await card.getByRole("button", { name: "Undo" }).click();
+    await expect(page.locator(".toast")).toHaveText("Back in Waiting.");
+    await expect(page.locator('.tabs [data-key="waiting"]')).toHaveText("Waiting (1)");
+    await page.reload();
+    await expect(page.locator(".mcard")).toHaveCount(1);
+    await expect(page.locator(".mcard .badge")).toHaveText("waiting");
+    await page.locator(".mcard").getByRole("button", { name: "Publish", exact: true }).click();
+    await expect(page.locator(".mcard")).toContainText("Published.");
     await waitFor(async () => (await published("md-docs")).length === 1);
     // the handle stays private until Ann turns it on
     expect((await published("md-docs"))[0]).toMatchObject({ name: "Ann Example", handle: "", stars: 5, helpful: 0 });
@@ -103,6 +113,7 @@ test.describe("reviews and moderation", () => {
     await page.goto(`${store.base}/#app/md-docs`);
     await expect(page.locator(".rv-list .rv")).toHaveCount(1);
     await expect(page.locator(".rv-helpful")).toHaveCount(0);
+    await expect(page.locator(".rv-report")).toHaveCount(0); // nor Report
 
     await page.evaluate(() => signOut());
     await page.evaluate(() => openSignIn());
@@ -165,6 +176,25 @@ test.describe("reviews and moderation", () => {
     await expect(page.locator(".toast")).toHaveText("Simon is now moderator.");
     await page.fill('input[type="search"]', "");
     await expect(page.locator('select[aria-label="Role of Mo Derator"]')).toBeDisabled();
+
+    // a role from the configuration comes back at the next sign-in, and the page says so
+    const cat = await (await browser.newContext(DESK)).newPage();
+    await modSignIn(cat, { username: "cat", display_name: "Cat" });
+    await page.fill('input[type="search"]', "Cat");
+    await page.locator('select[aria-label="Role of Cat"]').selectOption("user");
+    await expect(page.locator(".toast").last()).toHaveText("Cat is now user until their next sign-in: the server's configuration makes them moderator again.");
+
+    // decisions carry what the moderator saw; just the counts with limit=0
+    const res = await page.evaluate(async () => {
+      const q = await (await fetch("/api/moderation/queue?status=decided&limit=0")).json();
+      const id = (await (await fetch("/api/moderation/queue?status=decided")).json()).reviews[0].id;
+      const r = await fetch(`/api/moderation/reviews/${id}`, { method: "POST",
+        headers: { "content-type": "application/json", "x-xdcstore": "1" },
+        body: JSON.stringify({ action: "approve", updated_at: 1 }) });
+      return { n: q.reviews.length, counts: q.counts, status: r.status, error: (await r.json()).error };
+    });
+    expect(res).toEqual({ n: 0, counts: { waiting: 0, reported: 0 }, status: 409,
+      error: "This review changed since you opened it. Reload to see it as it is now." });
 
     const pat = await (await browser.newContext(DESK)).newPage();
     await modSignIn(pat, { username: "pat", display_name: "Pat" }).catch(() => {});
