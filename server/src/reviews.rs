@@ -7,7 +7,7 @@
 
 use crate::AppState;
 use crate::auth::{Moderator, Reviewer, SignedIn};
-use crate::db::{Queue, REJECT_REASONS, REPORT_REASONS, Role, clean_text};
+use crate::db::{Moderated, Queue, REJECT_REASONS, REPORT_REASONS, Role, clean_text};
 use crate::ratings::{err, valid_app_id};
 use axum::Json;
 use axum::extract::{Path, Query, State};
@@ -168,9 +168,11 @@ pub async fn settings(
 pub struct QueueQuery {
     #[serde(default)]
     status: String,
+    /// How many reviews (at most 200). 0 for just the counts.
+    limit: Option<i64>,
 }
 
-/// GET /api/moderation/queue?status=waiting|reported|decided
+/// GET /api/moderation/queue?status=waiting|reported|decided[&limit=n]
 pub async fn queue(
     State(st): State<Arc<AppState>>,
     Moderator(_): Moderator,
@@ -181,7 +183,10 @@ pub async fn queue(
         "decided" => Queue::Decided,
         _ => Queue::Waiting,
     };
-    let list = st.db.queue(which, 200);
+    let list = match q.limit.unwrap_or(200).clamp(0, 200) {
+        0 => Ok(vec![]),
+        n => st.db.queue(which, n),
+    };
     let counts = st.db.queue_counts();
     match (list, counts) {
         (Ok(l), Ok((waiting, reported))) => Json(json!({
@@ -195,13 +200,15 @@ pub async fn queue(
 
 #[derive(Deserialize)]
 pub struct Decide {
-    /// "approve" or "reject"
+    /// "approve", "reject", or "reopen" (undo your last decision on it)
     action: String,
+    /// The review's updated_at as the moderator saw it. If the author edited it since, nothing happens.
+    updated_at: i64,
     reason: Option<String>,
     note: Option<String>,
 }
 
-/// POST /api/moderation/reviews/{id} {"action", "reason"?, "note"?}
+/// POST /api/moderation/reviews/{id} {"action", "updated_at", "reason"?, "note"?}
 pub async fn decide(
     State(st): State<Arc<AppState>>,
     Moderator(m): Moderator,
@@ -211,10 +218,14 @@ pub async fn decide(
     let approve = match d.action.as_str() {
         "approve" => true,
         "reject" => false,
+        "reopen" => {
+            let done = st.db.reopen(id, m.id, d.updated_at);
+            return decided(&st, id, &d.action, &m.identity, done);
+        }
         _ => {
             return err(
                 StatusCode::UNPROCESSABLE_ENTITY,
-                "action must be approve or reject",
+                "action must be approve, reject or reopen",
             );
         }
     };
@@ -231,14 +242,34 @@ pub async fn decide(
         .as_deref()
         .map(|n| clean_text(n, 500))
         .filter(|n| !n.is_empty());
-    match st.db.moderate(id, m.id, approve, reason, note.as_deref()) {
-        Ok(true) => {
+    let done = st
+        .db
+        .moderate(id, m.id, d.updated_at, approve, reason, note.as_deref());
+    decided(&st, id, &d.action, &m.identity, done)
+}
+
+fn decided(
+    st: &AppState,
+    id: i64,
+    action: &str,
+    by: &str,
+    done: anyhow::Result<Moderated>,
+) -> Response {
+    match done {
+        Ok(Moderated::Done(status)) => {
             st.export.dirty();
-            tracing::info!("review {id} {} by {}", d.action, m.identity);
-            Json(json!({ "id": id, "status": if approve { "approved" } else { "rejected" } }))
-                .into_response()
+            tracing::info!("review {id} {action} by {by}");
+            Json(json!({ "id": id, "status": status })).into_response()
         }
-        Ok(false) => err(StatusCode::NOT_FOUND, "no such review"),
+        Ok(Moderated::NotFound) => err(StatusCode::NOT_FOUND, "no such review"),
+        Ok(Moderated::Changed) => err(
+            StatusCode::CONFLICT,
+            "This review changed since you opened it. Reload to see it as it is now.",
+        ),
+        Ok(Moderated::Own) => err(
+            StatusCode::FORBIDDEN,
+            "That's your own review. Another moderator decides on it.",
+        ),
         Err(e) => err(StatusCode::INTERNAL_SERVER_ERROR, e),
     }
 }
@@ -289,7 +320,16 @@ pub async fn set_role(
     match st.db.set_role(id, role) {
         Ok(true) => {
             tracing::info!("user {id} is now {} (by {})", role.as_str(), r.identity);
-            Json(json!({ "id": id, "role": role })).into_response()
+            // The server's configuration (XDCSTORE_REVIEWERS / XDCSTORE_MODERATORS) gives its role back
+            // at every sign-in; say so instead of pretending the change sticks.
+            let configured = st
+                .db
+                .user(id)
+                .ok()
+                .flatten()
+                .and_then(|u| st.cfg.configured_role(&u.identity))
+                .filter(|c| *c != role);
+            Json(json!({ "id": id, "role": role, "configured_role": configured })).into_response()
         }
         Ok(false) => err(StatusCode::NOT_FOUND, "no such person"),
         Err(e) => err(StatusCode::INTERNAL_SERVER_ERROR, e),

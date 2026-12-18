@@ -165,13 +165,15 @@ CREATE TABLE IF NOT EXISTS helpful (
   created_at INTEGER NOT NULL,
   PRIMARY KEY (review_id, user_id)
 );
--- Reports of published reviews by readers. Open until a moderator looked at the review again.
+-- Reports of published reviews by readers. Open (resolved_at NULL) until a moderator decided on the
+-- review again; resolved_at is then that decision's moderated_at, so Undo can reopen them. Editing the
+-- review deletes its reports: they were about the old text.
 CREATE TABLE IF NOT EXISTS reports (
   review_id INTEGER NOT NULL REFERENCES reviews(id) ON DELETE CASCADE,
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   reason TEXT NOT NULL,
   created_at INTEGER NOT NULL,
-  resolved INTEGER NOT NULL DEFAULT 0,
+  resolved_at INTEGER,
   PRIMARY KEY (review_id, user_id)
 );
 ";
@@ -564,6 +566,18 @@ pub struct Author {
     pub helpful_given: i64,
 }
 
+/// What became of a moderator's decision.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Moderated {
+    /// Done; the review's status now.
+    Done(&'static str),
+    NotFound,
+    /// The author edited it after the moderator loaded it (or, for Undo, someone else decided since).
+    Changed,
+    /// It's the moderator's own review.
+    Own,
+}
+
 /// Which part of the queue.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Queue {
@@ -592,12 +606,14 @@ pub fn clean_text(s: &str, max: usize) -> String {
 
 impl Db {
     /// Write or replace this person's review of `app`. It (again) waits for a moderator.
+    /// Every edit moves updated_at forward (by a second at least), which moderators' decisions check.
     pub fn save_review(&self, user_id: i64, app: &str, body: &str) -> Result<i64> {
         let c = self.0.lock().unwrap();
         c.execute(
             "INSERT INTO reviews (user_id, app_id, body, status, created_at, updated_at) VALUES (?1, ?2, ?3, 'pending', ?4, ?4)
              ON CONFLICT(user_id, app_id) DO UPDATE SET body = excluded.body, status = 'pending', reason = NULL,
-               note = NULL, moderated_by = NULL, moderated_at = NULL, updated_at = excluded.updated_at",
+               note = NULL, moderated_by = NULL, moderated_at = NULL,
+               updated_at = MAX(excluded.updated_at, reviews.updated_at + 1)",
             params![user_id, app, body, now()],
         )?;
         let id: i64 = c.query_row(
@@ -605,7 +621,7 @@ impl Db {
             params![user_id, app],
             |r| r.get(0),
         )?;
-        c.execute("UPDATE reports SET resolved = 1 WHERE review_id = ?1", [id])?;
+        c.execute("DELETE FROM reports WHERE review_id = ?1", [id])?;
         Ok(id)
     }
 
@@ -690,7 +706,7 @@ impl Db {
         let filter = match which {
             Queue::Waiting => "v.status = 'pending' ORDER BY v.updated_at ASC",
             Queue::Reported => {
-                "v.status = 'approved' AND EXISTS (SELECT 1 FROM reports p WHERE p.review_id = v.id AND p.resolved = 0)
+                "v.status = 'approved' AND EXISTS (SELECT 1 FROM reports p WHERE p.review_id = v.id AND p.resolved_at IS NULL)
                  ORDER BY v.updated_at ASC"
             }
             Queue::Decided => "v.status != 'pending' ORDER BY v.moderated_at DESC",
@@ -739,7 +755,7 @@ impl Db {
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         let mut rep = c.prepare(
-            "SELECT reason, COUNT(*) FROM reports WHERE review_id = ?1 AND resolved = 0 GROUP BY reason ORDER BY 2 DESC",
+            "SELECT reason, COUNT(*) FROM reports WHERE review_id = ?1 AND resolved_at IS NULL GROUP BY reason ORDER BY 2 DESC",
         )?;
         for q in &mut list {
             q.reports = rep
@@ -755,28 +771,103 @@ impl Db {
         Ok(c.query_row(
             "SELECT (SELECT COUNT(*) FROM reviews WHERE status = 'pending'),
                     (SELECT COUNT(DISTINCT p.review_id) FROM reports p JOIN reviews v ON v.id = p.review_id
-                     WHERE p.resolved = 0 AND v.status = 'approved')",
+                     WHERE p.resolved_at IS NULL AND v.status = 'approved')",
             [],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )?)
     }
 
-    /// Publish or reject a review. Closes its open reports. False if there is no such review.
+    /// Publish or reject a review and close its open reports. `seen` is the updated_at the moderator
+    /// looked at: if the author edited it since, nothing happens. Nobody decides on their own review.
     pub fn moderate(
         &self,
         id: i64,
         moderator: i64,
+        seen: i64,
         approve: bool,
         reason: Option<&str>,
         note: Option<&str>,
-    ) -> Result<bool> {
+    ) -> Result<Moderated> {
         let c = self.0.lock().unwrap();
+        let Some((author, updated_at)) = c
+            .query_row(
+                "SELECT user_id, updated_at FROM reviews WHERE id = ?1",
+                [id],
+                |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)),
+            )
+            .optional()?
+        else {
+            return Ok(Moderated::NotFound);
+        };
+        if author == moderator {
+            return Ok(Moderated::Own);
+        }
+        if updated_at != seen {
+            return Ok(Moderated::Changed);
+        }
+        let status = if approve { "approved" } else { "rejected" };
+        let t = now();
         let n = c.execute(
-            "UPDATE reviews SET status = ?1, reason = ?2, note = ?3, moderated_by = ?4, moderated_at = ?5 WHERE id = ?6",
-            params![if approve { "approved" } else { "rejected" }, reason, note, moderator, now(), id],
+            "UPDATE reviews SET status = ?1, reason = ?2, note = ?3, moderated_by = ?4, moderated_at = ?5
+             WHERE id = ?6 AND updated_at = ?7",
+            params![status, reason, note, moderator, t, id, seen],
         )?;
-        c.execute("UPDATE reports SET resolved = 1 WHERE review_id = ?1", [id])?;
-        Ok(n == 1)
+        if n == 0 {
+            return Ok(Moderated::Changed);
+        }
+        c.execute(
+            "UPDATE reports SET resolved_at = ?2 WHERE review_id = ?1 AND resolved_at IS NULL",
+            params![id, t],
+        )?;
+        Ok(Moderated::Done(status))
+    }
+
+    /// Undo this moderator's last decision on a review: the reports it closed open again and the review
+    /// is published again (back in "reported"); without such reports it waits for a moderator again.
+    /// Changed if the author edited it or someone else decided since.
+    pub fn reopen(&self, id: i64, moderator: i64, seen: i64) -> Result<Moderated> {
+        let c = self.0.lock().unwrap();
+        let Some((author, updated_at, by, at)) = c
+            .query_row(
+                "SELECT user_id, updated_at, moderated_by, moderated_at FROM reviews WHERE id = ?1",
+                [id],
+                |r| {
+                    Ok((
+                        r.get::<_, i64>(0)?,
+                        r.get::<_, i64>(1)?,
+                        r.get::<_, Option<i64>>(2)?,
+                        r.get::<_, Option<i64>>(3)?,
+                    ))
+                },
+            )
+            .optional()?
+        else {
+            return Ok(Moderated::NotFound);
+        };
+        if author == moderator {
+            return Ok(Moderated::Own);
+        }
+        let (Some(at), true) = (at, updated_at == seen && by == Some(moderator)) else {
+            return Ok(Moderated::Changed);
+        };
+        let reopened = c.execute(
+            "UPDATE reports SET resolved_at = NULL WHERE review_id = ?1 AND resolved_at = ?2",
+            params![id, at],
+        )?;
+        if reopened > 0 {
+            c.execute(
+                "UPDATE reviews SET status = 'approved', reason = NULL, note = NULL WHERE id = ?1",
+                [id],
+            )?;
+            Ok(Moderated::Done("approved"))
+        } else {
+            c.execute(
+                "UPDATE reviews SET status = 'pending', reason = NULL, note = NULL, moderated_by = NULL,
+                   moderated_at = NULL WHERE id = ?1",
+                [id],
+            )?;
+            Ok(Moderated::Done("pending"))
+        }
     }
 
     pub fn show_handle(&self, user_id: i64) -> Result<bool> {
@@ -833,13 +924,15 @@ impl Db {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// A reader reports a published review (once per reader). False if it isn't published.
+    /// A reader reports a published review of someone else (once per reader). False if there is no
+    /// such review. A report a moderator already decided on stays closed: reporting again only changes
+    /// the reason of an open one, so one reader can't keep putting a kept review back in the queue.
     pub fn report(&self, review_id: i64, user_id: i64, reason: &str) -> Result<bool> {
         let c = self.0.lock().unwrap();
         let published: bool = c
             .query_row(
-                "SELECT status = 'approved' FROM reviews WHERE id = ?1",
-                [review_id],
+                "SELECT status = 'approved' AND user_id != ?2 FROM reviews WHERE id = ?1",
+                params![review_id, user_id],
                 |r| r.get(0),
             )
             .optional()?
@@ -849,7 +942,7 @@ impl Db {
         }
         c.execute(
             "INSERT INTO reports (review_id, user_id, reason, created_at) VALUES (?1, ?2, ?3, ?4)
-             ON CONFLICT(review_id, user_id) DO UPDATE SET reason = excluded.reason, resolved = 0, created_at = excluded.created_at",
+             ON CONFLICT(review_id, user_id) DO UPDATE SET reason = excluded.reason WHERE reports.resolved_at IS NULL",
             params![review_id, user_id, reason, now()],
         )?;
         Ok(true)
@@ -970,7 +1063,11 @@ mod tests {
             !db.report(id, r.id, "spam").unwrap(),
             "can't report what isn't published"
         );
-        assert!(db.moderate(id, m.id, true, None, None).unwrap());
+        let seen = |db: &Db| db.my_reviews(a.id).unwrap()[0].updated_at;
+        assert_eq!(
+            db.moderate(id, m.id, seen(&db), true, None, None).unwrap(),
+            Moderated::Done("approved")
+        );
         let pubs = db.public_reviews().unwrap();
         assert_eq!(
             (pubs[0].1[0].handle.as_str(), pubs[0].1[0].stars),
@@ -997,14 +1094,17 @@ mod tests {
         let rep = db.queue(Queue::Reported, 10).unwrap();
         assert_eq!(rep[0].reports, vec![("abusive".to_string(), 1)]);
         // keeping it closes the reports
-        db.moderate(id, m.id, true, None, None).unwrap();
+        db.moderate(id, m.id, seen(&db), true, None, None).unwrap();
+        assert_eq!(db.queue_counts().unwrap(), (0, 0));
+        // and the same reader reporting again doesn't put it back
+        assert!(db.report(id, r.id, "spam").unwrap());
         assert_eq!(db.queue_counts().unwrap(), (0, 0));
         // editing sends it back to the queue and takes it off the store
         db.save_review(a.id, "md-docs", "Great, but").unwrap();
         assert!(db.public_reviews().unwrap().is_empty());
         let w = db.queue(Queue::Waiting, 10).unwrap();
         assert_eq!((w[0].author.reviews, w[0].author.approved), (1, 0));
-        db.moderate(id, m.id, false, Some("spam"), Some("links"))
+        db.moderate(id, m.id, seen(&db), false, Some("spam"), Some("links"))
             .unwrap();
         let mine = db.my_reviews(a.id).unwrap();
         assert_eq!(
@@ -1012,6 +1112,91 @@ mod tests {
             ("rejected", Some("spam"))
         );
         assert!(!db.delete_review(a.id, "md-docs").unwrap());
+    }
+
+    #[test]
+    fn decisions_check_what_the_moderator_saw() {
+        let db = Db::memory().unwrap();
+        let a = db
+            .upsert_user("fedi:@a@fediverse.example", "A", Role::User)
+            .unwrap();
+        let m = db
+            .upsert_user("fedi:@m@social.example", "M", Role::Moderator)
+            .unwrap();
+        let id = db.save_review(a.id, "md-docs", "First text").unwrap();
+        let seen = db.my_reviews(a.id).unwrap()[0].updated_at;
+        // the author edits it while the moderator is reading (in the same second, too)
+        db.save_review(a.id, "md-docs", "Buy cheap pills").unwrap();
+        assert_eq!(
+            db.moderate(id, m.id, seen, true, None, None).unwrap(),
+            Moderated::Changed
+        );
+        assert!(db.public_reviews().unwrap().is_empty());
+        assert_eq!(
+            db.moderate(id + 1, m.id, seen, true, None, None).unwrap(),
+            Moderated::NotFound
+        );
+        // nobody moderates their own review
+        let own = db
+            .save_review(m.id, "md-docs", "My own app is great")
+            .unwrap();
+        let own_seen = db.my_reviews(m.id).unwrap()[0].updated_at;
+        assert_eq!(
+            db.moderate(own, m.id, own_seen, true, None, None).unwrap(),
+            Moderated::Own
+        );
+        assert_eq!(db.my_reviews(m.id).unwrap()[0].status, "pending");
+    }
+
+    #[test]
+    fn undo_puts_it_back_where_it_was() {
+        let db = Db::memory().unwrap();
+        let a = db
+            .upsert_user("fedi:@a@fediverse.example", "A", Role::User)
+            .unwrap();
+        let m = db
+            .upsert_user("fedi:@m@social.example", "M", Role::Moderator)
+            .unwrap();
+        let m2 = db
+            .upsert_user("fedi:@n@social.example", "N", Role::Moderator)
+            .unwrap();
+        let r = db
+            .upsert_user("fedi:@r@social.example", "R", Role::User)
+            .unwrap();
+        let id = db.save_review(a.id, "md-docs", "Great").unwrap();
+        let seen = db.my_reviews(a.id).unwrap()[0].updated_at;
+        // publish, undo: waiting again, not published
+        db.moderate(id, m.id, seen, true, None, None).unwrap();
+        assert_eq!(
+            db.reopen(id, m2.id, seen).unwrap(),
+            Moderated::Changed,
+            "not their decision"
+        );
+        assert_eq!(
+            db.reopen(id, m.id, seen).unwrap(),
+            Moderated::Done("pending")
+        );
+        assert!(db.public_reviews().unwrap().is_empty());
+        assert_eq!(db.queue_counts().unwrap(), (1, 0));
+        // published and reported; taking it down and undoing that puts it back with its report
+        db.moderate(id, m.id, seen, true, None, None).unwrap();
+        assert!(!db.report(id, a.id, "spam").unwrap(), "not your own review");
+        db.report(id, r.id, "spam").unwrap();
+        db.moderate(id, m.id, seen, false, Some("spam"), None)
+            .unwrap();
+        assert_eq!(db.queue_counts().unwrap(), (0, 0));
+        assert_eq!(
+            db.reopen(id, m.id, seen).unwrap(),
+            Moderated::Done("approved")
+        );
+        assert_eq!(db.queue_counts().unwrap(), (0, 1));
+        assert_eq!(db.public_reviews().unwrap().len(), 1);
+        let rep = db.queue(Queue::Reported, 10).unwrap();
+        assert_eq!(rep[0].reports, vec![("spam".to_string(), 1)]);
+        // an edit after the decision: undo refuses
+        db.moderate(id, m.id, seen, true, None, None).unwrap();
+        db.save_review(a.id, "md-docs", "Great!").unwrap();
+        assert_eq!(db.reopen(id, m.id, seen).unwrap(), Moderated::Changed);
     }
 
     #[test]

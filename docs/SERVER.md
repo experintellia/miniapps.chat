@@ -119,7 +119,8 @@ Someone writes a review together with their stars (`PUT /api/reviews/{app}` with
 up to 2000 characters, 20 per person per day). Nothing is public until a moderator published it; editing
 sends it back to the queue and off the store. Readers can report a published review
 (`POST /api/reviews/{id}/report`, reasons spam / abusive / off-topic / personal-data / other), which puts
-it in front of a moderator again. Authors see the status of their reviews (`GET /api/reviews/mine`) and,
+it in front of a moderator again (not your own review; reporting again after a moderator kept it doesn't
+reopen it, an edit clears its reports). Authors see the status of their reviews (`GET /api/reviews/mine`) and,
 when one wasn't published, the reason and the moderator's note.
 
 Published reviews go into the export as `reviews/<app>.json` (name, stars, text, date, helpful count),
@@ -139,9 +140,15 @@ The moderation page is `/moderate` (moderators and reviewers, cookie sign-in):
   and earlier rejections highlighted. Publish, or don't publish with a reason and an optional note.
 - **Reported**: published reviews with open reports. Keep published (closes the reports) or take down.
 - **Decided**: everything decided, newest first, to change a decision.
+- Decisions (`POST /api/moderation/reviews/{id}` with `{"action": "approve"|"reject"|"reopen",
+  "updated_at", "reason"?, "note"?}`) carry the review's `updated_at` as the moderator saw it and fail
+  with 409 if the author edited it since. Nobody decides on their own review (403). `reopen` is Undo:
+  it reopens the reports the moderator's last decision closed and publishes the review again, or else
+  puts it back in Waiting. `GET /api/moderation/queue?limit=0` returns just the counts.
 - **Votes**: the newest star ratings with what was known about each account, and votes per server.
 - **People** (reviewers only): give and take the moderator and reviewer roles. Nobody can change their
-  own role.
+  own role. A role from `XDCSTORE_REVIEWERS` / `XDCSTORE_MODERATORS` comes back at the next sign-in; the
+  answer then has `configured_role` and the page says so.
 
 ## Forges are adapters
 

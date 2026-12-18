@@ -89,13 +89,26 @@ function reviewCard(r) {
   const decide = async (action) => {
     if (action === "reject" && !picked()) { reasonList.querySelector("input")?.focus(); return toast("Pick a reason first."); }
     try {
+      // updated_at: the server refuses if the author edited the review since this page loaded it
       await api(`/api/moderation/reviews/${r.id}`, action === "reject"
-        ? { action, reason: picked(), note: note.value || undefined } : { action });
+        ? { action, updated_at: r.updated_at, reason: picked(), note: note.value || undefined }
+        : { action, updated_at: r.updated_at });
       card.replaceChildren(el("p", { class: "muted done" }, action === "approve" ? "Published. " : "Not published. ",
-        el("button", { class: "link", onclick: () => decide(action === "approve" ? "reject" : "approve") }, "Undo")));
+        el("button", { class: "link", onclick: undo }, "Undo")));
       refreshCounts();
     } catch (e) { toast(e.message); }
   };
+  // Undo puts the review back where it was: waiting, or published with its reports open
+  const undo = async () => {
+    try {
+      const { status } = await api(`/api/moderation/reviews/${r.id}`, { action: "reopen", updated_at: r.updated_at });
+      card.replaceWith(reviewCard({ ...r, status, reason: null, note: null,
+        moderated_by: status === "pending" ? null : r.moderated_by }));
+      toast(status === "pending" ? "Back in Waiting." : "Back in Reported.");
+      refreshCounts();
+    } catch (e) { toast(e.message); }
+  };
+  const own = me && r.author.id === me.id;
   const rejectLabel = takeDown ? "Take down" : "Don't publish";
   const rejectPanel = el("fieldset", { class: "reject", hidden: "" },
     el("legend", {}, takeDown ? "Why take it down?" : "Why not publish it?"),
@@ -116,7 +129,7 @@ function reviewCard(r) {
     r.note ? el("p", { class: "muted" }, `Note: ${r.note}`) : null,
     r.moderated_by ? el("p", { class: "muted small" }, `${r.status === "approved" ? "Published" : "Not published"} by ${r.moderated_by}, ${ago(r.moderated_at)}`) : null,
     authorLine(r.author),
-    actions, rejectPanel,
+    ...(own ? [el("p", { class: "muted own" }, "This is your own review. Another moderator decides on it.")] : [actions, rejectPanel]),
   ].filter(Boolean));
   return card;
 }
@@ -148,7 +161,11 @@ async function peopleView() {
       const sel = el("select", { "aria-label": `Role of ${u.name}`, disabled: u.id === me.id || null },
         ...["user", "moderator", "reviewer"].map((r) => el("option", { value: r, selected: u.role === r || null }, r)));
       sel.addEventListener("change", async () => {
-        try { await api(`/api/moderation/users/${u.id}/role`, { role: sel.value }); toast(`${u.name} is now ${sel.value}.`); } catch (e) { toast(e.message); }
+        try {
+          const { configured_role: conf } = await api(`/api/moderation/users/${u.id}/role`, { role: sel.value });
+          toast(conf ? `${u.name} is now ${sel.value} until their next sign-in: the server's configuration makes them ${conf} again.`
+            : `${u.name} is now ${sel.value}.`);
+        } catch (e) { toast(e.message); }
       });
       return el("div", { class: "card person" }, el("span", { class: "avatar", "aria-hidden": "true" }, (u.name.trim()[0] || "?").toUpperCase()),
         el("div", {}, el("b", {}, u.name), el("br"), el("span", { class: "muted" }, handleOf(u.identity))), sel);
@@ -163,7 +180,7 @@ async function peopleView() {
 // ---------- page ----------
 let counts = { waiting: 0, reported: 0 };
 async function refreshCounts() {
-  try { ({ counts } = await api("/api/moderation/queue?status=waiting&limit=0")); drawTabs(); } catch {}
+  try { ({ counts } = await api("/api/moderation/queue?limit=0")); drawTabs(); } catch {}
 }
 function drawTabs() {
   const tabs = [["waiting", `Waiting (${counts.waiting})`], ["reported", `Reported (${counts.reported})`], ["decided", "Decided"], ["votes", "Votes"]];
