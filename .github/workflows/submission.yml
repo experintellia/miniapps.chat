@@ -7,9 +7,10 @@ name: Submission checks
 #   ai     the AI suspiciousness report and AI screenshots, posted as a PR comment. Not repeated for
 #          every commit: an app whose .xdc, listing text and model didn't change keeps the AI results of
 #          the pull request's last AI run (a manual run with fresh: true redoes them). It gets the AI token,
-#          so it only runs when the pull request is trusted: opened by someone with write access, opened by
-#          the store's own submission service (a branch in this repository), or a maintainer added the
-#          `ai-review` label to a fork's pull request (that run covers the commit it was labelled at).
+#          so it only runs when the pull request is trusted: opened by someone with write access, from a
+#          branch in this repository other than the submission service's anonymous uploads (submission/*),
+#          or a maintainer added the `ai-review` label to a fork's or an upload's pull request (that run
+#          covers the commit it was labelled at; if the pull request moved on since, the run stops).
 #
 # pull_request_target is used so that the ai job can have the token for trusted pull requests. Neither
 # job checks out or runs code from the pull request: they run our scripts from the base branch and read
@@ -39,6 +40,8 @@ concurrency:
 
 env:
   PR: ${{ github.event.pull_request.number || inputs.pr }}
+  # the commit the event is about (for a label: the one it was labelled at); empty for manual runs
+  HEAD_SHA: ${{ github.event.pull_request.head.sha }}
 
 jobs:
   check:
@@ -62,7 +65,7 @@ jobs:
         id: run
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: node scripts/review/run.mjs --out review-out --pr "$PR" --repo "$GITHUB_REPOSITORY"
+        run: node scripts/review/run.mjs --out review-out --pr "$PR" --repo "$GITHUB_REPOSITORY" ${HEAD_SHA:+--sha "$HEAD_SHA"}
         continue-on-error: true
       - name: Name the review bundle after the pull request and its head commit
         id: name
@@ -81,12 +84,14 @@ jobs:
 
   ai:
     needs: check
-    # trusted: write access, the submission service's own branch, the ai-review label just added, or a manual run
+    # trusted: write access, a branch in this repository that isn't an anonymous upload (submission/*),
+    # the ai-review label just added, or a manual run
     if: >-
       always() && needs.check.outputs.bundle != '' && (
         github.event_name == 'workflow_dispatch' ||
         contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.pull_request.author_association) ||
-        github.event.pull_request.head.repo.full_name == github.repository ||
+        (github.event.pull_request.head.repo.full_name == github.repository &&
+          !startsWith(github.event.pull_request.head.ref, 'submission/')) ||
         (github.event.action == 'labeled' && github.event.label.name == 'ai-review'))
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -109,9 +114,11 @@ jobs:
       - name: Fetch the last AI bundle of this pull request, to reuse what didn't change
         env:
           GH_TOKEN: ${{ github.token }}
+          GITHUB_TOKEN: ${{ github.token }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
-          id=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?per_page=100" --jq \
-            "[.artifacts[] | select(.expired | not) | select(.name | startswith(\"review-pr-$PR-\") and endswith(\"-ai\"))] | sort_by(.created_at) | last | .id // empty")
+          # only bundles that a submission.yml run made count, not just any artifact with the name
+          id=$(node scripts/review/prev-bundle.mjs --repo "$GITHUB_REPOSITORY" --pr "$PR" --branch "$DEFAULT_BRANCH") || id=""
           mkdir -p review-prev
           if [ -n "$id" ]; then
             gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > prev.zip && unzip -q prev.zip -d review-prev || true

@@ -34,15 +34,24 @@ meta tags in `site/submit/index.html`, and at their service with `xdcstore-servi
 
 Runs for every pull request that touches `catalog/`, with `pull_request_target`. It **never checks out or
 runs the pull request's code**: it runs our own scripts from the base branch and reads the submission
-files through the API as data. The submitted app only runs in headless Chromium without network. Two jobs:
+files through the API as data. The submitted app only runs in headless Chromium, cut off from the network:
+its page's only proxy is the app's own file server, which answers for nothing else (so no other hosts and
+no other ports on the runner, also not over WebSocket or from workers), WebRTC may only use that proxy and
+QUIC is off (`harness.mjs`). Chromium runs without its own sandbox on the runner, though, so a browser
+exploit would run as the same user as the job. Two jobs:
 
-- **check** (no secrets, every pull request): `run.mjs`, everything below except the AI steps.
+- **check** (no secrets, every pull request): `run.mjs`, everything below except the AI steps. It checks
+  the commit the event was about; if the pull request has moved on since, it stops instead.
 - **ai** (needs `AI_API_KEY`): `ai-run.mjs`, the AI report and AI screenshots. It runs only for trusted
-  pull requests: from the repository itself (the service's uploads), by an owner, member or collaborator,
-  or once a maintainer adds the **`ai-review`** label (look at the pull request first). Even then the key
-  stays out of the process that runs the app: the app runs in `driver.mjs`, a separate process started
-  with a clean environment, and the AI only sees screenshots and text from it. The report is posted as a
-  pull request comment (public, like the pull request), as plain text: no mentions, links, images or HTML.
+  pull requests: by an owner, member or collaborator, from a branch of the repository itself (but not the
+  service's anonymous uploads, `submission/*`), or once a maintainer adds the **`ai-review`** label (look
+  at the pull request first; the run covers the commit it was labelled at). Even then the key stays out of
+  the process that runs the app: the app runs in `driver.mjs`, a separate process started with a clean
+  environment, and the AI only sees screenshots and text from it. That keeps the key from the app itself,
+  not from an exploit of Chromium (see above), which is why the ai job needs a trusted pull request. AI
+  results are reused only from earlier AI bundles that a `submission.yml` run made (`prev-bundle.mjs`).
+  The report is posted as a pull request comment (public, like the pull request), as plain text: no
+  mentions, links, images or HTML.
 
 `node scripts/review/run.mjs` does, per app:
 
