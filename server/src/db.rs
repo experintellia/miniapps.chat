@@ -125,8 +125,9 @@ CREATE TABLE IF NOT EXISTS decisions (
   created_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS decisions_pr ON decisions(pr);
--- One star rating per account per app. Next to the stars it keeps what the account looked like when it
--- voted (its server, age and post count), so spam can be weighed later. No IP addresses.
+-- One star rating per account per app. Next to the stars it keeps what was known about the account when
+-- it voted (its server, and its age and post count as of its latest sign-in), so spam can be weighed
+-- later. No IP addresses.
 CREATE TABLE IF NOT EXISTS ratings (
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   app_id TEXT NOT NULL,
@@ -384,12 +385,13 @@ impl Db {
         Ok(())
     }
 
-    pub fn unrate(&self, user_id: i64, app: &str) -> Result<()> {
-        self.0.lock().unwrap().execute(
+    /// Remove this person's rating of `app`. False if there was none.
+    pub fn unrate(&self, user_id: i64, app: &str) -> Result<bool> {
+        let n = self.0.lock().unwrap().execute(
             "DELETE FROM ratings WHERE user_id = ?1 AND app_id = ?2",
             params![user_id, app],
         )?;
-        Ok(())
+        Ok(n > 0)
     }
 
     /// app id -> stars, for one person.
@@ -543,7 +545,11 @@ mod tests {
                 }
             )
         );
-        db.unrate(b.id, "md-docs").unwrap();
+        assert!(db.unrate(b.id, "md-docs").unwrap());
+        assert!(
+            !db.unrate(b.id, "md-docs").unwrap(),
+            "nothing left to remove"
+        );
         assert_eq!(db.summaries().unwrap()[1].1.count, 1);
         let v = db.recent_votes(10).unwrap();
         assert_eq!(

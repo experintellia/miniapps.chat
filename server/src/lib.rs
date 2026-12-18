@@ -6,6 +6,7 @@
 
 pub mod auth;
 pub mod bundles;
+pub mod catalog;
 pub mod config;
 pub mod db;
 pub mod export;
@@ -37,6 +38,8 @@ pub struct AppState {
     pub logins: login::PendingLogins,
     /// The static JSON files (see export.rs).
     pub export: export::Export,
+    /// The store's app ids (see catalog.rs).
+    pub catalog: catalog::Catalog,
 }
 
 impl AppState {
@@ -52,6 +55,7 @@ impl AppState {
                 std::time::Duration::from_secs(cfg.export_secs),
                 cfg.export_hook.clone(),
             ),
+            catalog: catalog::Catalog::new(cfg.apps_source.clone()),
             cfg,
         }
     }

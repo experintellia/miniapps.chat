@@ -3,6 +3,7 @@
 
 use crate::AppState;
 use crate::auth::{Moderator, SignedIn};
+use crate::catalog::Known;
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
@@ -42,11 +43,18 @@ pub async fn put(
     if !(1..=5).contains(&r.stars) {
         return err(StatusCode::UNPROCESSABLE_ENTITY, "stars must be 1 to 5");
     }
-    if !st.limits.ratings.take_user(u.id) {
-        return err(
-            StatusCode::TOO_MANY_REQUESTS,
-            "That's a lot of ratings. Try again in a while.",
-        );
+    match st.catalog.knows(&app).await {
+        Known::Yes | Known::NoList => {}
+        Known::No => return err(StatusCode::NOT_FOUND, "unknown app"),
+        Known::Unavailable => {
+            return err(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "Rating is not available right now. Try again in a while.",
+            );
+        }
+    }
+    if let Some(r) = too_many(&st, u.id) {
+        return r;
     }
     match st.db.rate(&u, &app, r.stars) {
         Ok(()) => {
@@ -63,13 +71,32 @@ pub async fn delete(
     SignedIn(u): SignedIn,
     Path(app): Path<String>,
 ) -> Response {
+    // no catalog check: a rating of an app that left the store can still be taken back
+    if !valid_app_id(&app) {
+        return err(StatusCode::BAD_REQUEST, "unknown app");
+    }
+    if let Some(r) = too_many(&st, u.id) {
+        return r;
+    }
     match st.db.unrate(u.id, &app) {
-        Ok(()) => {
-            st.export.dirty();
+        Ok(deleted) => {
+            if deleted {
+                st.export.dirty();
+            }
             StatusCode::NO_CONTENT.into_response()
         }
         Err(e) => err(StatusCode::INTERNAL_SERVER_ERROR, e),
     }
+}
+
+/// Counts one rating change; the error response when there were too many.
+fn too_many(st: &AppState, user_id: i64) -> Option<Response> {
+    (!st.limits.ratings.take_user(user_id)).then(|| {
+        err(
+            StatusCode::TOO_MANY_REQUESTS,
+            "That's a lot of ratings. Try again in a while.",
+        )
+    })
 }
 
 /// GET /api/ratings/mine: {"md-docs": 5, …}
