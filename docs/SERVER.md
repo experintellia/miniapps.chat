@@ -31,7 +31,8 @@ GITHUB_WEBHOOK_SECRET=... XDCSTORE_DATA=/var/lib/xdcstore \
 | `XDCSTORE_FEDIVERSE` | on | `0` turns Fediverse login off |
 | `XDCSTORE_EXPORT_DIR` | `<data>/public` | where the static JSON (rating averages) is written |
 | `XDCSTORE_EXPORT_SECS` | `300` | how often to write it, when something changed |
-| `XDCSTORE_EXPORT_HOOK` | | shell command run in the export folder after each export, e.g. an rsync or CDN upload |
+| `XDCSTORE_EXPORT_HOOK` | | shell command run in the export folder after each export, e.g. an rsync or CDN upload; retried next round if it fails |
+| `XDCSTORE_APPS` | `<first store origin>/apps.json` | the store's `apps.json` (URL or file path); only apps listed there can be rated. Unset with no store origin: any app id |
 | `XDCSTORE_INSECURE_FEDIVERSE` | | tests only: Fediverse login over plain http to local mock servers |
 | `XDCSTORE_FORGE` | `github` | which forge adapter: `github` or `local` |
 | `XDCSTORE_MONACO_DIR` | | serve the code editor from here (`monaco-editor/min`) instead of jsDelivr |
@@ -93,13 +94,15 @@ The store shows sign-in when its `<meta name="xdcstore-service">` names this ser
 
 ## Ratings and the static export
 
-One star rating (1 to 5) per account per app; rating again replaces it. Each vote also keeps what the
-account looked like when it voted: its server, when it was made and its post count. No IP addresses.
+One star rating (1 to 5) per account per app of the store's `apps.json` (reloaded every 10 minutes);
+rating again replaces it. Each vote also keeps what was known about the account when it voted: its
+server, and when it was made and its post count as of its latest sign-in (they are read at sign-in, not
+at each vote). No IP addresses.
 Every vote counts the same for now; weighting and caps per server come later and only change
 `Db::summaries`. Moderators can read the raw votes at `GET /api/moderation/votes`.
 
 The store never asks the service for averages. Every few minutes, when something changed, the service
-writes `ratings.json` into the export folder:
+writes `ratings.json` into the export folder (`generated_at` only changes when the numbers do):
 
 ```json
 { "generated_at": 1797600000, "apps": { "md-docs": { "count": 2, "average": 3.0, "histogram": [0, 1, 0, 1, 0] } } }
@@ -111,7 +114,8 @@ service (served with `Access-Control-Allow-Origin: *`). The store reads it from
 is down, the store still shows the last averages; only rating stops working.
 
 API for the store (bearer token): `GET /api/ratings/mine`, `PUT /api/ratings/{app}` with
-`{"stars": 1..5}`, `DELETE /api/ratings/{app}`. 200 rating changes per person per hour.
+`{"stars": 1..5}` (404 for an app that isn't in the store), `DELETE /api/ratings/{app}`. 200 rating
+changes (including removals) per person per hour.
 
 ## Forges are adapters
 

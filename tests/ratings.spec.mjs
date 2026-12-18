@@ -70,6 +70,16 @@ test.describe("ratings", () => {
     await expect(page.locator("#p-soon-ratings")).toBeHidden();
   });
 
+  test("the account and your ratings load even when apps.json doesn't", async ({ page }) => {
+    await page.goto(`${store.base}/`);
+    await page.evaluate(() => openSignIn());
+    await signInFedi(page, { username: "ann", display_name: "Ann" });
+    await page.route("**/apps.json", (r) => r.abort());
+    await page.reload();
+    await page.waitForFunction(() => typeof me !== "undefined" && me);
+    await page.waitForFunction(() => myRatings["md-docs"] === 2);
+  });
+
   test("the API checks its input", async ({ request }) => {
     expect((await request.put(`${svc.base}/api/ratings/md-docs`, { data: { stars: 3 } })).status()).toBe(401);
     await svc.mocks.asMastodon({ username: "pat" });
@@ -77,6 +87,11 @@ test.describe("ratings", () => {
     const h = { "x-xdcstore": "1" };
     expect((await request.put(`${svc.base}/api/ratings/md-docs`, { headers: h, data: { stars: 6 } })).status()).toBe(422);
     expect((await request.put(`${svc.base}/api/ratings/..%2Fx`, { headers: h, data: { stars: 3 } })).status()).toBe(400);
+    // only apps of the store's apps.json can be rated
+    expect((await request.put(`${svc.base}/api/ratings/made-up-app`, { headers: h, data: { stars: 3 } })).status()).toBe(404);
+    expect((await request.delete(`${svc.base}/api/ratings/..%2Fx`, { headers: h })).status()).toBe(400);
+    expect((await request.delete(`${svc.base}/api/ratings/halvsies`, { headers: h })).status()).toBe(204);
+    expect(await exported()).not.toHaveProperty("made-up-app");
     // the cookie alone isn't enough to change anything (a cross-site form can't add the header)
     expect((await request.put(`${svc.base}/api/ratings/md-docs`, { data: { stars: 3 } })).status()).toBe(403);
     expect((await request.get(`${svc.base}/api/moderation/votes`)).status()).toBe(403);
