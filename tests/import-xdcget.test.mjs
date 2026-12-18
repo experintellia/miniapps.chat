@@ -1,7 +1,11 @@
 // Unit tests of the xdcget import (scripts/review/import-xdcget.mjs): node --test tests/import-xdcget.test.mjs
 import test from "node:test";
 import assert from "node:assert/strict";
-import { sourceOf, splitDescription, draft, candidates, readmeImages, prBody } from "../scripts/review/import-xdcget.mjs";
+import { sourceOf, splitDescription, draft, candidates, readmeImages, prBody, importPulls, existing } from "../scripts/review/import-xdcget.mjs";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { execFileSync } from "node:child_process";
 import { validate } from "../site/submit/schema.js";
 
 const entry = (over = {}) => ({ app_id: "dev-shared-list", name: "Shared List", description: "Shopping list\nAdd items together.",
@@ -71,4 +75,39 @@ test("the pull request lists what still needs a human", () => {
   const body = prBody(e, d);
   assert.match(body, /Store page/);
   for (const n of d.notes) assert.ok(body.includes(`- [ ] ${n}`));
+});
+
+test("only this repository's import branches count as import pull requests", () => {
+  const pr = (ref, repo) => ({ head: { ref, repo: repo && { full_name: repo } } });
+  const pulls = [pr("import/xdcget/a", "Owner/Store"), pr("import/xdcget/b", "fork/store"), pr("submit/c", "owner/store"), pr("import/xdcget/d", null)];
+  assert.deepEqual(importPulls(pulls, "owner/store").map((p) => p.head.ref), ["import/xdcget/a"]);
+});
+
+test("earlier picks are found whatever the case of their xdcget id", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "xdcget-"));
+  fs.writeFileSync(path.join(root, "catalog.json"), JSON.stringify({ apps: [{ xdcget: "Dev-Shared-List", subtitle: "Picked" }, { repo: "me/mine" }] }));
+  const have = existing(root);
+  assert.equal(have.picks.get("dev-shared-list").subtitle, "Picked");
+  assert.ok(have.repos.has("github.com/me/mine"));
+});
+
+test("build: only the matching xdcget import replaces a hand-picked official listing", () => {
+  const script = `
+import json, sys
+sys.path.insert(0, "scripts")
+import build_apps as b
+entry = {"app_id": "dev-shared-list", "source_code_url": "https://codeberg.org/Dev/shared-list.git", "url": "https://apps.example/x.xdc"}
+imp = {"repo": "dev/shared-list", "forge": "codeberg.org", "imported": "xdcget"}
+print(json.dumps([
+  b.replaces_pick(imp, entry),
+  b.replaces_pick({**imp, "imported": None}, entry),
+  b.replaces_pick({**imp, "repo": "evil/shared-list"}, entry),
+  b.replaces_pick({**imp, "forge": None}, entry),
+  b.replaces_pick(imp, None),
+  b.replaces_pick({"xdc_url": "https://apps.example/x.xdc", "imported": "xdcget"}, {**entry, "source_code_url": "https://git.example/dev/x"}),
+  b.replaces_pick({"xdc_url": "https://evil.example/x.xdc", "imported": "xdcget"}, entry),
+]))`;
+  const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
+  const out = JSON.parse(execFileSync("python3", ["-c", script], { cwd: root, encoding: "utf8" }));
+  assert.deepEqual(out, [true, false, false, false, false, true, false]);
 });

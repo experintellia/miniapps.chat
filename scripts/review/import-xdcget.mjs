@@ -13,10 +13,11 @@
 import fs from "node:fs";
 import path from "node:path";
 import { CATEGORIES, TOPICS, BEHAVIOURS, LIMITS, ID_RE, validate, toFile } from "../../site/submit/schema.js";
+import { IMPORT_BRANCH } from "./check.mjs";
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../..");
 export const LOCK = "https://apps.testrun.org/xdcget-lock.json";
-export const BRANCH = "import/xdcget/";
+export const BRANCH = IMPORT_BRANCH;
 export const LABEL = "xdcget-import";
 const UA = { "user-agent": "xdc-store-xdcget-import" };
 
@@ -148,7 +149,7 @@ export function existing(root = ROOT) {
   const picks = new Map();
   const old = JSON.parse(fs.readFileSync(path.join(root, "catalog.json"), "utf8")).apps || [];
   for (const a of old) {
-    if (a.xdcget) picks.set(a.xdcget, a); // hand-picked from the collection: imported again, prefilled from the pick
+    if (a.xdcget) picks.set(String(a.xdcget).toLowerCase(), a); // hand-picked from the collection: imported again, prefilled from the pick
     else if (a.repo) repos.add(`${a.forge || "github.com"}/${a.repo}`.toLowerCase());
   }
   return { ids, repos, picks };
@@ -170,6 +171,12 @@ export function candidates(lock, { ids, repos }, branches = new Set(), force = [
     out.push(e);
   }
   return out;
+}
+
+/** Import pull requests: an import/xdcget/<id> branch of this repository (a fork's branch of that name isn't one). */
+export function importPulls(pulls, repo) {
+  const own = String(repo || "").toLowerCase();
+  return pulls.filter((p) => p.head?.ref?.startsWith(BRANCH) && String(p.head.repo?.full_name || "").toLowerCase() === own);
 }
 
 export function prBody(entry, d) {
@@ -216,7 +223,7 @@ async function main() {
   const lock = await readLock(arg("--lock", process.env.XDCGET_LOCK || LOCK));
   const have = existing();
   const pulls = dry || !token ? [] : await allPulls("all");
-  const imports = pulls.filter((p) => p.head.ref.startsWith(BRANCH));
+  const imports = importPulls(pulls, repo);
   const open = imports.filter((p) => p.state === "open");
   const todo = candidates(lock, have, new Set(imports.map((p) => p.head.ref)), force);
   const room = force.length ? force.length : Math.max(0, maxOpen - open.length);
@@ -227,7 +234,7 @@ async function main() {
 
   for (const entry of todo.slice(0, room)) {
     const src = sourceOf(entry.source_code_url);
-    const d = draft(entry, have.picks.get(entry.app_id), await readmeScreenshots(src));
+    const d = draft(entry, have.picks.get(String(entry.app_id || "").toLowerCase()), await readmeScreenshots(src));
     if (d.errs.length) console.warn(`${d.id}: the prefilled file has problems the reviewer must fix: ${d.errs.join(" ")}`);
     const title = `Import ${d.sub.name} from the webxdc collection`;
     if (dry) { console.log(`${d.id}: would open "${title}"\n${toFile(d.sub)}`); continue; }
