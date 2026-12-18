@@ -30,6 +30,9 @@ test.describe("reviewer UI", () => {
     // the same submission again, as a pull request from a fork
     fs.cpSync(bundle, path.join(dir, "forge", "8"), { recursive: true });
     fs.writeFileSync(path.join(dir, "forge", "8", "index.json"), JSON.stringify({ ...ix, title: "Add Shared List", author: "bob-dev", head_sha: "f0f0f0f0f0f0f0f0", head_ref: "main", same_repo: false }));
+    // the same submission once more, in a pull request that also changes the site's code
+    fs.cpSync(bundle, path.join(dir, "forge", "10"), { recursive: true });
+    fs.writeFileSync(path.join(dir, "forge", "10", "index.json"), JSON.stringify({ ...ix, title: "Add Shared List and more", author: "eve-dev", head_sha: "1010101010101010", outside_catalog: ["site/app.js"] }));
     // an update of an approved app: v1 is approved and pinned, the pull request brings v2
     const prev = path.join(dir, "approved");
     fs.mkdirSync(prev);
@@ -109,6 +112,16 @@ test.describe("reviewer UI", () => {
     expect(done[0]).toMatchObject({ branch: "review/pr-8", sha: "f0f0f0f0f0f0f0f0" });
     expect(done[2]).toMatchObject({ branch: "review/pr-8", pr: 8 });
     expect((await (await request.get("/api/submissions/8")).json()).pr.state).toBe("merged");
+  });
+
+  test("a pull request that changes files outside catalog/ can't be approved", async ({ request }) => {
+    await signIn(request);
+    const before = actions().length;
+    const res = await request.post("/api/submissions/10/approve", { headers: { "x-xdcstore": "1" },
+      data: { head_sha: "1010101010101010", screenshots: {} } });
+    expect(res.status()).toBe(409);
+    expect((await res.json()).error).toContain("site/app.js");
+    expect(actions().length).toBe(before);
   });
 
   test("an update shows what changed and keeps the store's screenshots", async ({ page, request }) => {

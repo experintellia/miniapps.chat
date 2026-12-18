@@ -11,7 +11,9 @@
 //!
 //! For local development a personal token in GITHUB_TOKEN works instead of the app.
 
-use super::{Bundle, Forge, NewPullRequest, PullRequest, WebhookEvent, is_catalog_file};
+use super::{
+    Bundle, Forge, NewPullRequest, PullRequest, WebhookEvent, is_catalog_file, is_in_catalog,
+};
 use anyhow::{Context, Result, anyhow, bail};
 use async_trait::async_trait;
 use axum::http::HeaderMap;
@@ -158,19 +160,17 @@ impl GitHub {
         self.call(reqwest::Method::GET, path, None).await
     }
 
-    async fn changed_files(&self, number: u64) -> Result<Vec<String>> {
+    /// The pull request's changed files, as the API lists them (filename, previous_filename, ...).
+    async fn changed_files(&self, number: u64) -> Result<Vec<Value>> {
         let mut out = vec![];
         for page in 1.. {
             let batch = self
                 .get(&format!("pulls/{number}/files?per_page=100&page={page}"))
                 .await?;
             let batch = batch.as_array().cloned().unwrap_or_default();
-            out.extend(
-                batch
-                    .iter()
-                    .filter_map(|f| f["filename"].as_str().map(String::from)),
-            );
-            if batch.len() < 100 {
+            let last = batch.len() < 100;
+            out.extend(batch);
+            if last {
                 break;
             }
         }
@@ -182,21 +182,47 @@ impl GitHub {
             .as_u64()
             .ok_or_else(|| anyhow!("pull request without number"))?;
         let files = self.changed_files(number).await?;
-        Ok(PullRequest {
-            number,
-            title: v["title"].as_str().unwrap_or_default().into(),
-            author: v["user"]["login"].as_str().unwrap_or_default().into(),
-            head_sha: v["head"]["sha"].as_str().unwrap_or_default().into(),
-            url: v["html_url"].as_str().unwrap_or_default().into(),
-            state: if v["merged_at"].is_string() {
-                "merged".into()
-            } else {
-                v["state"].as_str().unwrap_or_default().into()
-            },
-            catalog_files: files.into_iter().filter(|f| is_catalog_file(f)).collect(),
-            head_ref: v["head"]["ref"].as_str().unwrap_or_default().into(),
-            same_repo: v["head"]["repo"]["full_name"].as_str() == Some(self.repo.as_str()),
-        })
+        Ok(parse_pr(v, &files, &self.repo))
+    }
+
+    /// The newest unexpired artifact called `name` that submission.yml made, or None. The name alone
+    /// proves nothing: anyone who opens a pull request can change the workflows that run on
+    /// `pull_request` (test.yml) to upload an artifact with any name. So the artifact's run must be
+    /// submission.yml as the catalog repository has it: run for a pull request with
+    /// `pull_request_target` (the workflow file comes from the base branch, never from the pull
+    /// request), or by hand on the default branch.
+    async fn trusted_artifact(&self, name: &str) -> Result<Option<Value>> {
+        let mut found = vec![];
+        for page in 1..=10 {
+            let list = self
+                .get(&format!(
+                    "actions/artifacts?name={name}&per_page=100&page={page}"
+                ))
+                .await?;
+            let batch = list["artifacts"].as_array().cloned().unwrap_or_default();
+            let last = batch.len() < 100;
+            found.extend(batch.into_iter().filter(|a| a["expired"] == false));
+            if last {
+                break;
+            }
+        }
+        // newest first (ISO timestamps sort as text)
+        found.sort_by(|a, b| b["created_at"].as_str().cmp(&a["created_at"].as_str()));
+        for art in found {
+            let Some(run_id) = art["workflow_run"]["id"].as_u64() else {
+                continue;
+            };
+            let run = self.get(&format!("actions/runs/{run_id}")).await?;
+            if trusted_run(&run, &self.repo, &self.branch) {
+                return Ok(Some(art));
+            }
+            tracing::warn!(
+                "ignoring artifact {name} from run {run_id} ({} on {}): not a submission.yml run",
+                run["path"].as_str().unwrap_or("?"),
+                run["event"].as_str().unwrap_or("?"),
+            );
+        }
+        Ok(None)
     }
 
     async fn branch_head(&self, branch: &str) -> Result<String> {
@@ -293,13 +319,7 @@ impl Forge for GitHub {
         let name = format!("review-pr-{}-{short}", pr.number);
         let mut found = None;
         for n in [format!("{name}-ai"), name] {
-            let list = self
-                .get(&format!("actions/artifacts?name={n}&per_page=5"))
-                .await?;
-            found = list["artifacts"]
-                .as_array()
-                .and_then(|a| a.iter().find(|x| x["expired"] == false))
-                .cloned();
+            found = self.trusted_artifact(&n).await?;
             if found.is_some() {
                 break;
             }
@@ -464,6 +484,66 @@ impl Forge for GitHub {
     }
 }
 
+/// A pull request from the API's pull request object and its list of changed files.
+fn parse_pr(v: &Value, files: &[Value], repo: &str) -> PullRequest {
+    let names = || files.iter().filter_map(|f| f["filename"].as_str());
+    // a rename touches its old path too: moving site/app.js to catalog/x.json deletes site/app.js
+    let mut outside: Vec<String> = files
+        .iter()
+        .flat_map(|f| [f["filename"].as_str(), f["previous_filename"].as_str()])
+        .flatten()
+        .filter(|p| !is_in_catalog(p))
+        .map(String::from)
+        .collect();
+    outside.sort();
+    outside.dedup();
+    // the files API lists at most 3000; what it leaves out can't be checked, so it counts as outside
+    if let Some(total) = v["changed_files"].as_u64()
+        && total > files.len() as u64
+    {
+        outside.push(format!(
+            "{} more files the forge didn't list",
+            total - files.len() as u64
+        ));
+    }
+    PullRequest {
+        number: v["number"].as_u64().unwrap_or_default(),
+        title: v["title"].as_str().unwrap_or_default().into(),
+        author: v["user"]["login"].as_str().unwrap_or_default().into(),
+        head_sha: v["head"]["sha"].as_str().unwrap_or_default().into(),
+        url: v["html_url"].as_str().unwrap_or_default().into(),
+        state: if v["merged_at"].is_string() {
+            "merged".into()
+        } else {
+            v["state"].as_str().unwrap_or_default().into()
+        },
+        catalog_files: names()
+            .filter(|f| is_catalog_file(f))
+            .map(String::from)
+            .collect(),
+        outside_catalog: outside,
+        head_ref: v["head"]["ref"].as_str().unwrap_or_default().into(),
+        same_repo: v["head"]["repo"]["full_name"].as_str() == Some(repo),
+    }
+}
+
+/// Is this workflow run one whose artifacts the store may trust? See `GitHub::trusted_artifact`.
+fn trusted_run(run: &Value, repo: &str, default_branch: &str) -> bool {
+    // "path" is the workflow file, sometimes with "@<ref>" appended
+    let path = run["path"].as_str().unwrap_or_default();
+    let path = path.split('@').next().unwrap_or_default();
+    let ours = run["repository"]["full_name"].as_str() == Some(repo);
+    let event_ok = match run["event"].as_str() {
+        Some("pull_request_target") => true,
+        Some("workflow_dispatch") => {
+            run["head_branch"].as_str() == Some(default_branch)
+                && run["head_repository"]["full_name"].as_str() == Some(repo)
+        }
+        _ => false,
+    };
+    path == ".github/workflows/submission.yml" && ours && event_ok
+}
+
 pub fn verify_signature(secret: &str, headers: &HeaderMap, body: &[u8]) -> Result<()> {
     let sig = headers
         .get("x-hub-signature-256")
@@ -492,5 +572,149 @@ mod tests {
         assert!(verify_signature("other", &h, body).is_err());
         h.insert("x-hub-signature-256", "sha256=00".parse().unwrap());
         assert!(verify_signature("s3cret", &h, body).is_err());
+    }
+
+    fn run(path: &str, event: &str, branch: &str) -> Value {
+        json!({ "path": path, "event": event, "head_branch": branch,
+            "repository": { "full_name": "store/catalog" }, "head_repository": { "full_name": "store/catalog" } })
+    }
+
+    #[test]
+    fn only_submission_runs_are_trusted() {
+        let sub = ".github/workflows/submission.yml";
+        assert!(trusted_run(
+            &run(sub, "pull_request_target", "x"),
+            "store/catalog",
+            "main"
+        ));
+        assert!(trusted_run(
+            &run(
+                &format!("{sub}@refs/heads/main"),
+                "pull_request_target",
+                "x"
+            ),
+            "store/catalog",
+            "main"
+        ));
+        assert!(trusted_run(
+            &run(sub, "workflow_dispatch", "main"),
+            "store/catalog",
+            "main"
+        ));
+        // a hand-started run elsewhere could use a changed workflow file
+        assert!(!trusted_run(
+            &run(sub, "workflow_dispatch", "other"),
+            "store/catalog",
+            "main"
+        ));
+        // pull_request runs use the workflow files from the pull request
+        assert!(!trusted_run(
+            &run(sub, "pull_request", "x"),
+            "store/catalog",
+            "main"
+        ));
+        assert!(!trusted_run(
+            &run(".github/workflows/test.yml", "pull_request_target", "x"),
+            "store/catalog",
+            "main"
+        ));
+        assert!(!trusted_run(
+            &run(sub, "pull_request_target", "x"),
+            "someone/else",
+            "main"
+        ));
+    }
+
+    #[test]
+    fn files_outside_catalog() {
+        let v = json!({ "number": 7, "head": { "sha": "abc", "ref": "b", "repo": { "full_name": "store/catalog" } }, "changed_files": 3 });
+        let files = vec![
+            json!({ "filename": "catalog/my-app.json" }),
+            json!({ "filename": "catalog/my-app.xdc" }),
+            json!({ "filename": "catalog/other.json", "previous_filename": "site/app.js" }),
+        ];
+        let pr = parse_pr(&v, &files, "store/catalog");
+        assert_eq!(
+            pr.catalog_files,
+            ["catalog/my-app.json", "catalog/other.json"]
+        );
+        assert_eq!(pr.outside_catalog, ["site/app.js"]);
+        assert!(pr.same_repo);
+        let v = json!({ "number": 7, "changed_files": 3001 });
+        let pr = parse_pr(&v, &files[..1], "store/catalog");
+        assert_eq!(
+            pr.outside_catalog,
+            ["3000 more files the forge didn't list"]
+        );
+    }
+
+    /// A fake GitHub API: two artifacts with the bundle's name, the newer one from a pull_request run
+    /// of test.yml (what a fork can make), the older one from submission.yml.
+    async fn fake_api(trusted_too: bool) -> String {
+        use axum::{Router, extract::Path as P, routing::get};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let b = base.clone();
+        let app = Router::new()
+            .route(
+                "/repos/store/catalog/actions/artifacts",
+                get(move |q: axum::extract::RawQuery| {
+                    let b = b.clone();
+                    async move {
+                        let q = q.0.unwrap_or_default();
+                        let mut arts = vec![];
+                        if q.contains("name=review-pr-7-abcdef012345&") {
+                            arts.push(json!({ "id": 2, "expired": false, "created_at": "2026-12-02T00:00:00Z",
+                                "archive_download_url": format!("{b}/zip/forged"), "workflow_run": { "id": 20 } }));
+                            if trusted_too {
+                                arts.push(json!({ "id": 1, "expired": false, "created_at": "2026-12-01T00:00:00Z",
+                                    "archive_download_url": format!("{b}/zip/real"), "workflow_run": { "id": 10 } }));
+                            }
+                        }
+                        axum::Json(json!({ "total_count": arts.len(), "artifacts": arts }))
+                    }
+                }),
+            )
+            .route(
+                "/repos/store/catalog/actions/runs/{id}",
+                get(|P(id): P<u64>| async move {
+                    axum::Json(if id == 10 {
+                        run(".github/workflows/submission.yml", "pull_request_target", "submission/x")
+                    } else {
+                        run(".github/workflows/test.yml", "pull_request", "submission/x")
+                    })
+                }),
+            )
+            .route("/zip/{which}", get(|P(w): P<String>| async move { w }));
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        base
+    }
+
+    fn pr7() -> PullRequest {
+        parse_pr(
+            &json!({ "number": 7, "head": { "sha": "abcdef0123456789" } }),
+            &[],
+            "store/catalog",
+        )
+    }
+
+    #[tokio::test]
+    async fn bundle_must_come_from_submission_workflow() {
+        for (trusted_too, want) in [(true, Some("real")), (false, None)] {
+            let mut gh = GitHub::new(
+                "store/catalog".into(),
+                "main".into(),
+                Auth::Token("t".into()),
+                None,
+            )
+            .unwrap();
+            gh.api = fake_api(trusted_too).await;
+            let got = match gh.review_bundle(&pr7()).await.unwrap() {
+                Some(Bundle::Zip(b)) => Some(String::from_utf8(b).unwrap()),
+                Some(Bundle::Dir(_)) => panic!("not a zip"),
+                None => None,
+            };
+            assert_eq!(got.as_deref(), want);
+        }
     }
 }

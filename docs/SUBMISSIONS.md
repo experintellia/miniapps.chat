@@ -66,6 +66,10 @@ The output is a **review bundle** (`index.json`, then per app `report.json`, `ai
 `screenshots.json`, `screenshots/`, `files/`, `app.xdc`), uploaded as the artifact
 `review-pr-<number>-<head commit>`; the ai job adds the AI parts and uploads `review-pr-<…>-ai`, which the
 review UI prefers. The check job fails when a check found an error, so the pull request shows it.
+The review UI only trusts such an artifact when it was made by a `submission.yml` run for a pull request
+(`pull_request_target`) or by hand on the default branch, and only when its `index.json` names the pull
+request's current head commit: other workflows run with the pull request's own workflow files and could
+upload an artifact with the same name.
 
 ### AI provider
 
@@ -106,7 +110,9 @@ reviewed `.xdc` (its `sha256`, and the release tag as `version`) and the approve
 reviewed commit, so a later push can't slip through. For pull requests from the repository itself the
 commit goes on their branch; forks can't be pushed to, so their reviewed commit is copied to a
 `review/pr-<n>` branch, gets the commit there and is merged from it (GitHub then shows the pull request as
-merged) and the branch is deleted. **Request changes** posts the reviewer's note as a comment. The store's next build picks up the app.
+merged) and the branch is deleted. A pull request that also changes files outside `catalog/` (checked
+against the forge's list of changed files, not the bundle) can't be approved here; it needs a normal code
+review. **Request changes** posts the reviewer's note as a comment. The store's next build picks up the app.
 
 ### Updates
 
