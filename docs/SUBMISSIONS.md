@@ -153,7 +153,12 @@ The pull request lists what still needs a human.
 - **Close without merging** to leave an app out; the import then skips it. Run the workflow with
   `apps: <id>` to import it again.
 - Once merged, the reviewed `catalog/<id>.json` replaces the app's `xdcget` entry in `catalog.json`
-  (which keeps only `featured` and `edition`).
+  (which keeps only `featured` and `edition`), but only if it has `"imported": "xdcget"` and the same source
+  repo (or direct link) as the collection's entry; otherwise the build keeps the hand-picked listing and
+  skips the file.
+- The checks trust `"imported": "xdcget"` only on an `import/xdcget/<id>` branch of this repository (or in an
+  update of a file that was imported before) and report it as an error anywhere else. A submission whose id
+  is a hand-picked official app is an error too, unless it is that app's import.
 
 ### Not every commit costs an AI run
 

@@ -125,10 +125,13 @@ async function showPr(n) {
   main.replaceChildren(head, ...notes, ...sections, hist || "");
 }
 
+/** An xdcget import whose provenance the checks confirmed (an error on the "imported" marker means it came from any other pull request). */
+const isImport = (report) => (report.submission || {}).imported === "xdcget" && !(report.findings || []).some((f) => f.code === "imported" && f.level === "error");
+
 function appSection(n, app, picks, pages) {
   const r = app.report, sub = r.submission || {};
   const ch = app.changes && app.changes.from ? app.changes : null;
-  const imported = sub.imported === "xdcget";
+  const imported = isImport(r);
   const tabs = [...(ch ? [["changes", "Changes"]] : []), ...(imported ? [["store", "Store page"]] : []), ["checks", "Checks"], ["ai", "AI report"],
     ["test", "Test"], ["shots", "Screenshots"], ...(imported ? [] : [["store", "Store page"]]), ["code", "Code"]];
   const body = el("div");
@@ -222,7 +225,7 @@ const LISTING = ["name", "subtitle", "description", "category", "tags", "behavio
 function newPage(app) {
   const sub = app.report.submission || {};
   const values = Object.fromEntries(LISTING.map((k) => [k, Array.isArray(sub[k]) ? [...sub[k]] : sub[k] ?? (k === "tags" || k === "behaviour" ? [] : "")]));
-  return { app, sub, values, ok: new Set(), tested: false, imported: sub.imported === "xdcget" };
+  return { app, sub, values, ok: new Set(), tested: false, imported: isImport(app.report) };
 }
 
 const same = (a, b) => JSON.stringify(Array.isArray(a) ? [...a].sort() : a ?? "") === JSON.stringify(Array.isArray(b) ? [...b].sort() : b ?? "");
