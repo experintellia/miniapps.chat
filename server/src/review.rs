@@ -242,6 +242,14 @@ pub async fn approve(
             "the pull request has new commits since you opened it; reload and review again",
         ));
     }
+    // from the forge's list of changed files, not from the bundle: approving merges the whole pull
+    // request, and the review UI only shows the catalog submission
+    if !pr.outside_catalog.is_empty() {
+        return Err(err(
+            StatusCode::CONFLICT,
+            outside_catalog_message(&pr.outside_catalog),
+        ));
+    }
     let index = read_json(&dir.join("index.json"));
     let apps: Vec<Value> = index["apps"].as_array().cloned().unwrap_or_default();
     if apps.is_empty() {
@@ -359,6 +367,16 @@ pub async fn approve(
 pub enum PinError {
     NoHash,
     Invalid(Vec<String>),
+}
+
+fn outside_catalog_message(files: &[String]) -> String {
+    let mut shown = files.iter().take(5).cloned().collect::<Vec<_>>().join(", ");
+    if files.len() > 5 {
+        shown.push_str(&format!(" and {} more", files.len() - 5));
+    }
+    format!(
+        "this pull request also changes files outside catalog/ ({shown}); the review UI only approves catalog changes, so it needs a normal code review on the forge"
+    )
 }
 
 /// The submission as it was reviewed, pinned to the .xdc the checks downloaded: its sha256 always,

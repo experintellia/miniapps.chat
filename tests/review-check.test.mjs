@@ -224,3 +224,85 @@ test("provenance: the xdcget marker and curated ids only from the import's own b
   assert.equal(r.ok, false);
   assert.ok(r.findings.some((f) => f.code === "imported"));
 });
+
+test("the ai job only reuses AI bundles that submission.yml made", async () => {
+  const { lastAiBundle, trustedRun } = await import("../scripts/review/prev-bundle.mjs");
+  const repo = "store/catalog";
+  const run = (path, event, head_branch = "x") => ({ path, event, head_branch, repository: { full_name: repo }, head_repository: { full_name: repo } });
+  const runs = {
+    1: run(".github/workflows/submission.yml", "pull_request_target"),
+    2: run(".github/workflows/test.yml", "pull_request"), // what a fork can make upload anything
+    3: run(".github/workflows/submission.yml", "workflow_dispatch", "main"),
+  };
+  assert.ok(trustedRun(runs[1], repo, "main") && trustedRun(runs[3], repo, "main"));
+  assert.ok(!trustedRun(runs[2], repo, "main"));
+  assert.ok(!trustedRun(run(".github/workflows/submission.yml", "workflow_dispatch", "other"), repo, "main"));
+  assert.ok(!trustedRun(runs[1], "someone/else", "main"));
+  const art = (id, name, created_at, runId, expired = false) => ({ id, name, created_at, expired, workflow_run: { id: runId } });
+  // the newest matching artifact is on the second page and forged; the trusted one is older
+  const page1 = [...Array(99)].map((_, i) => art(100 + i, `review-pr-${i + 100}-aaaa-ai`, "2026-12-01T00:00:00Z", 1));
+  page1.push(art(7, "review-pr-12-bbbb-ai", "2026-12-02T00:00:00Z", 1));
+  const page2 = [art(8, "review-pr-12-cccc-ai", "2026-12-03T00:00:00Z", 2), art(9, "review-pr-12-dddd-ai", "2026-12-04T00:00:00Z", 1, true),
+    art(10, "review-pr-12-eeee", "2026-12-05T00:00:00Z", 1)];
+  const gh = async (p) => {
+    const page = p.match(/^actions\/artifacts\?per_page=100&page=(\d+)$/);
+    if (page) return { artifacts: { 1: page1, 2: page2 }[page[1]] || [] };
+    const r = p.match(/^actions\/runs\/(\d+)$/);
+    if (r) return runs[r[1]];
+    throw new Error(p);
+  };
+  const warn = console.warn;
+  console.warn = () => {};
+  try {
+    assert.equal((await lastAiBundle({ gh, repo, pr: 12, defaultBranch: "main" }))?.id, 7);
+    assert.equal(await lastAiBundle({ gh, repo, pr: 13, defaultBranch: "main" }), null);
+  } finally { console.warn = warn; }
+});
+
+test("the app under test reaches nothing but its own files", async () => {
+  const { createRequire } = await import("node:module");
+  const http = await import("node:http");
+  const dgram = await import("node:dgram");
+  const { openApp, launchOptions } = await import("../scripts/review/harness.mjs");
+  const { chromium } = createRequire(import.meta.url)("playwright");
+  const seen = [];
+  // another service on this machine, over HTTP, WebSocket and UDP (STUN)
+  const other = http.createServer((q, s) => { seen.push(`http ${q.url}`); s.end("x"); });
+  other.on("upgrade", (_q, sock) => { seen.push("ws"); sock.destroy(); });
+  await new Promise((r) => other.listen(0, "127.0.0.1", r));
+  const udp = dgram.createSocket("udp4").on("message", () => seen.push("udp"));
+  await new Promise((r) => udp.bind(0, "127.0.0.1", r));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "net-"));
+  fs.writeFileSync(path.join(dir, "index.html"), "<p>app</p>");
+  const browser = await chromium.launch(launchOptions());
+  try {
+    const { ctx, page, srv } = await openApp(browser, dir);
+    const res = await page.evaluate(async ({ port, udpPort }) => {
+      const tryFetch = (u) => fetch(u).then((r) => r.status, () => "blocked");
+      const ws = await new Promise((r) => { const w = new WebSocket(`ws://127.0.0.1:${port}/`); w.onopen = () => r("open"); w.onerror = () => r("blocked"); });
+      const pc = new RTCPeerConnection({ iceServers: [{ urls: `stun:127.0.0.1:${udpPort}` }] });
+      pc.createDataChannel("x");
+      await pc.setLocalDescription(await pc.createOffer());
+      await new Promise((r) => setTimeout(r, 1500));
+      pc.close();
+      const worker = await new Promise((r) => {
+        const w = new Worker(URL.createObjectURL(new Blob([`fetch("http://localhost:${port}/worker").then(() => postMessage("ok"), () => postMessage("blocked"))`])));
+        w.onmessage = (e) => r(e.data);
+      });
+      return { own: await tryFetch("/index.html"), local: await tryFetch(`http://127.0.0.1:${port}/fetch`), localhost: await tryFetch(`http://localhost:${port}/x`),
+        remote: await tryFetch("https://social.example/"), ws, worker };
+    }, { port: other.address().port, udpPort: udp.address().port });
+    await ctx.close(); srv.close();
+    assert.deepEqual(res, { own: 200, local: "blocked", localhost: "blocked", remote: "blocked", ws: "blocked", worker: "blocked" });
+    assert.deepEqual(seen, []);
+  } finally {
+    await browser.close(); other.close(); udp.close();
+  }
+});
+
+test("downloads stop at the size cap without a content-length", async () => {
+  const { readCapped } = await import("../scripts/review/check.mjs");
+  const body = () => new ReadableStream({ start(c) { for (let i = 0; i < 4; i++) c.enqueue(new Uint8Array(10)); c.close(); } });
+  assert.equal((await readCapped(new Response(body()), 40)).length, 40);
+  await assert.rejects(readCapped(new Response(body()), 39), /more than 39 bytes/);
+});

@@ -10,6 +10,11 @@ async fn main() -> Result<()> {
         )
         .init();
     let cfg = config::Config::from_env()?;
+    if cfg.reviewer_token.as_ref().is_some_and(|t| t.len() < 32) {
+        tracing::warn!(
+            "XDCSTORE_REVIEWER_TOKEN is short; failed logins are only limited per client, so use a long random token (openssl rand -hex 24)"
+        );
+    }
     let forge = config::forge_from_env()?;
     std::fs::create_dir_all(&cfg.data_dir)?;
     let db = db::Db::open(&cfg.data_dir.join("xdcstore.sqlite"))?;

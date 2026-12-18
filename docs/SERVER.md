@@ -43,8 +43,9 @@ catalog/app.json`, then run with `XDCSTORE_FORGE=local XDCSTORE_LOCAL_DIR=/tmp/f
 and commits are written to `/tmp/forge/actions.jsonl` instead, committed files to `branches/`, merged
 ones to `main/`.
 
-Rate limits (in memory only, nothing is stored): failed sign-ins, 10 per client and 200 overall per 15
-minutes; uploads, 5 per client per hour and 50 overall per day.
+Rate limits (in memory only, nothing is stored): failed sign-ins, 10 per client per 15 minutes (no
+overall cap, so nobody can lock the reviewers out; use a long random token, the server warns about a short
+one); uploads, 5 per client per hour and 50 overall per day.
 
 ## Forges are adapters
 

@@ -5,15 +5,17 @@
 //
 //   node scripts/review/run.mjs --out review-out catalog/my-app.json ...      # local files
 //   node scripts/review/run.mjs --out review-out --pr 12 --repo owner/name     # a pull request (CI)
+//   ... --pr 12 --repo owner/name --sha <commit>   # only if the pull request is still at that commit
 //
 // In PR mode only the submission files are read from the pull request, as data. No code from the pull
-// request runs here, except the submitted app itself inside headless Chromium without network.
+// request runs here, except the submitted app itself inside headless Chromium without network (harness.mjs).
 // GITHUB_TOKEN avoids API rate limits.
 import fs from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { checkSubmission, curatedIds } from "./check.mjs";
 import { baseShots } from "./shots.mjs";
+import { launchOptions } from "./harness.mjs";
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../..");
 const CATALOG_FILE = /^catalog\/([^/]+)\.json$/;
@@ -25,6 +27,7 @@ function args(argv) {
     if (argv[i] === "--out") a.out = argv[++i];
     else if (argv[i] === "--pr") a.pr = Number(argv[++i]);
     else if (argv[i] === "--repo") a.repo = argv[++i];
+    else if (argv[i] === "--sha") a.sha = argv[++i]; // the commit the event was about (CI)
     else if (argv[i] === "--no-shots") a.noShots = true;
     else if (argv[i] === "--xdc") a.xdc = argv[++i]; // local testing: use this file instead of downloading
     else if (argv[i] === "--previous") a.previous = argv[++i]; // local testing: the approved version's json (an .xdc beside it is used)
@@ -43,8 +46,10 @@ async function gh(url, accept = "application/vnd.github+json") {
 }
 
 /** [{id, sub, status, raw}] plus the other changed files, from a pull request. */
-async function fromPr(repo, pr) {
+async function fromPr(repo, pr, sha) {
   const info = await gh(`repos/${repo}/pulls/${pr}`);
+  // a run for one commit (an ai-review label covers the commit it was added at) must not check a later push
+  if (sha && info.head.sha !== sha) throw new Error(`pull request #${pr} moved from ${sha} to ${info.head.sha} since this run was started; not checking it`);
   const files = [];
   for (let page = 1; ; page++) {
     const batch = await gh(`repos/${repo}/pulls/${pr}/files?per_page=100&page=${page}`);
@@ -105,13 +110,13 @@ function previousFromFile(file) {
 }
 
 const a = args(process.argv.slice(2));
-const src = a.pr ? await fromPr(a.repo || process.env.GITHUB_REPOSITORY, a.pr) : fromFiles(a.files, previousFromFile(a.previous));
+const src = a.pr ? await fromPr(a.repo || process.env.GITHUB_REPOSITORY, a.pr, a.sha) : fromFiles(a.files, previousFromFile(a.previous));
 fs.mkdirSync(a.out, { recursive: true });
 
 let browser = null;
 if (!a.noShots && src.subs.length) {
   const { chromium } = createRequire(import.meta.url)("playwright");
-  browser = await chromium.launch(process.env.PW_CHROMIUM ? { executablePath: process.env.PW_CHROMIUM } : {});
+  browser = await chromium.launch(launchOptions());
 }
 // the hand-picked official apps, from the base branch this runs on
 const curated = curatedIds(JSON.parse(fs.readFileSync(path.join(ROOT, "catalog.json"), "utf8")));

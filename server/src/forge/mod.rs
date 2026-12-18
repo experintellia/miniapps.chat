@@ -37,6 +37,10 @@ pub struct PullRequest {
     pub same_repo: bool,
     /// Changed files under catalog/ (submissions), as forge paths.
     pub catalog_files: Vec<String>,
+    /// Changed files that are not directly in catalog/ (including the old path of a renamed file),
+    /// from the forge's own list of the pull request's changes, never from the review bundle. A pull
+    /// request with any of these can't be approved in the review UI.
+    pub outside_catalog: Vec<String>,
 }
 
 /// What CI produced for a pull request (scripts/review/run.mjs): either a zip to unpack or a
@@ -125,6 +129,13 @@ pub fn is_catalog_file(path: &str) -> bool {
         .is_some_and(|rest| rest.ends_with(".json") && !rest.contains('/'))
 }
 
+/// Shared by adapters: may a submission pull request change this file? Only files directly in
+/// catalog/ (the .json, an uploaded .xdc, the README); anything else needs a normal code review.
+pub fn is_in_catalog(path: &str) -> bool {
+    path.strip_prefix("catalog/")
+        .is_some_and(|rest| !rest.is_empty() && !rest.contains('/') && rest != "." && rest != "..")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -135,5 +146,10 @@ mod tests {
         assert!(!is_catalog_file("catalog/sub/my-app.json"));
         assert!(!is_catalog_file("catalog.json"));
         assert!(!is_catalog_file("site/catalog/x.json"));
+        assert!(is_in_catalog("catalog/my-app.xdc"));
+        assert!(is_in_catalog("catalog/README.md"));
+        assert!(!is_in_catalog("catalog/sub/x.json"));
+        assert!(!is_in_catalog("site/app.js"));
+        assert!(!is_in_catalog(".github/workflows/submission.yml"));
     }
 }

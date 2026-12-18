@@ -98,8 +98,8 @@ pub struct TokenLogin {
 }
 
 /// POST /login with the reviewer token (temporary, see module docs).
-/// Failed attempts are rate limited per client and overall (see `Limits`), so the token can't be
-/// guessed by brute force even if it were short.
+/// Failed attempts are rate limited per client (see `Limits`); brute force is kept out by the token's
+/// length (the server warns at startup about a short one).
 pub async fn login(
     State(state): State<Arc<AppState>>,
     ClientIp(ip): ClientIp,
@@ -112,6 +112,8 @@ pub async fn login(
         )
             .into_response();
     };
+    // clients without a known address share one budget instead of escaping the per-client limit
+    let ip = ip.or(Some(std::net::IpAddr::from([0u8, 0, 0, 0])));
     if !state.limits.login_failures.allowed(ip) {
         tracing::warn!("login rate limit hit");
         return (
