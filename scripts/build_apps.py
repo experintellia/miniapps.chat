@@ -258,8 +258,21 @@ def build_upload_app(item: dict) -> dict:
 
 def build_catalog_apps() -> list[dict]:
     catalog = json.loads((ROOT / "catalog.json").read_text())
+    submitted = submitted_apps()
+    # An app from the official collection that went through the xdcget import and review has its own
+    # catalog/<id>.json now; it replaces the hand-picked entry, which only keeps its editorial flags.
+    by_id = {s["id"]: s for s in submitted}
+    picked = []
+    for item in catalog["apps"]:
+        reviewed = by_id.get(item.get("xdcget", ""))
+        if reviewed is None:
+            picked.append(item)
+            continue
+        for k in ("featured", "edition"):
+            if k in item and k not in reviewed:
+                reviewed[k] = item[k]
     apps = []
-    for item in catalog["apps"] + submitted_apps():
+    for item in picked + submitted:
         if item.get("upload"):
             try:
                 apps.append(build_upload_app(item))

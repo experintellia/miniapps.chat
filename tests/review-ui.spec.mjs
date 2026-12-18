@@ -43,6 +43,19 @@ test.describe("reviewer UI", () => {
     execFileSync("node", ["scripts/review/run.mjs", "--out", upd, "--xdc", "tests/fixtures/shared-list-v2.xdc", "--previous", path.join(prev, "shared-list.json"), updSub], { stdio: "inherit", env: { ...process.env, AI_API_KEY: "" } });
     const uix = JSON.parse(fs.readFileSync(path.join(upd, "index.json"), "utf8"));
     fs.writeFileSync(path.join(upd, "index.json"), JSON.stringify({ ...uix, title: "Update Shared List", author: "alice-dev", head_sha: "9999aaaa9999aaaa" }));
+    // an app from the xdcget import: one-line store page, the AI drafted a better one
+    const imp = path.join(dir, "forge", "10");
+    const impSub = path.join(dir, "import", "shared-list.json");
+    fs.mkdirSync(path.dirname(impSub));
+    fs.writeFileSync(impSub, JSON.stringify({ xdc_url: "https://example.org/shared-list.xdc", source_code_url: "https://codeberg.org/dev/shared-list",
+      name: "Shared List", author: "dev", subtitle: "Shared list", description: "Shared list", category: "tool", imported: "xdcget" }));
+    execFileSync("node", ["scripts/review/run.mjs", "--out", imp, "--xdc", "tests/fixtures/shared-list.xdc", impSub], { stdio: "inherit", env: { ...process.env, AI_API_KEY: "" } });
+    const iix = JSON.parse(fs.readFileSync(path.join(imp, "index.json"), "utf8"));
+    fs.writeFileSync(path.join(imp, "index.json"), JSON.stringify({ ...iix, title: "Import Shared List from the webxdc collection", author: "github-actions", head_sha: "1010abab1010abab" }));
+    fs.writeFileSync(path.join(imp, "shared-list", "ai-report.json"), JSON.stringify({ risk: "low", summary: "A small shared list.", findings: [], matches_description: true,
+      suggested: { category: "organisation", behaviour: ["collaborative", "realtime"], tags: [], subtitle: "A shopping list the whole chat fills in",
+        description: "Everyone in the chat adds items to one list.\n\nNew items show up for the others right away while the list is open." },
+      provider: "test", model: "test" }));
     server = spawn(BIN, [], { stdio: "inherit", env: { ...process.env, XDCSTORE_FORGE: "local", XDCSTORE_LOCAL_DIR: path.join(dir, "forge"),
       XDCSTORE_DATA: path.join(dir, "data"), XDCSTORE_REVIEWER_TOKEN: "t0ken", XDCSTORE_LISTEN: `127.0.0.1:${PORT}`, XDCSTORE_SUBMIT: "1", XDCSTORE_SUBMIT_ORIGINS: "https://apps.example.org" } });
     for (let i = 0; i < 50; i++) {
@@ -144,6 +157,62 @@ test.describe("reviewer UI", () => {
     const sub = JSON.parse(fs.readFileSync(path.join(files, "fresh-list.json"), "utf8"));
     expect(sub).toMatchObject({ upload: true, sha256: sha256("tests/fixtures/shared-list.xdc"), name: "Fresh List" });
     expect(fs.readFileSync(path.join(files, "fresh-list.xdc")).equals(fs.readFileSync("tests/fixtures/shared-list.xdc"))).toBe(true);
+  });
+
+  test("the approve API takes only store page fields", async ({ request }) => {
+    await signIn(request);
+    const approve = (listing) => request.post("/api/submissions/10/approve", { headers: { "x-xdcstore": "1" },
+      data: { head_sha: "1010abab1010abab", screenshots: {}, listing } });
+    expect((await approve({ "shared-list": { xdc_url: "https://evil.example/x.xdc" } })).status()).toBe(422);
+    expect((await approve({ "shared-list": { behaviour: ["solo", "realtime"] } })).status()).toBe(422);
+    expect((await approve({ "other-app": { subtitle: "Hi" } })).status()).toBe(400);
+  });
+
+  test("an imported app opens on its store page, and the reviewer's edits land with the approval", async ({ page }) => {
+    await page.goto("/review");
+    await page.fill('input[name="token"]', "t0ken");
+    await page.click("button.primary");
+    await page.click('.list a.card:has-text("Import Shared List")');
+    await expect(page.locator(".badge.import")).toBeVisible();
+    await expect(page.locator('button[data-key="store"]')).toHaveAttribute("aria-selected", "true");
+    await expect(page.locator(".todo li.done")).toHaveCount(1); // the default screenshot
+    await expect(page.locator(".todo li")).toHaveCount(6);
+
+    // take the AI's subtitle, description and behaviours, choose the category by hand
+    for (const k of ["subtitle", "description", "behaviours"])
+      await page.locator(`.suggest:has-text("AI ${k}") button`).click();
+    await page.selectOption("#f-shared-list-category", "organisation");
+    await expect(page.locator(".preview .app-name")).toHaveText("Shared List");
+    await expect(page.locator(".preview")).toContainText("A shopping list the whole chat fills in");
+    await expect(page.locator(".preview .bchip")).toHaveText(["Shared with everyone", "Live"]);
+    await expect(page.locator(".preview .pdesc p")).toHaveCount(2);
+
+    // a subtitle that is too long blocks the approval
+    await page.fill("#f-shared-list-subtitle", "x".repeat(61));
+    await expect(page.locator(".errs")).toContainText('"subtitle" is 61 characters');
+    await page.fill("#f-shared-list-subtitle", "A shopping list the whole chat fills in");
+
+    // not tested yet: approving asks first
+    await page.click("text=Approve and merge");
+    await expect(page.locator("#dlg-title")).toHaveText("Approve with an unfinished store page?");
+    await expect(page.locator("#dlg-text")).toContainText("tried in the Test tab");
+    await page.click('#dlg button[value="cancel"]');
+    await page.click('button[data-key="test"]');
+    await page.click('button[data-key="store"]');
+    await expect(page.locator(".todo li.done")).toHaveCount(6);
+
+    const before = actions().length;
+    await page.click("text=Approve and merge");
+    await expect(page.locator("#dlg-title")).toHaveText("Approve and merge?");
+    await page.click("#dlg-ok");
+    await expect(page.locator(".toast")).toHaveText("Approved and merged.");
+    const done = actions().slice(before);
+    expect(done[0].message).toContain("edit the store page");
+    const merged = JSON.parse(fs.readFileSync(path.join(dir, "forge", "main", "catalog", "shared-list.json"), "utf8"));
+    expect(merged).toMatchObject({ subtitle: "A shopping list the whole chat fills in", category: "organisation",
+      behaviour: ["collaborative", "realtime"], imported: "xdcget", source_code_url: "https://codeberg.org/dev/shared-list" });
+    expect(merged.description).toContain("\n\nNew items show up");
+    expect(done.find((a) => a.action === "comment").body).toContain("Store page edited in the review: shared-list (subtitle, description, category, behaviour)");
   });
 
   // last, because it locks this client out of signing in for 15 minutes
