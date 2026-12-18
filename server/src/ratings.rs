@@ -91,7 +91,7 @@ pub async fn delete(
 
 /// Counts one rating change; the error response when there were too many.
 fn too_many(st: &AppState, user_id: i64) -> Option<Response> {
-    (!st.limits.ratings.take_user(user_id)).then(|| {
+    (!st.limits.ratings.take(Some(user_id))).then(|| {
         err(
             StatusCode::TOO_MANY_REQUESTS,
             "That's a lot of ratings. Try again in a while.",
