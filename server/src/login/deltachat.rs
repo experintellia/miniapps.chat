@@ -5,12 +5,13 @@
 //! The identity is the OpenPGP key fingerprint the bot returns (`info.id`), not an email address, so a
 //! Delta Chat profile that uses several relays is still one person here.
 
-use super::{Flow, Q, S, fail, finish, parse_return};
+use super::{Browser, Flow, Q, S, fail, finish, parse_return, take_pending};
 use crate::db::Profile;
 use crate::limits::ClientIp;
 use anyhow::{Context, Result, bail};
 use axum::extract::Query;
-use axum::response::{IntoResponse, Redirect, Response};
+use axum::http::HeaderMap;
+use axum::response::Response;
 use serde::Deserialize;
 use serde_json::Value;
 use std::time::Duration;
@@ -20,7 +21,7 @@ fn callback_url(st: &crate::AppState) -> String {
 }
 
 /// GET /auth/deltachat: on to the loginbot's page with the QR code.
-pub async fn start(st: S, ip: ClientIp, q: Q) -> Response {
+pub async fn start(st: S, ip: ClientIp, headers: HeaderMap, q: Q) -> Response {
     let ret = parse_return(&st, &q);
     let Some(dc) = st.cfg.deltachat.as_ref() else {
         return fail(&ret, "Delta Chat login isn't set up on this server yet.");
@@ -28,14 +29,19 @@ pub async fn start(st: S, ip: ClientIp, q: Q) -> Response {
     if !super::allowed(&st, ip) {
         return super::too_many();
     }
-    let state = st.logins.put(Flow::DeltaChat, ret);
-    Redirect::to(&format!(
-        "{}/authorize?response_type=code&client_id={}&redirect_uri={}&state={state}",
-        dc.url,
-        super::urlencode(&dc.client_id),
-        super::urlencode(&callback_url(&st))
-    ))
-    .into_response()
+    // The loginbot sends the same browser back (its page waits for the scan and then redirects), so
+    // the login can be tied to this browser like a Fediverse one.
+    let browser = Browser::of(&headers);
+    let state = st.logins.put(Flow::DeltaChat, ret, &browser);
+    browser.redirect(
+        &st,
+        &format!(
+            "{}/authorize?response_type=code&client_id={}&redirect_uri={}&state={state}",
+            dc.url,
+            super::urlencode(&dc.client_id),
+            super::urlencode(&callback_url(&st))
+        ),
+    )
 }
 
 #[derive(Deserialize)]
@@ -45,12 +51,10 @@ pub struct Callback {
 }
 
 /// GET /auth/deltachat/callback?code=…&state=…
-pub async fn callback(st: S, Query(cb): Query<Callback>) -> Response {
-    let Some(p) = st.logins.take(cb.state.as_deref().unwrap_or("")) else {
-        return fail(
-            &super::Return::Page("/".into()),
-            "That sign-in link expired. Please start again.",
-        );
+pub async fn callback(st: S, headers: HeaderMap, Query(cb): Query<Callback>) -> Response {
+    let p = match take_pending(&st, cb.state.as_deref().unwrap_or(""), &headers) {
+        Ok(p) => p,
+        Err(res) => return res,
     };
     if !matches!(p.flow, Flow::DeltaChat) {
         return fail(&p.ret, "Wrong sign-in.");
@@ -93,7 +97,7 @@ async fn fingerprint(st: &crate::AppState, code: &str) -> Result<(String, String
         .send()
         .await?;
     let status = res.status();
-    let v: Value = res.json().await.unwrap_or_default();
+    let v = super::net::json(res).await.unwrap_or_default();
     if !status.is_success() {
         bail!("{}", v["error"].as_str().unwrap_or(status.as_str()));
     }

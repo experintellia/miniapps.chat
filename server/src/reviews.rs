@@ -42,7 +42,7 @@ pub async fn put(
     if body.chars().count() < 3 {
         return err(StatusCode::UNPROCESSABLE_ENTITY, "Write a few words.");
     }
-    if !st.limits.reviews.take_user(u.id) {
+    if !st.limits.reviews.take(Some(u.id)) {
         return err(
             StatusCode::TOO_MANY_REQUESTS,
             "That's a lot of reviews today. Try again tomorrow.",
@@ -99,7 +99,7 @@ pub async fn report(
     if !REPORT_REASONS.contains(&r.reason.as_str()) {
         return err(StatusCode::UNPROCESSABLE_ENTITY, "unknown reason");
     }
-    if !st.limits.reports.take_user(u.id) {
+    if !st.limits.reports.take(Some(u.id)) {
         return err(StatusCode::TOO_MANY_REQUESTS, "Too many reports today.");
     }
     match st.db.report(id, u.id, &r.reason) {
@@ -121,7 +121,7 @@ pub async fn helpful(
     Path(id): Path<i64>,
     Json(h): Json<Helpful>,
 ) -> Response {
-    if !st.limits.ratings.take_user(u.id) {
+    if !st.limits.ratings.take(Some(u.id)) {
         return err(StatusCode::TOO_MANY_REQUESTS, "Try again in a while.");
     }
     match st.db.set_helpful(id, u.id, h.on) {

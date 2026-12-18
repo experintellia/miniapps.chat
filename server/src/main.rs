@@ -13,6 +13,10 @@ async fn main() -> Result<()> {
     let forge = config::forge_from_env()?;
     std::fs::create_dir_all(&cfg.data_dir)?;
     let db = db::Db::open(&cfg.data_dir.join("xdcstore.sqlite"))?;
+    let demoted = db.apply_config_roles(|i| cfg.configured_role(i))?;
+    if demoted > 0 {
+        tracing::info!("{demoted} role(s) changed to follow XDCSTORE_REVIEWERS / _MODERATORS");
+    }
     let listen = cfg.listen.clone();
     tracing::info!("forge: {}, data: {}", forge.name(), cfg.data_dir.display());
     let state = Arc::new(AppState::new(cfg, db, forge));

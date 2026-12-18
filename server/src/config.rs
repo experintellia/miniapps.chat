@@ -30,6 +30,9 @@ pub struct Config {
     pub export_dir: PathBuf,
     pub export_secs: u64,
     pub export_hook: Option<String>,
+    /// The store's apps.json (URL or file), so only real apps can be rated; see catalog.rs. Default:
+    /// `<first store origin>/apps.json`.
+    pub apps_source: Option<String>,
     /// Tests only: let Fediverse login talk plain http to loopback addresses (mock servers).
     pub insecure_fediverse: bool,
     /// Serve the Monaco editor from this local directory (the package's min/vs folder) instead of the
@@ -104,6 +107,11 @@ impl Config {
             fediverse: var("XDCSTORE_FEDIVERSE").is_none_or(|v| v != "0"),
             reviewers: list("XDCSTORE_REVIEWERS"),
             moderators: list("XDCSTORE_MODERATORS"),
+            apps_source: var("XDCSTORE_APPS").or_else(|| {
+                origins("XDCSTORE_STORE_ORIGINS")
+                    .first()
+                    .map(|o| format!("{o}/apps.json"))
+            }),
             store_origins: origins("XDCSTORE_STORE_ORIGINS"),
             insecure_fediverse: var("XDCSTORE_INSECURE_FEDIVERSE").is_some_and(|v| v == "1"),
             monaco_dir: var("XDCSTORE_MONACO_DIR").map(PathBuf::from),

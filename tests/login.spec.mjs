@@ -1,6 +1,6 @@
 // Signing in from the store and on the service's own pages, against the real service binary and mock
 // Fediverse servers and a mock deltachat-loginbot (tests/mock-providers.mjs). Needs XDCSTORE_BIN.
-import { test, expect } from "@playwright/test";
+import { test, expect, request as newRequest } from "@playwright/test";
 import { BIN, startService, startStore } from "./service.mjs";
 
 const PORT = 8201, STORE = 4181;
@@ -100,5 +100,39 @@ test.describe("login", () => {
     const state = new URL(res.headers().location).searchParams.get("state");
     const cb = await request.get(`${svc.base}/auth/deltachat/callback?code=x&state=${state}`, { maxRedirects: 0 });
     expect(cb.headers().location || "").not.toContain("evil.example");
+  });
+
+  test("next only ever leads to a page on this service", async ({ request }) => {
+    for (const next of ["//evil.example/x", "/\t/evil.example/x", "/\n/evil.example/x", "/\\evil.example/x", "/\\/evil.example", "https://evil.example/"]) {
+      const enc = encodeURIComponent(next);
+      // where the finished login goes
+      const res = await request.get(`${svc.base}/auth/deltachat?next=${enc}`, { maxRedirects: 0 });
+      const state = new URL(res.headers().location).searchParams.get("state");
+      const cb = await request.get(`${svc.base}/auth/deltachat/callback?code=x&state=${state}`, { maxRedirects: 0 });
+      expect(cb.headers().location, next).not.toContain("evil.example");
+      // and the sign-in page's form
+      const page = await (await request.get(`${svc.base}/login?next=${enc}`)).text();
+      expect(page, next).not.toContain("evil.example");
+    }
+  });
+
+  test("a login only finishes in the browser that started it", async ({ request }) => {
+    // someone starts a login with their own account and hands the callback link to someone else
+    const attacker = await newRequest.newContext();
+    const res = await attacker.get(`${svc.base}/auth/fediverse?instance=${svc.mocks.mastodon}&next=/account`, { maxRedirects: 0 });
+    expect(res.headers()["set-cookie"]).toMatch(/xs_login=[0-9a-f]{64}; Path=\/auth; HttpOnly; SameSite=Lax/);
+    const authorize = await attacker.get(res.headers().location, { maxRedirects: 0 });
+    const callback = authorize.headers().location;
+    await attacker.dispose();
+    const cb = await request.get(callback, { maxRedirects: 0 });
+    expect(cb.headers().location).toContain("another%20browser");
+    expect(cb.headers()["set-cookie"] || "").not.toContain("xs_session");
+    // the same for Delta Chat
+    const other = await newRequest.newContext();
+    const dc = await other.get(`${svc.base}/auth/deltachat?next=/account`, { maxRedirects: 0 });
+    const state = new URL(dc.headers().location).searchParams.get("state");
+    await other.dispose();
+    const dcb = await request.get(`${svc.base}/auth/deltachat/callback?code=x&state=${state}`, { maxRedirects: 0 });
+    expect(dcb.headers().location).toContain("another%20browser");
   });
 });

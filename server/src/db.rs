@@ -96,6 +96,9 @@ CREATE TABLE IF NOT EXISTS users (
   post_count INTEGER,
   created_at INTEGER NOT NULL,
   last_login_at INTEGER,
+  -- 1 while the role comes from XDCSTORE_REVIEWERS / _MODERATORS, so taking someone off those lists
+  -- takes the role away again; 0 for roles given in the moderation UI, which stay.
+  role_from_config INTEGER NOT NULL DEFAULT 0,
   -- show the Fediverse handle next to published reviews; off by default (moderators always see it)
   show_handle INTEGER NOT NULL DEFAULT 0
 );
@@ -127,8 +130,9 @@ CREATE TABLE IF NOT EXISTS decisions (
   created_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS decisions_pr ON decisions(pr);
--- One star rating per account per app. Next to the stars it keeps what the account looked like when it
--- voted (its server, age and post count), so spam can be weighed later. No IP addresses.
+-- One star rating per account per app. Next to the stars it keeps what was known about the account when
+-- it voted (its server, and its age and post count as of its latest sign-in), so spam can be weighed
+-- later. No IP addresses.
 CREATE TABLE IF NOT EXISTS ratings (
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   app_id TEXT NOT NULL,
@@ -203,23 +207,55 @@ pub struct Decision {
     pub at: i64,
 }
 
+/// Columns added after a table was first created: (table, column, definition). CREATE TABLE IF NOT
+/// EXISTS leaves an existing table as it is, so a database from an older version gets them here.
+const ADDED_COLUMNS: &[(&str, &str, &str)] = &[
+    ("users", "instance", "TEXT NOT NULL DEFAULT ''"),
+    ("users", "account_created_at", "INTEGER"),
+    ("users", "post_count", "INTEGER"),
+    ("users", "last_login_at", "INTEGER"),
+    ("users", "role_from_config", "INTEGER NOT NULL DEFAULT 0"),
+    ("users", "show_handle", "INTEGER NOT NULL DEFAULT 0"),
+    ("reports", "resolved_at", "INTEGER"),
+    // sessions from before store tokens were all cookie sessions
+    ("sessions", "kind", "TEXT NOT NULL DEFAULT 'cookie'"),
+];
+
+fn migrate(c: &Connection) -> Result<()> {
+    for (table, col, def) in ADDED_COLUMNS {
+        let has: bool = c.query_row(
+            &format!("SELECT COUNT(*) FROM pragma_table_info('{table}') WHERE name = ?1"),
+            [col],
+            |r| r.get::<_, i64>(0).map(|n| n > 0),
+        )?;
+        if !has {
+            c.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN {col} {def}"))?;
+        }
+    }
+    Ok(())
+}
+
 impl Db {
     pub fn open(path: &Path) -> Result<Self> {
         let conn = Connection::open(path)?;
         conn.execute_batch("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;")?;
-        conn.execute_batch(SCHEMA)?;
-        Ok(Db(Mutex::new(conn)))
+        Self::init(conn)
     }
 
     pub fn memory() -> Result<Self> {
-        let conn = Connection::open_in_memory()?;
+        Self::init(Connection::open_in_memory()?)
+    }
+
+    fn init(conn: Connection) -> Result<Self> {
         conn.execute_batch(SCHEMA)?;
+        migrate(&conn)?;
         Ok(Db(Mutex::new(conn)))
     }
 
     /// Find or create the user for a login identity, and refresh what the login told us.
-    /// A new user gets `role`; an existing one keeps theirs unless `role` is higher than "user" (roles
-    /// come from configuration or a reviewer, never from logging in).
+    /// `role` is the role configuration gives them ("user" if none). It replaces the stored role; when
+    /// configuration gives none, a role that came from configuration is taken away and a role given
+    /// with `set_role` stays. Logging in never raises a role by itself.
     pub fn upsert_user(&self, identity: &str, name: &str, role: Role) -> Result<User> {
         self.login_user(
             &Profile {
@@ -236,14 +272,17 @@ impl Db {
     pub fn login_user(&self, p: &Profile, role: Role) -> Result<User> {
         let c = self.0.lock().unwrap();
         c.execute(
-            "INSERT INTO users (identity, name, role, instance, account_created_at, post_count, created_at, last_login_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7)
+            "INSERT INTO users (identity, name, role, instance, account_created_at, post_count, created_at, last_login_at, role_from_config)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7, ?8)
              ON CONFLICT(identity) DO UPDATE SET name = excluded.name, instance = excluded.instance,
                account_created_at = COALESCE(excluded.account_created_at, users.account_created_at),
                post_count = COALESCE(excluded.post_count, users.post_count),
                last_login_at = excluded.last_login_at,
-               role = CASE WHEN excluded.role = 'user' THEN users.role ELSE excluded.role END",
-            params![p.identity, p.name, role.as_str(), p.instance, p.account_created_at, p.post_count, now()],
+               role = CASE WHEN excluded.role != 'user' THEN excluded.role
+                           WHEN users.role_from_config = 1 THEN 'user'
+                           ELSE users.role END,
+               role_from_config = excluded.role_from_config",
+            params![p.identity, p.name, role.as_str(), p.instance, p.account_created_at, p.post_count, now(), role != Role::User],
         )?;
         Ok(c.query_row(
             &format!("SELECT {USER_COLS} FROM users u WHERE u.identity = ?1"),
@@ -274,12 +313,37 @@ impl Db {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// Give someone a role by hand (moderation UI). It stays until changed again by hand; configuration
+    /// still wins at their next login if it lists them.
     pub fn set_role(&self, user_id: i64, role: Role) -> Result<bool> {
         let n = self.0.lock().unwrap().execute(
-            "UPDATE users SET role = ?1 WHERE id = ?2",
+            "UPDATE users SET role = ?1, role_from_config = 0 WHERE id = ?2",
             params![role.as_str(), user_id],
         )?;
         Ok(n == 1)
+    }
+
+    /// At startup: roles that came from configuration follow the configuration now, so taking someone
+    /// off XDCSTORE_REVIEWERS / _MODERATORS ends their role right away, open sessions included.
+    /// Returns how many people changed.
+    pub fn apply_config_roles(&self, configured: impl Fn(&str) -> Option<Role>) -> Result<usize> {
+        let c = self.0.lock().unwrap();
+        let rows: Vec<(i64, String, String)> = c
+            .prepare("SELECT id, identity, role FROM users WHERE role_from_config = 1")?
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+            .collect::<rusqlite::Result<_>>()?;
+        let mut changed = 0;
+        for (id, identity, role) in rows {
+            let now = configured(&identity).unwrap_or(Role::User);
+            if now.as_str() != role {
+                c.execute(
+                    "UPDATE users SET role = ?1, role_from_config = ?2 WHERE id = ?3",
+                    params![now.as_str(), now != Role::User, id],
+                )?;
+                changed += 1;
+            }
+        }
+        Ok(changed)
     }
 
     pub fn fedi_app(&self, instance: &str, redirect_uri: &str) -> Result<Option<(String, String)>> {
@@ -421,12 +485,13 @@ impl Db {
         Ok(())
     }
 
-    pub fn unrate(&self, user_id: i64, app: &str) -> Result<()> {
-        self.0.lock().unwrap().execute(
+    /// Remove this person's rating of `app`. False if there was none.
+    pub fn unrate(&self, user_id: i64, app: &str) -> Result<bool> {
+        let n = self.0.lock().unwrap().execute(
             "DELETE FROM ratings WHERE user_id = ?1 AND app_id = ?2",
             params![user_id, app],
         )?;
-        Ok(())
+        Ok(n > 0)
     }
 
     /// app id -> stars, for one person.
@@ -956,12 +1021,70 @@ mod tests {
     #[test]
     fn roles_are_kept_on_login() {
         let db = Db::memory().unwrap();
-        let u = db.upsert_user("dc:abc", "Ann", Role::Reviewer).unwrap();
-        assert_eq!(u.role, Role::Reviewer);
-        // logging in again as a plain user doesn't take the role away
+        let u = db.upsert_user("dc:abc", "Ann", Role::User).unwrap();
+        assert!(db.set_role(u.id, Role::Reviewer).unwrap());
+        // a role given by hand stays when configuration gives none
         let u = db.upsert_user("dc:abc", "Ann B.", Role::User).unwrap();
         assert_eq!(u.role, Role::Reviewer);
         assert_eq!(u.name, "Ann B.");
+    }
+
+    #[test]
+    fn configured_roles_can_be_taken_away() {
+        let db = Db::memory().unwrap();
+        let u = db.upsert_user("dc:abc", "Ann", Role::Reviewer).unwrap();
+        assert_eq!(u.role, Role::Reviewer);
+        // configuration changes take effect at the next login
+        let u = db.upsert_user("dc:abc", "Ann", Role::Moderator).unwrap();
+        assert_eq!(u.role, Role::Moderator);
+        // off the list: back to a plain user
+        let u = db.upsert_user("dc:abc", "Ann", Role::User).unwrap();
+        assert_eq!(u.role, Role::User);
+        // and a reviewer taking it away by hand works for a configured role until the next login
+        let u = db.upsert_user("dc:abc", "Ann", Role::Moderator).unwrap();
+        db.set_role(u.id, Role::User).unwrap();
+        assert_eq!(db.user(u.id).unwrap().unwrap().role, Role::User);
+    }
+
+    #[test]
+    fn config_roles_follow_the_config_at_startup() {
+        let db = Db::memory().unwrap();
+        let gone = db.upsert_user("dc:gone", "G", Role::Reviewer).unwrap();
+        let kept = db.upsert_user("dc:kept", "K", Role::Moderator).unwrap();
+        let by_hand = db.upsert_user("dc:hand", "H", Role::User).unwrap();
+        db.set_role(by_hand.id, Role::Moderator).unwrap();
+        db.create_session("s", gone.id, SessionKind::Cookie, 60)
+            .unwrap();
+        let n = db
+            .apply_config_roles(|i| (i == "dc:kept").then_some(Role::Moderator))
+            .unwrap();
+        assert_eq!(n, 1);
+        // the open session loses the role right away
+        let u = db.session_user("s", SessionKind::Cookie).unwrap().unwrap();
+        assert_eq!(u.role, Role::User);
+        assert_eq!(db.user(kept.id).unwrap().unwrap().role, Role::Moderator);
+        assert_eq!(db.user(by_hand.id).unwrap().unwrap().role, Role::Moderator);
+    }
+
+    #[test]
+    fn older_databases_get_the_new_columns() {
+        let c = Connection::open_in_memory().unwrap();
+        c.execute_batch(
+            "CREATE TABLE users (id INTEGER PRIMARY KEY, identity TEXT NOT NULL UNIQUE, name TEXT NOT NULL,
+               role TEXT NOT NULL DEFAULT 'user', created_at INTEGER NOT NULL);
+             CREATE TABLE sessions (token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL,
+               created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL);
+             INSERT INTO users (identity, name, role, created_at) VALUES ('dc:old', 'Old', 'reviewer', 1);
+             INSERT INTO sessions VALUES ('old', 1, 1, 99999999999);",
+        )
+        .unwrap();
+        let db = Db::init(c).unwrap();
+        let u = db
+            .session_user("old", SessionKind::Cookie)
+            .unwrap()
+            .unwrap();
+        assert_eq!((u.identity.as_str(), u.role), ("dc:old", Role::Reviewer));
+        db.upsert_user("dc:new", "New", Role::User).unwrap();
     }
 
     #[test]
@@ -1031,7 +1154,11 @@ mod tests {
                 }
             )
         );
-        db.unrate(b.id, "md-docs").unwrap();
+        assert!(db.unrate(b.id, "md-docs").unwrap());
+        assert!(
+            !db.unrate(b.id, "md-docs").unwrap(),
+            "nothing left to remove"
+        );
         assert_eq!(db.summaries().unwrap()[1].1.count, 1);
         let v = db.recent_votes(10).unwrap();
         assert_eq!(

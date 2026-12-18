@@ -9,7 +9,7 @@
 //   → {"cmd": "close"}                             (exits)
 import readline from "node:readline";
 import { createRequire } from "node:module";
-import { openApp, capture } from "./harness.mjs";
+import { openApp, capture, launchOptions } from "./harness.mjs";
 
 const { chromium } = createRequire(import.meta.url)("playwright");
 
@@ -38,7 +38,7 @@ async function act(page, step) {
   await page.waitForTimeout(800);
 }
 
-const browser = await chromium.launch(process.env.PW_CHROMIUM ? { executablePath: process.env.PW_CHROMIUM } : {});
+const browser = await chromium.launch(launchOptions());
 let app = null;
 const reply = (m) => process.stdout.write(JSON.stringify(m) + "\n");
 const close = async () => { if (app) { await app.ctx.close(); app.srv.close(); } await browser.close(); process.exit(0); };

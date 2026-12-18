@@ -2,7 +2,8 @@
 //!
 //! XDCSTORE_LOCAL_DIR holds one folder per pull request number, each a review bundle as
 //! scripts/review/run.mjs writes it (index.json + one folder per app). index.json may also carry
-//! `head_ref` (default `submission/pr-<n>`) and `same_repo` (default true) to play a fork.
+//! `head_ref` (default `submission/pr-<n>`) and `same_repo` (default true) to play a fork, and
+//! `outside_catalog` (default none) to play a pull request that also changes files outside catalog/.
 //!
 //! Everything the store would do on a real forge is appended to actions.jsonl instead. Commits land
 //! in branches/<branch>/, merged files in main/, and branch heads are kept in branches.json.
@@ -91,6 +92,13 @@ impl Local {
             .map(|id| format!("catalog/{id}.json"))
             .filter(|f| is_catalog_file(f))
             .collect();
+        // a local pull request plays one that also changes other files with "outside_catalog": [...]
+        let outside_catalog = ix["outside_catalog"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|f| f.as_str().map(String::from))
+            .collect();
         let head_ref = head_ref(number, &ix);
         let same_repo = ix["same_repo"].as_bool().unwrap_or(true);
         // a fork's branch can't be pushed to, so only same-repo branches move
@@ -118,6 +126,7 @@ impl Local {
             head_ref,
             same_repo,
             catalog_files,
+            outside_catalog,
         })
     }
 

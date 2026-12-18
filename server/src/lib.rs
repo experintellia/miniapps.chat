@@ -6,6 +6,7 @@
 
 pub mod auth;
 pub mod bundles;
+pub mod catalog;
 pub mod config;
 pub mod db;
 pub mod export;
@@ -38,6 +39,8 @@ pub struct AppState {
     pub logins: login::PendingLogins,
     /// The static JSON files (see export.rs).
     pub export: export::Export,
+    /// The store's app ids (see catalog.rs).
+    pub catalog: catalog::Catalog,
 }
 
 impl AppState {
@@ -53,6 +56,7 @@ impl AppState {
                 std::time::Duration::from_secs(cfg.export_secs),
                 cfg.export_hook.clone(),
             ),
+            catalog: catalog::Catalog::new(cfg.apps_source.clone()),
             cfg,
         }
     }
@@ -62,13 +66,15 @@ impl AppState {
 pub struct Limits {
     /// Started logins: 20 per client and 2000 overall per 15 minutes.
     pub login_starts: limits::Limiter,
-    /// App registrations on Fediverse servers we haven't seen before: 100 per hour.
+    /// App registrations on Fediverse servers we haven't seen before, per hour: 5 per client and
+    /// 500 overall, and 3 per domain (so wildcard DNS under one domain can't use up the overall limit).
     pub fedi_apps: limits::Limiter,
-    /// Rating changes: 200 per person per hour.
-    pub ratings: limits::UserLimiter,
+    pub fedi_app_domains: limits::Limiter<String>,
+    /// Rating changes: 200 per person (by user id, no addresses) per hour.
+    pub ratings: limits::Limiter<i64>,
     /// Written reviews: 20 per person per day. Reports: 50 per person per day.
-    pub reviews: limits::UserLimiter,
-    pub reports: limits::UserLimiter,
+    pub reviews: limits::Limiter<i64>,
+    pub reports: limits::Limiter<i64>,
     /// Anonymous app uploads: 5 per client per hour, 50 overall per day.
     pub submit_client: limits::Limiter,
     pub submit_total: limits::Limiter,
@@ -79,10 +85,11 @@ impl Default for Limits {
         use std::time::Duration;
         Self {
             login_starts: limits::Limiter::new(20, 2000, Duration::from_secs(15 * 60)),
-            fedi_apps: limits::Limiter::new(usize::MAX, 100, Duration::from_secs(3600)),
-            ratings: limits::UserLimiter::new(200, Duration::from_secs(3600)),
-            reviews: limits::UserLimiter::new(20, Duration::from_secs(24 * 3600)),
-            reports: limits::UserLimiter::new(50, Duration::from_secs(24 * 3600)),
+            fedi_apps: limits::Limiter::new(5, 500, Duration::from_secs(3600)),
+            fedi_app_domains: limits::Limiter::new(3, usize::MAX, Duration::from_secs(3600)),
+            ratings: limits::Limiter::new(200, usize::MAX, Duration::from_secs(3600)),
+            reviews: limits::Limiter::new(20, usize::MAX, Duration::from_secs(24 * 3600)),
+            reports: limits::Limiter::new(50, usize::MAX, Duration::from_secs(24 * 3600)),
             submit_client: limits::Limiter::new(5, usize::MAX, Duration::from_secs(3600)),
             submit_total: limits::Limiter::new(usize::MAX, 50, Duration::from_secs(24 * 3600)),
         }
@@ -265,8 +272,10 @@ fn esc(s: &str) -> String {
 async fn login_page(State(st): State<Arc<AppState>>, Query(q): Query<LoginQuery>) -> Response {
     let next = q
         .next
-        .filter(|n| n.starts_with('/') && !n.starts_with("//"))
-        .unwrap_or_else(|| "/".into());
+        .as_deref()
+        .and_then(login::local_path)
+        .unwrap_or("/")
+        .to_string();
     let note = q
         .error
         .map(|e| format!("<p class=\"notice bad\" role=alert>{}</p>", esc(&e)))

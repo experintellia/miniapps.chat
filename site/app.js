@@ -663,10 +663,11 @@ async function loadApps() {
     const start = history.state && history.state.tab ? history.state : { ...stateFromHash(), d: 0 };
     render(start, start.y || 0);
     history.replaceState(nav, "", hashOf(nav)); // nav, not start: an unknown app id falls back to its tab
-    appsLoadedResolve();
   } catch (e) {
     $("#chart").replaceChildren(el("li", { class: "empty" }, "Could not load apps."));
     note(`apps.json: ${e}`);
+  } finally {
+    appsLoadedResolve(); // the account still loads without the app list
   }
 }
 

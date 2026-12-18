@@ -52,9 +52,52 @@ impl Instance {
     pub fn host(&self) -> &str {
         self.0.split(':').next().unwrap_or(&self.0)
     }
+
+    /// Roughly the registrable domain (`a.b.social.example` -> `social.example`, `x.co.uk` ->
+    /// `x.co.uk`), for limits that anyone with wildcard DNS shouldn't be able to dodge. Without the
+    /// public suffix list this is a guess, which is enough for a rate limit.
+    pub fn domain(&self) -> String {
+        let host = self.host();
+        if host.parse::<IpAddr>().is_ok() {
+            return host.to_string();
+        }
+        let labels: Vec<&str> = host.split('.').collect();
+        let n = labels.len();
+        // second-level labels that are public suffixes in many country domains (co.uk, com.au, …)
+        let keep = if n >= 3
+            && matches!(
+                labels[n - 2],
+                "co" | "com" | "net" | "org" | "ac" | "edu" | "gov" | "ne" | "or" | "go"
+            ) {
+            3
+        } else {
+            2
+        };
+        labels[n.saturating_sub(keep)..].join(".")
+    }
+}
+
+/// The most this service reads from a server people name. Login answers are a few kB.
+pub const MAX_BODY: usize = 256 * 1024;
+
+/// A JSON answer, read only up to MAX_BODY so a hostile server can't make us buffer gigabytes.
+pub async fn json(mut res: reqwest::Response) -> Result<serde_json::Value> {
+    if res.content_length().is_some_and(|n| n > MAX_BODY as u64) {
+        bail!("the server's answer is too big");
+    }
+    let mut body = Vec::new();
+    while let Some(chunk) = res.chunk().await? {
+        if body.len() + chunk.len() > MAX_BODY {
+            bail!("the server's answer is too big");
+        }
+        body.extend_from_slice(&chunk);
+    }
+    serde_json::from_slice(&body).context("the server's answer isn't JSON")
 }
 
 /// Public unicast addresses only: no loopback, private, link-local, CGNAT, documentation or multicast.
+/// IPv6 addresses that carry an IPv4 address (mapped, compatible, 6to4) count as that IPv4 address;
+/// Teredo and NAT64 are refused, as they can reach anywhere.
 pub fn is_public(ip: IpAddr) -> bool {
     match ip {
         IpAddr::V4(v) => {
@@ -73,17 +116,31 @@ pub fn is_public(ip: IpAddr) -> bool {
                 || o[0] >= 240)
         }
         IpAddr::V6(v) => {
-            if let Some(v4) = v.to_ipv4_mapped() {
+            if v.is_loopback() || v.is_unspecified() {
+                return false;
+            }
+            // ::ffff:a.b.c.d (mapped) and ::a.b.c.d (compatible)
+            if let Some(v4) = v.to_ipv4() {
                 return is_public(IpAddr::V4(v4));
             }
             let s = v.segments();
-            !(v.is_loopback()
-                || v.is_unspecified()
-                || v.is_multicast()
+            // 6to4: 2002:AABB:CCDD::/48 tunnels to a.b.c.d
+            if s[0] == 0x2002 {
+                let [a, b] = s[1].to_be_bytes();
+                let [c, d] = s[2].to_be_bytes();
+                return is_public(IpAddr::V4([a, b, c, d].into()));
+            }
+            !(v.is_multicast()
                 || (s[0] & 0xfe00) == 0xfc00
                 || (s[0] & 0xffc0) == 0xfe80
+                || (s[0] & 0xffc0) == 0xfec0
                 || s[0] == 0x2001 && s[1] == 0x0db8
-                || s[0] == 0x64 && s[1] == 0xff9b)
+                // Teredo
+                || s[0] == 0x2001 && s[1] == 0
+                // NAT64, well-known and local-use
+                || s[0] == 0x64 && s[1] == 0xff9b
+                // discard-only
+                || s[0] == 0x100 && s[1] == 0 && s[2] == 0 && s[3] == 0)
         }
     }
 }
@@ -166,11 +223,42 @@ mod tests {
             "fd00::1",
             "fe80::1",
             "::ffff:127.0.0.1",
+            "::ffff:10.0.0.1",
+            "::127.0.0.1",
+            "::10.0.0.1",
+            "2002:7f00:1::1",
+            "2002:a00:1::",
+            "2002:c0a8:101::1",
+            "2001:0:4136:e378:8000:63bf:3fff:fdd2",
+            "2001::1",
+            "64:ff9b::a00:1",
+            "64:ff9b:1::1",
+            "fec0::1",
+            "100::1",
         ] {
             assert!(!is_public(s.parse().unwrap()), "{s}");
         }
-        for s in ["1.1.1.1", "2a01:4f8::1"] {
+        for s in [
+            "1.1.1.1",
+            "2a01:4f8::1",
+            "::ffff:1.1.1.1",
+            "2002:101:101::1",
+        ] {
             assert!(is_public(s.parse().unwrap()), "{s}");
+        }
+    }
+
+    #[test]
+    fn domains_for_limits() {
+        for (host, d) in [
+            ("social.example", "social.example"),
+            ("a.b.social.example", "social.example"),
+            ("x1.evil.example", "evil.example"),
+            ("mastodon.co.uk", "mastodon.co.uk"),
+            ("a.mastodon.co.uk", "mastodon.co.uk"),
+            ("127.0.0.1:9000", "127.0.0.1"),
+        ] {
+            assert_eq!(Instance(host.into()).domain(), d, "{host}");
         }
     }
 }
