@@ -239,7 +239,8 @@ function heroCard(app) {
     bg,
     el("span", { class: "hero-label" }, "Editor's pick"),
     el("div", { class: "hero-title" }, subtitleOf(app)),
-    app.screenshots[0] ? el("img", { class: "hero-shot", src: app.screenshots[0], alt: "" }) : null,
+    app.screenshots[0] ? el("img", { class: "hero-shot", src: app.screenshots[0], alt: "",
+      onerror: (e) => { e.currentTarget.remove(); card.classList.add("no-shot"); } }) : null,
     el("div", { class: "hero-foot" }, icon(app, 52), el("div", { class: "meta" }, el("b", {}, app.name), catLink(app.category, CATEGORY_LABEL[app.category] || capitalize(app.category))), getButton(app)),
   ].filter(Boolean)); // append() would print a missing screenshot as "null"
   card.querySelector(".hero-foot .icon").style.cssText = "width:52px;height:52px";
@@ -360,7 +361,8 @@ function detailView(app) {
     el("div", {}, el("small", {}, "Version"), el("b", {}, app.version || "–"), el("span", {}, app.released || "")),
   );
   const shots = app.screenshots.length
-    ? el("div", {}, el("div", { class: "shots" }, ...app.screenshots.map((src, i) => el("img", { src, alt: `${app.name} screenshot ${i + 1}`, loading: "lazy" }))),
+    ? el("div", {}, el("div", { class: "shots" }, ...app.screenshots.map((src, i) => el("img", { src, alt: `${app.name} screenshot ${i + 1}`, loading: "lazy",
+      onerror: (e) => e.currentTarget.remove() }))),
       app.auto_screenshots ? el("p", { class: "fineprint" }, "Screenshot taken automatically when the app was added. It shows the first screen only.") : null)
     : null;
   const beh = behaviourOf(app);
