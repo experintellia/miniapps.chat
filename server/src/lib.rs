@@ -20,16 +20,17 @@ use axum::extract::{Path, Query, State};
 use axum::http::{StatusCode, header};
 use axum::response::{Html, IntoResponse, Redirect, Response};
 use axum::routing::{get, post};
+use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 
 pub struct AppState {
     pub cfg: config::Config,
     pub db: db::Db,
     pub forge: Arc<dyn forge::Forge>,
-    /// Sandbox capabilities: random token -> unpacked app folder (see sandbox.rs).
-    pub caps: Mutex<HashMap<String, PathBuf>>,
+    /// Sandbox capabilities: random token -> unpacked app folder and when it was made (see sandbox.rs).
+    pub caps: Mutex<HashMap<String, (PathBuf, std::time::Instant)>>,
     pub limits: Limits,
     /// Logins in progress on another server (see login/mod.rs).
     pub logins: login::PendingLogins,
@@ -81,9 +82,12 @@ const LOGIN_HTML: &str = include_str!("../static/login.html");
 const ACCOUNT_HTML: &str = include_str!("../static/account.html");
 const MONACO_CDN: &str = "https://cdn.jsdelivr.net/npm/monaco-editor@0.52.2/min/vs";
 
-const PAGE_CSP: &str = "default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; \
-style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; font-src 'self' data: https://cdn.jsdelivr.net; \
-img-src 'self' data: blob:; frame-src 'self'; worker-src 'self' blob: data:; connect-src 'self' https://cdn.jsdelivr.net; \
+/// sha256 of every file of that version's min/vs folder, from the npm package (npm checks its integrity).
+const MONACO_FILES: &str = include_str!("../static/monaco-files.json");
+
+const PAGE_CSP: &str = "default-src 'self'; script-src 'self'; \
+style-src 'self' 'unsafe-inline'; font-src 'self' data:; \
+img-src 'self' data: blob:; frame-src 'self'; worker-src 'self' blob: data:; connect-src 'self'; \
 frame-ancestors 'none'; form-action 'self'; base-uri 'none'";
 
 pub fn router(state: Arc<AppState>) -> Router {
@@ -181,13 +185,8 @@ fn page_with(html: String, csp: &'static str) -> Response {
         .into_response()
 }
 
-async fn review_page(State(st): State<Arc<AppState>>) -> Response {
-    let monaco = if st.cfg.monaco_dir.is_some() {
-        "/vendor/monaco/vs"
-    } else {
-        MONACO_CDN
-    };
-    page(REVIEW_HTML.replace("__MONACO__", monaco))
+async fn review_page() -> Response {
+    page(REVIEW_HTML.replace("__MONACO__", "/vendor/monaco/vs"))
 }
 
 #[derive(serde::Deserialize)]
@@ -243,13 +242,58 @@ async fn account_page(user: Result<auth::SignedIn, Response>) -> Response {
     )
 }
 
-/// The Monaco editor from XDCSTORE_MONACO_DIR (the package's min/ folder), for instances without CDN.
+/// A file of the pinned Monaco version, from the copy in `cache` or else from `cdn`. Its sha256 must be the known
+/// one either way, so whoever controls the CDN can't run code in the reviewer's session.
+async fn monaco_file(cdn: &str, cache: &std::path::Path, rel: &str) -> anyhow::Result<Vec<u8>> {
+    static FILES: LazyLock<HashMap<String, String>> =
+        LazyLock::new(|| serde_json::from_str(MONACO_FILES).unwrap_or_default());
+    let want = FILES
+        .get(rel)
+        .ok_or_else(|| anyhow::anyhow!("not a Monaco file"))?;
+    let good = |d: &[u8]| hex::encode(Sha256::digest(d)) == *want;
+    // named by content, so neither the path nor an older version can clash
+    let kept = cache.join(want);
+    if let Ok(d) = tokio::fs::read(&kept).await
+        && good(&d)
+    {
+        return Ok(d);
+    }
+    static HTTP: LazyLock<reqwest::Client> = LazyLock::new(|| {
+        reqwest::Client::builder()
+            .timeout(std::time::Duration::from_secs(30))
+            .build()
+            .unwrap_or_default()
+    });
+    let res = HTTP
+        .get(format!("{cdn}/{rel}"))
+        .send()
+        .await?
+        .error_for_status()?;
+    let d = res.bytes().await?.to_vec();
+    if !good(&d) {
+        anyhow::bail!("{rel} from the CDN is not the known file");
+    }
+    tokio::fs::create_dir_all(cache).await?;
+    let tmp = cache.join(format!("{want}.{:x}", rand::random::<u64>()));
+    tokio::fs::write(&tmp, &d).await?;
+    tokio::fs::rename(&tmp, &kept).await?;
+    Ok(d)
+}
+
+/// The Monaco editor: from XDCSTORE_MONACO_DIR (the package's min/ folder) if set, else fetched once from the
+/// CDN, checked and kept in the data folder. Without it the review page shows plain text.
 async fn monaco(State(st): State<Arc<AppState>>, Path(rel): Path<String>) -> Response {
-    let Some(dir) = st.cfg.monaco_dir.as_ref() else {
-        return StatusCode::NOT_FOUND.into_response();
-    };
-    let Some(p) = bundles::safe_join(dir, &rel) else {
-        return StatusCode::BAD_REQUEST.into_response();
+    let rel = rel.trim_start_matches('/'); // Monaco's workers ask for "//vs/..."
+    let p = PathBuf::from(rel);
+    let data = match st.cfg.monaco_dir.as_ref() {
+        Some(dir) => match bundles::safe_join(dir, rel) {
+            Some(p) => tokio::fs::read(&p).await.map_err(Into::into),
+            None => return StatusCode::BAD_REQUEST.into_response(),
+        },
+        None => {
+            let name = rel.strip_prefix("vs/").unwrap_or_default();
+            monaco_file(MONACO_CDN, &st.cfg.data_dir.join("monaco"), name).await
+        }
     };
     let ct = match p.extension().and_then(|e| e.to_str()) {
         Some("js") => "text/javascript; charset=utf-8",
@@ -257,7 +301,7 @@ async fn monaco(State(st): State<Arc<AppState>>, Path(rel): Path<String>) -> Res
         Some("ttf") => "font/ttf",
         _ => "application/octet-stream",
     };
-    match tokio::fs::read(&p).await {
+    match data {
         Ok(d) => (
             [
                 (header::CONTENT_TYPE, ct),
@@ -266,6 +310,28 @@ async fn monaco(State(st): State<Arc<AppState>>, Path(rel): Path<String>) -> Res
             d,
         )
             .into_response(),
-        Err(_) => StatusCode::NOT_FOUND.into_response(),
+        Err(e) => {
+            tracing::warn!("code editor: {rel}: {e:#}");
+            StatusCode::NOT_FOUND.into_response()
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn only_the_known_monaco_files() {
+        // a "CDN" that answers everything with its own script
+        let cdn = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", cdn.local_addr().unwrap());
+        let evil = Router::new().fallback(|| async { "alert(1)" });
+        tokio::spawn(async { axum::serve(cdn, evil).await });
+        let cache = std::env::temp_dir().join(format!("xs-monaco-{:x}", rand::random::<u64>()));
+        let e = monaco_file(&base, &cache, "loader.js").await.unwrap_err();
+        assert!(e.to_string().contains("not the known file"), "{e}");
+        assert!(monaco_file(&base, &cache, "../x.js").await.is_err());
+        assert!(!cache.exists(), "nothing is kept");
     }
 }

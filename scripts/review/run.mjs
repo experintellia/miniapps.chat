@@ -13,7 +13,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
-import { checkSubmission } from "./check.mjs";
+import { checkSubmission, curatedIds } from "./check.mjs";
 import { baseShots } from "./shots.mjs";
 import { launchOptions } from "./harness.mjs";
 
@@ -58,6 +58,12 @@ async function fromPr(repo, pr, sha) {
   }
   const subs = [], other = [], removed = [];
   const uploads = new Set(files.filter((f) => CATALOG_XDC.test(f.filename) && f.status !== "removed").map((f) => f.filename.match(CATALOG_XDC)[1]));
+  // a rename also takes the old file away, which the merge would do without anyone noticing
+  for (const old of files.filter((f) => f.status === "renamed").map((f) => f.previous_filename)) {
+    const m = old.match(CATALOG_FILE);
+    if (m) removed.push(m[1]);
+    else if (!CATALOG_XDC.test(old)) other.push(old);
+  }
   for (const f of files) {
     if (CATALOG_XDC.test(f.filename) || f.filename === "catalog/README.md") continue;
     const m = f.filename.match(CATALOG_FILE);
@@ -86,6 +92,12 @@ async function fromPr(repo, pr, sha) {
     }
     subs.push({ id: m[1], raw, xdc, isUpdate: f.status !== "added", previous });
   }
+  // an .xdc taken away (or renamed) from an app that isn't part of this submission
+  for (const f of files) {
+    const gone = f.status === "removed" ? f.filename : f.status === "renamed" ? f.previous_filename : "";
+    const m = gone.match(CATALOG_XDC);
+    if (m && !subs.some((x) => x.id === m[1]) && !removed.includes(m[1])) other.push(`${gone} (removed)`);
+  }
   // an .xdc changed without its .json is still a change to review
   for (const id of uploads) if (!subs.some((x) => x.id === id) && !removed.includes(id)) other.push(`catalog/${id}.xdc (without catalog/${id}.json)`);
   return { head_sha: info.head.sha, title: info.title, author: info.user.login, author_association: info.author_association,
@@ -93,12 +105,11 @@ async function fromPr(repo, pr, sha) {
 }
 
 function fromFiles(files, prev) {
-  const existing = new Set(JSON.parse(fs.readFileSync(path.join(ROOT, "catalog.json"), "utf8")).apps.map((a) => a.xdcget || a.repo?.split("/")[1].toLowerCase()));
   return { subs: files.map((f) => {
     const id = path.basename(f, ".json");
     const beside = f.replace(/\.json$/, ".xdc");
     const xdc = fs.existsSync(beside) ? { data: fs.readFileSync(beside), url: path.basename(beside) } : null;
-    return { id, raw: fs.readFileSync(f, "utf8"), xdc, isUpdate: existing.has(id) || Boolean(prev), previous: prev };
+    return { id, raw: fs.readFileSync(f, "utf8"), xdc, isUpdate: Boolean(prev), previous: prev };
   }), other: [], removed: [] };
 }
 
@@ -118,6 +129,7 @@ if (!a.noShots && src.subs.length) {
   const { chromium } = createRequire(import.meta.url)("playwright");
   browser = await chromium.launch(launchOptions());
 }
+const curated = curatedIds(JSON.parse(fs.readFileSync(path.join(ROOT, "catalog.json"), "utf8")));
 const apps = [];
 for (const s of src.subs) {
   let sub;
@@ -125,7 +137,7 @@ for (const s of src.subs) {
   const report = sub._unparsable !== undefined
     ? writeBroken(a.out, s.id)
     : await checkSubmission(s.id, sub, a.out, { isUpdate: s.isUpdate, otherChanges: src.other,
-        xdc: a.xdc ? { data: fs.readFileSync(a.xdc), url: `file:${path.basename(a.xdc)}` } : s.xdc, previous: s.previous });
+        xdc: a.xdc ? { data: fs.readFileSync(a.xdc), url: `file:${path.basename(a.xdc)}` } : s.xdc, previous: s.previous, curated });
   const dir = path.join(a.out, s.id);
   const shots = browser && report.files ? await baseShots(browser, dir) : { shots: [], notes: ["no screenshots"] };
   apps.push({ id: s.id, ok: report.ok, update: s.isUpdate, errors: report.findings.filter((f) => f.level === "error").length,
@@ -159,7 +171,7 @@ function summary(ix) {
   for (const x of ix.apps) {
     lines.push(`- **${x.id}**${x.update ? ` (update${x.update_from?.version ? ` from ${x.update_from.version}` : ""})` : ""}: ${x.ok ? "✅ checks passed" : `❌ ${x.errors} problem(s)`}, ${x.warnings} warning(s), ${x.screenshots} screenshot candidate(s)`);
   }
-  for (const id of ix.removed) lines.push(`- **${id}**: removed from the catalog`);
+  for (const id of ix.removed) lines.push(`- **${id}**: ⚠️ removed from the catalog (can't be approved in the review UI)`);
   if (ix.other_changes.length) lines.push("", `⚠️ Also changes: ${ix.other_changes.join(", ")}`);
   lines.push("", "A reviewer opens this pull request in the store's review UI to test the app and approve it.", "");
   return lines.join("\n");

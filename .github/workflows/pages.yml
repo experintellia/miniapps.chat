@@ -33,6 +33,8 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           STORE_BASE_URL: ${{ steps.pages.outputs.base_url }}
+      - name: Let Chromium use its sandbox (Ubuntu blocks the user namespaces it needs)
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: Screenshots for apps that have none (headless Chromium, no network)
         run: |
           npm ci --no-audit --no-fund

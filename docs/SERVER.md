@@ -31,7 +31,7 @@ GITHUB_WEBHOOK_SECRET=... XDCSTORE_DATA=/var/lib/xdcstore \
 | `XDCSTORE_FEDIVERSE` | on | `0` turns Fediverse login off |
 | `XDCSTORE_INSECURE_FEDIVERSE` | | tests only: Fediverse login over plain http to local mock servers |
 | `XDCSTORE_FORGE` | `github` | which forge adapter: `github` or `local` |
-| `XDCSTORE_MONACO_DIR` | | serve the code editor from here (`monaco-editor/min`) instead of jsDelivr |
+| `XDCSTORE_MONACO_DIR` | | serve the code editor from here (`monaco-editor/min`) instead of the copy the service fetches from jsDelivr once and checks against known hashes |
 | `XDCSTORE_LOCAL_DIR` | | for `local`: folder of review bundles, one per pull request number |
 | `XDCSTORE_SUBMIT` | | `1` turns on `POST /api/submit` (uploads; the service opens the pull request) |
 | `XDCSTORE_SUBMIT_ORIGINS` | store origins | comma-separated origins of store pages that may call it, e.g. `https://apps.slothful.chat` |

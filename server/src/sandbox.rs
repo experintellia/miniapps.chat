@@ -18,6 +18,9 @@ use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use std::sync::Arc;
 
+/// How long a sandbox link works; reopening the submission makes a new one.
+pub const CAP_LIFE: std::time::Duration = std::time::Duration::from_secs(12 * 3600);
+
 const EMULATOR: &str = include_str!("../static/emulator.js");
 pub const PEERS: [(&str, &str); 4] = [
     ("alice@example.org", "Alice"),
@@ -83,7 +86,8 @@ pub async fn serve(
     State(st): State<Arc<AppState>>,
     Path((cap, peer, rel)): Path<(String, usize, String)>,
 ) -> Response {
-    let Some(root) = st.caps.lock().unwrap().get(&cap).cloned() else {
+    let known = st.caps.lock().unwrap().get(&cap).cloned();
+    let Some((root, _)) = known.filter(|(_, made)| made.elapsed() < CAP_LIFE) else {
         return StatusCode::NOT_FOUND.into_response();
     };
     if peer >= PEERS.len() {
