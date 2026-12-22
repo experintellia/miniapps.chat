@@ -8,7 +8,7 @@
 use crate::AppState;
 use crate::auth::{Moderator, Reviewer, SignedIn};
 use crate::db::{Moderated, Queue, REJECT_REASONS, REPORT_REASONS, Role, clean_text};
-use crate::ratings::{err, valid_app_id};
+use crate::ratings::{err, not_in_store, valid_app_id};
 use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
@@ -41,6 +41,9 @@ pub async fn put(
     let body = clean_text(&w.body, MAX_BODY);
     if body.chars().count() < 3 {
         return err(StatusCode::UNPROCESSABLE_ENTITY, "Write a few words.");
+    }
+    if let Some(r) = not_in_store(&st, &app).await {
+        return r;
     }
     if !st.limits.reviews.take(Some(u.id)) {
         return err(

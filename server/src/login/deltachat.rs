@@ -75,6 +75,7 @@ pub async fn callback(st: S, headers: HeaderMap, Query(cb): Query<Callback>) -> 
                     post_count: None,
                 },
                 &p.ret,
+                true,
             )
         }
         Err(e) => fail(&p.ret, &format!("Delta Chat sign-in didn't work: {e}")),

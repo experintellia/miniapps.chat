@@ -37,8 +37,9 @@ runs the pull request's code**: it runs our own scripts from the base branch and
 files through the API as data. The submitted app only runs in headless Chromium, cut off from the network:
 its page's only proxy is the app's own file server, which answers for nothing else (so no other hosts and
 no other ports on the runner, also not over WebSocket or from workers), WebRTC may only use that proxy and
-QUIC is off (`harness.mjs`). Chromium runs without its own sandbox on the runner, though, so a browser
-exploit would run as the same user as the job. Two jobs:
+QUIC is off (`harness.mjs`). Chromium runs with its own sandbox; the workflows allow the user namespaces it
+needs, and without them launching fails instead of running unprotected (`XDC_BROWSER_SANDBOX=0` overrides
+that for local runs). Two jobs:
 
 - **check** (no secrets, every pull request): `run.mjs`, everything below except the AI steps. It checks
   the commit the event was about; if the pull request has moved on since, it stops instead.
@@ -111,7 +112,8 @@ Part of the one small service (see [SERVER.md](SERVER.md)). A reviewer opens a p
   them like in a chat, with an event log and an offline switch to test late delivery. Each member is a
   sandboxed frame without access to the review UI (opaque origin, its own capability URL, CSP);
 - **Screenshots**: pick and order the screenshots the store shows;
-- **Code**: every file of the `.xdc` in a read-only Monaco editor.
+- **Code**: every file of the `.xdc` in a read-only Monaco editor. The service fetches the pinned version
+  from a CDN once, checks each file against `server/static/monaco-files.json` and serves it itself.
 
 **Approve and merge** first commits, on top of the reviewed commit, the catalog file **pinned** to the
 reviewed `.xdc` (its `sha256`, and the release tag as `version`) and the approved screenshots
@@ -121,7 +123,8 @@ commit goes on their branch; forks can't be pushed to, so their reviewed commit 
 `review/pr-<n>` branch, gets the commit there and is merged from it (GitHub then shows the pull request as
 merged) and the branch is deleted. A pull request that also changes files outside `catalog/` (checked
 against the forge's list of changed files, not the bundle) can't be approved here; it needs a normal code
-review. **Request changes** posts the reviewer's note as a comment. The store's next build picks up the app.
+review. The same goes for one that changes, removes or renames files of an app that isn't part of the
+submission: only `catalog/<id>.json` and `catalog/<id>.xdc` of the apps under review may be touched. **Request changes** posts the reviewer's note as a comment. The store's next build picks up the app.
 
 ### Updates
 
@@ -131,7 +134,8 @@ changes an existing `catalog/<id>.json`, CI also fetches the **approved version*
 base branch, checked against its `sha256`) and writes `previous/` and `changes.json` into the bundle. The
 review UI then opens on a **Changes** tab: which files changed, were added or removed (with sizes), and a
 side-by-side diff of each one. Minified code is marked; its diff says little, but "only the CSS changed"
-still says a lot. The store's screenshots stay unless the reviewer picks new ones.
+still says a lot. Above the files, a table shows the old and new value of every listing field that changed,
+and a warning appears when the source, author or donation link did. The store's screenshots stay unless the reviewer picks new ones.
 
 Apps from **GitHub or Codeberg releases** update by themselves: the **release watcher**
 (`.github/workflows/release-watch.yml`, `scripts/review/watch-releases.mjs`, daily) looks for a newer

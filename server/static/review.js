@@ -83,7 +83,8 @@ async function showPr(n) {
     main.replaceChildren(head, el("p", { class: "card" }, "The automatic checks haven't finished for this commit yet. Reload in a few minutes."));
     return;
   }
-  const allOk = data.apps.length && data.apps.every((a) => a.report.ok);
+  const unreviewed = data.unreviewed || [];
+  const allOk = data.apps.length && data.apps.every((a) => a.report.ok) && !unreviewed.length;
   const picks = new Map(); // app id -> ordered list of approved screenshot files
   const approve = el("button", { class: "btn primary", disabled: !allOk || pr.state !== "open", onclick: async () => {
     const shots = Object.fromEntries([...picks].map(([id, list]) => [id, [...list]]));
@@ -109,15 +110,16 @@ async function showPr(n) {
   const hist = data.decisions.length ? el("div", { class: "card" }, el("h3", {}, "History"),
     data.decisions.map((d) => el("div", {}, `${new Date(d.at * 1000).toLocaleString()}: ${d.by} ${d.decision === "approve" ? "approved" : "requested changes"} ${d.app_id} at ${d.head_sha.slice(0, 12)}${d.note ? `: ${d.note}` : ""}`))) : null;
   const notes = [];
-  if (!allOk) notes.push(el("p", { class: "card warn" }, "The automatic checks found problems, so this can't be approved yet. The developer can fix them by pushing to the pull request."));
-  if (data.bundle.other_changes?.length) notes.push(el("p", { class: "card warn" }, `This pull request also changes files outside catalog/: ${data.bundle.other_changes.join(", ")}.`));
+  if (unreviewed.length) notes.push(el("p", { class: "card warn", id: "unreviewed" }, `This pull request also changes, removes or renames files that are not part of the app${data.apps.length === 1 ? "" : "s"} below: ${unreviewed.join(", ")}. It can't be approved here; it needs a normal code review on the forge.`));
+  if (!data.apps.every((a) => a.report.ok)) notes.push(el("p", { class: "card warn" }, "The automatic checks found problems, so this can't be approved yet. The developer can fix them by pushing to the pull request."));
   main.replaceChildren(head, ...notes, ...sections, hist || "");
 }
 
 function appSection(n, app, picks) {
   const r = app.report, sub = r.submission || {};
   const ch = app.changes && app.changes.from ? app.changes : null;
-  const tabs = [...(ch ? [["changes", "Changes"]] : []), ["checks", "Checks"], ["ai", "AI report"], ["test", "Test"], ["shots", "Screenshots"], ["code", "Code"]];
+  const listing = r.listing_changes || [];
+  const tabs = [...(ch || listing.length ? [["changes", "Changes"]] : []), ["checks", "Checks"], ["ai", "AI report"], ["test", "Test"], ["shots", "Screenshots"], ["code", "Code"]];
   const body = el("div");
   const bar = el("div", { class: "tabs", role: "tablist" });
   const views = {};
@@ -133,7 +135,7 @@ function appSection(n, app, picks) {
     test: () => emulatorView(app),
     shots: () => shotsView(n, app, picks),
     code: () => codeView(n, app),
-    changes: () => changesView(n, app, ch),
+    changes: () => el("div", {}, listingView(listing), ch ? changesView(n, app, ch) : ""),
   };
   // build the screenshot picks right away so Approve sends the defaults even if the tab is never opened
   defaultPicks(app, picks);
@@ -145,7 +147,7 @@ function appSection(n, app, picks) {
       app.ai?.risk ? el("span", { class: `badge ${app.ai.risk}` }, `AI risk: ${app.ai.risk}`) : null,
       el("span", { class: "muted mono" }, `catalog/${app.id}.json`)),
     bar, body);
-  open(ch ? "changes" : "checks");
+  open(ch || listing.length ? "changes" : "checks");
   return s;
 }
 
@@ -352,6 +354,15 @@ function codeView(n, app) {
 }
 
 // ---------- update review: what changed since the approved version ----------
+/** The store listing's old and new values: a new source, author or donation link matters as much as new code. */
+function listingView(changes) {
+  if (!changes.length) return "";
+  const show = (v) => (v === null ? el("span", { class: "muted" }, "none") : Array.isArray(v) ? v.join(", ") : String(v));
+  return el("div", { style: "margin-bottom:16px" }, el("h3", {}, "Store listing"),
+    el("table", { class: "kv", id: "listing-changes" },
+      el("tr", {}, el("td", {}, "Field"), el("td", {}, "Approved version"), el("td", {}, "This pull request")),
+      changes.map((c) => el("tr", {}, el("td", {}, c.field), el("td", {}, show(c.before)), el("td", {}, show(c.after))))));
+}
 function changesView(n, app, ch) {
   const enc = (name) => name.split("/").map(encodeURIComponent).join("/");
   const size = (b) => (b >= 10240 ? `${(b / 1024).toFixed(0)} KB` : b >= 1024 ? `${(b / 1024).toFixed(1)} KB` : `${b} B`);
@@ -425,7 +436,7 @@ function changesView(n, app, ch) {
   if (firstChange) setTimeout(() => firstChange.click(), 0);
   const same = ch.from.sha256 === ch.to.sha256;
   const summary = el("p", {}, same
-    ? "The .xdc is identical to the approved version; only the store listing changed."
+    ? "The .xdc is identical to the approved version."
     : `${ch.changed.length} changed, ${ch.added.length} added, ${ch.removed.length} removed, ${ch.unchanged} unchanged file(s) since the approved version${ch.from.version ? ` ${ch.from.version}` : ""}.`);
   const hint = rows.some((f) => f.minified) ? el("p", { class: "muted" }, "Minified files are hard to read in a diff, but which files changed, and how much, still tells you a lot.") : null;
   return el("div", {}, summary, hint || "", rows.length ? el("div", { class: "code" }, list, pane) : "");

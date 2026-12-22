@@ -75,7 +75,20 @@ impl<K: Hash + Eq> Limiter<K> {
 /// The client's address: the peer address, or with XDCSTORE_TRUST_PROXY=1 (behind a reverse proxy
 /// that appends to X-Forwarded-For) the last address in that header. None when neither is known, in
 /// which case only the overall limits apply.
+///
+/// IPv6 addresses are cut to their /64 network: that is what one connection gets, so counting single
+/// addresses would give one person 2^64 budgets.
 pub struct ClientIp(pub Option<IpAddr>);
+
+fn network(ip: IpAddr) -> IpAddr {
+    match ip.to_canonical() {
+        IpAddr::V6(v6) => {
+            let [a, b, c, d, ..] = v6.segments();
+            IpAddr::V6(std::net::Ipv6Addr::new(a, b, c, d, 0, 0, 0, 0))
+        }
+        v4 => v4,
+    }
+}
 
 impl<S: Send + Sync> FromRequestParts<S> for ClientIp {
     type Rejection = Infallible;
@@ -94,15 +107,24 @@ impl<S: Send + Sync> FromRequestParts<S> for ClientIp {
                 // the proxy appends the address it saw; anything before it is what the client claims
                 .and_then(|v| v.rsplit(',').next())
                 .and_then(|s| s.trim().parse().ok());
-            return Ok(ClientIp(forwarded.or(peer)));
+            return Ok(ClientIp(forwarded.or(peer).map(network)));
         }
-        Ok(ClientIp(peer))
+        Ok(ClientIp(peer.map(network)))
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ipv6_counts_by_network() {
+        let n = |s: &str| network(s.parse().unwrap()).to_string();
+        assert_eq!(n("2001:db8:1:2:aaaa::1"), n("2001:db8:1:2:bbbb::9"));
+        assert_ne!(n("2001:db8:1:2::1"), n("2001:db8:1:3::1"));
+        assert_eq!(n("::ffff:192.0.2.7"), "192.0.2.7");
+        assert_eq!(n("192.0.2.7"), "192.0.2.7");
+    }
 
     #[test]
     fn per_client_and_total() {
