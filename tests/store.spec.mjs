@@ -260,6 +260,18 @@ test.describe("Rough edges", () => {
     await expect(page.locator("#hero")).not.toContainText("null");
   });
 
+  test("a screenshot that isn't an image is left out", async ({ page }) => {
+    await page.route("**/apps.json", async (r) => {
+      const data = await (await r.fetch()).json();
+      for (const a of data.apps) a.screenshots = ["broken.png"];
+      await r.fulfill({ json: data });
+    });
+    await page.route("**/broken.png", (r) => r.fulfill({ contentType: "image/png", body: "<!DOCTYPE html>" }));
+    await open(page, "#app/md-docs");
+    await expect(page.locator("#detail .shots img")).toHaveCount(0);
+    await expect(page.locator("#hero .hero-card").first()).toHaveClass(/no-shot/);
+  });
+
   test("says so when the apps can't be loaded, and can try again", async ({ page }) => {
     await page.route("**/apps.json", (r) => r.abort());
     await page.goto("/");

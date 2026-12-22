@@ -162,6 +162,17 @@ def readme_urls(source_code_url: str) -> list[tuple[str, str]]:
             for b in ("main", "master") for n in names]
 
 
+def raw_image_url(url: str) -> str:
+    """READMEs often link the web page that shows an image (…/blob/main/a.png); get the file itself."""
+    url = re.sub(r"^https://github\.com/([^/]+/[^/]+)/blob/", r"https://raw.githubusercontent.com/\1/", url)
+    return re.sub(r"^(https://codeberg\.org/[^/]+/[^/]+)/src/", r"\1/raw/", url)
+
+
+def is_image(blob: bytes) -> bool:
+    """PNG, JPEG, GIF or WebP by content. A server may answer an image address with an HTML page."""
+    return blob.startswith((b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff", b"GIF8")) or (blob[:4] == b"RIFF" and blob[8:12] == b"WEBP")
+
+
 def readme_screenshots(app_id: str, source_code_url: str, limit: int = 3) -> str | None:
     """Copy the screenshots an author shows in their README into site/screenshots/readme/<id>/.
     Returns the screenshots folder name, or None if there are none (then an automatic one is made)."""
@@ -176,6 +187,7 @@ def readme_screenshots(app_id: str, source_code_url: str, limit: int = 3) -> str
         n = 0
         for src in dict.fromkeys(srcs):
             url = src if src.startswith("https://") else base + src.removeprefix("./").lstrip("/")
+            url = raw_image_url(url)
             ext = pathlib.PurePosixPath(url.split("?")[0]).suffix.lower()
             if ext not in {".png", ".jpg", ".jpeg", ".webp", ".gif"}:
                 continue
@@ -183,7 +195,7 @@ def readme_screenshots(app_id: str, source_code_url: str, limit: int = 3) -> str
                 blob = http_get(url, accept="image/*")
             except Exception:
                 continue
-            if not 2_000 < len(blob) < 5_000_000:
+            if not 2_000 < len(blob) < 5_000_000 or not is_image(blob):
                 continue
             n += 1
             out.mkdir(parents=True, exist_ok=True)
