@@ -833,15 +833,21 @@ async function svc(path, { method = "GET", body } = {}) {
   return data;
 }
 // Coming back from a login: the token (or an error) is in the fragment, which no server ever sees.
-// Put the address back to the screen the person was on.
+// Put the address back to the screen the person was on. It only counts with the random value this tab made
+// when the login started: anyone can send a link with their own token in it, which would sign people in to
+// somebody else's account.
 (function takeLoginFragment() {
-  const m = location.hash.match(/^#xs_(token|error)=(.*)$/);
+  const m = location.hash.match(/^#xs_(token|error)=([^&]*)(?:&n=([a-z0-9]*))?$/i);
   if (!m) return;
-  let back = "";
-  try { back = sessionStorage.getItem("xs_back") || ""; sessionStorage.removeItem("xs_back"); } catch {}
+  let back = "", nonce = "";
+  try {
+    back = sessionStorage.getItem("xs_back") || ""; sessionStorage.removeItem("xs_back");
+    nonce = sessionStorage.getItem("xs_nonce") || ""; sessionStorage.removeItem("xs_nonce");
+  } catch {}
   history.replaceState(null, "", location.pathname + location.search + back);
-  if (m[1] === "token") setStoreToken(m[2]);
-  else loginError = decodeURIComponent(m[2]);
+  if (!nonce || m[3] !== nonce) loginError = "That sign-in wasn't started here. Please sign in again.";
+  else if (m[1] === "token") setStoreToken(m[2]);
+  else try { loginError = decodeURIComponent(m[2]); } catch { loginError = "Signing in didn't work."; }
 })();
 function openSignIn(why) {
   if (!SERVICE) return;
@@ -854,11 +860,13 @@ function openSignIn(why) {
   showSheet("signin");
 }
 function startLogin(kind, instance) {
+  const nonce = [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("");
   try {
+    sessionStorage.setItem("xs_nonce", nonce);
     sessionStorage.setItem("xs_back", signinFrom);
     if (instance) localStorage.setItem("xs_instance", instance);
   } catch {}
-  const q = new URLSearchParams({ return_to: location.origin + location.pathname });
+  const q = new URLSearchParams({ return_to: location.origin + location.pathname, nonce });
   if (instance) q.set("instance", instance);
   location.href = `${SERVICE}/auth/${kind}?${q}`;
 }

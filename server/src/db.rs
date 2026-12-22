@@ -65,6 +65,8 @@ pub struct Profile<'a> {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum SessionKind {
     Cookie,
+    /// A cookie session from a login that can't prove which browser it belongs to (MiAuth): never staff.
+    LimitedCookie,
     Store,
 }
 
@@ -103,7 +105,7 @@ CREATE TABLE IF NOT EXISTS users (
 CREATE TABLE IF NOT EXISTS sessions (
   token_hash TEXT PRIMARY KEY,
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  kind TEXT NOT NULL DEFAULT 'cookie' CHECK (kind IN ('cookie', 'store')),
+  kind TEXT NOT NULL DEFAULT 'cookie' CHECK (kind IN ('cookie', 'limited', 'store')),
   created_at INTEGER NOT NULL,
   expires_at INTEGER NOT NULL
 );
@@ -133,6 +135,7 @@ CREATE INDEX IF NOT EXISTS decisions_pr ON decisions(pr);
 fn kind_str(k: SessionKind) -> &'static str {
     match k {
         SessionKind::Cookie => "cookie",
+        SessionKind::LimitedCookie => "limited",
         SessionKind::Store => "store",
     }
 }

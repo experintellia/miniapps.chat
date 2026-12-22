@@ -1,7 +1,12 @@
 //! Fediverse login. People type their server; we find out what software it runs (NodeInfo) and use
 //! - OAuth for Mastodon-compatible servers, registering an app on that server the first time (cached
 //!   per server in `fedi_apps`). The access token is used once to read the account, then revoked.
-//! - MiAuth for Misskey and its forks.
+//! - MiAuth for Misskey and its forks. Whoever starts a MiAuth login can finish it, even when somebody else
+//!   confirmed it, and nothing in the protocol lets us notice. So it never opens the staff tools.
+//!
+//! Every server gets a callback address of its own (…/callback/<server>), and a login only finishes on the one
+//! of the server it was started with. Without that, a hostile server could forward people to the consent page
+//! of their real server and then receive the code that server issued ("OAuth mix-up").
 //!
 //! Only the account's name, handle, creation date and post count are kept (for spam handling later).
 
@@ -10,7 +15,7 @@ use super::{Browser, Flow, Q, Return, S, fail, finish, parse_return, take_pendin
 use crate::db::Profile;
 use crate::limits::ClientIp;
 use anyhow::{Context, Result, bail};
-use axum::extract::Query;
+use axum::extract::{Path, Query};
 use axum::http::HeaderMap;
 use axum::response::Response;
 use serde::Deserialize;
@@ -103,7 +108,7 @@ async fn start_flow(
 ) -> Result<String> {
     let (c, base) = net::client_for(inst, st.cfg.insecure_fediverse).await?;
     let kind = kind_of(&software(&c, &base).await);
-    let callback = format!("{}/auth/fediverse/callback", st.cfg.base_url());
+    let callback = format!("{}/auth/fediverse/callback/{}", st.cfg.base_url(), inst.0);
     if kind == Kind::Misskey {
         let session = st.logins.put(
             Flow::Misskey {
@@ -183,13 +188,34 @@ pub struct Callback {
     error: Option<String>,
 }
 
-/// GET /auth/fediverse/callback: the server sent the browser back.
-pub async fn callback(st: S, headers: HeaderMap, Query(cb): Query<Callback>) -> Response {
+/// GET /auth/fediverse/callback/{server}: that server sent the browser back.
+pub async fn callback(
+    st: S,
+    headers: HeaderMap,
+    Path(from): Path<String>,
+    Query(cb): Query<Callback>,
+) -> Response {
     let key = cb.state.as_deref().or(cb.session.as_deref()).unwrap_or("");
     let p = match take_pending(&st, key, &headers) {
         Ok(p) => p,
         Err(res) => return res,
     };
+    // before anything is sent anywhere: a code from one server must never reach another
+    let (instance, bound) = match &p.flow {
+        Flow::Mastodon { instance, .. } => (instance, true),
+        Flow::Misskey { instance } => (instance, false),
+        Flow::DeltaChat => return fail(&p.ret, "Wrong sign-in."),
+    };
+    if instance.0 != from {
+        tracing::warn!(
+            "login mix-up: started with {}, came back from {from:?}",
+            instance.0
+        );
+        return fail(
+            &p.ret,
+            "The answer came from another server than the one you signed in with. If somebody sent you a sign-in link, don't use it; start again here.",
+        );
+    }
     if cb.error.is_some() {
         return fail(&p.ret, "Sign-in was cancelled.");
     }
@@ -236,6 +262,7 @@ pub async fn callback(st: S, headers: HeaderMap, Query(cb): Query<Callback>) -> 
                     post_count: a.posts,
                 },
                 &p.ret,
+                bound,
             )
         }
         Err(e) => fail(

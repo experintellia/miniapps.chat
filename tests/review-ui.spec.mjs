@@ -130,9 +130,8 @@ test.describe("reviewer UI", () => {
   });
 
   test("a pull request that removes another app says so and can't be approved", async ({ page, request }) => {
+    await signIn(page.request);
     await page.goto("/review");
-    await page.fill('input[name="token"]', "t0ken");
-    await page.click("button.primary");
     await page.click('.list a.card:has-text("quietly")');
     await expect(page.locator("#unreviewed")).toContainText("catalog/victim-app.json");
     await expect(page.locator("text=Approve and merge")).toBeDisabled();
@@ -196,7 +195,7 @@ test.describe("reviewer UI", () => {
     expect((await request.get("/api/submissions")).status()).toBe(403);
     // the reviewer's store token (what the static store holds) can't review either
     await svc.mocks.asMastodon(REVIEWER);
-    const token = (await storeLogin(request, `/auth/fediverse?instance=${svc.mocks.mastodon}&return_to=https://apps.example.org/`)).match(/^https:\/\/apps\.example\.org\/#xs_token=(\w+)$/)?.[1];
+    const token = (await storeLogin(request, `/auth/fediverse?instance=${svc.mocks.mastodon}&return_to=https://apps.example.org/`)).match(/^https:\/\/apps\.example\.org\/#xs_token=(\w+)&n=$/)?.[1];
     expect(token).toBeTruthy();
     const anon = await playwright.request.newContext({ baseURL: BASE });
     expect((await anon.get("/api/me", { headers: { authorization: `Bearer ${token}` } })).status()).toBe(200);

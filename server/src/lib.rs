@@ -17,7 +17,7 @@ pub mod submit;
 
 use axum::Router;
 use axum::extract::{Path, Query, State};
-use axum::http::{StatusCode, header};
+use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{Html, IntoResponse, Redirect, Response};
 use axum::routing::{get, post};
 use sha2::{Digest, Sha256};
@@ -98,7 +98,10 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/logout", post(auth::logout))
         .route("/account", get(account_page))
         .route("/auth/fediverse", get(login::fediverse::start))
-        .route("/auth/fediverse/callback", get(login::fediverse::callback))
+        .route(
+            "/auth/fediverse/callback/{server}",
+            get(login::fediverse::callback),
+        )
         .route("/auth/deltachat", get(login::deltachat::start))
         .route("/auth/deltachat/callback", get(login::deltachat::callback))
         .route("/review", get(review_page))
@@ -191,7 +194,6 @@ async fn review_page() -> Response {
 
 #[derive(serde::Deserialize)]
 struct LoginQuery {
-    error: Option<String>,
     next: Option<String>,
 }
 
@@ -204,15 +206,18 @@ fn esc(s: &str) -> String {
 
 /// The sign-in page of this service (reviewers, moderators). The store has its own sign-in sheet that
 /// goes straight to /auth/….
-async fn login_page(State(st): State<Arc<AppState>>, Query(q): Query<LoginQuery>) -> Response {
+async fn login_page(
+    State(st): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Query(q): Query<LoginQuery>,
+) -> Response {
     let next = q
         .next
         .as_deref()
         .and_then(login::local_path)
         .unwrap_or("/")
         .to_string();
-    let note = q
-        .error
+    let note = login::last_error(&headers)
         .map(|e| format!("<p class=\"notice bad\" role=alert>{}</p>", esc(&e)))
         .unwrap_or_default();
     let dc = if st.cfg.deltachat.is_some() {
@@ -220,14 +225,17 @@ async fn login_page(State(st): State<Arc<AppState>>, Query(q): Query<LoginQuery>
     } else {
         " disabled title=\"Not set up on this server (XDCSTORE_DELTACHAT_URL)\""
     };
-    page_with(
+    let mut res = page_with(
         LOGIN_HTML
             .replace("__NOTE__", &note)
             .replace("__NEXT__", &esc(&next))
             .replace("__DC__", dc)
             .replace("__FEDI__", if st.cfg.fediverse { "" } else { " hidden" }),
         LOGIN_CSP,
-    )
+    );
+    let clear = header::HeaderValue::from_static(login::CLEAR_ERROR);
+    res.headers_mut().insert(header::SET_COOKIE, clear);
+    res
 }
 
 /// Where a plain user lands after signing in on this service: who they are, and the way back.
