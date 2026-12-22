@@ -57,12 +57,17 @@ fn bearer_token(headers: &HeaderMap) -> Option<String> {
     (!t.is_empty()).then(|| t.to_string())
 }
 
-/// Start a cookie session for `user` and return the Set-Cookie header value.
-pub fn start_session(state: &AppState, user: &User) -> anyhow::Result<HeaderValue> {
+/// Start a cookie session for `user` and return the Set-Cookie header value. A `kind` of LimitedCookie
+/// never opens the staff tools, whatever role the person has or gets later.
+pub fn start_session(
+    state: &AppState,
+    user: &User,
+    kind: SessionKind,
+) -> anyhow::Result<HeaderValue> {
     let token = random_token();
     state
         .db
-        .create_session(&hash(&token), user.id, SessionKind::Cookie, COOKIE_TTL)?;
+        .create_session(&hash(&token), user.id, kind, COOKIE_TTL)?;
     let secure = if state.cfg.secure_cookies() {
         "; Secure"
     } else {
@@ -98,7 +103,18 @@ impl FromRequestParts<Arc<AppState>> for SignedIn {
             if parts.method != Method::GET && !has_csrf_header(&parts.headers) {
                 return Err((StatusCode::FORBIDDEN, "missing x-xdcstore header").into_response());
             }
-            state.db.session_user(&hash(&t), SessionKind::Cookie)
+            match state.db.session_user(&hash(&t), SessionKind::Cookie) {
+                Ok(None) => state
+                    .db
+                    .session_user(&hash(&t), SessionKind::LimitedCookie)
+                    .map(|u| {
+                        u.map(|u| User {
+                            role: Role::User,
+                            ..u
+                        })
+                    }),
+                found => found,
+            }
         } else {
             Ok(None)
         };

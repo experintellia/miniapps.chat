@@ -7,9 +7,12 @@
 // even other ports on this machine. WebRTC may only use proxied TCP, which the proxy refuses too, and QUIC
 // is off (launchOptions). ctx.route is a second fence for plain HTTP from pages.
 //
-// What this can't do: Chromium runs without its own sandbox here (as usual on CI runners), so an exploit
-// of a browser bug would run as the same user as the scripts. That is why the AI token never goes into
-// the browser's process (driver.mjs) and why the ai job only runs for trusted pull requests.
+// Chromium runs with its own sandbox, so an exploit of a bug in the page's process alone doesn't reach the
+// scripts and the review bundle they write. Ubuntu's runners forbid the user namespaces the sandbox needs until
+// a sysctl allows them (see the workflows); without that, launching fails instead of running unprotected.
+// Only root (some containers) has to go without: XDC_BROWSER_SANDBOX=0 or 1 overrides the choice.
+// As a second fence the AI token never goes into the browser's process (driver.mjs), and the ai job only
+// runs for trusted pull requests.
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
@@ -41,7 +44,8 @@ const TYPES = { ".html": "text/html", ".htm": "text/html", ".js": "text/javascri
 
 /** Chromium launch options for running untrusted apps (see the top of this file). */
 export function launchOptions() {
-  return { args: ["--force-webrtc-ip-handling-policy=disable_non_proxied_udp", "--disable-quic"],
+  const sandbox = process.env.XDC_BROWSER_SANDBOX ? process.env.XDC_BROWSER_SANDBOX !== "0" : process.getuid?.() !== 0;
+  return { chromiumSandbox: sandbox, args: ["--force-webrtc-ip-handling-policy=disable_non_proxied_udp", "--disable-quic"],
     ...(process.env.PW_CHROMIUM ? { executablePath: process.env.PW_CHROMIUM } : {}) };
 }
 

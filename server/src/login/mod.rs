@@ -3,11 +3,13 @@
 //! - **Fediverse** (`fediverse.rs`): Mastodon-compatible servers (Mastodon, Pleroma/Akkoma,
 //!   GoToSocial, Pixelfed, …) through OAuth with an app registered on the fly per server, and
 //!   Misskey forks (Misskey, Sharkey, Firefish, …) through MiAuth. Identity `fedi:@name@server`.
+//!   MiAuth can't tie the confirmation to the browser that asked, so those logins never get staff tools.
 //! - **Delta Chat** (`deltachat.rs`): through a deltachat-loginbot, which is an OAuth2 provider.
 //!   Identity `dc:<OpenPGP fingerprint>`, so a profile with several relays is still one person.
 //!
 //! A login started from the store returns to the store with a store token in the URL fragment
-//! (fragments never reach a server log or a Referer). A login started on this service's own pages
+//! (fragments never reach a server log or a Referer), next to the random value (`nonce`) the store made when
+//! the login started, so the store only takes a token it asked for. A login started on this service's own pages
 //! sets a cookie instead.
 
 pub mod deltachat;
@@ -16,7 +18,7 @@ pub mod net;
 
 use crate::AppState;
 use crate::auth;
-use crate::db::{Profile, Role};
+use crate::db::{Profile, Role, SessionKind};
 use crate::limits::ClientIp;
 use axum::extract::{Query, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
@@ -35,11 +37,14 @@ const PENDING_TTL: Duration = Duration::from_secs(15 * 60);
 /// SameSite=Lax is enough: the callback is a top-level GET navigation coming back from the other server.
 const BROWSER_COOKIE: &str = "xs_login";
 
+/// Carries an error message to the sign-in page (see `fail`).
+const ERROR_COOKIE: &str = "xs_error";
+
 /// Where to go after signing in.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Return {
-    /// A store page (an allowed origin): gets a store token in the fragment.
-    Store(String),
+    /// A store page (an allowed origin) and its nonce: gets a store token in the fragment.
+    Store(String, String),
     /// A path on this service: gets a cookie.
     Page(String),
 }
@@ -156,6 +161,8 @@ pub struct StartQuery {
     pub return_to: Option<String>,
     /// Or a path on this service, e.g. /moderate.
     pub next: Option<String>,
+    /// With return_to: a random value of the store's, sent back in the fragment.
+    pub nonce: Option<String>,
     /// Fediverse only: the server, as people type it.
     pub instance: Option<String>,
 }
@@ -170,7 +177,9 @@ pub fn parse_return(st: &AppState, q: &StartQuery) -> Return {
             .contains(&u.origin().ascii_serialization())
     {
         u.set_fragment(None);
-        return Return::Store(u.to_string());
+        let nonce = q.nonce.as_deref().unwrap_or("");
+        let ok = nonce.len() <= 64 && nonce.bytes().all(|b| b.is_ascii_alphanumeric());
+        return Return::Store(u.to_string(), if ok { nonce } else { "" }.to_string());
     }
     Return::Page(
         q.next
@@ -200,12 +209,31 @@ pub fn fail(ret: &Return, msg: &str) -> Response {
     tracing::info!("login failed: {msg}");
     let enc = urlencode(msg);
     match ret {
-        Return::Store(u) => Redirect::to(&format!("{u}#xs_error={enc}")).into_response(),
-        Return::Page(p) => {
-            Redirect::to(&format!("/login?error={enc}&next={}", urlencode(p))).into_response()
+        Return::Store(u, nonce) => {
+            Redirect::to(&format!("{u}#xs_error={enc}&n={nonce}")).into_response()
         }
+        // in a cookie, not in the address: otherwise a link could make our sign-in page say anything
+        Return::Page(p) => (
+            [(
+                header::SET_COOKIE,
+                format!("{ERROR_COOKIE}={enc}; Path=/login; HttpOnly; SameSite=Lax; Max-Age=60"),
+            )],
+            Redirect::to(&format!("/login?next={}", urlencode(p))),
+        )
+            .into_response(),
     }
 }
+
+/// The message `fail` left for the sign-in page, if any.
+pub fn last_error(headers: &HeaderMap) -> Option<String> {
+    let v = auth::cookie(headers, ERROR_COOKIE)?;
+    let u = reqwest::Url::parse(&format!("http://service.invalid/?e={v}")).ok()?;
+    let msg = u.query_pairs().next()?.1.into_owned();
+    (!msg.is_empty()).then_some(msg)
+}
+
+/// Clears that message once it was shown.
+pub const CLEAR_ERROR: &str = "xs_error=; Path=/login; HttpOnly; SameSite=Lax; Max-Age=0";
 
 pub fn urlencode(s: &str) -> String {
     let mut out = String::new();
@@ -220,8 +248,10 @@ pub fn urlencode(s: &str) -> String {
     out
 }
 
-/// The end of every login: remember the person, then start a session of the right kind.
-pub fn finish(st: &AppState, p: &Profile, ret: &Return) -> Response {
+/// The end of every login: remember the person, then start a session of the right kind. `bound` says
+/// whether the login method proves that this browser is the one that confirmed; without that, someone could
+/// have been tricked into confirming the login of another browser, so it never opens the staff tools.
+pub fn finish(st: &AppState, p: &Profile, ret: &Return, bound: bool) -> Response {
     let role = st.cfg.configured_role(p.identity).unwrap_or(Role::User);
     let user = match st.db.login_user(p, role) {
         Ok(u) => u,
@@ -229,11 +259,23 @@ pub fn finish(st: &AppState, p: &Profile, ret: &Return) -> Response {
     };
     tracing::info!("signed in: {} ({})", user.identity, user.role.as_str());
     match ret {
-        Return::Store(url) => match auth::start_store_session(st, &user) {
-            Ok(token) => Redirect::to(&format!("{url}#xs_token={token}")).into_response(),
+        Return::Store(url, nonce) => match auth::start_store_session(st, &user) {
+            Ok(token) => Redirect::to(&format!("{url}#xs_token={token}&n={nonce}")).into_response(),
             Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
         },
-        Return::Page(path) => match auth::start_session(st, &user) {
+        Return::Page(_) if !bound && user.role != Role::User => fail(
+            ret,
+            "Reviewers and moderators can't sign in from a Misskey-type server, because its sign-in isn't safe enough for these tools. Please use an account on another server or Delta Chat.",
+        ),
+        Return::Page(path) => match auth::start_session(
+            st,
+            &user,
+            if bound {
+                SessionKind::Cookie
+            } else {
+                SessionKind::LimitedCookie
+            },
+        ) {
             Ok(cookie) => {
                 let to = if path == "/" {
                     home_for(user.role)

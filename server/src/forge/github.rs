@@ -488,15 +488,19 @@ impl Forge for GitHub {
 fn parse_pr(v: &Value, files: &[Value], repo: &str) -> PullRequest {
     let names = || files.iter().filter_map(|f| f["filename"].as_str());
     // a rename touches its old path too: moving site/app.js to catalog/x.json deletes site/app.js
-    let mut outside: Vec<String> = files
+    let mut touched: Vec<String> = files
         .iter()
         .flat_map(|f| [f["filename"].as_str(), f["previous_filename"].as_str()])
         .flatten()
-        .filter(|p| !is_in_catalog(p))
         .map(String::from)
         .collect();
-    outside.sort();
-    outside.dedup();
+    touched.sort();
+    touched.dedup();
+    let mut outside: Vec<String> = touched
+        .iter()
+        .filter(|p| !is_in_catalog(p))
+        .cloned()
+        .collect();
     // the files API lists at most 3000; what it leaves out can't be checked, so it counts as outside
     if let Some(total) = v["changed_files"].as_u64()
         && total > files.len() as u64
@@ -522,6 +526,7 @@ fn parse_pr(v: &Value, files: &[Value], repo: &str) -> PullRequest {
             .map(String::from)
             .collect(),
         outside_catalog: outside,
+        touched,
         head_ref: v["head"]["ref"].as_str().unwrap_or_default().into(),
         same_repo: v["head"]["repo"]["full_name"].as_str() == Some(repo),
     }

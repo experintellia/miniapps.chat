@@ -35,7 +35,7 @@ GITHUB_WEBHOOK_SECRET=... XDCSTORE_DATA=/var/lib/xdcstore \
 | `XDCSTORE_APPS` | `<first store origin>/apps.json` | the store's `apps.json` (URL or file path); only apps listed there can be rated. Unset with no store origin: any app id |
 | `XDCSTORE_INSECURE_FEDIVERSE` | | tests only: Fediverse login over plain http to local mock servers |
 | `XDCSTORE_FORGE` | `github` | which forge adapter: `github` or `local` |
-| `XDCSTORE_MONACO_DIR` | | serve the code editor from here (`monaco-editor/min`) instead of jsDelivr |
+| `XDCSTORE_MONACO_DIR` | | serve the code editor from here (`monaco-editor/min`) instead of the copy the service fetches from jsDelivr once and checks against known hashes |
 | `XDCSTORE_LOCAL_DIR` | | for `local`: folder of review bundles, one per pull request number |
 | `XDCSTORE_SUBMIT` | | `1` turns on `POST /api/submit` (uploads; the service opens the pull request) |
 | `XDCSTORE_SUBMIT_ORIGINS` | store origins | comma-separated origins of store pages that may call it, e.g. `https://apps.slothful.chat` |
@@ -72,7 +72,12 @@ Nobody has a password here. People sign in with:
     registered on that server the first time someone from there signs in (`POST /api/v1/apps`, scope
     `read:accounts`) and kept in the `fedi_apps` table. The access token is used once to read the
     account, then revoked.
-  - Misskey, Sharkey, Firefish, Iceshrimp and other forks: MiAuth with `read:account`.
+  - Misskey, Sharkey, Firefish, Iceshrimp and other forks: MiAuth with `read:account`. MiAuth can't tell
+    whether the person who confirmed is the one whose browser gets signed in, so a tricked person could
+    confirm somebody else's login. These logins can rate and review but never open the staff tools; use an
+    account elsewhere for `XDCSTORE_REVIEWERS` and `XDCSTORE_MODERATORS`.
+  - Every server has its own callback address (`/auth/fediverse/callback/<server>`), so a hostile server
+    can't get hold of a code that another server issued.
   - Identity `fedi:@name@server`. The server name people type is checked: a public host name only,
     every address it resolves to must be public, and the request is pinned to that address, so the
     login can't be used to reach the service's own network. Redirects aren't followed.
@@ -81,7 +86,8 @@ Kept per person: name, identity, server, when the account was made and its post 
 each login, for spam handling later). No passwords, no tokens from other servers, no IP addresses.
 
 Sessions: this service's pages (review, moderation) use a cookie. The store is static and on another
-origin, so a login started there returns to the store with a **store token** in the URL fragment
+origin, so a login started there returns to the store with a **store token** and the store's own random value
+(so that a link with somebody else's token does nothing) in the URL fragment
 (fragments never reach a server log or a Referer header); the store keeps it in localStorage and sends
 it as `Authorization: Bearer`. Staff tools only accept the cookie, so a store token can rate and review
 but never review submissions or moderate.

@@ -125,7 +125,8 @@ Counterpoints raised there, worth keeping in mind:
 - **Developer pages**: every author has a page with all their apps, reachable from the app
   detail view. Authors can add a **donation link** (Liberapay, Open Collective, Ko-fi, GitHub
   Sponsors, ...) that shows as a Donate button on their page and on each of their apps. For now
-  the store operator sets it in `catalog.json` (`developers.<name>.donate`, https only). Once
+  the store operator sets it in `catalog.json` (`developers.<name>.donate`, https only). A link that comes
+  with a submission shows on that one app only, because nothing proves who sent it. Once
   accounts exist, signed-in authors edit their own profile (display name, bio, links,
   donation link); changes to links go through the moderation queue so a hijacked or swapped
   donation link can be caught.
