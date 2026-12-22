@@ -253,6 +253,62 @@ test.describe("Features", () => {
   });
 });
 
+test.describe("Rough edges", () => {
+  test("a pick without a screenshot doesn't print null", async ({ page }) => {
+    await open(page);
+    await expect(page.locator("#hero .hero-card").first()).toHaveClass(/no-shot/); // no fixture app has one
+    await expect(page.locator("#hero")).not.toContainText("null");
+  });
+
+  test("says so when the apps can't be loaded, and can try again", async ({ page }) => {
+    await page.route("**/apps.json", (r) => r.abort());
+    await page.goto("/");
+    await expect(page.locator("#load-error")).toBeVisible();
+    await expect(page.locator("#show-all")).toBeHidden();
+    await page.unroute("**/apps.json");
+    await page.click("#load-retry");
+    await expect(page.locator("#new-row .tile").first()).toBeVisible();
+    await expect(page.locator("#load-error")).toBeHidden();
+    await expect(page.locator("#show-all")).toBeVisible();
+  });
+
+  test("keyboard: Enter and Space open an app, Enter on its Get doesn't", async ({ page }) => {
+    await open(page);
+    const first = page.locator("#new-row .tile").first();
+    // keep the browser from starting a real download
+    await page.evaluate(() => document.addEventListener("click", (e) => { if (e.target.closest("a.get")) e.preventDefault(); }, true));
+    await first.locator("a.get").press("Enter");
+    await expect(page.locator("#detail")).toBeHidden();
+    for (const key of ["Enter", "Space"]) {
+      await first.press(key);
+      await expect(page.locator("#detail")).toBeVisible();
+      await page.click("#detail-back");
+      await expect(page.locator("#detail")).toBeHidden();
+    }
+  });
+
+  test("an unknown category link shows all categories", async ({ page }) => {
+    await open(page, "#category/nonsense");
+    await expect(page.locator("#cat-title")).toHaveText("Categories");
+    await expect(page.locator("#cat-grid")).toBeVisible();
+  });
+
+  test("the app header fits a 320 px phone, also with Share", async ({ page }) => {
+    await page.addInitScript(() => { navigator.share = async () => {}; });
+    await page.setViewportSize({ width: 320, height: 640 });
+    await open(page, "#app/md-docs");
+    await expect(page.locator("#detail .share-btn")).toBeVisible();
+    const right = await page.locator("#detail .share-btn").evaluate((e) => e.getBoundingClientRect().right);
+    expect(right).toBeLessThanOrEqual(320);
+  });
+
+  test("every sheet has the same Back button", async ({ page }) => {
+    await open(page);
+    const wrong = await page.$$eval(".sheet .back", (bs) => bs.filter((b) => !b.classList.contains("glass") || !b.querySelector("svg") || b.textContent.trim()).length);
+    expect(wrong).toBe(0);
+  });
+});
+
 test.describe("Get link", () => {
   const firstGet = (page) => page.locator("#new-row a.get").first();
 

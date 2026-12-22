@@ -226,19 +226,26 @@ function getButton(app, extraClass = "") {
 let allApps = [];
 let developers = {}; // name -> { donate }
 
+// Tiles and cards act as buttons, so Enter and Space open them. Keys pressed on a button inside
+// (Get, category) belong to that button.
+function openOnKey(e, app) {
+  if (e.target !== e.currentTarget || (e.key !== "Enter" && e.key !== " ")) return;
+  e.preventDefault(); // Space would also scroll the page
+  openDetail(app.id);
+}
 function heroCard(app) {
   const card = el("div", { class: "hero-card", role: "button", tabindex: "0", "aria-label": app.name,
-    onclick: () => openDetail(app.id),
-    onkeydown: (e) => { if (e.key === "Enter") openDetail(app.id); } });
+    onclick: () => openDetail(app.id), onkeydown: (e) => openOnKey(e, app) });
   const bg = el("div", { class: "hero-bg" });
   bg.style.backgroundImage = `url("${iconOf(app)}")`;
-  card.append(
+  if (!app.screenshots[0]) card.classList.add("no-shot");
+  card.append(...[
     bg,
     el("span", { class: "hero-label" }, "Editor's pick"),
     el("div", { class: "hero-title" }, subtitleOf(app)),
     app.screenshots[0] ? el("img", { class: "hero-shot", src: app.screenshots[0], alt: "" }) : null,
     el("div", { class: "hero-foot" }, icon(app, 52), el("div", { class: "meta" }, el("b", {}, app.name), catLink(app.category, CATEGORY_LABEL[app.category] || capitalize(app.category))), getButton(app)),
-  );
+  ].filter(Boolean)); // append() would print a missing screenshot as "null"
   card.querySelector(".hero-foot .icon").style.cssText = "width:52px;height:52px";
   return card;
 }
@@ -274,7 +281,7 @@ function findApp(id) {
 
 function tile(app, rank) {
   return el("li", { class: "tile", role: "button", tabindex: "0", onclick: () => openDetail(app.id),
-    onkeydown: (e) => { if (e.key === "Enter") openDetail(app.id); } },
+    onkeydown: (e) => openOnKey(e, app) },
     icon(app, 64),
     rank ? el("span", { class: "rank" }, String(rank)) : null,
     el("div", { class: "tile-text" }, el("b", {}, app.name), el("span", {}, subtitleOf(app))),
@@ -499,7 +506,7 @@ for (const b of document.querySelectorAll(".tabbar button")) {
   b.addEventListener("click", () => {
     const t = b.dataset.tab;
     // tapping the tab you're on, at its top level, just scrolls up; otherwise it goes to that tab's start
-    if (t === nav.tab && !nav.sheet && !nav.cat) window.scrollTo({ top: 0, behavior: "smooth" });
+    if (t === nav.tab && !nav.sheet && !nav.cat) window.scrollTo({ top: 0, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
     else go({ tab: t });
   });
 }
@@ -579,6 +586,7 @@ function render(s, y = 0) {
   const full = { tab: "discover", cat: null, sheet: null, d: 0, ...s };
   if (full.sheet === "detail" && !fillDetail(full.app)) full.sheet = null;
   if (full.sheet === "author" && !fillAuthor(full.author)) full.sheet = null;
+  if (full.cat && !allApps.some((a) => inCategory(a, full.cat))) full.cat = null;
   nav = full;
   showTab(full.tab);
   showCategory(full.tab === "categories" ? full.cat : null);
@@ -623,17 +631,21 @@ document.addEventListener("keydown", (e) => {
   if (nav.sheet || nav.cat || nav.d > 0) back();
 });
 
+function setMiniGet(app) {
+  $("#d-get-mini").href = app.xdc;
+  $("#d-get-mini").setAttribute("aria-label", `Get ${app.name}`);
+}
 function renderDetail(app) {
   const y = scrollBox("detail").scrollTop;
   $("#detail-body").replaceChildren(...detailView(app).filter(Boolean));
-  $("#d-get-mini").href = app.xdc;
+  setMiniGet(app);
   scrollBox("detail").scrollTop = y;
 }
 function fillDetail(id) {
   const app = findApp(id);
   if (!app) return false;
   $("#detail-body").replaceChildren(...detailView(app).filter(Boolean));
-  $("#d-get-mini").href = app.xdc;
+  setMiniGet(app);
   $("#d-bar-icon").replaceChildren(icon(app, 30));
   return true;
 }
@@ -652,13 +664,19 @@ $("#d-get-mini").addEventListener("click", (e) => {
   if (IOS_PWA && navigator.share) { e.preventDefault(); $("#detail .d-actions a.get").click(); }
 });
 $("#detail-back").addEventListener("click", back);
-for (const b of document.querySelectorAll("[data-close]")) b.addEventListener("click", back);
+// every sheet's Back looks the same, whatever its markup says
+for (const b of document.querySelectorAll("[data-close]")) {
+  b.classList.add("glass");
+  b.innerHTML = $("#detail-back").innerHTML;
+  b.addEventListener("click", back);
+}
 
 async function loadApps() {
   try {
     const res = await fetch("apps.json", { cache: "no-cache" });
     const data = await res.json();
     allApps = groupEditions(data.apps);
+    showLoadError(false);
     developers = data.developers || {};
     renderHome();
     renderCategories();
@@ -669,10 +687,17 @@ async function loadApps() {
     render(start, start.y || 0);
     history.replaceState(nav, "", hashOf(nav)); // nav, not start: an unknown app id falls back to its tab
   } catch (e) {
-    $("#chart").replaceChildren(el("li", { class: "empty" }, "Could not load apps."));
+    showLoadError(true);
     note(`apps.json: ${e}`);
   }
 }
+
+function showLoadError(failed) {
+  $("#load-error").hidden = !failed;
+  $(".hero").hidden = failed;
+  $("#show-all").hidden = failed;
+}
+$("#load-retry").addEventListener("click", () => loadApps());
 
 // ---------- share lab: find out which share payload makes Delta Chat show up ----------
 const SHARE_VARIANTS = [
@@ -714,6 +739,9 @@ async function setupShareLab(apps) {
 
 // ---------- copy helpers ----------
 async function copy(text, btn) {
+  const label = btn.dataset.label ||= btn.textContent;
+  clearTimeout(btn.resetTimer);
+  btn.resetTimer = setTimeout(() => { btn.textContent = label; }, 2500);
   try {
     await navigator.clipboard.writeText(text);
     btn.textContent = "Copied";
