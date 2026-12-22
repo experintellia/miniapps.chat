@@ -10,6 +10,7 @@ import path from "node:path";
 import readline from "node:readline";
 import { ask, parseJson } from "./ai.mjs";
 import { openApp, capture } from "./harness.mjs";
+import { readCapped } from "./check.mjs";
 
 const MAX_STEPS = 10, MAX_SHOTS = 4;
 const BLANK = 12000; // a nearly blank JPEG compresses to almost nothing
@@ -67,11 +68,12 @@ export async function baseShots(browser, dir) {
   const meta = { shots: [], notes: [] };
   for (const [i, url] of (report.submission.screenshot_urls || []).entries()) {
     try {
-      const res = await fetch(url, { headers: { accept: "image/*", "user-agent": "xdc-store-review" } });
+      const res = await fetch(url, { headers: { accept: "image/*", "user-agent": "xdc-store-review" }, signal: AbortSignal.timeout(30_000) });
       const ext = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "image/gif": "gif" }[(res.headers.get("content-type") || "").split(";")[0]];
-      const buf = Buffer.from(await res.arrayBuffer());
-      if (res.ok && ext && buf.length <= 5_000_000) meta.shots.push(save(out, `author-${i + 1}.${ext}`, buf, "author", ""));
-    } catch { /* an unreachable image is just left out */ }
+      if (!res.ok || !ext) { await res.body?.cancel(); continue; }
+      const buf = await readCapped(res, 5_000_000); // stops downloading at the limit
+      meta.shots.push(save(out, `author-${i + 1}.${ext}`, buf, "author", ""));
+    } catch { /* an unreachable or too big image is just left out */ }
   }
   if (report.files) {
     const { ctx, page, srv } = await openApp(browser, path.join(dir, "files"));
@@ -130,6 +132,6 @@ export async function aiShots(cfg, dir) {
 /** The environment the driver (and so the untrusted app) runs with: no secrets, only what Chromium needs. */
 export function driverEnv(from) {
   const env = {};
-  for (const k of ["PATH", "HOME", "TMPDIR", "PW_CHROMIUM", "PLAYWRIGHT_BROWSERS_PATH", "NODE_PATH", "LANG"]) if (from[k]) env[k] = from[k];
+  for (const k of ["PATH", "HOME", "TMPDIR", "PW_CHROMIUM", "PLAYWRIGHT_BROWSERS_PATH", "NODE_PATH", "LANG", "XDC_BROWSER_SANDBOX"]) if (from[k]) env[k] = from[k];
   return env;
 }

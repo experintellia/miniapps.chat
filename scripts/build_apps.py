@@ -73,8 +73,24 @@ def author_from_url(url: str) -> str:
     return parts[1] if len(parts) >= 3 else ""
 
 
+def https_url(url) -> str | None:
+    """The link if it is an https one, else None. Nothing else (javascript:, data:, http:) gets into apps.json."""
+    if not isinstance(url, str) or re.search(r"[\s\x00-\x1f]", url):
+        return None
+    try:
+        parts = urllib.parse.urlsplit(url)
+        return url if parts.scheme == "https" and parts.hostname else None
+    except ValueError:
+        return None
+
+
 def write_app(app_id: str, data: bytes, meta: dict) -> dict:
     info = inspect_xdc(data)
+    # What was reviewed (or curated in catalog.json) counts. The manifest inside the .xdc is the developer's
+    # word, so for submissions it is never used: approving copies its link into the catalog file (pin in review.rs).
+    source = https_url(meta.get("source_code_url"))
+    if not source and not meta.get("submitted"):
+        source = https_url(info["manifest"].get("source_code_url"))
     (OUT / f"{app_id}.xdc").write_bytes(data)
     icon_path = None
     if info["icon"]:
@@ -91,12 +107,14 @@ def write_app(app_id: str, data: bytes, meta: dict) -> dict:
         "behaviour": meta.get("behaviour", []),
         "license": meta.get("license") or None,
         "detected_tags": info["detected_tags"],
-        "source_code_url": info["manifest"].get("source_code_url") or meta.get("source_code_url"),
+        "source_code_url": source,
         "featured": bool(meta.get("featured")),
         "version": meta.get("version"),
         "released": meta.get("released"),
         "released_at": meta.get("released_at"),
-        "author": author_from_url(info["manifest"].get("source_code_url") or meta.get("source_code_url") or ""),
+        "author": author_from_url(source or ""),
+        # a submission's donation link belongs to this one app; links for a developer's page are in catalog.json
+        "donate": https_url(meta.get("donate")) if meta.get("submitted") else None,
         "screenshots": sorted(
             f"screenshots/{meta.get('screenshots', app_id)}/{f.name}"
             for f in (ROOT / "site" / "screenshots" / meta.get("screenshots", app_id)).glob("*")
@@ -230,8 +248,25 @@ def submitted_apps() -> list[dict]:
             print(f"  skip {f.name}: {e}", file=sys.stderr)
             continue
         item["id"] = f.stem
+        item["submitted"] = True
         items.append(item)
     return items
+
+
+def curated_id(item: dict) -> str:
+    """The app id of a catalog.json entry, lowercase. scripts/review/check.mjs `curatedIds` follows the same rules."""
+    if item.get("id") or item.get("xdcget"):
+        return (item.get("id") or item["xdcget"]).lower()
+    return (item["asset"].removesuffix(".xdc") if item.get("asset") else item.get("repo", "/").split("/")[1]).lower()
+
+
+def without_collisions(curated: list[dict], submitted: list[dict]) -> list[dict]:
+    """The submissions that don't use the id of an app in catalog.json. They would silently replace its file."""
+    taken = {curated_id(i) for i in curated}
+    for item in submitted:
+        if item["id"] in taken:
+            print(f"  skip catalog/{item['id']}.json: {item['id']} is an app in catalog.json", file=sys.stderr)
+    return [i for i in submitted if i["id"] not in taken]
 
 
 def check_pin(item: dict, data: bytes) -> None:
@@ -259,7 +294,7 @@ def build_upload_app(item: dict) -> dict:
 def build_catalog_apps() -> list[dict]:
     catalog = json.loads((ROOT / "catalog.json").read_text())
     apps = []
-    for item in catalog["apps"] + submitted_apps():
+    for item in catalog["apps"] + without_collisions(catalog["apps"], submitted_apps()):
         if item.get("upload"):
             try:
                 apps.append(build_upload_app(item))
@@ -372,17 +407,12 @@ def load_developers(apps: list[dict]) -> dict:
         if name not in authors:
             continue
         donate = (info.get("donate") or "").strip()
-        if donate and not donate.startswith("https://"):
+        if donate and not https_url(donate):
             print(f"warning: {name}: donate link must start with https://, ignored", file=sys.stderr)
             donate = ""
         if donate:
             out[name] = {"donate": donate}
-    # a submission can bring the developer's donation link; catalog.json wins if both have one
-    for item in submitted_apps():
-        donate = (item.get("donate") or "").strip()
-        author = author_from_url(item.get("source_code_url") or (f"https://github.com/{item['repo']}" if item.get("repo") else ""))
-        if author in authors and donate.startswith("https://") and author not in out:
-            out[author] = {"donate": donate}
+    # not from submissions: who sent one isn't proven to be that developer, so their link stays on their app
     return out
 
 

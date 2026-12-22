@@ -5,7 +5,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { readZip } from "./zip.mjs";
-import { validate, BEHAVIOURS, NEEDS_UPDATES, NEEDS_REALTIME, SHARES_NOTHING } from "../../site/submit/schema.js";
+import { validate, FIELD_ORDER, BEHAVIOURS, NEEDS_UPDATES, NEEDS_REALTIME, SHARES_NOTHING } from "../../site/submit/schema.js";
 
 export const MAX_XDC = 50 * 1024 * 1024;
 const BIG_XDC = 10 * 1024 * 1024;
@@ -99,6 +99,34 @@ export function parseManifest(text) {
   return out;
 }
 
+/**
+ * Lines of manifest.toml that parseManifest skips or reads differently than a full TOML parser would
+ * (quoted keys, multi-line texts, \u escapes). The reviewer has to know: what is shown may not be all.
+ */
+export function oddManifestLines(text) {
+  const out = [];
+  for (const line of text.split(/\r?\n/)) {
+    if (/^\s*\[/.test(line)) break;
+    if (/^\s*(#.*)?$/.test(line)) continue;
+    if (!/^\s*[A-Za-z0-9_-]+\s*=\s*("([^"\\]|\\["\\])*"|'[^']*'|[0-9]+|true|false)\s*(#.*)?$/.test(line)) out.push(line.trim().slice(0, 120));
+  }
+  return out;
+}
+
+/** An https link (nothing else ever becomes a link in the store), or null. */
+export function httpsUrl(u) {
+  try { return typeof u === "string" && !/[\s\x00-\x1f]/.test(u) && new URL(u).protocol === "https:" ? u : null; } catch { return null; }
+}
+
+/**
+ * Ids of the apps listed in catalog.json, lowercase like the names of submission files. They follow
+ * the same rules as scripts/build_apps.py `curated_id`. Submissions can't use them: they would replace the app.
+ */
+export function curatedIds(catalog) {
+  return new Set((catalog.apps || []).map((a) =>
+    String(a.id || a.xdcget || (a.asset ? a.asset.replace(/\.xdc$/, "") : (a.repo || "").split("/")[1]) || "").toLowerCase()).filter(Boolean));
+}
+
 // webxdc API usage. Matched in the bundled code, so libraries that wrap the API are covered too.
 const APIS = {
   sendUpdate: /\bsendUpdate\s*\(/, setUpdateListener: /\bsetUpdateListener\s*\(/, joinRealtimeChannel: /\bjoinRealtimeChannel\s*\(/,
@@ -119,7 +147,12 @@ const FLAGS = [
 ];
 // dev shims and test doubles bundled by mistake shouldn't count as the app's own API usage
 const SHIM = /(^|\/)(webxdc(\.d)?\.js|[^/]*(shim|stub|mock)[^/]*\.js)$/i;
-const CODE = /\.(html?|m?js)$/i;
+// messengers replace this one file with their own, so what it holds never runs
+const REPLACED = "webxdc.js";
+// Files that can't run or that are read as documents. Everything else that is text is searched like code,
+// whatever it is called: <script src="data.txt"> works too.
+const NOT_CODE = /\.(css|toml|md|markdown|json|map|csv|po|glsl|vert|frag|wgsl)$|(^|\/)(license|licence|copying|notice|readme|changelog)[^/]*$/i;
+const isText = (data) => !data.includes(0);
 
 /** Inspect unpacked files against the submission. Returns {findings, apis, detected, manifest, files}. */
 export function inspect(files, sub, { size = 0, isUpdate = false } = {}) {
@@ -132,6 +165,12 @@ export function inspect(files, sub, { size = 0, isUpdate = false } = {}) {
   let manifest = {};
   if (byName.has("manifest.toml")) {
     manifest = parseManifest(byName.get("manifest.toml").data.toString("utf8"));
+    const odd = oddManifestLines(byName.get("manifest.toml").data.toString("utf8"));
+    if (odd.length) add("warn", "manifest-odd", `manifest.toml has lines the checks can't read reliably, so other software may see other values: ${odd.slice(0, 5).join(" ⏎ ")}`);
+    if (manifest.source_code_url && !httpsUrl(manifest.source_code_url)) {
+      const web = /^http:\/\//i.test(manifest.source_code_url);
+      add(web ? "warn" : "error", "manifest-link", `source_code_url in manifest.toml is not an https link${web ? " and is ignored" : ""}: ${String(manifest.source_code_url).slice(0, 200)}`);
+    }
     if (!manifest.name) add("warn", "manifest-name", "manifest.toml has no name; messengers will show the file name.");
   } else add("warn", "no-manifest", "There is no manifest.toml, so messengers show the file name as the app name.");
   const icon = ["icon.png", "icon.jpg"].find((n) => byName.has(n));
@@ -143,10 +182,13 @@ export function inspect(files, sub, { size = 0, isUpdate = false } = {}) {
 
   const apis = Object.fromEntries(Object.keys(APIS).map((k) => [k, []]));
   const flagged = new Map();
+  const unread = [], shims = [];
   for (const f of files) {
-    if (!CODE.test(f.name) || SHIM.test(f.name)) continue;
+    if (f.name === REPLACED || !isText(f.data)) continue;
+    if (NOT_CODE.test(f.name)) { if (referencedAsScript(f.name, files)) unread.push(f.name); else continue; }
     const text = f.data.toString("utf8");
-    for (const [api, re] of Object.entries(APIS)) if (re.test(text)) apis[api].push(f.name);
+    if (SHIM.test(f.name)) shims.push(f.name);
+    else for (const [api, re] of Object.entries(APIS)) if (re.test(text)) apis[api].push(f.name);
     for (const [code, level, label, re] of FLAGS) {
       const m = re.exec(text);
       if (!m) continue;
@@ -155,6 +197,8 @@ export function inspect(files, sub, { size = 0, isUpdate = false } = {}) {
       flagged.get(code).where.push(`${f.name}:${line}`);
     }
   }
+  if (unread.length) add("warn", "odd-script", "Loads files as scripts that don't look like code by their name.", unread.slice(0, 10));
+  if (shims.length) add("info", "shim-names", "Named like a development stand-in (shim, stub, mock), so its webxdc calls don't count as the app's own. The other checks do read these files.", shims.slice(0, 10));
   for (const [code, { level, label, where }] of flagged) add(level, code, label, where.slice(0, 10));
   if (apis.notify.length && !apis.sendUpdate.length) apis.notify = []; // "notify:" without updates is something else
 
@@ -181,6 +225,23 @@ export function inspect(files, sub, { size = 0, isUpdate = false } = {}) {
     claimed: [...claims].filter((b) => b in BEHAVIOURS),
   };
 }
+
+/** Is this file the src of a <script>, or imported, somewhere in the app? */
+function referencedAsScript(name, files) {
+  const base = name.split("/").at(-1).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const re = new RegExp(`<script[^>]*\\bsrc\\s*=\\s*["']?[^"'\\s>]*${base}|\\b(import|importScripts|Worker)\\b[^;\\n]{0,200}${base}["'\`]`, "i");
+  return files.some((f) => /\.(html?|xhtml|svg|m?js)$/i.test(f.name) && re.test(f.data.toString("utf8")));
+}
+
+/** The listing fields an update changes, for the reviewer: [{field, before, after}]. */
+export function listingChanges(before, after) {
+  const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+  return [...new Set([...FIELD_ORDER, ...Object.keys(before), ...Object.keys(after)])]
+    .filter((k) => k !== "sha256" && k !== "version" && !same(before[k], after[k]))
+    .map((field) => ({ field, before: before[field] ?? null, after: after[field] ?? null }));
+}
+// who made the app, where it comes from and where money goes: an update that changes these may be a takeover
+const IDENTITY = ["repo", "forge", "asset", "xdc_url", "upload", "source_code_url", "name", "author", "author_url", "donate"];
 
 const norm = (u) => String(u).toLowerCase().replace(/\.git$/, "").replace(/\/+$/, "");
 
@@ -232,7 +293,9 @@ async function compareWithApproved(dir, previous, files, report) {
   }
   const changes = { from: { version: got.version || previous.sub.version || null, sha256: oldSha, pinned: Boolean(previous.sub.sha256) },
     to: { version: report.version, sha256: report.sha256 }, ...diffFiles(before, files) };
-  if (oldSha === report.sha256) add("info", "update", "The .xdc is the same as the approved version; only the store listing changed.");
+  if (oldSha === report.sha256) add("info", "update", report.listing_changes.length
+    ? `The .xdc is the same as the approved version; the store listing changed: ${report.listing_changes.map((c) => c.field).join(", ")}.`
+    : "The .xdc and the store listing are the same as the approved version.");
   else add("info", "update", `Update from ${changes.from.version || oldSha.slice(0, 12)}: ${changes.changed.length} changed, ${changes.added.length} added, ${changes.removed.length} removed, ${changes.unchanged} unchanged file(s).`);
   fs.writeFileSync(path.join(dir, "changes.json"), JSON.stringify(changes, null, 2) + "\n");
   return changes;
@@ -243,13 +306,19 @@ async function compareWithApproved(dir, previous, files, report) {
  * For an update, `previous` is the approved version ({sub, xdc?}) and the bundle also gets previous/ and
  * changes.json, so the reviewer sees what changed.
  */
-export async function checkSubmission(id, sub, outDir, { isUpdate = false, otherChanges = [], xdc = null, previous = null } = {}) {
+export async function checkSubmission(id, sub, outDir, { isUpdate = false, otherChanges = [], xdc = null, previous = null, curated = new Set() } = {}) {
   const dir = path.join(outDir, id);
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, "submission.json"), JSON.stringify(sub, null, 2) + "\n");
   const report = { id, checked_at: new Date().toISOString(), ok: false, findings: [], submission: sub };
   const fail = (code, text) => { report.findings.push({ level: "error", code, text }); };
   for (const e of validate(sub, id)) fail("format", e);
+  if (curated.has(id)) fail("curated-id", `"${id}" is the id of an app listed in catalog.json. A submission would replace that app; pick another id.`);
+  if (previous?.sub) {
+    report.listing_changes = listingChanges(previous.sub, sub);
+    const who = report.listing_changes.filter((c) => IDENTITY.includes(c.field)).map((c) => c.field);
+    if (who.length) report.findings.push({ level: "warn", code: "update-identity", text: `This update changes who the app is from or where it leads: ${who.join(", ")}. Make sure it really comes from the app's developer.` });
+  } else if (isUpdate) report.findings.push({ level: "warn", code: "update-base", text: "The approved listing could not be read, so nothing is compared. Review it like a new app." });
   for (const f of otherChanges) report.findings.push({ level: "warn", code: "other-files", text: `The pull request also changes ${f}. Submissions should only add or change catalog/<id>.json.` });
 
   if (!report.findings.some((f) => f.level === "error")) {

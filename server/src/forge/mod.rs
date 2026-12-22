@@ -20,7 +20,7 @@ use serde::Serialize;
 use std::path::PathBuf;
 
 /// An open (or just merged) pull request, as far as the store cares.
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Default, Serialize)]
 pub struct PullRequest {
     pub number: u64,
     pub title: String,
@@ -41,6 +41,9 @@ pub struct PullRequest {
     /// from the forge's own list of the pull request's changes, never from the review bundle. A pull
     /// request with any of these can't be approved in the review UI.
     pub outside_catalog: Vec<String>,
+    /// Every path the pull request touches, from the same list: added, changed and removed files, and
+    /// both paths of a renamed one. Approving is refused when one doesn't belong to a reviewed app.
+    pub touched: Vec<String>,
 }
 
 /// What CI produced for a pull request (scripts/review/run.mjs): either a zip to unpack or a
@@ -136,9 +139,45 @@ pub fn is_in_catalog(path: &str) -> bool {
         .is_some_and(|rest| !rest.is_empty() && !rest.contains('/') && rest != "." && rest != "..")
 }
 
+impl PullRequest {
+    /// The touched files that don't belong to one of `apps`, for instance another app that the pull
+    /// request removes or renames. Only catalog/<id>.json and catalog/<id>.xdc belong to an app.
+    pub fn not_part_of(&self, apps: &[&str]) -> Vec<String> {
+        self.touched
+            .iter()
+            .filter(|p| {
+                !p.strip_prefix("catalog/")
+                    .and_then(|f| f.strip_suffix(".json").or_else(|| f.strip_suffix(".xdc")))
+                    .is_some_and(|id| apps.contains(&id))
+            })
+            .cloned()
+            .collect()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn files_of_other_apps() {
+        let pr = PullRequest {
+            touched: [
+                "catalog/good.json",
+                "catalog/good.xdc",
+                "catalog/victim.json",
+                "catalog/README.md",
+            ]
+            .map(String::from)
+            .to_vec(),
+            ..Default::default()
+        };
+        assert_eq!(
+            pr.not_part_of(&["good"]),
+            ["catalog/victim.json", "catalog/README.md"]
+        );
+        assert!(pr.not_part_of(&["good", "victim"]).len() == 1);
+    }
 
     #[test]
     fn catalog_files() {
