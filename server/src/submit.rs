@@ -128,10 +128,28 @@ pub fn valid_id(id: &str) -> bool {
         && b[b.len() - 1] != b'-'
 }
 
-fn https(v: &Value) -> bool {
-    v.as_str().is_some_and(|s| {
-        s.starts_with("https://") && s.len() > 8 && !s.contains(char::is_whitespace)
-    })
+pub fn https(s: &str) -> bool {
+    s.starts_with("https://")
+        && s.len() > 8
+        && !s.contains(|c: char| c.is_whitespace() || c.is_control())
+}
+
+/// Ids of the apps in catalog.json, lowercase; a submission with one of them would replace that app. The same
+/// rules as `curatedIds` in scripts/review/check.mjs and `curated_id` in scripts/build_apps.py.
+pub fn curated_ids(catalog: &Value) -> Vec<String> {
+    let id = |a: &Value| -> Option<String> {
+        for k in ["id", "xdcget"] {
+            if let Some(s) = a[k].as_str() {
+                return Some(s.to_lowercase());
+            }
+        }
+        match a["asset"].as_str() {
+            Some(f) => Some(f.strip_suffix(".xdc").unwrap_or(f).to_lowercase()),
+            None => Some(a["repo"].as_str()?.split('/').nth(1)?.to_lowercase()),
+        }
+    };
+    let apps = catalog["apps"].as_array().into_iter().flatten();
+    apps.filter_map(id).collect()
 }
 
 /// The server-side subset of schema.js `validate` for uploads.
@@ -175,7 +193,7 @@ pub fn validate(id: &str, sub: &Map<String, Value>) -> Vec<String> {
         ));
     }
     for k in ["source_code_url", "donate", "author_url"] {
-        if sub.get(k).is_some_and(|v| !https(v)) {
+        if sub.get(k).is_some_and(|v| !v.as_str().is_some_and(https)) {
             errs.push(format!("\"{k}\" must be an https link."));
         }
     }
@@ -183,7 +201,7 @@ pub fn validate(id: &str, sub: &Map<String, Value>) -> Vec<String> {
         match sub.get(k) {
             None => {}
             Some(Value::Array(a)) if a.len() <= max && a.iter().all(Value::is_string) => {
-                if k == "screenshot_urls" && !a.iter().all(https) {
+                if k == "screenshot_urls" && !a.iter().all(|v| v.as_str().is_some_and(https)) {
                     errs.push("\"screenshot_urls\" must be https links.".into());
                 }
             }
@@ -411,9 +429,20 @@ pub async fn submit(
             problems,
         );
     }
-    match st.forge.read_file(&format!("catalog/{id}.json")).await {
-        Ok(None) => {}
-        Ok(Some(_)) => {
+    let taken = async {
+        let listed = st.forge.read_file("catalog.json").await?;
+        if let Some(raw) = listed {
+            let catalog: Value = serde_json::from_slice(&raw)?;
+            if curated_ids(&catalog).contains(&id) {
+                return Ok(true);
+            }
+        }
+        let own = st.forge.read_file(&format!("catalog/{id}.json")).await?;
+        anyhow::Ok(own.is_some())
+    };
+    match taken.await {
+        Ok(false) => {}
+        Ok(true) => {
             return fail(
                 StatusCode::CONFLICT,
                 "An app with this id is already in the store. Pick another id, or send updates as a pull request.",
@@ -486,6 +515,21 @@ mod tests {
         s.insert("repo".into(), "a/b".into());
         s.insert("category".into(), "nope".into());
         assert_eq!(validate("my-list", &s).len(), 2);
+    }
+
+    #[test]
+    fn ids_of_curated_apps() {
+        let catalog = json!({ "apps": [
+            { "repo": "ada/Halvsies" }, { "repo": "ada/data", "asset": "data-hq.xdc" }, { "xdcget": "Some-App" } ] });
+        assert_eq!(curated_ids(&catalog), ["halvsies", "data-hq", "some-app"]);
+        assert!(curated_ids(&Value::Null).is_empty());
+    }
+
+    #[test]
+    fn links_are_https() {
+        assert!(https("https://example.org/x"));
+        assert!(!https("javascript://example.org/%0aalert(1)"));
+        assert!(!https("https://a b"));
     }
 
     #[test]

@@ -4,6 +4,7 @@
 //! scripts/review/run.mjs writes it (index.json + one folder per app). index.json may also carry
 //! `head_ref` (default `submission/pr-<n>`) and `same_repo` (default true) to play a fork, and
 //! `outside_catalog` (default none) to play a pull request that also changes files outside catalog/.
+//! `removed` (app ids, written by run.mjs) plays one that takes other apps away.
 //!
 //! Everything the store would do on a real forge is appended to actions.jsonl instead. Commits land
 //! in branches/<branch>/, merged files in main/, and branch heads are kept in branches.json.
@@ -86,18 +87,25 @@ impl Local {
     fn read(&self, number: u64) -> Result<PullRequest> {
         let ix = self.index(number)?;
         let apps = ix["apps"].as_array().cloned().unwrap_or_default();
-        let catalog_files = apps
+        let catalog_files: Vec<String> = apps
             .iter()
             .filter_map(|a| a["id"].as_str())
             .map(|id| format!("catalog/{id}.json"))
             .filter(|f| is_catalog_file(f))
             .collect();
         // a local pull request plays one that also changes other files with "outside_catalog": [...]
-        let outside_catalog = ix["outside_catalog"]
+        let outside_catalog: Vec<String> = ix["outside_catalog"]
             .as_array()
             .into_iter()
             .flatten()
             .filter_map(|f| f.as_str().map(String::from))
+            .collect();
+        let removed = ix["removed"].as_array().into_iter().flatten();
+        let touched = catalog_files
+            .iter()
+            .chain(&outside_catalog)
+            .cloned()
+            .chain(removed.filter_map(|id| Some(format!("catalog/{}.json", id.as_str()?))))
             .collect();
         let head_ref = head_ref(number, &ix);
         let same_repo = ix["same_repo"].as_bool().unwrap_or(true);
@@ -127,6 +135,7 @@ impl Local {
             same_repo,
             catalog_files,
             outside_catalog,
+            touched,
         })
     }
 

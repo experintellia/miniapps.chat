@@ -57,6 +57,8 @@ jobs:
       - uses: actions/checkout@v7 # the base branch, never the pull request's code
         with:
           persist-credentials: false
+      - name: Let Chromium use its sandbox (Ubuntu blocks the user namespaces it needs)
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: Install (Playwright for screenshots)
         run: |
           npm ci --no-audit --no-fund
@@ -103,6 +105,8 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+      - name: Let Chromium use its sandbox (Ubuntu blocks the user namespaces it needs)
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: Install (Playwright, the AI SDK)
         run: |
           npm ci --no-audit --no-fund

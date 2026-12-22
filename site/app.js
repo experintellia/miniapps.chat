@@ -378,7 +378,7 @@ function detailView(app) {
   if ((shareBtn || IOS_PWA) && app.size < PRELOAD_LIMIT && !preloaded.has(app.id)) preload(app);
   // Only what the rest of the page doesn't show already.
   const info = el("dl", { class: "info" },
-    app.source_code_url ? el("div", {}, el("dt", {}, "Source code"), el("dd", {}, el("a", { href: app.source_code_url, class: "info-link" },
+    httpsLink(app.source_code_url) ? el("div", {}, el("dt", {}, "Source code"), el("dd", {}, el("a", { href: app.source_code_url, class: "info-link" },
       new URL(app.source_code_url).hostname.replace(/^www\./, ""), el("span", { class: "chev", "aria-hidden": "true" }, "›")))) : null,
     app.license ? el("div", {}, el("dt", {}, "License"), el("dd", {}, app.license)) : null,
   );
@@ -394,10 +394,10 @@ function detailView(app) {
     el("section", { class: "d-section" }, el("p", { class: "d-desc" }, capitalize(app.description)), tags),
     features,
     info.children.length ? el("section", { class: "d-section" }, el("h3", {}, "Information"), info) : null,
-    app.author && developers[app.author] && developers[app.author].donate
+    donateUrl(app.author, app)
       ? el("section", { class: "d-section support" },
-        el("div", {}, el("b", {}, `Support ${app.author}`), el("span", { class: "muted" }, "Like this app? Chip in so the developer can keep building it.")),
-        donateLink(app.author))
+        el("div", {}, el("b", {}, `Support ${developers[app.author]?.donate ? app.author : app.name}`), el("span", { class: "muted" }, "Like this app? Chip in so the developer can keep building it.")),
+        donateLink(app.author, app))
       : null,
   ];
 }
@@ -416,16 +416,24 @@ function authorLink(name, cls = "") {
   return el("button", { class: `author-link ${cls}`.trim(), onclick: () => openAuthor(name) }, name, el("span", { class: "chev", "aria-hidden": "true" }, "›"));
 }
 function authorProfileUrl(name) {
-  const app = allApps.find((a) => a.author === name && a.source_code_url);
+  const app = allApps.find((a) => a.author === name && httpsLink(a.source_code_url));
   if (!app) return null;
   const u = new URL(app.source_code_url);
   return `${u.origin}/${encodeURIComponent(name)}`;
 }
 const DONATE_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.5s-7.5-4.6-9.2-9.1C1.6 8 3.6 4.5 7.1 4.5c2 0 3.5 1.1 4.9 2.8 1.4-1.7 2.9-2.8 4.9-2.8 3.5 0 5.5 3.5 4.3 6.9-1.7 4.5-9.2 9.1-9.2 9.1Z"/></svg>';
-function donateLink(name, cls = "donate-btn") {
-  const url = developers[name] && developers[name].donate;
+/** The link if it is https, else null: apps.json holds data from submissions, and a javascript: link would run here. */
+function httpsLink(url) {
+  try { return new URL(url).protocol === "https:" ? url : null; } catch { return null; }
+}
+/** The developer's own donation link, else (on an app's page) the one that came with the app. */
+function donateUrl(name, app) {
+  return httpsLink(developers[name]?.donate) || httpsLink(app?.donate);
+}
+function donateLink(name, app) {
+  const url = donateUrl(name, app);
   if (!url) return null;
-  const a = el("a", { class: cls, href: url, target: "_blank", rel: "noopener" });
+  const a = el("a", { class: "donate-btn", href: url, target: "_blank", rel: "noopener" });
   a.innerHTML = DONATE_ICON;
   a.append("Donate");
   a.addEventListener("click", () => note(`donate ${name}`));

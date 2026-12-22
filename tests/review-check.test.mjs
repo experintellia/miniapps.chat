@@ -1,13 +1,14 @@
 // Unit tests for the submission checks (node --test tests/review-check.test.mjs).
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import zlib from "node:zlib";
 import { readZip, safeName } from "../scripts/review/zip.mjs";
-import { inspect, parseManifest, checkSubmission, diffFiles, provenance, curatedIds } from "../scripts/review/check.mjs";
+import { inspect, parseManifest, checkSubmission, diffFiles, provenance, curatedIds, listingChanges, oddManifestLines } from "../scripts/review/check.mjs";
 import { validate } from "../site/submit/schema.js";
 import { parseJson, aiConfig } from "../scripts/review/ai.mjs";
 import { comment, plain } from "../scripts/review/ai-comment.mjs";
@@ -44,6 +45,92 @@ test("refuses paths that leave the folder", () => {
   assert.throws(() => readZip(zipOf([["a.js", "1"], ["a.js", "2"]])), /twice/);
   assert.equal(safeName("a/b/c.js"), true);
   assert.equal(safeName("a/./b"), false);
+});
+
+test("refuses archives that other zip readers may read differently", () => {
+  const good = zipOf([["index.html", "good"]]), evil = zipOf([["index.html", "evil"]]);
+  assert.equal(readZip(good).length, 1);
+  const withComment = (zip, c) => { const b = Buffer.concat([zip, c]); b.writeUInt16LE(c.length, zip.length - 2); return b; };
+  assert.equal(readZip(withComment(good, Buffer.from("made by a zip tool"))).length, 1);
+  assert.throws(() => readZip(withComment(good, evil)), /extra data|second zip directory/);
+  assert.throws(() => readZip(withComment(good, Buffer.from("PK\x05\x06"))), /second zip directory/);
+  assert.throws(() => readZip(Buffer.concat([good, Buffer.from("x")])), /after the end/);
+  assert.throws(() => readZip(Buffer.concat([Buffer.from("junk"), good])), /extra data/);
+  assert.throws(() => readZip(Buffer.concat([evil, good])), /extra data/);
+  const eocd = good.length - 22;
+  const zip64 = Buffer.concat([good.subarray(0, eocd), Buffer.from("PK\x06\x07"), Buffer.alloc(16), good.subarray(eocd)]);
+  assert.throws(() => readZip(zip64), /zip64/);
+  // the entry itself is called something else than the directory says
+  const renamed = Buffer.from(good);
+  renamed.write("other.html", 30);
+  assert.throws(() => readZip(renamed), /two names/);
+});
+
+test("links in the manifest: https only, and odd lines are reported", () => {
+  const codes = (toml) => Object.fromEntries(inspect([file("index.html", "<p>"), file("manifest.toml", toml)], {}).findings.map((f) => [f.code, f.level]));
+  assert.equal(codes('name="x"\nsource_code_url="https://github.com/a/b"')["manifest-link"], undefined);
+  assert.equal(codes('name="x"\nsource_code_url="http://a.example"')["manifest-link"], "warn");
+  assert.equal(codes('name="x"\nsource_code_url="javascript://github.com/a/%0aalert(1)"')["manifest-link"], "error");
+  assert.equal(codes('name="x"\n"source_code_url"="https://a.example"')["manifest-odd"], "warn");
+  assert.deepEqual(oddManifestLines('name = "a \\"b\\""\n# c\nmin_api = 3\n\n[x]\n"odd" = 1'), []);
+  assert.equal(oddManifestLines('name = "\\u0041"\ndescription = """\n').length, 2);
+});
+
+test("apps in catalog.json keep their ids", async () => {
+  const curated = curatedIds(JSON.parse(fs.readFileSync(new URL("../catalog.json", import.meta.url), "utf8")));
+  for (const id of ["md-docs", "halvsies", "ordered-shopping-list", "data-dealer-casual", "data-dealer-hq", "alr86-bakht"]) assert.ok(curated.has(id), id);
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), "rk-"));
+  const r = await checkSubmission("md-docs", { upload: true, subtitle: "s", description: "d", category: "office" }, out, { curated, xdc: { data: fs.readFileSync(FIXTURE), url: "x" } });
+  assert.equal(r.ok, false);
+  assert.ok(r.findings.some((f) => f.code === "curated-id"));
+});
+
+test("updates list every changed listing field and warn about a new owner", async () => {
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), "rl-"));
+  const data = fs.readFileSync(FIXTURE);
+  const old = { upload: true, subtitle: "A list", description: "Lists.", category: "organisation", donate: "https://pay.example/ada" };
+  const next = { ...old, subtitle: "Lists", donate: "https://pay.example/mallory" };
+  assert.deepEqual(listingChanges(old, next).map((c) => c.field), ["subtitle", "donate"]);
+  const r = await checkSubmission("shared-list", next, out, { isUpdate: true, xdc: { data, url: "x" }, previous: { sub: old, xdc: { data, url: "approved" } } });
+  assert.deepEqual(r.listing_changes[1], { field: "donate", before: "https://pay.example/ada", after: "https://pay.example/mallory" });
+  assert.match(r.findings.find((f) => f.code === "update-identity").text, /donate/);
+  const text = await checkSubmission("shared-list", { ...old, subtitle: "Lists" }, out, { isUpdate: true, xdc: { data, url: "x" }, previous: { sub: old, xdc: { data, url: "approved" } } });
+  assert.ok(!text.findings.some((f) => f.code === "update-identity"));
+});
+
+test("a renamed or deleted app in a pull request is reported", () => {
+  // run.mjs against a stand-in for the GitHub API
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), "rr-"));
+  const mock = path.join(out, "mock.mjs");
+  const head = "a".repeat(40), sub = { upload: true, subtitle: "A list", description: "Lists.", category: "organisation" };
+  fs.writeFileSync(mock, `import fs from "node:fs";
+    globalThis.fetch = async (url) => {
+      const u = String(url);
+      if (/pulls\\/5$/.test(u)) return Response.json({ title: "t", user: { login: "eve" }, author_association: "NONE", head: { sha: "${head}", repo: null }, base: { sha: "b" } });
+      if (/pulls\\/5\\/files/.test(u)) return Response.json([
+        { filename: "catalog/good-app.json", status: "added" }, { filename: "catalog/good-app.xdc", status: "added" },
+        { filename: "catalog/new-name.json", previous_filename: "catalog/victim-app.json", status: "renamed" },
+        { filename: "catalog/other-app.json", status: "removed" }, { filename: "catalog/lonely.xdc", status: "removed" }]);
+      if (/\\.xdc\\?/.test(u)) return new Response(fs.readFileSync(${JSON.stringify(FIXTURE)}));
+      if (/\\.json\\?ref=b/.test(u)) return new Response("", { status: 404 });
+      return new Response(${JSON.stringify(JSON.stringify(sub))});
+    };`);
+  spawnSync(process.execPath, ["--import", mock, "scripts/review/run.mjs", "--out", path.join(out, "b"), "--pr", "5", "--repo", "store/catalog", "--no-shots"],
+    { cwd: new URL("..", import.meta.url).pathname });
+  const ix = JSON.parse(fs.readFileSync(path.join(out, "b", "index.json"), "utf8"));
+  assert.deepEqual(ix.removed.sort(), ["other-app", "victim-app"]);
+  assert.deepEqual(ix.other_changes, ["catalog/lonely.xdc (removed)"]);
+});
+
+test("code under another name is checked too", () => {
+  const r = inspect([file("index.html", '<script src="data.txt"></script><script src="LICENSE"></script>'), file("data.txt", "fetch('https://x')"),
+    file("LICENSE", "eval(x)"), file("README.md", "call fetch(url)"), file("webxdc-mock.js", "new WebSocket(u); webxdc.sendUpdate({})")], {});
+  const flags = Object.fromEntries(r.findings.map((f) => [f.code, f.where]));
+  assert.deepEqual(flags.network, ["data.txt:1", "webxdc-mock.js:1"]);
+  assert.deepEqual(flags.eval, ["LICENSE:1"]);
+  assert.deepEqual(flags["odd-script"], ["LICENSE"]);
+  assert.deepEqual(flags["shim-names"], ["webxdc-mock.js"]);
+  assert.deepEqual(r.apis.sendUpdate, []);
 });
 
 test("parses flat manifests", () => {
@@ -202,7 +289,7 @@ test("schema: forge and author_url", () => {
 test("provenance: the xdcget marker and curated ids only from the import's own branch", async () => {
   const sub = { repo: "dev/shared-list", forge: "codeberg.org", subtitle: "Shared list", description: "A list.", category: "tool", imported: "xdcget" };
   const curated = curatedIds({ apps: [{ xdcget: "Shared-List" }, { repo: "me/other" }] });
-  assert.deepEqual([...curated], ["shared-list"]);
+  assert.deepEqual([...curated], [["shared-list", true], ["other", false]]);
   const codes = (f) => f.map((x) => `${x.level}:${x.code}`);
   const own = { head_ref: "import/xdcget/shared-list", same_repo: true };
   assert.deepEqual(provenance("shared-list", sub, { pr: own, curated }), []);
@@ -210,6 +297,8 @@ test("provenance: the xdcget marker and curated ids only from the import's own b
   assert.deepEqual(codes(provenance("shared-list", sub, { pr: { ...own, same_repo: false }, curated })), ["error:imported", "error:curated-id"]);
   assert.deepEqual(codes(provenance("shared-list", sub, { pr: { head_ref: "submit/shared-list", same_repo: true }, curated })), ["error:imported", "error:curated-id"]);
   assert.deepEqual(codes(provenance("other-app", sub, { pr: own, curated })), ["error:imported"]);
+  // not even an import replaces an app in catalog.json that isn't from the official collection
+  assert.deepEqual(codes(provenance("other", sub, { pr: { ...own, head_ref: "import/xdcget/other" }, curated })), ["error:curated-id"]);
   // a plain submission that collides with a curated id
   const { imported, ...plainSub } = sub;
   assert.deepEqual(codes(provenance("shared-list", plainSub, { pr: { head_ref: "submit/x", same_repo: false }, curated })), ["error:curated-id"]);

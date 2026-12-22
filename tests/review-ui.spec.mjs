@@ -33,6 +33,9 @@ test.describe("reviewer UI", () => {
     // the same submission once more, in a pull request that also changes the site's code
     fs.cpSync(bundle, path.join(dir, "forge", "11"), { recursive: true });
     fs.writeFileSync(path.join(dir, "forge", "11", "index.json"), JSON.stringify({ ...ix, title: "Add Shared List and more", author: "eve-dev", head_sha: "1010101010101010", outside_catalog: ["site/app.js"] }));
+    // and one that quietly removes another app
+    fs.cpSync(bundle, path.join(dir, "forge", "12"), { recursive: true });
+    fs.writeFileSync(path.join(dir, "forge", "12", "index.json"), JSON.stringify({ ...ix, title: "Add Shared List quietly", author: "eve-dev", head_sha: "1111111111111111", removed: ["victim-app"] }));
     // an update of an approved app: v1 is approved and pinned, the pull request brings v2
     const prev = path.join(dir, "approved");
     fs.mkdirSync(prev);
@@ -42,7 +45,7 @@ test.describe("reviewer UI", () => {
     const upd = path.join(dir, "forge", "9");
     const updSub = path.join(dir, "update", "shared-list.json");
     fs.mkdirSync(path.dirname(updSub));
-    fs.writeFileSync(updSub, JSON.stringify({ upload: true, subtitle: "A shared shopping list", description: "Add items together.", category: "organisation", behaviour: ["collaborative", "realtime"] }));
+    fs.writeFileSync(updSub, JSON.stringify({ upload: true, subtitle: "A shared shopping list", description: "Add items together.", category: "organisation", behaviour: ["collaborative", "realtime"], donate: "https://pay.example/eve" }));
     execFileSync("node", ["scripts/review/run.mjs", "--out", upd, "--xdc", "tests/fixtures/shared-list-v2.xdc", "--previous", path.join(prev, "shared-list.json"), updSub], { stdio: "inherit", env: { ...process.env, AI_API_KEY: "" } });
     const uix = JSON.parse(fs.readFileSync(path.join(upd, "index.json"), "utf8"));
     fs.writeFileSync(path.join(upd, "index.json"), JSON.stringify({ ...uix, title: "Update Shared List", author: "alice-dev", head_sha: "9999aaaa9999aaaa" }));
@@ -137,6 +140,22 @@ test.describe("reviewer UI", () => {
     expect(actions().length).toBe(before);
   });
 
+  test("a pull request that removes another app says so and can't be approved", async ({ page, request }) => {
+    await page.goto("/review");
+    await page.fill('input[name="token"]', "t0ken");
+    await page.click("button.primary");
+    await page.click('.list a.card:has-text("quietly")');
+    await expect(page.locator("#unreviewed")).toContainText("catalog/victim-app.json");
+    await expect(page.locator("text=Approve and merge")).toBeDisabled();
+    await signIn(request);
+    const before = actions().length;
+    const res = await request.post("/api/submissions/12/approve", { headers: { "x-xdcstore": "1" },
+      data: { head_sha: "1111111111111111", screenshots: {} } });
+    expect(res.status()).toBe(409);
+    expect((await res.json()).error).toContain("catalog/victim-app.json");
+    expect(actions().length).toBe(before);
+  });
+
   test("an update shows what changed and keeps the store's screenshots", async ({ page, request }) => {
     await page.goto("/review");
     await page.fill('input[name="token"]', "t0ken");
@@ -144,6 +163,7 @@ test.describe("reviewer UI", () => {
     await page.click('.list a.card:has-text("Update Shared List")');
     await expect(page.locator(".badge.update")).toBeVisible();
     await expect(page.locator('button[data-key="changes"]')).toHaveAttribute("aria-selected", "true");
+    await expect(page.locator("#listing-changes")).toContainText("https://pay.example/eve");
     await expect(page.locator(".change.changed")).toContainText("index.html");
     await expect(page.locator(".change.added")).toContainText("style.css");
     await expect(page.locator(".change:not(.same)")).toHaveCount(2);
@@ -153,6 +173,15 @@ test.describe("reviewer UI", () => {
     expect((await request.post("/api/submissions/9/approve", { headers: { "x-xdcstore": "1" }, data: { head_sha: "9999aaaa9999aaaa", screenshots: {} } })).status()).toBe(200);
     const commit = actions().slice(before).find((a) => a.action === "commit");
     expect(commit.files).toEqual(["catalog/shared-list.json"]);
+  });
+
+  test("an upload can't take the id of an app in catalog.json", async ({ request }) => {
+    fs.mkdirSync(path.join(dir, "forge", "main"), { recursive: true });
+    fs.copyFileSync("catalog.json", path.join(dir, "forge", "main", "catalog.json"));
+    const res = await request.post("/api/submit", { multipart: { app_id: "md-docs", accept_public: "1",
+      meta: JSON.stringify({ name: "Docs", author: "Mallory", subtitle: "Docs", description: "Docs.", category: "office" }),
+      xdc: { name: "x.xdc", mimeType: "application/octet-stream", buffer: fs.readFileSync("tests/fixtures/shared-list.xdc") } } });
+    expect(res.status()).toBe(409);
   });
 
   test("upload an .xdc and the service opens the pull request", async ({ request }) => {

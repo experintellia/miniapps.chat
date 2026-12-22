@@ -25,7 +25,10 @@ The `.xdc` comes from exactly one of:
   when the store's service has uploads on. Updates are uploaded by hand.
 
 `author` (required on the submit page, from the developer profile) and the optional `author_url` and
-`donate` describe the developer.
+`donate` describe the developer. The donation link shows on this app only.
+
+The id can't be one of an app in [`catalog.json`](../catalog.json). A pull request may only touch the
+files of the apps it submits; removing or renaming an app needs a normal code review.
 
 When a reviewer approves, the merge pins the file to what was reviewed: `sha256` of the `.xdc`, and for
 `repo` also `version` (the release tag). The store build ships only an `.xdc` with that hash, so a new

@@ -53,6 +53,13 @@ pub async fn detail(
         );
     };
     let index = read_json(&dir.join("index.json"));
+    let reviewed: Vec<&str> = index["apps"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|a| a["id"].as_str())
+        .collect();
+    let unreviewed = pr.not_part_of(&reviewed);
     let mut apps = vec![];
     for a in index["apps"].as_array().cloned().unwrap_or_default() {
         let Some(id) = a["id"].as_str().filter(|id| valid_app_id(id)) else {
@@ -60,10 +67,14 @@ pub async fn detail(
         };
         let app_dir = dir.join(id);
         let cap = new_cap();
-        st.caps
-            .lock()
-            .unwrap()
-            .insert(cap.clone(), app_dir.join("files"));
+        {
+            let mut caps = st.caps.lock().unwrap();
+            caps.retain(|_, (_, made)| made.elapsed() < crate::sandbox::CAP_LIFE);
+            caps.insert(
+                cap.clone(),
+                (app_dir.join("files"), std::time::Instant::now()),
+            );
+        }
         apps.push(json!({
             "id": id,
             "report": read_json(&app_dir.join("report.json")),
@@ -74,7 +85,7 @@ pub async fn detail(
         }));
     }
     Ok(
-        Json(json!({ "pr": pr, "bundle": index, "apps": apps, "decisions": decisions }))
+        Json(json!({ "pr": pr, "bundle": index, "apps": apps, "decisions": decisions, "unreviewed": unreviewed }))
             .into_response(),
     )
 }
@@ -258,6 +269,12 @@ pub async fn approve(
             "this pull request has no app submissions",
         ));
     }
+    // the merge also lands what the review UI doesn't show, such as another app being removed or renamed
+    let ids: Vec<&str> = apps.iter().filter_map(|a| a["id"].as_str()).collect();
+    let others = pr.not_part_of(&ids);
+    if !others.is_empty() {
+        return Err(err(StatusCode::CONFLICT, unreviewed_message(&others)));
+    }
     if let Some(bad) = apps.iter().find(|a| a["ok"] != true) {
         return Err(err(
             StatusCode::CONFLICT,
@@ -283,7 +300,7 @@ pub async fn approve(
     for a in &apps {
         let id = a["id"].as_str().unwrap_or_default();
         if !valid_app_id(id) {
-            continue;
+            return Err(err(StatusCode::CONFLICT, format!("bad app id {id:?}")));
         }
         let report = read_json(&dir.join(id).join("report.json"));
         let edits = body.listing.get(id);
@@ -325,7 +342,6 @@ pub async fn approve(
         chosen.insert(id.to_string(), picked);
     }
 
-    let ids: Vec<&str> = apps.iter().filter_map(|a| a["id"].as_str()).collect();
     let what = ids.join(", ");
     land(st.forge.as_ref(), &pr, files, &what, !edited.is_empty())
         .await
@@ -369,11 +385,23 @@ pub enum PinError {
     Invalid(Vec<String>),
 }
 
-fn outside_catalog_message(files: &[String]) -> String {
+fn some_of(files: &[String]) -> String {
     let mut shown = files.iter().take(5).cloned().collect::<Vec<_>>().join(", ");
     if files.len() > 5 {
         shown.push_str(&format!(" and {} more", files.len() - 5));
     }
+    shown
+}
+
+fn unreviewed_message(files: &[String]) -> String {
+    format!(
+        "this pull request also changes, removes or renames files that are not part of the reviewed app ({}); it needs a normal code review on the forge",
+        some_of(files)
+    )
+}
+
+fn outside_catalog_message(files: &[String]) -> String {
+    let shown = some_of(files);
     format!(
         "this pull request also changes files outside catalog/ ({shown}); the review UI only approves catalog changes, so it needs a normal code review on the forge"
     )
@@ -430,6 +458,15 @@ pub fn pin(
         && let Some(v) = report["version"].as_str()
     {
         sub.insert("version".into(), v.into());
+    }
+    // Without a link of its own, the reviewer saw the one from the .xdc's manifest. Write that one down: the
+    // store build doesn't read it from the .xdc, where another parser might find something else.
+    if !sub.contains_key("source_code_url")
+        && !sub.contains_key("repo")
+        && let Some(u) = report["manifest"]["source_code_url"].as_str()
+        && crate::submit::https(u)
+    {
+        sub.insert("source_code_url".into(), u.into());
     }
     Ok((crate::submit::catalog_file(sub), changed))
 }
