@@ -4,9 +4,6 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
-  # pick up new app releases once a day
-  schedule:
-    - cron: "17 4 * * *"
 
 permissions:
   contents: read
@@ -28,7 +25,7 @@ jobs:
           python-version: "3.12"
       - id: pages
         uses: actions/configure-pages@v6
-      - name: Fetch app releases, build apps.json and xdcget-lock.json
+      - name: Fetch the pinned app versions, build apps.json and xdcget-lock.json
         run: python3 scripts/build_apps.py
         env:
           GITHUB_TOKEN: ${{ github.token }}

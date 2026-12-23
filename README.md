@@ -32,16 +32,17 @@ file into Delta Chat is much shakier.
 ## What's in this repo
 
 - `catalog.json`: the listed apps with their category, tags, tagline and editor's picks. Apps come from
-  a GitHub repo's newest release or from the official collection's list; the build downloads each
+  a GitHub repo's releases or from the official collection's list; the build downloads each
   `.xdc` and the store serves it itself.
+- `pins.json`: the exact version, checksum and download links of each app. The build ships nothing
+  else, so new releases wait until someone moves the pin (see [Update an app](#update-an-app)).
 - `site/`: the store, an installable PWA in plain HTML/JS with no build step. Editor's picks,
   categories, search, app and developer pages, favourites saved on the device, and a platform
   test report you can copy.
-- `scripts/build_apps.py`: fetches the catalog releases, writes
+- `scripts/build_apps.py`: fetches the pinned files, writes
   `site/apps.json` and `site/xdcget-lock.json` (the list Delta Chat Desktop's app picker reads), and tags each app by detected webxdc API usage (a first sketch of
   the tagging idea: it shows an API is called, not that the feature is good).
-- `.github/workflows/pages.yml`: builds and deploys `site/` to GitHub Pages on push to `main`
-  and once a day, so new app releases show up.
+- `.github/workflows/pages.yml`: builds and deploys `site/` to GitHub Pages on push to `main`.
 
 What works where, what we found in the Delta Chat sources and what still needs testing on
 real phones: [docs/delta-chat-xdc-handling.md](docs/delta-chat-xdc-handling.md).
@@ -49,11 +50,26 @@ real phones: [docs/delta-chat-xdc-handling.md](docs/delta-chat-xdc-handling.md).
 ## Run locally
 
 ```sh
-GITHUB_TOKEN=... python3 scripts/build_apps.py   # token optional, avoids API rate limits
+python3 scripts/build_apps.py
 python3 -m http.server -d site 8000
 ```
 
 Open http://localhost:8000. Service workers need `localhost` or HTTPS.
+
+## Update an app
+
+New releases don't reach the store by themselves:
+
+```sh
+python3 scripts/pin_apps.py --check    # which apps have a newer release?
+python3 scripts/pin_apps.py md-docs    # move this app to its newest release
+python3 scripts/pin_apps.py            # pin apps newly added to catalog.json
+```
+
+Try the new version, then commit the changed `pins.json` in a pull request. If a download no longer
+matches its checksum, the build tries the other links and the store's own previous copy. If none
+matches, it leaves the app out and prints a warning. `pinned/<app id>.xdc` holds files that have no
+lasting download address. Set `GITHUB_TOKEN` to avoid API rate limits.
 
 ## GitHub Pages
 

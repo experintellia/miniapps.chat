@@ -1,0 +1,112 @@
+"""Pinned app versions (python3 -m unittest discover -s tests -p 'test_*.py'). No network."""
+import hashlib
+import io
+import json
+import pathlib
+import sys
+import tempfile
+import unittest
+import zipfile
+from unittest import mock
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "scripts"))
+import build_apps as build  # noqa: E402
+import pin_apps  # noqa: E402
+
+
+def xdc(text: str) -> bytes:
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr("index.html", text)
+        z.writestr("manifest.toml", 'name = "App"')
+    return buf.getvalue()
+
+
+OLD, NEW = xdc("old"), xdc("new")
+URL, COPY, LIVE = "https://a.example/app.xdc", "https://copy.example/app.xdc", "https://store.example/apps/one-app.xdc"
+
+
+class Pins(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = pathlib.Path(tmp.name)
+        (self.root / "site" / "apps").mkdir(parents=True)
+        (self.root / "pinned").mkdir()
+        self.web = {}
+        for target, name, value in (
+            (build, "ROOT", self.root), (build, "OUT", self.root / "site" / "apps"), (build, "PINS", self.root / "pins.json"),
+            (build, "http_get", self.http_get), (build, "_official", {"one-app": self.entry("1", URL)}),
+        ):
+            p = mock.patch.object(target, name, value)
+            p.start()
+            self.addCleanup(p.stop)
+        env = mock.patch.dict("os.environ", {"STORE_BASE_URL": "https://store.example/"})
+        env.start()
+        self.addCleanup(env.stop)
+        (self.root / "catalog.json").write_text(json.dumps({"apps": [{"xdcget": "one-app", "screenshots": "none"}]}))
+
+    def entry(self, version, url):
+        return {"app_id": "one-app", "tag_name": version, "date": "2026-01-01T00:00:00Z", "url": url,
+                "description": "Short\nLong", "name": "One", "source_code_url": "https://a.example/ada/one"}
+
+    def http_get(self, url, accept=""):
+        if url not in self.web:
+            raise OSError("gone")
+        return self.web[url]
+
+    def pin(self, **extra):
+        build.PINS.write_text(json.dumps({"one-app": {
+            "version": "1", "urls": [URL, COPY], "sha256": hashlib.sha256(OLD).hexdigest(), **extra}}))
+
+    def test_ships_the_pinned_file(self):
+        self.pin(description="Pinned text")
+        self.web = {URL: OLD}
+        [app] = build.build_catalog_apps()
+        self.assertEqual((app["id"], app["version"], app["description"]), ("one-app", "1", "Pinned text"))
+        self.assertEqual((build.OUT / "one-app.xdc").read_bytes(), OLD)
+
+    def test_never_ships_a_changed_file(self):
+        self.pin()
+        self.web = {URL: NEW, COPY: NEW, LIVE: NEW}
+        self.assertEqual(build.build_catalog_apps(), [])
+        self.assertFalse((build.OUT / "one-app.xdc").exists())
+
+    def test_falls_back_to_a_place_that_still_has_the_file(self):
+        self.pin()
+        for web in ({URL: NEW, COPY: OLD}, {LIVE: OLD}):
+            self.web = web
+            self.assertEqual(len(build.build_catalog_apps()), 1)
+
+    def test_an_app_without_a_pin_is_left_out(self):
+        build.PINS.write_text("{}")
+        self.web = {URL: OLD}
+        self.assertEqual(build.build_catalog_apps(), [])
+
+    def test_only_naming_an_app_moves_its_pin(self):
+        self.pin()
+        before = build.PINS.read_text()
+        build._official["one-app"] = self.entry("2", URL)
+        self.web = {URL: NEW}
+        self.assertEqual(pin_apps.main(["--check"]), 0)
+        self.assertEqual(build.PINS.read_text(), before)
+        pin_apps.main([])
+        self.assertEqual(json.loads(build.PINS.read_text())["one-app"]["version"], "1")
+        self.assertEqual(pin_apps.main(["one-app"]), 0)
+        pin = json.loads(build.PINS.read_text())["one-app"]
+        self.assertEqual((pin["version"], pin["sha256"]), ("2", hashlib.sha256(NEW).hexdigest()))
+
+    def test_every_listed_app_is_pinned(self):
+        apps = json.loads((ROOT / "catalog.json").read_text())["apps"]
+        pins = json.loads((ROOT / "pins.json").read_text())
+        self.assertEqual({build.app_id_of(i) for i in apps}, set(pins))
+        for app_id, pin in pins.items():
+            self.assertRegex(pin["sha256"], r"^[0-9a-f]{64}$", app_id)
+            self.assertTrue(pin["version"] and all(u.startswith("https://") for u in pin["urls"]), app_id)
+        for f in (ROOT / "pinned").glob("*.xdc"):
+            self.assertEqual(hashlib.sha256(f.read_bytes()).hexdigest(), pins[f.stem]["sha256"], f.name)
+
+
+if __name__ == "__main__":
+    unittest.main()
