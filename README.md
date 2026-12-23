@@ -12,6 +12,11 @@ The goal is a better experience than the "official" store page,
 an app uses webxdc (is the editor collaborative? does the game have a shared scoreboard or
 multiplayer?).
 
+| Find good apps | See what you get | Know how it works in a chat |
+| --- | --- | --- |
+| <img src="docs/screenshots/discover.webp" width="260" alt="Discover page with an editor's pick, a poll app, and its screenshot"> | <img src="docs/screenshots/app-page.webp" width="260" alt="App page of MD-Docs with category, size, version and two screenshots of a shared document"> | <img src="docs/screenshots/in-the-chat.webp" width="260" alt="In the chat section of MD-Docs: shared with everyone, and live"> |
+| Editor's picks, categories and search. | Screenshots of the app in use, a short tagline, version and size. | App pages say whether an app is shared, live or multiplayer. |
+
 Still planned: user ratings and moderated reviews, a submission pipeline, and an
 admin/moderation interface, all self-hostable. See [docs/PLAN.md](docs/PLAN.md) for the rough plan.
 
