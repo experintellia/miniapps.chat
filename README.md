@@ -1,36 +1,42 @@
-# xdc store (working title)
+# xdc store
 
-> **Status: rough idea and prototype.** Nothing here is stable, decided or production ready.
+The code behind [miniapps.chat](https://miniapps.chat), a community-run store for
+[webxdc](https://webxdc.org) mini apps: small apps you share in a chat and use together,
+in Delta Chat and other messengers that support webxdc.
+
+> **Status: prototype.** The store works, but nothing here is stable yet.
 > Expect things to be renamed, rewritten or thrown away.
 
-An experiment toward an alternative app picker / app store for
-[webxdc](https://webxdc.org) mini apps, next to the existing
-[webxdc.org/apps](https://webxdc.org/apps/) picker built with xdcget.
+The goal is a better experience than the "official" store page,
+[webxdc.org/apps](https://webxdc.org/apps/): help people find *good* apps, and show how well
+an app uses webxdc (is the editor collaborative? does the game have a shared scoreboard or
+multiplayer?).
 
-The long-term idea is a store that helps people find *good* apps: highlighted
-quality apps, user ratings and moderated comments, and tags that say how well an
-app uses webxdc (is the editor collaborative? does the game have a shared
-scoreboard or multiplayer?). Eventually it should be self-hostable, with a
-submission pipeline and an admin/moderation interface.
+Still planned: user ratings and moderated reviews, a submission pipeline, and an
+admin/moderation interface, all self-hostable. See [docs/PLAN.md](docs/PLAN.md) for the rough plan.
 
-See [docs/PLAN.md](docs/PLAN.md) for the rough plan.
+> **The listed apps are a handpicked selection** (experintellia's own apps plus many from the
+> official collection). They are not a ranking or a recommendation; apps that are missing
+> aren't worse, just not added yet.
 
-> **The apps listed right now are a handpicked, semi-random subset for testing the store**
-> (experintellia's own apps plus a selection from the official collection). They are not a
-> ranking or a recommendation; apps that are missing aren't worse, just not added yet.
+## Use the store
 
-## What exists right now
+**In Delta Chat (recommended):** set `https://miniapps.chat/` under
+*Settings → Advanced → App Picker URL*. The same address works on Android and iOS, which show the
+store page, and on Desktop, which reads the app list (`xdcget-lock.json`) from it.
 
-The first goal is narrow: **can an installable PWA store get an app into Delta Chat
-with one tap on Android and iOS?** (Desktop already opens `.xdc` files, and
-dragging them in from a file browser mostly works, except in the Flatpak build.)
+**In a browser:** open [miniapps.chat](https://miniapps.chat), optionally install it as a web app,
+and get the `.xdc` files from there. Desktop opens them directly. On phones, getting a downloaded
+file into Delta Chat is much shakier.
 
-- `catalog.json`: the starting app set, experintellia's own apps (MD-Docs, Halvsies,
-  Grocery Board, Data Dealer). The build pulls each one's newest GitHub release `.xdc`
-  and serves it from the store itself.
-- `site/`: a tiny installable PWA (plain HTML/JS, no build step) that lists the apps,
-  with a “Get” link, a “Share…” button (Web Share API with files) and a
-  platform test report you can copy.
+## What's in this repo
+
+- `catalog.json`: the listed apps with their category, tags, tagline and editor's picks. Apps come from
+  a GitHub repo's newest release or from the official collection's list; the build downloads each
+  `.xdc` and the store serves it itself.
+- `site/`: the store, an installable PWA in plain HTML/JS with no build step. Editor's picks,
+  categories, search, app and developer pages, favourites saved on the device, and a platform
+  test report you can copy.
 - `scripts/build_apps.py`: fetches the catalog releases, writes
   `site/apps.json` and `site/xdcget-lock.json` (the list Delta Chat Desktop's app picker reads), and tags each app by detected webxdc API usage (a first sketch of
   the tagging idea: it shows an API is called, not that the feature is good).
@@ -39,12 +45,6 @@ dragging them in from a file browser mostly works, except in the Flatpak build.)
 
 What works where, what we found in the Delta Chat sources and what still needs testing on
 real phones: [docs/delta-chat-xdc-handling.md](docs/delta-chat-xdc-handling.md).
-
-**Short version:** point Delta Chat's own app picker at this store
-(*Settings → Advanced → App Picker URL*). The same URL works on Android, iOS (they show the
-page) and Desktop (it reads `xdcget-lock.json` from it).
-Opening the store as a standalone PWA in a phone browser and handing a `.xdc` to
-Delta Chat is much shakier.
 
 ## Run locally
 
