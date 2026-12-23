@@ -103,9 +103,41 @@ test("a direct .xdc link needs the source code link", async ({ page }) => {
   await page.check('input[name="source"][value="url"]');
   await expect(page.locator('input[name="repo"]')).toBeHidden();
   await page.fill('input[name="xdc_url"]', "https://codeberg.org/someone/app/releases/download/v1/app.xdc");
-  await expect(page.locator("#problems")).toContainText('"source_code_url"');
+  await expect(page.locator("#problems")).toContainText('"Source code"');
   await page.fill('input[name="source_code_url"]', "https://codeberg.org/someone/app");
   await expect(page.locator("#problems li")).toHaveCount(0);
+});
+
+test("leads to what is missing, for keyboard and screen reader too", async ({ page }) => {
+  await expect(page.locator("#form legend").first()).toBeFocused(); // after "Save and continue"
+  await fill(page);
+  await page.fill('input[name="repo"]', "nonsense");
+  await expect(page.locator("#problems")).toContainText('"GitHub repository" must look like');
+  await page.locator("#open-pr").press("Enter");
+  const repo = page.locator('input[name="repo"]');
+  await expect(repo).toBeFocused();
+  await expect(repo).toHaveAttribute("aria-invalid", "true");
+  await expect(repo).toHaveAccessibleName("GitHub repository");
+  await expect(repo).toHaveAccessibleDescription(/must look like/);
+  await expect(page.locator("#problems-count")).toHaveText("1 thing still to fix");
+  await repo.fill("someone/shared-list");
+  await expect(repo).not.toHaveAttribute("aria-invalid");
+});
+
+test("says why the profile can't be saved", async ({ page }) => {
+  await page.click("#dev-edit");
+  await expect(page.locator("#dev legend")).toBeFocused();
+  await page.fill('input[name="dev_name"]', "   ");
+  await page.click("#dev-save");
+  await expect(page.locator('input[name="dev_name"]')).toBeFocused();
+  expect(await page.$eval('input[name="dev_name"]', (e) => e.validationMessage)).toContain("Enter your name");
+  await page.fill('input[name="dev_name"]', "Ada");
+  await page.fill('input[name="dev_url"]', "http://example.org");
+  await page.click("#dev-save");
+  await expect(page.locator('input[name="dev_url"]')).toBeFocused();
+  await page.fill('input[name="dev_url"]', "https://example.org");
+  await page.click("#dev-save");
+  await expect(page.locator("#form")).toBeVisible();
 });
 
 test("keeps a draft when the page is reloaded", async ({ page }) => {

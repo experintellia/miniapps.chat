@@ -28,10 +28,31 @@ async function api(path, body) {
   return data;
 }
 
-function toast(text) {
-  const t = el("div", { class: "toast", role: "status" }, text);
+/** A short message at the bottom. Errors stay until they are dismissed. */
+function toast(text, { error = false } = {}) {
+  for (const old of document.querySelectorAll(".toast")) old.remove();
+  const t = el("div", { class: "toast" }, text, error ? el("button", { onclick: () => t.remove() }, "Dismiss") : null);
   document.body.append(t);
-  setTimeout(() => t.remove(), 4000);
+  if (!error) setTimeout(() => t.remove(), 4000);
+  say(text);
+}
+const failed = (e) => toast(e.message, { error: true });
+/** Tells screen readers about something that only changed visually. */
+function say(text) {
+  $("#status").textContent = "";
+  setTimeout(() => { $("#status").textContent = text; }, 50);
+}
+/** Arrow keys, Home and End move between the tabs of a tab list; only the open one is a Tab stop. */
+function tabKeys(bar) {
+  bar.addEventListener("keydown", (e) => {
+    const all = [...bar.querySelectorAll('[role="tab"]')], i = all.indexOf(e.target);
+    const to = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: all.length - 1 }[e.key];
+    if (i < 0 || to === undefined) return;
+    e.preventDefault();
+    const tab = all[(to + all.length) % all.length];
+    tab.focus();
+    tab.click();
+  });
 }
 
 function ask(title, text, { placeholder = "Note (optional)", required = false, ok = "OK" } = {}) {
@@ -40,13 +61,21 @@ function ask(title, text, { placeholder = "Note (optional)", required = false, o
   $("#dlg-text").textContent = text;
   $("#dlg-note").value = "";
   $("#dlg-note").placeholder = placeholder;
+  $("#dlg-note").setAttribute("aria-label", placeholder);
+  $("#dlg-error").textContent = "";
   $("#dlg-ok").textContent = ok;
+  $("#dlg-ok").onclick = (e) => {
+    if (!required || $("#dlg-note").value.trim()) return;
+    e.preventDefault(); // stays open
+    $("#dlg-error").textContent = "Please write a note.";
+    $("#dlg-note").focus();
+  };
+  d.returnValue = ""; // Escape keeps the last answer in some browsers, and that could be "ok"
   d.showModal();
   return new Promise((resolve) => {
     d.onclose = () => {
       const note = $("#dlg-note").value.trim();
       if (d.returnValue !== "ok") return resolve(null);
-      if (required && !note) { toast("Please write a note."); return resolve(null); }
       resolve(note);
     };
   });
@@ -106,14 +135,15 @@ async function showPr(n) {
     try {
       const r = await api(`/api/submissions/${n}/approve`, { head_sha: pr.head_sha, screenshots: shots, listing, note });
       toast(r.problems.length ? `Merged, but: ${r.problems.join("; ")}` : "Approved and merged.");
-      showPr(n);
-    } catch (e) { toast(e.message); approve.disabled = false; }
+      await showPr(n);
+      focusTitle();
+    } catch (e) { failed(e); approve.disabled = false; }
   } }, "Approve and merge");
   const changes = el("button", { class: "btn danger", disabled: pr.state !== "open", onclick: async () => {
     const note = await ask("Request changes", "This posts your note as a comment on the pull request.", { placeholder: "What should change?", required: true, ok: "Post" });
     if (!note) return;
-    try { await api(`/api/submissions/${n}/request-changes`, { head_sha: pr.head_sha, note }); toast("Comment posted."); showPr(n); }
-    catch (e) { toast(e.message); }
+    try { await api(`/api/submissions/${n}/request-changes`, { head_sha: pr.head_sha, note }); toast("Comment posted."); await showPr(n); focusTitle(); }
+    catch (e) { failed(e); }
   } }, "Request changes");
   head.append(el("div", { class: "row" }, changes, approve));
 
@@ -136,17 +166,22 @@ function appSection(n, app, picks, pages) {
   const imported = isImport(r);
   const tabs = [...(ch || listing.length ? [["changes", "Changes"]] : []), ...(imported ? [["store", "Store page"]] : []), ["checks", "Checks"], ["ai", "AI report"],
     ["test", "Test"], ["shots", "Screenshots"], ...(imported ? [] : [["store", "Store page"]]), ["code", "Code"]];
-  const body = el("div");
-  const bar = el("div", { class: "tabs", role: "tablist" });
+  const body = el("div", { role: "tabpanel", id: `panel-${app.id}` });
+  const bar = el("div", { class: "tabs", role: "tablist", "aria-label": `Review of ${sub.name || app.id}` });
+  tabKeys(bar);
   const views = {};
   const open = (key) => {
-    for (const b of bar.children) b.setAttribute("aria-selected", String(b.dataset.key === key));
+    for (const b of bar.children) {
+      b.setAttribute("aria-selected", String(b.dataset.key === key));
+      b.tabIndex = b.dataset.key === key ? 0 : -1;
+    }
+    body.setAttribute("aria-labelledby", `tab-${app.id}-${key}`);
     if (key === "test") page.tested = true;
     // the store page shows the current screenshot picks and checklist, so it is drawn fresh each time
     if (!views[key] || key === "store") views[key] = render[key]();
     body.replaceChildren(views[key]);
   };
-  for (const [key, label] of tabs) bar.append(el("button", { role: "tab", "data-key": key, onclick: () => open(key) }, label));
+  for (const [key, label] of tabs) bar.append(el("button", { role: "tab", "data-key": key, id: `tab-${app.id}-${key}`, "aria-controls": `panel-${app.id}`, onclick: () => open(key) }, label));
   const render = {
     checks: () => checksView(r),
     ai: () => aiView(app.ai, sub),
@@ -417,10 +452,10 @@ function storePreview(n, app, page, picks) {
 // ---------- emulator: several chat members side by side ----------
 function emulatorView(app) {
   const wrap = el("div", { class: "emu" });
-  const log = el("div", { class: "log", "aria-label": "Event log" });
+  const log = el("div", { class: "log", role: "log", tabindex: "0", "aria-label": "Event log" });
   let chat;
   const start = (members) => { chat?.stop(); chat = new Chat(app.sandbox, members, wrap, log); };
-  const count = el("select", { onchange: () => start(Number(count.value)) },
+  const count = el("select", { "aria-label": "Chat members", onchange: () => start(Number(count.value)) },
     [2, 3, 4].map((k) => el("option", { value: k }, `${k} members`)));
   const view = el("div", {},
     el("p", { class: "muted" }, "Each frame is one chat member running the app in a sandbox. Updates and realtime data go between them like in a chat. Storage is in memory and resets on Reset."),
@@ -445,7 +480,7 @@ class Chat {
     window.addEventListener("message", this.onmsg);
     log.replaceChildren();
     wrap.replaceChildren(...Array.from({ length: members }, (_, i) => {
-      const f = el("iframe", { sandbox: "allow-scripts allow-forms allow-modals allow-pointer-lock", src: `${base}/${i}/index.html`, title: `Member ${i + 1}` });
+      const f = el("iframe", { sandbox: "allow-scripts allow-forms allow-modals allow-pointer-lock", src: `${base}/${i}/index.html`, title: `${["Alice", "Bob", "Carol", "Dave"][i]} (member ${i + 1})` });
       this.frames.push(f);
       return el("div", { class: "peer" }, el("h4", {}, ["Alice", "Bob", "Carol", "Dave"][i]), f);
     }));
@@ -496,20 +531,27 @@ function defaultPicks(app, picks) {
 function shotsView(n, app, picks) {
   const shots = app.screenshots?.shots || [];
   const grid = el("div", { class: "shots" });
+  // redraws the pictures; the control that was used keeps the focus
+  const redraw = (file, kind, text) => {
+    draw();
+    const shot = [...grid.children].find((f) => f.dataset.file === file);
+    (shot.querySelector(kind) || shot.querySelector("input")).focus();
+    say(text);
+  };
   const draw = () => {
     const order = picks.get(app.id);
     const sorted = [...shots].sort((a, b) => (order.indexOf(a.file) + 1 || 99) - (order.indexOf(b.file) + 1 || 99));
     grid.replaceChildren(...sorted.map((s) => {
-      const pos = order.indexOf(s.file);
-      return el("figure", { class: `shot ${pos >= 0 ? "on" : ""}`, style: "margin:0" },
-        el("img", { src: `/api/submissions/${n}/${app.id}/shot/${encodeURIComponent(s.file)}`, alt: s.caption || s.file, loading: "lazy" }),
+      const pos = order.indexOf(s.file), what = s.caption || s.file;
+      return el("figure", { "data-file": s.file, class: `shot ${pos >= 0 ? "on" : ""}`, style: "margin:0" },
+        el("img", { src: `/api/submissions/${n}/${app.id}/shot/${encodeURIComponent(s.file)}`, alt: what, loading: "lazy" }),
         el("div", { class: "row" },
-          el("label", { class: "row", style: "font-weight:600" }, el("input", { type: "checkbox", style: "width:auto", checked: pos >= 0, onchange: (e) => {
+          el("label", { class: "row", style: "font-weight:600" }, el("input", { type: "checkbox", style: "width:auto", "aria-label": `${pos >= 0 ? `#${pos + 1}` : "use"}: ${what}`, checked: pos >= 0, onchange: (e) => {
             const list = picks.get(app.id);
             if (e.target.checked) list.push(s.file); else list.splice(list.indexOf(s.file), 1);
-            draw();
+            redraw(s.file, "input", `${list.length} picked`);
           } }), pos >= 0 ? `#${pos + 1}` : "use"),
-          pos > 0 ? el("button", { class: "link", title: "Move earlier", onclick: () => { const l = picks.get(app.id); l.splice(pos, 1); l.splice(pos - 1, 0, s.file); draw(); } }, "← earlier") : null),
+          pos > 0 ? el("button", { class: "link", title: "Move earlier", "aria-label": `← earlier: ${what}`, onclick: () => { const l = picks.get(app.id); l.splice(pos, 1); l.splice(pos - 1, 0, s.file); redraw(s.file, "button", `Now #${pos}`); } }, "← earlier") : null),
         el("figcaption", { class: "muted", style: "font-size:12px" }, `${{ ai: "AI, in use", auto: "automatic, first screen", author: "from the developer" }[s.by] || s.by}${s.caption ? `: ${s.caption}` : ""}`));
     }));
   };
@@ -543,11 +585,11 @@ const LANG = { js: "javascript", mjs: "javascript", html: "html", htm: "html", c
 
 function codeView(n, app) {
   const files = app.report.files || [];
-  const list = el("div", { class: "files", role: "listbox", "aria-label": "Files" });
+  const list = el("div", { class: "files", role: "group", "aria-label": "Files" });
   const pane = el("div", { class: "editor" });
   let editor = null;
   const show = async (f, btn) => {
-    for (const b of list.children) b.setAttribute("aria-selected", String(b === btn));
+    for (const b of list.children) b.setAttribute("aria-current", String(b === btn));
     const res = await fetch(`/api/submissions/${n}/${app.id}/file/${f.name.split("/").map(encodeURIComponent).join("/")}`);
     const text = await res.text();
     const lang = LANG[f.name.split(".").pop().toLowerCase()] || "plaintext";
@@ -555,6 +597,7 @@ function codeView(n, app) {
       const monaco = await loadMonaco();
       const dark = matchMedia("(prefers-color-scheme: dark)").matches;
       if (!editor) { pane.replaceChildren(); editor = monaco.editor.create(pane, { readOnly: true, domReadOnly: true, automaticLayout: true, minimap: { enabled: true }, theme: dark ? "vs-dark" : "vs", wordWrap: "on", scrollBeyondLastLine: false }); }
+      editor.updateOptions({ ariaLabel: f.name });
       const old = editor.getModel();
       editor.setModel(monaco.editor.createModel(text, lang));
       old?.dispose();
@@ -563,7 +606,7 @@ function codeView(n, app) {
     }
   };
   for (const f of files) {
-    const b = el("button", { role: "option", onclick: () => show(f, b) }, el("span", {}, f.name), el("small", {}, f.size > 1024 ? `${(f.size / 1024).toFixed(0)} KB` : `${f.size} B`));
+    const b = el("button", { onclick: () => show(f, b) }, el("span", {}, f.name), el("small", {}, f.size > 1024 ? `${(f.size / 1024).toFixed(0)} KB` : `${f.size} B`));
     list.append(b);
   }
   const first = files.find((f) => f.name === "index.html") || files[0];
@@ -604,11 +647,11 @@ function changesView(n, app, ch) {
     node.files.push({ ...f, base: parts.at(-1) });
   }
   const changes = (node) => node.files.filter((f) => f.kind !== "same").length + [...node.dirs.values()].reduce((n, d) => n + changes(d), 0);
-  const list = el("div", { class: "files tree", role: "tree", "aria-label": "Files" });
+  const list = el("div", { class: "files tree", role: "group", "aria-label": "Files" });
   const pane = el("div", { class: "editor" });
   let editor = null;
   const show = async (f, btn) => {
-    for (const b of list.querySelectorAll(".change")) b.setAttribute("aria-selected", String(b === btn));
+    for (const b of list.querySelectorAll(".change")) b.setAttribute("aria-current", String(b === btn));
     if (f.binary) { editor?.dispose(); editor = null; pane.replaceChildren(el("p", { class: "muted", style: "padding:16px" }, `Binary file, ${f.kind}.`)); return; }
     const get = async (where) => (await fetch(`/api/submissions/${n}/${app.id}/${where}/${enc(f.name)}`)).text();
     const [before, after] = await Promise.all([f.kind === "added" ? "" : get("previous"), f.kind === "removed" ? "" : get("file")]);
@@ -618,6 +661,8 @@ function changesView(n, app, ch) {
       const monaco = await loadMonaco();
       const dark = matchMedia("(prefers-color-scheme: dark)").matches;
       if (!editor) { pane.replaceChildren(); editor = monaco.editor.createDiffEditor(pane, { readOnly: true, originalEditable: false, automaticLayout: true, theme: dark ? "vs-dark" : "vs", renderSideBySide: pane.clientWidth > 700, scrollBeyondLastLine: false }); }
+      editor.getOriginalEditor().updateOptions({ ariaLabel: `${f.name}, approved version` });
+      editor.getModifiedEditor().updateOptions({ ariaLabel: `${f.name}, this pull request` });
       const old = editor.getModel();
       editor.setModel({ original: monaco.editor.createModel(before, lang), modified: monaco.editor.createModel(after, lang) });
       old?.original.dispose(); old?.modified.dispose();
@@ -634,8 +679,8 @@ function changesView(n, app, ch) {
     }
   };
   const fileButton = (f, depth) => {
-    const b = el("button", { role: "treeitem", class: `change ${f.kind}`, style: `padding-left:${8 + depth * 14}px`, onclick: () => show(f, b) },
-      el("span", {}, el("b", { class: `mark ${f.kind}` }, { changed: "M", added: "A", removed: "D", same: "" }[f.kind]), " ", f.base),
+    const b = el("button", { class: `change ${f.kind}`, style: `padding-left:${8 + depth * 14}px`, onclick: () => show(f, b) },
+      el("span", {}, el("b", { class: `mark ${f.kind}`, title: f.kind }, { changed: "M", added: "A", removed: "D", same: "" }[f.kind]), " ", f.base),
       el("small", {}, f.kind === "changed" ? `${size(f.before_size)} → ${size(f.size)}` : size(f.size), f.minified ? " · minified" : ""));
     return b;
   };
@@ -661,10 +706,17 @@ function changesView(n, app, ch) {
 }
 
 // ---------- routing ----------
+/** The page's title follows the screen, and the focus goes to its heading. */
+function focusTitle() {
+  const h = $("h1", main);
+  document.title = h ? `${h.textContent} · xdc store` : "Review submissions · xdc store";
+  if (h) { h.tabIndex = -1; h.focus({ preventScroll: true }); }
+}
 async function route() {
   const m = location.hash.match(/^#\/pr\/(\d+)/);
   try { await (m ? showPr(Number(m[1])) : showList()); }
   catch (e) { main.replaceChildren(el("p", { class: "card warn" }, `Could not load: ${e.message}`)); }
+  focusTitle();
 }
 addEventListener("hashchange", route);
 api("/api/me").then((me) => { $("#me").textContent = `${me.name} · ${me.role}`; route(); }).catch(() => {});

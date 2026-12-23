@@ -42,7 +42,7 @@
       <label>Developer name <small>Your name, handle or team.</small>
         <input name="dev_name" maxlength="60" required autocomplete="nickname" placeholder="Ada"></label>
       <label>Profile link <small>Optional: your GitHub or Codeberg profile, website or Fediverse account.</small>
-        <input name="dev_url" type="url" placeholder="https://github.com/you"></label>
+        <input name="dev_url" type="url" autocomplete="url" placeholder="https://github.com/you"></label>
       <label>Donation link <small>Optional; a Donate button on all your apps.</small>
         <input name="dev_donate" type="url" placeholder="https://liberapay.com/you"></label>
       <div class="actions"><button type="submit" class="btn primary" id="dev-save">Save and continue</button></div>
@@ -75,7 +75,7 @@
       <div data-source="repo codeberg">
         <label><span data-source="repo">GitHub repository</span><span data-source="codeberg" hidden>Codeberg repository</span>
           <small>The store watches its releases. Each new release with an .xdc becomes an update for review; after approval it's in the store.</small>
-          <input name="repo" placeholder="your-name/your-app" autocomplete="off"></label>
+          <input name="repo" aria-required="true" placeholder="your-name/your-app" autocomplete="off"></label>
         <label data-source="codeberg" hidden>Host <small>codeberg.org, or another Forgejo/Gitea server.</small>
           <input name="forge" value="codeberg.org" autocomplete="off"></label>
         <label>Release file name <small>Only if a release has more than one .xdc.</small>
@@ -83,13 +83,13 @@
       </div>
       <div data-source="url" hidden>
         <label>Link to the .xdc <small>https. The store keeps the exact file it reviewed, so for an update send the new link (or the same link again) yourself.</small>
-          <input name="xdc_url" type="url" placeholder="https://codeberg.org/…/my-app.xdc"></label>
+          <input name="xdc_url" type="url" aria-required="true" placeholder="https://codeberg.org/…/my-app.xdc"></label>
         <label>Source code <small>Required with a direct link.</small>
-          <input name="source_code_url" type="url" placeholder="https://codeberg.org/you/my-app"></label>
+          <input name="source_code_url" type="url" aria-required="true" placeholder="https://codeberg.org/you/my-app"></label>
       </div>
       <div data-source="upload" hidden>
         <label>The .xdc file <small>Up to 20 MB. The store ships exactly this file. For an update, upload the new file again.</small>
-          <input name="xdc_file" type="file" accept=".xdc"></label>
+          <input name="xdc_file" type="file" aria-required="true" accept=".xdc"></label>
         <label>Source code <small>Optional, https.</small>
           <input name="upload_source_code_url" type="url" placeholder="https://codeberg.org/you/my-app"></label>
       </div>
@@ -106,8 +106,8 @@
     <fieldset>
       <legend>Category and topics</legend>
       <label>Category <select name="category" required id="category"></select></label>
-      <p class="hint">Topics <small>Up to 5. Other categories work as topics too, so the app shows there as well.</small></p>
-      <div id="tags" class="chips"></div>
+      <p class="hint" id="tags-label">Topics <small>Up to 5. Other categories work as topics too, so the app shows there as well.</small></p>
+      <div id="tags" class="chips" role="group" aria-labelledby="tags-label"></div>
     </fieldset>
 
     <fieldset>
@@ -131,13 +131,14 @@
 
     <section class="result">
       <h2>Your submission file</h2>
-      <ul id="problems" class="problems" aria-live="polite"></ul>
+      <ul id="problems" class="problems"></ul>
+      <p id="problems-count" class="visually-hidden" role="status"></p>
       <pre id="preview" class="preview"></pre>
       <label class="radio" id="accept-row" hidden><input type="checkbox" name="accept_public" value="1">
         I agree that the submission, the app and its review are public on GitHub.</label>
       <div class="actions">
-        <a id="open-pr" class="btn primary" target="_blank" rel="noopener" aria-disabled="true">Open the pull request on GitHub</a>
-        <button type="button" id="upload" class="btn primary" hidden disabled>Send to the store</button>
+        <a id="open-pr" class="btn primary" role="link" tabindex="0" target="_blank" rel="noopener" aria-disabled="true" aria-describedby="problems">Open the pull request on GitHub</a>
+        <button type="button" id="upload" class="btn primary" hidden aria-disabled="true" aria-describedby="problems">Send to the store</button>
         <button type="button" id="copy" class="btn">Copy the file</button>
       </div>
       <p id="upload-status" class="hint" aria-live="polite"></p>

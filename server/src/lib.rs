@@ -157,7 +157,7 @@ async fn login_page(
     let note = if st.cfg.reviewer_token.is_none() {
         "<p class=warn>Reviewer login is not set up on this server (XDCSTORE_REVIEWER_TOKEN).</p>"
     } else if q.contains_key("failed") {
-        "<p class=warn>That token didn't work.</p>"
+        "<p class=warn role=alert id=login-error>That token didn't work.</p>"
     } else {
         ""
     };
