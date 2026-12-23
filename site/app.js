@@ -428,7 +428,7 @@ function renderPolishedApps() {
   const apps = allApps.filter((a) => a.polished);
   const count = apps.length ? `${apps.length} app${apps.length === 1 ? "" : "s"}` : "None yet";
   $("#polishedapps-count").textContent = apps.length ? `${count} that look good and work well in chats.`
-    : "No app has the badge yet. The first ones are being reviewed.";
+    : "No app has the badge yet. It is new, and each app has to be reviewed first.";
   $("#polishedapps-list").replaceChildren(...apps.map((a) => tile(a)));
   $("#polished-all-count").textContent = count;
   $("#cat-polished-count").textContent = count;
@@ -651,7 +651,7 @@ for (const sh of document.querySelectorAll(".sheet")) {
   sh.append(scroll);
 }
 const scrollBox = (id) => $(`#${id} .sheet-scroll`);
-const SHEET_HASH = { setup: "#setup", test: "#test", allapps: "#all", webxdc: "#webxdc", polished: "#polished", polishedapps: "#polished-apps" };
+const SHEET_HASH = { setup: "#setup", test: "#test", allapps: "#all", webxdc: "#webxdc", about: "#about", imprint: "#imprint", copyright: "#copyright", privacy: "#privacy", polished: "#polished", polishedapps: "#polished-apps" };
 let nav = { tab: "discover", cat: null, sheet: null, d: 0 };
 let openSheet = null;
 function hashOf(s) {
@@ -701,7 +701,7 @@ function back() {
   if (nav.sheet) go({ tab: nav.tab, cat: nav.cat }, { replace: true });
   else if (nav.cat) go({ tab: "categories" }, { replace: true });
 }
-// kept for the buttons that open the plain sheets (setup, test, all apps, more about webxdc)
+// kept for the buttons that open the plain sheets (setup, test, all apps, about, what is webxdc)
 function showSheet(id) { go({ tab: nav.tab, cat: nav.cat, sheet: id }); }
 const closeSheet = back;
 window.addEventListener("popstate", (e) => {
@@ -864,6 +864,7 @@ $("#install").addEventListener("click", async () => {
   note(`install prompt: ${outcome}`);
   deferredPrompt = null;
   $("#install").hidden = true;
+  $("#install-box").hidden = true;
 });
 window.addEventListener("appinstalled", () => note("installed as PWA"));
 if (env.isIOS && !env.standalone && !env.iosWebView) {
@@ -885,7 +886,8 @@ function setupSetup() {
   $("#p-setup-end").addEventListener("click", open);
   $("#p-test").addEventListener("click", () => showSheet("test", { sheet: "test", hash: "#test" }));
   $("#show-all").addEventListener("click", () => showSheet("allapps"));
-  $("#p-webxdc").addEventListener("click", () => showSheet("webxdc", { sheet: "webxdc", hash: "#webxdc" }));
+  for (const id of ["#open-webxdc", "#p-webxdc", "#about-webxdc"]) $(id).addEventListener("click", () => showSheet("webxdc"));
+  for (const id of ["#open-about", "#p-about"]) $(id).addEventListener("click", () => showSheet("about"));
   $("#p-polished").addEventListener("click", () => showSheet("polished"));
   for (const id of ["#polished-all", "#cat-polished"]) $(id).addEventListener("click", () => showSheet("polishedapps"));
   $("#polishedapps-about").addEventListener("click", () => showSheet("polished"));
@@ -894,6 +896,66 @@ function setupSetup() {
   }
   if (env.probablyDeltaChatPicker) $("#open-setup").hidden = true;
 }
+
+// ---------- imprint ----------
+// operator.json is written at deploy time from repository variables (scripts/write_operator.py),
+// so no name or address is in the code and a fork shows no imprint until its owner sets their own.
+let operator = {};
+async function loadOperator() {
+  try { const r = await fetch("operator.json", { cache: "no-cache" }); if (r.ok) operator = await r.json(); } catch {}
+  const url = typeof operator.imprint_url === "string" && /^https:\/\//.test(operator.imprint_url) ? operator.imprint_url : null;
+  fillImprint();
+  fillPolicyOperator(url);
+  setupDmca();
+  if (!url && !operator.name) return; // nothing set: no imprint link
+  for (const a of document.querySelectorAll(".imprint-link")) {
+    if (url) { a.href = url; a.rel = "noopener"; }
+  }
+  $("#p-imprint").closest("li").hidden = false;
+  $("#footer-imprint").hidden = false;
+}
+function fillImprint() {
+  const op = operator;
+  const email = op.email && /^[^\s@<>]+@[^\s@<>]+$/.test(op.email) ? op.email : null;
+  const phone = op.phone && /^[+\d][\d ()/.-]{3,}$/.test(op.phone) ? op.phone : null;
+  $("#imprint-body").replaceChildren(...(op.name ? [
+    el("p", {}, el("b", {}, op.name), op.address ? el("span", { class: "address" }, op.address) : null),
+    email || phone ? el("p", {},
+      email ? el("span", {}, "Email: ", el("a", { href: `mailto:${email}` }, email)) : null,
+      phone ? el("span", {}, "Phone: ", el("a", { href: `tel:${phone.replace(/[^+\d]/g, "")}` }, phone)) : null) : null,
+  ] : [el("p", { class: "muted" }, "This copy of the store hasn't set its imprint details.")]));
+}
+// the privacy policy's "Who is responsible": the same variables as the imprint
+function fillPolicyOperator(imprintUrl) {
+  const op = operator;
+  if (op.repository && /^[\w.-]+\/[\w.-]+$/.test(op.repository))
+    $("#policy-history").href = `https://github.com/${op.repository}/commits/main/site/index.html`;
+  const email = op.email && /^[^\s@<>]+@[^\s@<>]+$/.test(op.email) ? op.email : null;
+  if (op.name) $("#operator").replaceChildren(
+    el("b", {}, op.name),
+    op.address ? el("span", { class: "address" }, op.address) : null,
+    email ? el("a", { href: `mailto:${email}` }, email) : null);
+  else if (imprintUrl) $("#operator").replaceChildren(
+    el("span", {}, "The store's operator and their contact details are listed in the ", el("a", { href: imprintUrl, rel: "noopener" }, "imprint"), "."));
+}
+function setupDmca() {
+  const url = typeof operator.dmca_url === "string" && /^https:\/\//.test(operator.dmca_url) ? operator.dmca_url : null;
+  const email = operator.dmca_email && /^[^\s@<>]+@[^\s@<>]+$/.test(operator.dmca_email) ? operator.dmca_email : null;
+  $("#dmca-contact").replaceChildren(...(email
+    ? ["Send notices to ", el("a", { href: `mailto:${email}?subject=${encodeURIComponent("Copyright notice (DMCA)")}` }, email), "."]
+    : [el("span", { class: "muted" }, "This copy of the store hasn't set an address for copyright notices.")]));
+  if (!url && !email) return; // nothing set (e.g. a fork): no link
+  for (const a of document.querySelectorAll(".dmca-link")) if (url) { a.href = url; a.rel = "noopener"; }
+  $("#p-dmca").closest("li").hidden = false;
+  $("#footer-dmca").hidden = false;
+}
+for (const id of ["#p-privacy", "#open-privacy"]) $(id).addEventListener("click", () => showSheet("privacy"));
+for (const a of document.querySelectorAll(".dmca-link")) a.addEventListener("click", (e) => {
+  if (a.getAttribute("href") === "#copyright") { e.preventDefault(); showSheet("copyright"); }
+});
+for (const a of document.querySelectorAll(".imprint-link")) a.addEventListener("click", (e) => {
+  if (a.getAttribute("href") === "#imprint") { e.preventDefault(); showSheet("imprint"); }
+});
 
 // ---------- init ----------
 const pickerUrl = new URL("./", location.href).href;
@@ -951,3 +1013,4 @@ if ("serviceWorker" in navigator && !env.probablyDeltaChatPicker) {
 
 renderReport();
 loadApps();
+loadOperator();

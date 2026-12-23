@@ -1,5 +1,8 @@
 // End-to-end tests for the store page. They run against site/ with tests/fixtures/apps.json.
 import { test, expect, devices } from "@playwright/test";
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
 
 const errors = [];
 test.beforeEach(async ({ page }) => {
@@ -28,6 +31,66 @@ test.describe("Discover", () => {
     await page.click("#show-all");
     await expect(page.locator("#allapps")).toBeVisible();
     await expect(page.locator("#allapps .tile")).toHaveCount(13); // 14 apps, two are editions of one
+  });
+});
+
+test.describe("About pages", () => {
+  test("Discover says what the apps are and links the explanation", async ({ page }) => {
+    await open(page);
+    await expect(page.locator("#view-discover header")).toContainText("Webxdc mini apps");
+    await page.click("#open-webxdc");
+    await expect(page.getByRole("heading", { name: "What is webxdc?" })).toBeVisible();
+    await expect(page).toHaveURL(/#webxdc$/);
+    await page.click("#webxdc [data-close]");
+    await expect(page.locator("#discover-title")).toBeVisible();
+    await expect(page.locator("#webxdc")).toBeHidden();
+  });
+
+  test("Profile opens the about page, which leads on to webxdc and back", async ({ page }) => {
+    await open(page, "#profile");
+    await page.click("#p-about");
+    await expect(page.locator("#about")).toContainText("community-run store");
+    await expect(page.locator('#about a[href="https://webxdc.org/apps/"]')).toBeVisible();
+    await page.click("#about-webxdc");
+    await expect(page.locator("#webxdc")).toBeVisible();
+    await page.click("#webxdc [data-close]");
+    await expect(page.locator("#about")).toBeVisible();
+    await page.click("#about [data-close]");
+    await expect(page.locator("#view-profile")).toBeVisible();
+  });
+
+  test("the about page has its own address", async ({ page }) => {
+    await open(page, "#about");
+    await expect(page.getByRole("heading", { name: "About this store" })).toBeVisible();
+  });
+});
+
+test.describe("Store name", () => {
+  // runs the deploy step on a copy of the page
+  function deploy(dir, name) {
+    for (const f of ["index.html", "manifest.webmanifest"]) fs.copyFileSync(path.join("site", f), path.join(dir, f));
+    execFileSync("python3", ["scripts/set_store_name.py", dir], { env: { ...process.env, STORE_NAME: name } });
+    return { html: fs.readFileSync(path.join(dir, "index.html"), "utf8"),
+      manifest: JSON.parse(fs.readFileSync(path.join(dir, "manifest.webmanifest"), "utf8")) };
+  }
+
+  test("STORE_NAME names the page, the installed app and the about page", async ({ page }, info) => {
+    fs.mkdirSync(info.outputDir, { recursive: true });
+    const { html, manifest } = deploy(info.outputDir, 'Tom & "Jo" <apps>');
+    expect(manifest).toMatchObject({ name: 'Tom & "Jo" <apps>', short_name: 'Tom & "Jo" <apps>', display: "standalone" });
+    await page.route("http://127.0.0.1:4173/", (r) => r.fulfill({ contentType: "text/html", body: html }));
+    await open(page, "#about");
+    await expect(page).toHaveTitle(/Tom & "Jo" <apps>$/);
+    await expect(page.locator('meta[name="apple-mobile-web-app-title"]')).toHaveAttribute("content", 'Tom & "Jo" <apps>');
+    await expect(page.locator("#about")).toContainText('Tom & "Jo" <apps> is a community-run store');
+  });
+
+  test("without STORE_NAME a fork shows the neutral name, not someone else's", async ({}, info) => {
+    fs.mkdirSync(info.outputDir, { recursive: true });
+    const { html, manifest } = deploy(info.outputDir, "");
+    expect(manifest.name).toBe("xdc store");
+    expect(html).toContain("<title>xdc store</title>");
+    expect(html.replace(/<[^>]*>/g, "")).not.toContain("miniapps.chat"); // the text; links to the source code may
   });
 });
 
@@ -414,4 +477,123 @@ test("search field stays above the on-screen keyboard", async ({ page }) => {
   await page.evaluate(() => window.__keyboard(0));
   const after = await page.locator("#dock").boundingBox();
   expect(after.y + after.height).toBeGreaterThan(vh - 100);
+});
+
+test("setup page offers to install the store as a web app, and stops offering once answered", async ({ browser }) => {
+  const ctx = await browser.newContext({ ...devices["Desktop Chrome"], serviceWorkers: "block" });
+  const page = await ctx.newPage();
+  await open(page);
+  await page.click("#setup-banner");
+  const box = page.locator("#install-box");
+  await expect(box).toBeHidden();
+  await page.evaluate(() => {
+    const e = new Event("beforeinstallprompt");
+    e.prompt = () => {};
+    e.userChoice = Promise.resolve({ outcome: "accepted" });
+    window.dispatchEvent(e);
+  });
+  await expect(box.getByRole("heading", { name: "Install the store as a web app" })).toBeVisible();
+  await box.getByRole("button", { name: "Install web app" }).click();
+  await expect(box).toBeHidden();
+  await ctx.close();
+});
+
+test.describe("Imprint", () => {
+  test("without operator details there is no imprint link", async ({ page }) => {
+    await open(page);
+    await expect(page.locator("#footer-imprint")).toBeHidden();
+    await expect(page.locator("#p-imprint")).toBeHidden();
+  });
+
+  test("operator details from operator.json show on the imprint page", async ({ page }) => {
+    await page.route("**/operator.json", (r) => r.fulfill({ json: {
+      name: "Jane Example", address: "Example Street 1\n12345 Example City", email: "jane@example.org", phone: "+49 123 456789" } }));
+    await open(page);
+    await page.click("#footer-imprint a");
+    await expect(page.locator("#imprint")).toBeVisible();
+    await expect(page).toHaveURL(/#imprint$/);
+    await expect(page.locator("#imprint-body b")).toHaveText("Jane Example");
+    await expect(page.locator("#imprint-body .address")).toContainText("12345 Example City");
+    await expect(page.locator('#imprint-body a[href="mailto:jane@example.org"]')).toBeVisible();
+    await expect(page.locator('#imprint-body a[href="tel:+49123456789"]')).toBeVisible();
+    await page.keyboard.press("Escape");
+    await page.click('.tabbar [data-tab="profile"]');
+    await page.click("#p-imprint");
+    await expect(page.locator("#imprint")).toBeVisible();
+  });
+
+  test("an imprint URL makes both links point there", async ({ page }) => {
+    await page.route("**/operator.json", (r) => r.fulfill({ json: { imprint_url: "https://example.org/impressum" } }));
+    await open(page);
+    await expect(page.locator("#footer-imprint a")).toHaveAttribute("href", "https://example.org/impressum");
+    await expect(page.locator("#p-imprint")).toHaveAttribute("href", "https://example.org/impressum");
+  });
+
+  test("a non-https imprint URL is ignored", async ({ page }) => {
+    await page.route("**/operator.json", (r) => r.fulfill({ json: { imprint_url: "javascript:alert(1)" } }));
+    await open(page);
+    await expect(page.locator("#footer-imprint")).toBeHidden();
+  });
+});
+
+test.describe("Copyright notices", () => {
+  test("without a DMCA contact there is no link", async ({ page }) => {
+    await open(page);
+    await expect(page.locator("#footer-dmca")).toBeHidden();
+    await expect(page.locator("#p-dmca")).toBeHidden();
+  });
+
+  test("a DMCA email shows the copyright page with a mail link", async ({ page }) => {
+    await page.route("**/operator.json", (r) => r.fulfill({ json: { dmca_email: "dmca@example.org" } }));
+    await open(page);
+    await page.click("#footer-dmca a");
+    await expect(page.locator("#copyright")).toBeVisible();
+    await expect(page).toHaveURL(/#copyright$/);
+    await expect(page.locator('#dmca-contact a[href^="mailto:dmca@example.org"]')).toBeVisible();
+    await expect(page.locator("#footer-imprint")).toBeHidden(); // independent of the imprint
+    await page.keyboard.press("Escape");
+    await page.click('.tabbar [data-tab="profile"]');
+    await page.click("#p-dmca");
+    await expect(page.locator("#copyright")).toBeVisible();
+  });
+
+  test("a DMCA URL makes the links point there; a non-https one is ignored", async ({ page }) => {
+    await page.route("**/operator.json", (r) => r.fulfill({ json: { dmca_url: "https://example.org/dmca" } }));
+    await open(page);
+    await expect(page.locator("#footer-dmca a")).toHaveAttribute("href", "https://example.org/dmca");
+    await page.unroute("**/operator.json");
+    await page.route("**/operator.json", (r) => r.fulfill({ json: { dmca_url: "http://example.org/dmca" } }));
+    await open(page);
+    await expect(page.locator("#footer-dmca")).toBeHidden();
+  });
+});
+
+test.describe("Privacy policy", () => {
+  test("opens from the footer and Profile, and names no one without operator details", async ({ page }) => {
+    await open(page);
+    await page.click("#open-privacy");
+    await expect(page.locator("#privacy")).toBeVisible();
+    await expect(page).toHaveURL(/#privacy$/);
+    await expect(page.locator("#operator")).toContainText("hasn't named who runs it");
+    await page.keyboard.press("Escape");
+    await page.click('.tabbar [data-tab="profile"]');
+    await page.click("#p-privacy");
+    await expect(page.locator("#privacy")).toBeVisible();
+  });
+
+  test("uses the imprint's operator details", async ({ page }) => {
+    await page.route("**/operator.json", (r) => r.fulfill({ json: {
+      name: "Jane Example", address: "Example Street 1\n12345 Example City", email: "jane@example.org", repository: "someone/store" } }));
+    await open(page, "#privacy");
+    await expect(page.locator("#operator b")).toHaveText("Jane Example");
+    await expect(page.locator("#operator .address")).toContainText("12345 Example City");
+    await expect(page.locator('#operator a[href="mailto:jane@example.org"]')).toBeVisible();
+    await expect(page.locator("#policy-history")).toHaveAttribute("href", /github\.com\/someone\/store\//);
+  });
+
+  test("with only an imprint URL it points there", async ({ page }) => {
+    await page.route("**/operator.json", (r) => r.fulfill({ json: { imprint_url: "https://example.org/impressum" } }));
+    await open(page, "#privacy");
+    await expect(page.locator('#operator a[href="https://example.org/impressum"]')).toBeVisible();
+  });
 });

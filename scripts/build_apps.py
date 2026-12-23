@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Build the store catalog: site/apps/* and site/apps.json.
 
-Apps come from catalog.json: each repo's newest GitHub release that has the .xdc
-asset is fetched and served from this site (same origin, so Web Share and the
-Delta Chat app picker both work without CORS or redirect surprises).
+Apps come from catalog.json, each at the version and checksum recorded in pins.json
+(scripts/pin_apps.py writes that file). They are served from this site (same origin, so
+Web Share and the Delta Chat app picker both work without CORS or redirect surprises).
 
 For every app it reads manifest.toml and the icon out of the .xdc and detects
 which webxdc APIs the code uses, turning that into tags. That detection only
@@ -12,11 +12,12 @@ greps the bundled code: it can be fooled, and it can't tell whether a feature wo
 It also writes site/xdcget-lock.json, the list format Delta Chat Desktop's app
 picker reads (it appends "xdcget-lock.json" to the configured App Picker URL).
 
-Stdlib only, so it runs in CI without installs. Set GITHUB_TOKEN to avoid API rate limits.
+Stdlib only, so it runs in CI without installs.
 Set STORE_BASE_URL to the public URL of site/ (CI does), so the desktop list has absolute
 download URLs.
 """
 import hashlib
+import http.client
 import io
 import json
 import os
@@ -24,6 +25,7 @@ import pathlib
 import re
 import sys
 import tomllib
+import urllib.parse
 import urllib.request
 import zipfile
 
@@ -114,6 +116,7 @@ def write_app(app_id: str, data: bytes, meta: dict) -> dict:
     return entry
 
 
+OFFICIAL_FILES = "https://apps.testrun.org/"
 XDCGET_LOCK = os.environ.get("XDCGET_LOCK", "https://apps.testrun.org/xdcget-lock.json")
 _official = None
 
@@ -209,76 +212,68 @@ def readme_screenshots(app_id: str, source_code_url: str, limit: int = 3) -> str
     return None
 
 
-def build_official_app(item: dict) -> dict | None:
-    """An app from the official collection, hosted wherever its author releases it (GitHub, Codeberg, ...)."""
-    entry = official_apps().get(item["xdcget"])
-    if not entry:
-        print(f"  skip {item['xdcget']}: not in the official collection", file=sys.stderr)
-        return None
-    data = http_get(entry["url"], accept="application/octet-stream")
-    # the first line of an xdcget description is the short one, the rest the long one
-    meta = {
-        **item,
-        "name": item.get("name") or entry.get("name"),
-        "description": item.get("description") or official_description(entry),
-        "source_code_url": entry.get("source_code_url"),
-        "version": entry.get("tag_name"),
-        "released": (entry.get("date") or "")[:10] or None,
-        "released_at": entry.get("date"),
-        "official": True,
-    }
-    if "screenshots" not in item and item.get("readme_screenshots", True):
-        folder = readme_screenshots(entry["app_id"], entry.get("source_code_url") or "")
-        if folder:
-            meta["screenshots"] = folder
-    return write_app(entry["app_id"], data, meta)
+PINS = ROOT / "pins.json"
+
+
+def app_id_of(item: dict) -> str:
+    """The app id of a catalog.json entry; its pin in pins.json has the same key."""
+    if item.get("xdcget"):
+        return item["xdcget"]
+    return item["asset"].removesuffix(".xdc") if item.get("asset") else item["repo"].split("/")[1].lower()
+
+
+def pinned_file(app_id: str, pin: dict) -> bytes:
+    """The exact .xdc recorded in pins.json, from the first place that still has it. A file with any other
+    checksum is never used, so a re-uploaded or swapped release can't get into the store."""
+    problems = []
+    local = ROOT / "pinned" / f"{app_id}.xdc"  # for files with no lasting download address
+    if local.exists():
+        sources = [local]
+    else:
+        # last resort: the store's own copy from the previous deploy, for when an author deletes a release
+        base = os.environ.get("STORE_BASE_URL", "").rstrip("/")
+        sources = [*pin["urls"], *([f"{base}/apps/{app_id}.xdc"] if base.startswith("https://") else [])]
+    for src in sources:
+        try:
+            data = src.read_bytes() if isinstance(src, pathlib.Path) else http_get(src, accept="application/octet-stream")
+        except (OSError, http.client.HTTPException) as e:
+            problems.append(f"{src}: {e}")
+            continue
+        if hashlib.sha256(data).hexdigest() == pin["sha256"]:
+            return data
+        problems.append(f"{src}: not the pinned file (checksum differs)")
+    raise ValueError("; ".join(problems))
 
 
 def build_catalog_apps() -> list[dict]:
+    """Every app in catalog.json, at the version pinned in pins.json. New releases wait until someone has
+    looked at them and moved the pin with scripts/pin_apps.py."""
     catalog = json.loads((ROOT / "catalog.json").read_text())
+    pins = json.loads(PINS.read_text())
     apps = []
     for item in catalog["apps"]:
-        if "xdcget" in item:
-            try:
-                app = build_official_app(item)
-                if app:
-                    apps.append(app)
-            except Exception as e:  # one broken app shouldn't take the store down
-                print(f"  skip {item['xdcget']}: {e}", file=sys.stderr)
-            continue
-        repo = item["repo"]
+        app_id = app_id_of(item)
         try:
-            repo_info = json.loads(http_get(f"https://api.github.com/repos/{repo}"))
-            releases = json.loads(http_get(f"https://api.github.com/repos/{repo}/releases?per_page=20"))
-            asset = release = None
-            for rel in releases:  # newest first; pre-releases count, drafts don't
-                if rel.get("draft"):
-                    continue
-                xdcs = [a for a in rel["assets"] if a["name"].endswith(".xdc")]
-                if item.get("asset"):
-                    xdcs = [a for a in xdcs if a["name"] == item["asset"]]
-                if len(xdcs) == 1:
-                    asset, release = xdcs[0], rel
-                    break
-            if not asset:
-                print(f"  skip {repo}: no release with a matching .xdc", file=sys.stderr)
-                continue
-            data = http_get(asset["url"], accept="application/octet-stream")
-            app_id = asset["name"][:-4] if item.get("asset") else repo.split("/")[1].lower()
+            pin = pins.get(app_id)
+            if not pin:
+                raise ValueError(f"no pinned version, run: python3 scripts/pin_apps.py {app_id}")
+            data = pinned_file(app_id, pin)
             meta = {
                 **item,
-                "description": item.get("description") or official_description_for_repo(repo_info["html_url"])
-                or repo_info.get("description") or "",
-                "source_code_url": repo_info["html_url"],
-                # GitHub reports NOASSERTION when it can't tell which license a repo uses
-                "license": item.get("license") or ((repo_info.get("license") or {}).get("spdx_id") or "").replace("NOASSERTION", ""),
-                "version": release["tag_name"],
-                "released": release["published_at"][:10],
-                "released_at": release["published_at"],
+                # texts written in catalog.json win over the ones recorded with the pin
+                **{k: item.get(k) or pin.get(k) for k in ("name", "description", "license")},
+                "source_code_url": pin.get("source_code_url"),
+                "version": pin["version"],
+                "released": (pin.get("released_at") or "")[:10] or None,
+                "released_at": pin.get("released_at"),
             }
+            if "screenshots" not in item and "xdcget" in item and item.get("readme_screenshots", True):
+                folder = readme_screenshots(app_id, pin.get("source_code_url") or "")
+                if folder:
+                    meta["screenshots"] = folder
             apps.append(write_app(app_id, data, meta))
-        except Exception as e:  # one broken repo shouldn't take the store down
-            print(f"  skip {repo}: {e}", file=sys.stderr)
+        except Exception as e:  # one broken app shouldn't take the store down
+            print(f"::warning::skipped {app_id}: {e}", file=sys.stderr)
     return apps
 
 

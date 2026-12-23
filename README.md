@@ -1,68 +1,115 @@
-# xdc store (working title)
+# xdc store
 
-> **Status: rough idea and prototype.** Nothing here is stable, decided or production ready.
+The code behind [miniapps.chat](https://miniapps.chat), a community-run store for
+[webxdc](https://webxdc.org) mini apps: small apps you share in a chat and use together,
+in Delta Chat and other messengers that support webxdc.
+
+> **Status: prototype.** The store works, but nothing here is stable yet.
 > Expect things to be renamed, rewritten or thrown away.
 
-An experiment toward an alternative app picker / app store for
-[webxdc](https://webxdc.org) mini apps, next to the existing
-[webxdc.org/apps](https://webxdc.org/apps/) picker built with xdcget.
+The goal is a better experience than the "official" store page,
+[webxdc.org/apps](https://webxdc.org/apps/): help people find *good* apps, and show how well
+an app uses webxdc (is the editor collaborative? does the game have a shared scoreboard or
+multiplayer?).
 
-The long-term idea is a store that helps people find *good* apps: highlighted
-quality apps, user ratings and moderated comments, and tags that say how well an
-app uses webxdc (is the editor collaborative? does the game have a shared
-scoreboard or multiplayer?). Eventually it should be self-hostable, with a
-submission pipeline and an admin/moderation interface.
+Still planned: user ratings and moderated reviews, a submission pipeline, and an
+admin/moderation interface, all self-hostable. See [docs/PLAN.md](docs/PLAN.md) for the rough plan.
 
-See [docs/PLAN.md](docs/PLAN.md) for the rough plan.
+> **The listed apps are a handpicked selection** (experintellia's own apps plus many from the
+> official collection). They are not a ranking or a recommendation; apps that are missing
+> aren't worse, just not added yet.
 
-> **The apps listed right now are a handpicked, semi-random subset for testing the store**
-> (experintellia's own apps plus a selection from the official collection). They are not a
-> ranking or a recommendation; apps that are missing aren't worse, just not added yet.
+## Use the store
 
-## What exists right now
+**In Delta Chat (recommended):** set `https://miniapps.chat/` under
+*Settings → Advanced → App Picker URL*. The same address works on Android and iOS, which show the
+store page, and on Desktop, which reads the app list (`xdcget-lock.json`) from it.
 
-The first goal is narrow: **can an installable PWA store get an app into Delta Chat
-with one tap on Android and iOS?** (Desktop already opens `.xdc` files, and
-dragging them in from a file browser mostly works, except in the Flatpak build.)
+**In a browser:** open [miniapps.chat](https://miniapps.chat), optionally install it as a web app,
+and get the `.xdc` files from there. Desktop opens them directly. On phones, getting a downloaded
+file into Delta Chat is much shakier.
 
-- `catalog.json`: the starting app set, experintellia's own apps (MD-Docs, Halvsies,
-  Grocery Board, Data Dealer). The build pulls each one's newest GitHub release `.xdc`
-  and serves it from the store itself.
-- `site/`: a tiny installable PWA (plain HTML/JS, no build step) that lists the apps,
-  with a “Get” link, a “Share…” button (Web Share API with files) and a
-  platform test report you can copy.
-- `scripts/build_apps.py`: fetches the catalog releases, writes
+## What's in this repo
+
+- `catalog.json`: the listed apps with their category, tags, tagline and editor's picks. Apps come from
+  a GitHub repo's releases or from the official collection's list; the build downloads each
+  `.xdc` and the store serves it itself.
+- `pins.json`: the exact version, checksum and download links of each app. The build ships nothing
+  else, so new releases wait until someone moves the pin (see [Update an app](#update-an-app)).
+- `site/`: the store, an installable PWA in plain HTML/JS with no build step. Editor's picks,
+  categories, search, app and developer pages, favourites saved on the device, and a platform
+  test report you can copy.
+- `scripts/build_apps.py`: fetches the pinned files, writes
   `site/apps.json` and `site/xdcget-lock.json` (the list Delta Chat Desktop's app picker reads), and tags each app by detected webxdc API usage (a first sketch of
   the tagging idea: it shows an API is called, not that the feature is good).
 - **Polished badge**: marks apps that look good and integrate cleanly with webxdc. The criteria and how to
   review an app: [docs/POLISHED.md](docs/POLISHED.md). `scripts/check-polished.mjs` runs the automatic checks,
   the reviewer's answers are in `polished/`.
-- `.github/workflows/pages.yml`: builds and deploys `site/` to GitHub Pages on push to `main`
-  and once a day, so new app releases show up.
+- `.github/workflows/pages.yml`: builds and deploys `site/` to GitHub Pages on push to `main`.
 
 What works where, what we found in the Delta Chat sources and what still needs testing on
 real phones: [docs/delta-chat-xdc-handling.md](docs/delta-chat-xdc-handling.md).
 
-**Short version:** point Delta Chat's own app picker at this store
-(*Settings → Advanced → App Picker URL*). The same URL works on Android, iOS (they show the
-page) and Desktop (it reads `xdcget-lock.json` from it).
-Opening the store as a standalone PWA in a phone browser and handing a `.xdc` to
-Delta Chat is much shakier.
-
 ## Run locally
 
 ```sh
-GITHUB_TOKEN=... python3 scripts/build_apps.py   # token optional, avoids API rate limits
+python3 scripts/build_apps.py
 python3 -m http.server -d site 8000
 ```
 
 Open http://localhost:8000. Service workers need `localhost` or HTTPS.
 
+## Update an app
+
+New releases don't reach the store by themselves:
+
+```sh
+python3 scripts/pin_apps.py --check    # which apps have a newer release?
+python3 scripts/pin_apps.py md-docs    # move this app to its newest release
+python3 scripts/pin_apps.py            # pin apps newly added to catalog.json
+```
+
+Try the new version, then commit the changed `pins.json` in a pull request. If a download no longer
+matches its checksum, the build tries the other links and the store's own previous copy. If none
+matches, it leaves the app out and prints a warning. `pinned/<app id>.xdc` holds files that have no
+lasting download address. Set `GITHUB_TOKEN` to avoid API rate limits.
+
 ## GitHub Pages
 
 In the repo settings, set *Pages → Build and deployment → Source* to **GitHub Actions**.
-After that every push to `main` deploys to
-`https://experintellia.github.io/potential-octo-parakeet/`.
+After that every push to `main` deploys to GitHub Pages. experintellia's store
+is at <https://miniapps.chat>.
+
+A fork is served at `https://<owner>.github.io/<repo>/` unless you set your own domain under
+*Pages → Custom domain*. After changing the domain or renaming the repo, re-run the Pages workflow:
+the app list for Delta Chat Desktop contains full download addresses, which are written at deploy time.
+
+### Store name
+
+Set the repository variable `STORE_NAME` (*Settings → Secrets and variables → Actions → Variables*)
+to your store's name. The deploy puts it into the page title, the installed web app and the about
+page. Forks don't copy variables, so each one chooses its own name; without one the store is called
+"xdc store". Re-run the Pages workflow after changing it.
+
+### Imprint (Impressum)
+
+The store shows an imprint link (footer and Profile → More), but no name or address is in the code:
+a fork would otherwise show someone else's details. The deploy writes `site/operator.json` from these
+repository variables (*Settings → Secrets and variables → Actions → Variables*). Set either the first
+one, or the operator fields:
+
+| Variable | What |
+| --- | --- |
+| `STORE_IMPRINT_URL` | Link to an imprint elsewhere, e.g. on your own website (https). It should say that it also covers this store. |
+| `STORE_OPERATOR_NAME` | Person or organisation responsible for the store |
+| `STORE_OPERATOR_ADDRESS` | Full postal address (no PO box), lines separated by `\n` |
+| `STORE_OPERATOR_EMAIL` | Contact email |
+| `STORE_OPERATOR_PHONE` | Optional: a second quick way to reach you |
+| `STORE_DMCA_EMAIL` | Address for copyright (DMCA) notices; shown on the store's "Report copyright infringement" page |
+| `STORE_DMCA_URL` | Or: link to a copyright policy elsewhere (https); the copyright links go there instead |
+
+They end up on the public site, so they are variables, not secrets. Forks don't copy them: with none
+set, the store shows no imprint link. Re-run the Pages workflow after changing them.
 
 ## Tests
 

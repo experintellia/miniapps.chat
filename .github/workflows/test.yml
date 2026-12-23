@@ -13,6 +13,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      - name: Unit tests of the store build
+        run: python3 -m unittest discover -s tests -p 'test_*.py'
       - name: Install test dependencies
         run: |
           npm ci --no-audit --no-fund
