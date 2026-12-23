@@ -46,6 +46,9 @@ what's possible with it. The rules below come on top of the store's terms of use
   right to repair, which is close to what this store is about. That isn't a judgement on anyone's views;
   such apps can still be shared in chats or through other sources.
 - **No extremist content.**
+- **AI-made apps are welcome.** Code, artwork or text made with AI is fine, as long as you, the author,
+  take full responsibility for it: you guarantee that it doesn't copy anyone else's work without permission
+  and that it follows these rules. (At the very least, ask your AI agent to check it.)
 - Not every app has to be in this store. Reviewers may turn down an app that doesn't fit, and say why.
 
 **Code of conduct.** Be kind and respectful to each other, in submissions, reviews, pull requests and
