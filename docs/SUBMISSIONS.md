@@ -32,16 +32,25 @@ looks borrowed without permission.
 ## Rules of this store
 
 The rules above apply to every store built from this code. Each store can add its own; someone who runs
-their own instance replaces this section with theirs. For the store at miniapps.chat:
+their own instance replaces this section with theirs. If you'd like other rules, you're welcome to fork the
+store and run your own. For the store at miniapps.chat:
+
+**What it's for.** This store's main purpose is to spread webxdc and the technology around it, and to show
+what's possible with it. The rules below come on top of the store's terms of use.
 
 - **No apps for adults only.** The store has no age checks yet, so it only accepts apps that wouldn't need
   an 18+ age rating: no explicit sexual content, no graphic violence, no gambling. Reviewers turn down a
   submission that would. This may change once the store can handle age ratings.
 - **No political apps.** This store stays out of politics: it doesn't take apps whose purpose is political
-  campaigning or activism. That isn't a judgement on anyone's views; such apps can still be shared in chats
-  or through other sources.
+  campaigning or activism. The one exception is advocacy for free and open source software and for the
+  right to repair, which is close to what this store is about. That isn't a judgement on anyone's views;
+  such apps can still be shared in chats or through other sources.
 - **No extremist content.**
 - Not every app has to be in this store. Reviewers may turn down an app that doesn't fit, and say why.
+
+**Code of conduct.** Be kind and respectful to each other, in submissions, reviews, pull requests and
+reports, whatever someone's background or views. Discuss the app, not the person. Insults, harassment
+and pile-ons aren't welcome; reviewers may hide such comments or reviews.
 
 ## 1. Submit page (`site/submit/`)
 
