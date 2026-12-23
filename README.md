@@ -75,6 +75,8 @@ one, or the operator fields:
 | `STORE_OPERATOR_ADDRESS` | Full postal address (no PO box), lines separated by `\n` |
 | `STORE_OPERATOR_EMAIL` | Contact email |
 | `STORE_OPERATOR_PHONE` | Optional: a second quick way to reach you |
+| `STORE_DMCA_EMAIL` | Address for copyright (DMCA) notices; shown on the store's "Report copyright infringement" page |
+| `STORE_DMCA_URL` | Or: link to a copyright policy elsewhere (https); the copyright links go there instead |
 
 They end up on the public site, so they are variables, not secrets. Forks don't copy them: with none
 set, the store shows no imprint link. Re-run the Pages workflow after changing them.
