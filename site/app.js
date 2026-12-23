@@ -390,13 +390,7 @@ function gemIcon() {
 }
 function polishedBadge(app) {
   if (!app.polished) return null;
-  return el("button", { class: "polished-badge", onclick: () => {
-    if (!criteria) return showSheet("polished");
-    const list = $("#d-polished");
-    list.open = true;
-    list.scrollIntoView({ block: "center" });
-    list.querySelector("summary").focus({ preventScroll: true });
-  } }, gemIcon(), "Polished");
+  return el("button", { class: "polished-badge", onclick: () => showSheet("polished") }, gemIcon(), "Polished");
 }
 const CHECKED_BY = { auto: "Automatic", reviewer: "Reviewer", skip: "Doesn't apply" };
 function polishedSection(app) {
@@ -415,9 +409,12 @@ function polishedSection(app) {
       el("p", { class: "fineprint" }, `Checked ${version ? `with version ${version} ` : ""}on ${reviewed}. Updates keep the badge. `,
         el("button", { class: "linklike", onclick: () => showSheet("polished") }, "What the badge means"))));
 }
+// the badge's page: a short summary, the way to all polished apps, and every criterion behind "Show all details"
 function renderCriteria() {
-  $("#p-polished").closest("li").hidden = !criteria;
+  $("#polished-tested").hidden = !criteria;
   if (!criteria) return;
+  $("#polished-summary").replaceChildren(...criteria.sections.filter((s) => s.short).map((s) =>
+    el("li", {}, el("span", {}, el("b", {}, s.title), el("span", { class: "muted" }, s.short)))));
   $("#polished-criteria").replaceChildren(...criteria.sections.flatMap((s) => [
     el("h3", { class: "about-sub" }, s.title),
     el("p", { class: "muted small" }, s.bonus ? "Nice to have, never required." : s.by === "auto" ? "Checked automatically where possible, otherwise by a reviewer." : "Checked by a reviewer."),
@@ -427,6 +424,17 @@ function renderCriteria() {
 }
 
 // ---------- detail view ----------
+function renderPolishedApps() {
+  const apps = allApps.filter((a) => a.polished);
+  const count = apps.length ? `${apps.length} app${apps.length === 1 ? "" : "s"}` : "None yet";
+  $("#polishedapps-count").textContent = apps.length ? `${count} that look good and work well in chats.`
+    : "No app has the badge yet. The first ones are being reviewed.";
+  $("#polishedapps-list").replaceChildren(...apps.map((a) => tile(a)));
+  $("#polished-all-count").textContent = count;
+  $("#cat-polished-count").textContent = count;
+  $("#cat-polished").classList.toggle("none", !apps.length);
+}
+
 function editionPicker(app) {
   if (!app.editions) return null;
   const cur = app.editions.find((e) => e.id === app.edition);
@@ -609,6 +617,7 @@ function showCategory(cat) {
   $("#cat-bar-title").replaceChildren(...(cat ? [catIcon(cat, 22), CATEGORY_LABEL[cat] || capitalize(cat)] : []));
   $("#cat-title").replaceChildren(...(cat ? [catIcon(cat, 40), CATEGORY_LABEL[cat] || capitalize(cat)] : ["Categories"]));
   $("#cat-title").classList.toggle("with-icon", !!cat);
+  $("#cat-polished").hidden = !!cat || $("#cat-polished").classList.contains("none");
   if (cat) $("#cat-list").replaceChildren(...allApps.filter((a) => inCategory(a, cat)).map((a) => tile(a)));
 }
 $("#cat-back").addEventListener("click", () => back());
@@ -642,7 +651,7 @@ for (const sh of document.querySelectorAll(".sheet")) {
   sh.append(scroll);
 }
 const scrollBox = (id) => $(`#${id} .sheet-scroll`);
-const SHEET_HASH = { setup: "#setup", test: "#test", allapps: "#all", webxdc: "#webxdc", polished: "#polished" };
+const SHEET_HASH = { setup: "#setup", test: "#test", allapps: "#all", webxdc: "#webxdc", polished: "#polished", polishedapps: "#polished-apps" };
 let nav = { tab: "discover", cat: null, sheet: null, d: 0 };
 let openSheet = null;
 function hashOf(s) {
@@ -764,6 +773,7 @@ async function loadApps() {
     developers = data.developers || {};
     renderHome();
     renderCategories();
+    renderPolishedApps();
     renderProfile();
     setupShareLab(data.apps);
     // the first screen comes from the address (deep links like #app/md-docs or #category/game)
@@ -877,6 +887,8 @@ function setupSetup() {
   $("#show-all").addEventListener("click", () => showSheet("allapps"));
   $("#p-webxdc").addEventListener("click", () => showSheet("webxdc", { sheet: "webxdc", hash: "#webxdc" }));
   $("#p-polished").addEventListener("click", () => showSheet("polished"));
+  for (const id of ["#polished-all", "#cat-polished"]) $(id).addEventListener("click", () => showSheet("polishedapps"));
+  $("#polishedapps-about").addEventListener("click", () => showSheet("polished"));
   if (env.probablyDeltaChatPicker) {
     $("#p-setup-end").hidden = true;
   }

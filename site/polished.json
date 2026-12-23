@@ -1,9 +1,10 @@
 {
-  "_comment": "The criteria of the Polished badge, and the only place to edit them. The store page reads this file, scripts/polished.py decides from it who gets the badge, and docs/POLISHED.md is generated from it (python3 scripts/polished.py docs; a test fails when it is out of date). by: who checks it (auto = scripts/check-polished.mjs, reviewer = a person). may_skip: the criterion can be skipped for apps it doesn't apply to. bonus: never required.",
+  "_comment": "The criteria of the Polished badge, and the only place to edit them. The store page reads this file, scripts/polished.py decides from it who gets the badge, and docs/POLISHED.md is generated from it (python3 scripts/polished.py docs; a test fails when it is out of date). by: who checks it (auto = scripts/check-polished.mjs, reviewer = a person). may_skip: the criterion can be skipped for apps it doesn't apply to. bonus: never required. short: one line for the summary on the badge's page in the store.",
   "size_limit_mb": 5,
   "sections": [
     {
       "title": "webxdc basics",
+      "short": "Works offline, in dark mode and on small phones.",
       "by": "auto",
       "items": [
         { "id": "offline", "title": "Works offline", "text": "Loads and is usable with no network access. No scripts, fonts or images from other servers." },
@@ -17,6 +18,7 @@
     },
     {
       "title": "In the chat",
+      "short": "You can use it together the way you'd expect, no changes get lost, and it doesn't fill the chat with messages.",
       "by": "reviewer",
       "items": [
         { "id": "expected", "title": "Does what you'd expect in a chat", "text": "Going by the type of app and how it presents itself, the chat integration you'd expect is there and works between members. Tools that make sense alone don't need any.", "may_skip": true },
@@ -35,6 +37,7 @@
     },
     {
       "title": "Design and use",
+      "short": "Easy to understand, read and tap, nothing is broken, and your data is still there when you come back.",
       "by": "reviewer",
       "items": [
         { "id": "mobile", "title": "Good on a phone", "text": "Works one-handed and fits the whole upright screen. Nothing is cut off at the bottom or hidden by the keyboard or notch." },

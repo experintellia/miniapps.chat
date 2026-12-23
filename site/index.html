@@ -67,6 +67,7 @@
       <h1 id="cat-title">Categories</h1>
     </header>
     <main>
+      <button id="cat-polished" class="polished-card none" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.6 3h3.2L7.6 8.6H2.2L6.6 3Zm5.1 0h.6l2.4 5.6H9.3L11.7 3Zm2.5 0h3.2l4.4 5.6h-5.4L14.2 3ZM2.2 10.2h5.3l2.9 9.4-8.2-9.4Zm6.9 0h5.8L12 20.6 9.1 10.2Zm7.4 0h5.3l-8.2 9.4 2.9-9.4Z"/></svg><span><b>Polished apps</b><span id="cat-polished-count" class="muted"></span></span><span class="chev" aria-hidden="true">›</span></button>
       <div id="cat-grid" class="cat-grid"></div>
       <ol id="cat-list" class="chart plain" hidden></ol>
     </main>
@@ -220,14 +221,36 @@
     </div>
   </div>
 
-  <!-- What the Polished badge stands for; the criteria are filled in from polished.json -->
+  <!-- What the Polished badge stands for; what is tested is filled in from polished.json -->
   <div id="polished" class="sheet" role="dialog" aria-modal="true" aria-labelledby="polished-title" hidden>
     <div class="sheet-bar"><button class="back glass" data-close aria-label="Back"></button></div>
     <div class="sheet-body pad about">
-      <h2 id="polished-title" class="big">The Polished badge</h2>
-      <p class="muted">Polished marks apps that look good and work well in chats. An app gets it when it meets
-        every point below that applies to it. Apps without it are simply normal apps, and updates keep the badge.</p>
-      <div id="polished-criteria"></div>
+      <h2 id="polished-title" class="big with-gem"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.6 3h3.2L7.6 8.6H2.2L6.6 3Zm5.1 0h.6l2.4 5.6H9.3L11.7 3Zm2.5 0h3.2l4.4 5.6h-5.4L14.2 3ZM2.2 10.2h5.3l2.9 9.4-8.2-9.4Zm6.9 0h5.8L12 20.6 9.1 10.2Zm7.4 0h5.3l-8.2 9.4 2.9-9.4Z"/></svg>The Polished badge</h2>
+      <p>Polished marks apps that look good and work well in chats, so you can pick one and expect it to just work.
+        A reviewer has tried the app, with several people where that matters, before it gets the badge.</p>
+      <p class="muted">Apps without it are simply normal apps. Many are good too, or haven't been reviewed yet.</p>
+      <ul class="menu links">
+        <li><button id="polished-all"><span class="mi"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.6 3h3.2L7.6 8.6H2.2L6.6 3Zm5.1 0h.6l2.4 5.6H9.3L11.7 3Zm2.5 0h3.2l4.4 5.6h-5.4L14.2 3ZM2.2 10.2h5.3l2.9 9.4-8.2-9.4Zm6.9 0h5.8L12 20.6 9.1 10.2Zm7.4 0h5.3l-8.2 9.4 2.9-9.4Z"/></svg></span><span><b>All polished apps</b><span id="polished-all-count" class="muted"></span></span><span class="chev" aria-hidden="true">›</span></button></li>
+      </ul>
+      <div id="polished-tested">
+        <h3 class="about-sub">What is tested</h3>
+        <ul id="polished-summary" class="menu"></ul>
+        <details class="polished-more">
+          <summary><span>Show all details</span><span class="chev" aria-hidden="true">›</span></summary>
+          <p class="muted">An app needs every point below that applies to it. Updates keep the badge.</p>
+          <div id="polished-criteria"></div>
+        </details>
+      </div>
+    </div>
+  </div>
+
+  <!-- All apps with the Polished badge -->
+  <div id="polishedapps" class="sheet" role="dialog" aria-modal="true" aria-labelledby="polishedapps-title" hidden>
+    <div class="sheet-bar"><button class="back glass" data-close aria-label="Back"></button></div>
+    <div class="sheet-body">
+      <div style="padding: 0 var(--pad)"><h2 id="polishedapps-title" class="big with-gem"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.6 3h3.2L7.6 8.6H2.2L6.6 3Zm5.1 0h.6l2.4 5.6H9.3L11.7 3Zm2.5 0h3.2l4.4 5.6h-5.4L14.2 3ZM2.2 10.2h5.3l2.9 9.4-8.2-9.4Zm6.9 0h5.8L12 20.6 9.1 10.2Zm7.4 0h5.3l-8.2 9.4 2.9-9.4Z"/></svg>Polished apps</h2>
+        <p class="muted"><span id="polishedapps-count"></span> <button class="linklike" id="polishedapps-about">What the badge means</button></p></div>
+      <ul id="polishedapps-list" class="chart plain"></ul>
     </div>
   </div>
 

@@ -6,12 +6,49 @@ import path from "node:path";
 import { checkApp, launch, makeRecord } from "../scripts/check-polished.mjs";
 
 test.describe("in the store", () => {
-  test("a polished app has the mark on its tile and explains it on its page", async ({ page }) => {
+  test("tapping the badge explains it, with every criterion one tap further", async ({ page }) => {
     await page.goto("/#app/test-game-8");
     await page.getByRole("button", { name: "Polished", exact: true }).press("Enter");
+    const about = page.locator("#polished");
+    await expect(page).toHaveURL(/#polished$/);
+    await expect(about.locator("#polished-summary b")).toHaveText(["webxdc basics", "In the chat", "Design and use"]);
+    await expect(about.locator("#polished-criteria")).toBeHidden();
+    await about.getByText("Show all details").click();
+    await expect(about.locator("#polished-criteria")).toContainText("Playable against other people in the chat");
+    await about.getByRole("button", { name: /All polished apps/ }).click();
+    await expect(page.locator("#polishedapps .tile b")).toHaveText(["Test Game 8"]);
+    await page.click("#polishedapps [data-close]");
+    await page.click("#polished [data-close]");
+    await expect(page.locator("#d-name")).toHaveText("Test Game 8");
+  });
+
+  test("the polished apps have their own page, linked from Categories", async ({ page }) => {
+    await page.goto("/#categories");
+    await page.getByRole("button", { name: /Polished apps/ }).click();
+    await expect(page).toHaveURL(/#polished-apps$/);
+    await expect(page.locator("#polishedapps .tile")).toHaveCount(1);
+    await page.reload(); // the address works as a link
+    await page.locator("#polishedapps .tile").click();
+    await expect(page.locator("#d-name")).toHaveText("Test Game 8");
+  });
+
+  test("without any polished app the page says so and Categories doesn't link it", async ({ page }) => {
+    await page.route("**/apps.json", async (r) => {
+      const json = await (await r.fetch()).json();
+      for (const a of json.apps) delete a.polished;
+      await r.fulfill({ json });
+    });
+    await page.goto("/#polished-apps");
+    await expect(page.locator("#polishedapps")).toContainText("No app has the badge yet");
+    await page.goto("/#categories");
+    await expect(page.locator("#cat-grid .cat-card").first()).toBeVisible();
+    await expect(page.locator("#cat-polished")).toBeHidden();
+  });
+
+  test("a polished app has the mark on its tile and lists what was checked", async ({ page }) => {
+    await page.goto("/#app/test-game-8");
     const list = page.locator("#d-polished");
-    await expect(list).toHaveAttribute("open", "");
-    await expect(list.locator("summary")).toBeFocused();
+    await list.locator("summary").click();
     await expect(list.locator("li", { hasText: "Works offline" })).toContainText("✓Works offlineAutomatic");
     await expect(list.locator("li", { hasText: "No big bugs in state sync" })).toContainText("Reviewer");
     await expect(list.locator("li", { hasText: "Clear about who sees what" })).toContainText("–Clear about who sees whatDoesn't apply");
@@ -21,7 +58,7 @@ test.describe("in the store", () => {
     await expect(list.locator("li", { hasText: "Stays fast" })).toHaveCount(0);
     await expect(list).toContainText("Checked with version v1.0 on 2026-12-20");
     await list.getByText("What the badge means").click();
-    await expect(page.locator("#polished")).toContainText("Playable against other people in the chat");
+    await expect(page.locator("#polished-title")).toBeVisible();
     await page.click("#polished [data-close]");
     await expect(page.locator("#d-name")).toHaveText("Test Game 8");
     await page.click("#detail-back");
@@ -41,14 +78,16 @@ test.describe("in the store", () => {
     await expect(page.locator("#results .tile")).toHaveCount(1);
     await page.goto("/#profile");
     await page.click("#p-polished");
-    await expect(page.locator("#polished h3")).toHaveText(["webxdc basics", "In the chat", "Design and use", "Bonus points"]);
+    await expect(page.locator("#polished-criteria h3")).toHaveText(["webxdc basics", "In the chat", "Design and use", "Bonus points"]);
   });
 
   test("the store still works when the criteria can't be loaded", async ({ page }) => {
     await page.route("**/polished.json", (r) => r.fulfill({ status: 404 }));
     await page.goto("/#app/test-game-8");
-    await expect(page.locator(".polished-badge")).toBeVisible();
     await expect(page.locator("#d-polished")).toHaveCount(0);
+    await page.click(".polished-badge"); // the page still says what the badge is for
+    await expect(page.locator("#polished-title")).toBeVisible();
+    await expect(page.locator("#polished-tested")).toBeHidden();
   });
 });
 
