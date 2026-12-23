@@ -596,7 +596,7 @@ for (const sh of document.querySelectorAll(".sheet")) {
   sh.append(scroll);
 }
 const scrollBox = (id) => $(`#${id} .sheet-scroll`);
-const SHEET_HASH = { setup: "#setup", test: "#test", allapps: "#all", webxdc: "#webxdc", about: "#about", imprint: "#imprint", copyright: "#copyright" };
+const SHEET_HASH = { setup: "#setup", test: "#test", allapps: "#all", webxdc: "#webxdc", about: "#about", imprint: "#imprint", copyright: "#copyright", privacy: "#privacy" };
 let nav = { tab: "discover", cat: null, sheet: null, d: 0 };
 let openSheet = null;
 function hashOf(s) {
@@ -895,6 +895,7 @@ async function loadOperator() {
   try { const r = await fetch("operator.json", { cache: "no-cache" }); if (r.ok) operator = await r.json(); } catch {}
   const url = typeof operator.imprint_url === "string" && /^https:\/\//.test(operator.imprint_url) ? operator.imprint_url : null;
   fillImprint();
+  fillPolicyOperator(url);
   setupDmca();
   if (!url && !operator.name) return; // nothing set: no imprint link
   for (const a of document.querySelectorAll(".imprint-link")) {
@@ -914,6 +915,19 @@ function fillImprint() {
       phone ? el("span", {}, "Phone: ", el("a", { href: `tel:${phone.replace(/[^+\d]/g, "")}` }, phone)) : null) : null,
   ] : [el("p", { class: "muted" }, "This copy of the store hasn't set its imprint details.")]));
 }
+// the privacy policy's "Who is responsible": the same variables as the imprint
+function fillPolicyOperator(imprintUrl) {
+  const op = operator;
+  if (op.repository && /^[\w.-]+\/[\w.-]+$/.test(op.repository))
+    $("#policy-history").href = `https://github.com/${op.repository}/commits/main/site/index.html`;
+  const email = op.email && /^[^\s@<>]+@[^\s@<>]+$/.test(op.email) ? op.email : null;
+  if (op.name) $("#operator").replaceChildren(
+    el("b", {}, op.name),
+    op.address ? el("span", { class: "address" }, op.address) : null,
+    email ? el("a", { href: `mailto:${email}` }, email) : null);
+  else if (imprintUrl) $("#operator").replaceChildren(
+    el("span", {}, "The store's operator and their contact details are listed in the ", el("a", { href: imprintUrl, rel: "noopener" }, "imprint"), "."));
+}
 function setupDmca() {
   const url = typeof operator.dmca_url === "string" && /^https:\/\//.test(operator.dmca_url) ? operator.dmca_url : null;
   const email = operator.dmca_email && /^[^\s@<>]+@[^\s@<>]+$/.test(operator.dmca_email) ? operator.dmca_email : null;
@@ -925,6 +939,7 @@ function setupDmca() {
   $("#p-dmca").closest("li").hidden = false;
   $("#footer-dmca").hidden = false;
 }
+for (const id of ["#p-privacy", "#open-privacy"]) $(id).addEventListener("click", () => showSheet("privacy"));
 for (const a of document.querySelectorAll(".dmca-link")) a.addEventListener("click", (e) => {
   if (a.getAttribute("href") === "#copyright") { e.preventDefault(); showSheet("copyright"); }
 });
