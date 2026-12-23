@@ -139,7 +139,7 @@ export async function checkApp(browser, dir, size, { wait = 3000 } = {}) {
       : ask("never uses the messenger's name; skip this if the app doesn't show people"),
     dark: dark.spread < 2 ? ask("the first screen is blank") : dark.mean < 110 ? pass("the first screen is dark in dark mode")
       : /prefers-color-scheme|color-scheme/.test(code) ? ask("the code mentions a dark mode, but the first screen stays bright")
-      : fail("the first screen stays bright in dark mode"),
+      : fail("the first screen stays bright in dark mode; a reviewer can accept a game's own artwork"),
     width: !/width\s*=\s*device-width/i.test(light.viewport) ? fail("no viewport meta tag with width=device-width")
       : light.sideways ? fail(`scrolls ${light.sideways} px sideways at 360 px`) : pass("no sideways scrolling at 360 px"),
     manifest: lacks.length ? fail(`missing: ${lacks.join(", ")}`) : pass("name, source link and icon are there"),
