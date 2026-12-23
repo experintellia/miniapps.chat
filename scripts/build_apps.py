@@ -24,6 +24,7 @@ import pathlib
 import re
 import sys
 import tomllib
+import urllib.parse
 import urllib.request
 import zipfile
 
@@ -111,6 +112,7 @@ def write_app(app_id: str, data: bytes, meta: dict) -> dict:
     return entry
 
 
+OFFICIAL_FILES = "https://apps.testrun.org/"
 XDCGET_LOCK = os.environ.get("XDCGET_LOCK", "https://apps.testrun.org/xdcget-lock.json")
 _official = None
 
@@ -212,7 +214,13 @@ def build_official_app(item: dict) -> dict | None:
     if not entry:
         print(f"  skip {item['xdcget']}: not in the official collection", file=sys.stderr)
         return None
-    data = http_get(entry["url"], accept="application/octet-stream")
+    try:
+        data = http_get(entry["url"], accept="application/octet-stream")
+    except OSError as e:  # the author moved or deleted the release file: use the collection's own copy of it
+        if not entry.get("cache_relname"):
+            raise
+        print(f"  {item['xdcget']}: {entry['url']}: {e}, using the collection's copy", file=sys.stderr)
+        data = http_get(urllib.parse.urljoin(OFFICIAL_FILES, entry["cache_relname"]), accept="application/octet-stream")
     # the first line of an xdcget description is the short one, the rest the long one
     meta = {
         **item,

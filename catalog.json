@@ -624,7 +624,8 @@
     {
       "xdcget": "rtn-totp",
       "category": "tool",
-      "subtitle": "Generate two-factor login codes",
+      "subtitle": "Share two-factor login codes with a chat",
+      "description": "Generates two-factor login codes (TOTP). Everyone in the chat gets the secret keys of every account you add, and can create login codes with them. That is the purpose: use it in Saved Messages to have your codes on all your devices, or in a group that shares access to an account. Don't add accounts in a chat with people who shouldn't be able to use them. Deleting an account only removes it on your own device.",
       "tags": [
         "security"
       ],
