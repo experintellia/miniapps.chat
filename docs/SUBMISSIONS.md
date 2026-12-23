@@ -29,6 +29,16 @@ The checks in CI look for that file, in the `.xdc` first and then in the reposit
 pull request fails. The reviewer checks that the file matches `license` and that nothing in the app
 looks borrowed without permission.
 
+## Rules of this store
+
+The rules above apply to every store built from this code. Each store can add its own; someone who runs
+their own instance replaces this section with theirs. For the store at miniapps.chat:
+
+- **No apps for adults only.** The store has no age checks yet, so it only accepts apps that wouldn't need
+  an 18+ age rating: no explicit sexual content, no graphic violence, no gambling. Reviewers turn down a
+  submission that would. This may change once the store can handle age ratings.
+- Not every app has to be in this store. Reviewers may turn down an app that doesn't fit, and say why.
+
 ## 1. Submit page (`site/submit/`)
 
 A static page in the store. Profile → Submit an app says "Soon" and doesn't link to it until the app data has

@@ -20,7 +20,8 @@ the store's [submit page](../site/submit/). The format and its rules live in
 `license` (an SPDX id) and `"rights_confirmed": true` are required: you confirm that you may publish everything
 in the app, including artwork, sounds, fonts and names, under that licence, and its licence file (`LICENSE`,
 `LICENCE` or `COPYING`) is in the `.xdc` or at the top of the source repository. Details:
-[Rights and licence](../docs/SUBMISSIONS.md#rights-and-licence).
+[Rights and licence](../docs/SUBMISSIONS.md#rights-and-licence). This store's own rules (for now, no apps for adults only):
+[Rules of this store](../docs/SUBMISSIONS.md#rules-of-this-store).
 
 The `.xdc` comes from exactly one of:
 
