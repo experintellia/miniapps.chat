@@ -23,12 +23,12 @@ jobs:
           npx playwright install --with-deps chromium
       - name: Unit tests of the submission checks
         run: node --test tests/review-check.test.mjs
-      - name: Unit tests of the store build
-        run: python3 -m unittest tests/test_build_apps.py
       - name: End-to-end tests (Playwright, against site/ with tests/fixtures/apps.json)
         run: npx playwright test
         env:
           CI: "1"
+      - name: Polished badge rules, docs/POLISHED.md and the review records
+        run: python3 -m unittest discover -s tests
 
   server:
     runs-on: ubuntu-latest

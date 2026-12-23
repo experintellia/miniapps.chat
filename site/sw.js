@@ -1,7 +1,7 @@
 // Minimal service worker: makes the store installable and usable offline.
 // Bump VERSION when the shell changes.
-const VERSION = "v40";
-const SHELL = ["./", "index.html", "style.css", "app.js", "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png"];
+const VERSION = "v45";
+const SHELL = ["./", "index.html", "style.css", "app.js", "polished.json", "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(VERSION).then((c) => c.addAll(SHELL.map((u) => new Request(u, { cache: "no-cache" })))).then(() => self.skipWaiting()));

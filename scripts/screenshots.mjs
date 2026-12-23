@@ -7,9 +7,9 @@
 //
 // Usage: node scripts/screenshots.mjs [--all]   (--all also redoes apps that have screenshots)
 // Needs playwright (npm i playwright; npx playwright install chromium) and `unzip`.
+import { STUB, serve } from "./xdc-page.mjs";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
-import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { createRequire } from "node:module";
@@ -21,49 +21,6 @@ const { chromium } = createRequire(import.meta.url)("playwright");
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
 const SITE = path.join(ROOT, "site");
 const all = process.argv.includes("--all");
-
-const STUB = `(() => {
-  let listener = null, serial = 0;
-  const updates = [];
-  window.webxdc = {
-    selfAddr: "preview@example.org",
-    selfName: "Preview",
-    sendUpdateInterval: 1000,
-    sendUpdateMaxSize: 128000,
-    setUpdateListener(cb, start = 0) {
-      listener = cb;
-      for (const u of updates) if (u.serial > start) cb(u);
-      return Promise.resolve();
-    },
-    sendUpdate(update) {
-      const u = { ...update, serial: ++serial, max_serial: serial };
-      updates.push(u);
-      setTimeout(() => listener && listener(u), 0);
-    },
-    getAllUpdates: () => Promise.resolve(updates),
-    joinRealtimeChannel: () => ({ setListener() {}, send() {}, leave() {} }),
-    sendToChat: () => Promise.resolve(),
-    importFiles: () => Promise.resolve([]),
-  };
-})();`;
-
-const TYPES = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css",
-  ".json": "application/json", ".png": "image/png", ".jpg": "image/jpeg", ".svg": "image/svg+xml",
-  ".wasm": "application/wasm", ".webp": "image/webp", ".woff2": "font/woff2" };
-
-function serve(dir) {
-  return new Promise((resolve) => {
-    const srv = http.createServer((req, res) => {
-      let p = decodeURIComponent(req.url.split("?")[0]);
-      if (p === "/webxdc.js") { res.writeHead(200, { "content-type": "text/javascript" }); return res.end(STUB); }
-      if (p.endsWith("/")) p += "index.html";
-      const f = path.join(dir, p);
-      if (!f.startsWith(dir) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) { res.writeHead(404); return res.end(); }
-      res.writeHead(200, { "content-type": TYPES[path.extname(f)] || "application/octet-stream" });
-      fs.createReadStream(f).pipe(res);
-    }).listen(0, "127.0.0.1", () => resolve(srv));
-  });
-}
 
 const appsPath = path.join(SITE, "apps.json");
 const data = JSON.parse(fs.readFileSync(appsPath, "utf8"));

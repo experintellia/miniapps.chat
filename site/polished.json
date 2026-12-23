@@ -1,0 +1,63 @@
+{
+  "_comment": "The criteria of the Polished badge, and the only place to edit them. The store page reads this file, scripts/polished.py decides from it who gets the badge, and docs/POLISHED.md is generated from it (python3 scripts/polished.py docs; a test fails when it is out of date). by: who checks it (auto = scripts/check-polished.mjs, reviewer = a person). may_skip: the criterion can be skipped for apps it doesn't apply to. bonus: never required. short: one line for the summary on the badge's page in the store.",
+  "size_limit_mb": 5,
+  "sections": [
+    {
+      "title": "webxdc basics",
+      "short": "Works offline, in dark mode and on small phones.",
+      "by": "auto",
+      "items": [
+        { "id": "offline", "title": "Works offline", "text": "Loads and is usable with no network access. No scripts, fonts or images from other servers." },
+        { "id": "state", "title": "Shares state properly", "text": "An app that is meant to be shared sends updates and replays past ones, so people who join later see the same state.", "may_skip": true },
+        { "id": "identity", "title": "Knows who you are", "text": "Where it shows people, it uses the name from the messenger instead of asking for one.", "may_skip": true },
+        { "id": "dark", "title": "Dark mode", "text": "Follows the device's dark mode, or is dark anyway. A game's own artwork may stay bright, but its menus and plain backgrounds go dark too." },
+        { "id": "width", "title": "Phone width", "text": "No sideways scrolling at 360 px, and a proper viewport meta tag." },
+        { "id": "manifest", "title": "Complete manifest", "text": "manifest.toml has a name and a source_code_url, and the app has an icon." },
+        { "id": "size", "title": "Small enough", "text": "Up to 5 MB passes automatically. For bigger apps a reviewer decides whether the size makes sense for what the app does." }
+      ]
+    },
+    {
+      "title": "In the chat",
+      "short": "You can use it together the way you'd expect, no changes get lost, and it doesn't fill the chat with messages.",
+      "by": "reviewer",
+      "items": [
+        { "id": "expected", "title": "Does what you'd expect in a chat", "text": "Going by the type of app and how it presents itself, the chat integration you'd expect is there and works between members. Tools that make sense alone don't need any.", "may_skip": true },
+        { "id": "sync", "title": "No big bugs in state sync", "text": "Everyone ends up with the same state. No changes get lost when two people edit at once or one was offline, nothing is applied twice, and reopening the app or joining late gives the same result.", "may_skip": true },
+        { "id": "audience", "title": "Clear about who sees what", "text": "Synced data goes to the whole chat, so the app says so before you enter something private. Sharing secrets can be the point of an app, but then it has to state that clearly.", "may_skip": true },
+        { "id": "spam", "title": "Doesn't spam the chat", "text": "Posts messages for things that matter, like \"game over\", not for every move. \"Your turn\" is fine when it only notifies the player whose turn it is.", "may_skip": true }
+      ],
+      "examples": [
+        ["Game with a score", "Highscore shared with the chat"],
+        ["Turn-based game for several players, like chess", "Playable against other people in the chat"],
+        ["Editor (text, whiteboard, spreadsheet)", "Content synced with the other people in the chat; realtime is a bonus"],
+        ["Lists, calendar, planning", "Everyone sees and edits the same entries"],
+        ["Poll or decision app", "Everyone votes in the same poll and sees the result"],
+        ["Solo tool, like a unit converter", "Nothing"]
+      ]
+    },
+    {
+      "title": "Design and use",
+      "short": "Easy to understand, read and tap, nothing is broken, and your data is still there when you come back.",
+      "by": "reviewer",
+      "items": [
+        { "id": "mobile", "title": "Good on a phone", "text": "Works one-handed and fits the whole upright screen. Nothing is cut off at the bottom or hidden by the keyboard or notch." },
+        { "id": "platforms", "title": "Works on Android, iOS and desktop", "text": "With touch as well as mouse and keyboard." },
+        { "id": "readable", "title": "Readable", "text": "Body text of at least 14 px, with enough contrast in light and dark." },
+        { "id": "touch", "title": "Easy to tap", "text": "Touch targets of at least 44 px." },
+        { "id": "first-screen", "title": "Clear first screen", "text": "You understand what to do without a manual." },
+        { "id": "finished", "title": "Nothing broken or unfinished", "text": "No placeholder screens, debug output or console errors in normal use." },
+        { "id": "keeps-data", "title": "Keeps your data", "text": "Reloading or reopening the app keeps your state." }
+      ]
+    },
+    {
+      "title": "Bonus points",
+      "by": "reviewer",
+      "bonus": true,
+      "items": [
+        { "id": "undo", "title": "Hard to wreck for everyone", "text": "\"Clear all\" or \"New game\" asks for confirmation or can be undone." },
+        { "id": "long-use", "title": "Stays fast after long use", "text": "Still opens quickly after hundreds of changes." },
+        { "id": "accessible", "title": "Basic accessibility", "text": "Buttons have labels, and color is never the only signal." }
+      ]
+    }
+  ]
+}

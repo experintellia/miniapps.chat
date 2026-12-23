@@ -64,6 +64,14 @@ function renderReport() {
   $("#report").textContent = lines.join("\n");
 }
 
+// Tells screen readers about something that only changed visually (a copied address, search results).
+let sayTimer;
+function say(text, delay = 50) {
+  clearTimeout(sayTimer);
+  $("#status").textContent = ""; // the same text twice in a row is announced twice
+  sayTimer = setTimeout(() => { $("#status").textContent = text; }, delay);
+}
+
 // ---------- apps ----------
 // navigator.share() needs a fresh user gesture. Safari in particular rejects it if we
 // await a network fetch first, so the .xdc files are fetched ahead of time.
@@ -194,20 +202,24 @@ function icon(app, size) {
 // same-page link, which the picker needs to attach the file.
 const IOS_PWA = env.isIOS && env.standalone;
 async function getInIosApp(app, btn) {
-  const label = btn.textContent;
+  const show = (label, spoken = label) => {
+    btn.textContent = label;
+    btn.setAttribute("aria-label", `${spoken} ${app.name}`);
+    if (label !== "Get") say(`${spoken} ${app.name}`);
+  };
   if (!preloaded.has(app.id)) {
-    btn.textContent = "…";
+    show("…", "Loading");
     await preload(app);
   }
   const file = preloaded.get(app.id);
-  if (!file) { btn.textContent = "Retry"; return; }
+  if (!file) { show("Retry"); return; }
   try {
     await navigator.share({ files: [file] });
-    btn.textContent = label;
+    show("Get");
   } catch (e) {
     // iOS only opens the share sheet straight from a tap; after loading a bigger file it may refuse,
     // so the next tap shares the file that is now ready
-    btn.textContent = e.name === "AbortError" ? label : "Save";
+    show(e.name === "AbortError" ? "Get" : "Save");
     note(`get ${app.id} (iOS app): ${e.name}: ${e.message}`);
   }
 }
@@ -225,17 +237,16 @@ function getButton(app, extraClass = "") {
 // ---------- home ----------
 let allApps = [];
 let developers = {}; // name -> { donate }
+let criteria = null; // polished.json: what the Polished badge stands for
 
-// Tiles and cards act as buttons, so Enter and Space open them. Keys pressed on a button inside
-// (Get, category) belong to that button.
-function openOnKey(e, app) {
-  if (e.target !== e.currentTarget || (e.key !== "Enter" && e.key !== " ")) return;
-  e.preventDefault(); // Space would also scroll the page
-  openDetail(app.id);
+// Tiles and cards open the app wherever they are tapped: the name is a button that covers the whole
+// card (see .open-app in style.css), and Get and the category lie on top of it. The card itself is no
+// button, because screen readers don't see links and buttons inside a button.
+function openButton(app) {
+  return el("button", { class: "open-app", onclick: () => openDetail(app.id) }, el("b", {}, app.name));
 }
 function heroCard(app) {
-  const card = el("div", { class: "hero-card", role: "button", tabindex: "0", "aria-label": app.name,
-    onclick: () => openDetail(app.id), onkeydown: (e) => openOnKey(e, app) });
+  const card = el("div", { class: "hero-card" });
   const bg = el("div", { class: "hero-bg" });
   bg.style.backgroundImage = `url("${iconOf(app)}")`;
   if (!app.screenshots[0]) card.classList.add("no-shot");
@@ -245,7 +256,7 @@ function heroCard(app) {
     el("div", { class: "hero-title" }, subtitleOf(app)),
     app.screenshots[0] ? el("img", { class: "hero-shot", src: app.screenshots[0], alt: "",
       onerror: (e) => { e.currentTarget.remove(); card.classList.add("no-shot"); } }) : null,
-    el("div", { class: "hero-foot" }, icon(app, 52), el("div", { class: "meta" }, el("b", {}, app.name), catLink(app.category, CATEGORY_LABEL[app.category] || capitalize(app.category))), getButton(app)),
+    el("div", { class: "hero-foot" }, icon(app, 52), el("div", { class: "meta" }, openButton(app), catLink(app.category, CATEGORY_LABEL[app.category] || capitalize(app.category))), getButton(app)),
   ].filter(Boolean)); // append() would print a missing screenshot as "null"
   card.querySelector(".hero-foot .icon").style.cssText = "width:52px;height:52px";
   return card;
@@ -281,11 +292,10 @@ function findApp(id) {
 }
 
 function tile(app, rank) {
-  return el("li", { class: "tile", role: "button", tabindex: "0", onclick: () => openDetail(app.id),
-    onkeydown: (e) => openOnKey(e, app) },
+  return el("li", { class: "tile" },
     icon(app, 64),
     rank ? el("span", { class: "rank" }, String(rank)) : null,
-    el("div", { class: "tile-text" }, el("b", {}, app.name), el("span", {}, subtitleOf(app))),
+    el("div", { class: "tile-text" }, el("div", { class: "tile-name" }, openButton(app), polishedMark(app)), el("span", {}, subtitleOf(app))),
     el("div", { class: "get-wrap" }, getButton(app),
       el("span", { class: "get-note" }, app.editions ? `${app.editions.length} editions` : formatSize(app.size))),
   );
@@ -304,11 +314,13 @@ function updateHero() {
   const track = $("#hero");
   const i = Math.round(track.scrollLeft / heroStep());
   [...$("#hero-dots").children].forEach((d, j) => d.classList.toggle("on", j === i));
-  $("#hero-prev").disabled = track.scrollLeft < 2;
-  $("#hero-next").disabled = track.scrollLeft + track.clientWidth > track.scrollWidth - 2;
+  // aria-disabled, not disabled: a disabled button would drop the keyboard focus
+  $("#hero-prev").setAttribute("aria-disabled", String(track.scrollLeft < 2));
+  $("#hero-next").setAttribute("aria-disabled", String(track.scrollLeft + track.clientWidth > track.scrollWidth - 2));
 }
 // the arrows move by as many cards as fit
 function moveHero(dir) {
+  if ($(dir < 0 ? "#hero-prev" : "#hero-next").getAttribute("aria-disabled") === "true") return;
   const track = $("#hero"), step = heroStep();
   const visible = Math.max(1, Math.floor(track.clientWidth / step));
   track.scrollTo({ left: (Math.round(track.scrollLeft / step) + dir * visible) * step, behavior: scrollBehavior() });
@@ -316,6 +328,10 @@ function moveHero(dir) {
 $("#hero-prev").addEventListener("click", () => moveHero(-1));
 $("#hero-next").addEventListener("click", () => moveHero(1));
 window.addEventListener("resize", updateHero);
+// a card that is half off the screen comes into view when it gets the keyboard focus
+document.addEventListener("focusin", (e) => {
+  if (e.target.matches(":focus-visible")) e.target.closest(".hero-card, .row-track .tile")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+});
 const scrollBehavior = () => (matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth");
 
 const DESKTOP_ROW_MAX = 6; // wide screens show this many apps per category, see .row-track.capped in style.css
@@ -328,7 +344,7 @@ function renderHome() {
   updateHero();
 
   const newest = [...allApps].sort((a, b) => (b.released_at || "").localeCompare(a.released_at || ""));
-  const newTrack = el("ul", { class: "row-track" }, ...newest.slice(0, 10).map((a) => tile(a)));
+  const newTrack = el("ul", { class: "row-track", role: "list" }, ...newest.slice(0, 10).map((a) => tile(a)));
   newTrack.style.setProperty("--rows", Math.min(3, newest.length));
   $("#new-row").replaceChildren(el("section", { class: "block" },
     el("div", { class: "block-head" }, el("h2", {}, "New"), el("span", { class: "sub" }, "Latest releases")), newTrack));
@@ -337,14 +353,14 @@ function renderHome() {
   for (const a of allApps) byCat.set(a.category, [...(byCat.get(a.category) || []), a]);
   // biggest categories first; tiny ones only appear in the Categories tab
   $("#rows").replaceChildren(...[...byCat].filter(([, apps]) => apps.length >= 3).sort((a, b) => b[1].length - a[1].length).map(([cat, apps]) => {
-    const track = el("ul", { class: "row-track" }, ...apps.map((a) => tile(a)));
+    const track = el("ul", { class: "row-track", role: "list" }, ...apps.map((a) => tile(a)));
     track.style.setProperty("--rows", Math.min(3, apps.length));
     const capped = apps.length > DESKTOP_ROW_MAX;
     track.classList.toggle("capped", capped);
     return el("section", { class: "block" },
       el("div", { class: "block-head" }, el("h2", {}, catLink(cat, catIcon(cat, 30), CATEGORY_LABEL[cat] || capitalize(cat))), el("span", { class: `sub${capped ? " narrow-only" : ""}` }, `${apps.length} app${apps.length === 1 ? "" : "s"}`),
         // the category page also lists apps that have this as a second category, so count those here
-        capped ? el("span", { class: "see-all" }, catLink(cat, `See all ${allApps.filter((a) => inCategory(a, cat)).length}`, el("span", { class: "chev", "aria-hidden": "true" }, "›"))) : null),
+        capped ? el("span", { class: "see-all" }, catLink(cat, `See all ${allApps.filter((a) => inCategory(a, cat)).length}`, el("span", { class: "visually-hidden" }, ` ${CATEGORY_LABEL[cat] || capitalize(cat)} apps`), el("span", { class: "chev", "aria-hidden": "true" }, "›"))) : null),
       track);
   }));
 
@@ -361,21 +377,86 @@ function renderSearch() {
   if (!q) return;
   const words = q.split(/\s+/);
   const hits = allApps.filter((app) => {
-    const hay = [app.name, app.subtitle, app.description, app.category, CATEGORY_LABEL[app.category], app.author, ...app.tags.map(tagLabel), ...behaviourOf(app).map((b) => BEHAVIOUR[b][2]),
+    const hay = [app.name, app.polished ? "polished" : "", app.subtitle, app.description, app.category, CATEGORY_LABEL[app.category], app.author, ...app.tags.map(tagLabel), ...behaviourOf(app).map((b) => BEHAVIOUR[b][2]),
       ...(app.editions || []).flatMap((e) => [e.app.name, e.label])].join(" ").toLowerCase();
     return words.every((w) => hay.includes(w));
   });
   $("#results-title").textContent = `${hits.length} result${hits.length === 1 ? "" : "s"}`;
+  say($("#results-title").textContent, 600); // once typing pauses
   $("#results-list").replaceChildren(...(hits.length ? hits.map((a) => tile(a)) : [el("li", { class: "empty" }, "No apps match your search.")]));
 }
 
+// ---------- Polished badge ----------
+// app.polished is only there when the app has earned the badge (scripts/polished.py). Apps without it
+// show nothing: they are normal apps, not worse ones. The criteria come from polished.json.
+const GEM = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.6 3h3.2L7.6 8.6H2.2L6.6 3Zm5.1 0h.6l2.4 5.6H9.3L11.7 3Zm2.5 0h3.2l4.4 5.6h-5.4L14.2 3ZM2.2 10.2h5.3l2.9 9.4-8.2-9.4Zm6.9 0h5.8L12 20.6 9.1 10.2Zm7.4 0h5.3l-8.2 9.4 2.9-9.4Z"/></svg>';
+function polishedMark(app) {
+  if (!app.polished) return null;
+  const mark = el("span", { class: "polished-mark", role: "img", "aria-label": "Polished" });
+  mark.innerHTML = GEM;
+  return mark;
+}
+// next to the word itself, where the picture needs no name
+function gemIcon() {
+  const mark = polishedMark({ polished: true });
+  mark.removeAttribute("role");
+  mark.removeAttribute("aria-label");
+  mark.setAttribute("aria-hidden", "true");
+  return mark;
+}
+function polishedBadge(app) {
+  if (!app.polished) return null;
+  return el("button", { class: "polished-badge", onclick: () => showSheet("polished") }, gemIcon(), "Polished");
+}
+const CHECKED_BY = { auto: "Automatic", reviewer: "Reviewer", skip: "Doesn't apply" };
+function polishedSection(app) {
+  if (!app.polished || !criteria) return null;
+  const { checks, version, reviewed } = app.polished;
+  const groups = criteria.sections.map((s) => [s, s.items.filter((i) => checks[i.id] && !(s.bonus && checks[i.id] === "skip"))])
+    .filter(([, items]) => items.length);
+  return el("section", { class: "d-section" }, el("h3", {}, "Polished"),
+    el("details", { class: "polished-list", id: "d-polished" },
+      el("summary", {}, polishedMark({ polished: true }), el("span", {}, el("b", {}, "Looks good and works well in chats"), el("small", {}, "See what was checked")), el("span", { class: "chev", "aria-hidden": "true" }, "›")),
+      ...groups.flatMap(([s, items]) => [el("h4", {}, s.title), el("ul", {}, ...items.map((i) => {
+        const met = checks[i.id] !== "skip";
+        return el("li", { class: met ? "met" : "" }, el("span", { class: "tick", "aria-hidden": "true" }, met ? "✓" : "–"),
+          el("span", {}, i.title), el("small", {}, CHECKED_BY[checks[i.id]]));
+      }))]),
+      el("p", { class: "fineprint" }, `Checked ${version ? `with version ${version} ` : ""}on ${reviewed}. Updates keep the badge. `,
+        el("button", { class: "linklike", onclick: () => showSheet("polished") }, "What the badge means"))));
+}
+// the badge's page: a short summary, the way to all polished apps, and every criterion behind "Show all details"
+function renderCriteria() {
+  $("#polished-tested").hidden = !criteria;
+  if (!criteria) return;
+  $("#polished-summary").replaceChildren(...criteria.sections.filter((s) => s.short).map((s) =>
+    el("li", {}, el("span", {}, el("b", {}, s.title), el("span", { class: "muted" }, s.short)))));
+  $("#polished-criteria").replaceChildren(...criteria.sections.flatMap((s) => [
+    el("h3", { class: "about-sub" }, s.title),
+    el("p", { class: "muted small" }, s.bonus ? "Nice to have, never required." : s.by === "auto" ? "Checked automatically where possible, otherwise by a reviewer." : "Checked by a reviewer."),
+    el("ul", { class: "menu" }, ...s.items.map((i) => el("li", {}, el("span", {}, el("b", {}, i.title), el("span", { class: "muted" }, i.text, i.may_skip ? " Only if it applies." : ""))))),
+    s.examples ? el("dl", { class: "info examples" }, ...s.examples.map(([kind, what]) => el("div", {}, el("dt", {}, kind), el("dd", {}, what)))) : null,
+  ]).filter(Boolean));
+}
+
 // ---------- detail view ----------
+function renderPolishedApps() {
+  const apps = allApps.filter((a) => a.polished);
+  const count = apps.length ? `${apps.length} app${apps.length === 1 ? "" : "s"}` : "None yet";
+  $("#polishedapps-count").textContent = apps.length ? `${count} that look good and work well in chats.`
+    : "No app has the badge yet. It is new, and each app has to be reviewed first.";
+  $("#polishedapps-list").replaceChildren(...apps.map((a) => tile(a)));
+  $("#polished-all-count").textContent = count;
+  $("#cat-polished-count").textContent = count;
+  $("#cat-polished").classList.toggle("none", !apps.length);
+}
+
 function editionPicker(app) {
   if (!app.editions) return null;
   const cur = app.editions.find((e) => e.id === app.edition);
   return el("section", { class: "editions" },
-    el("div", { class: "seg", role: "tablist", "aria-label": "Edition" },
-      ...app.editions.map((e) => el("button", { role: "tab", "aria-selected": String(e.id === app.edition),
+    el("div", { class: "seg", role: "group", "aria-label": "Edition" },
+      ...app.editions.map((e) => el("button", { "aria-pressed": String(e.id === app.edition),
         onclick: () => renderDetail(withEdition(app, e.id)) }, e.label))),
     cur.note ? el("p", { class: "ed-note" }, el("b", {}, `${cur.label}: `), cur.note) : null);
 }
@@ -386,7 +467,7 @@ function detailView(app) {
     el("div", {}, el("small", {}, "Version"), el("b", {}, app.version || "–"), el("span", {}, app.released || "")),
   );
   const shots = app.screenshots.length
-    ? el("div", {}, el("div", { class: "shots" }, ...app.screenshots.map((src, i) => el("img", { src, alt: `${app.name} screenshot ${i + 1}`, loading: "lazy",
+    ? el("div", {}, el("div", { class: "shots", role: "group", "aria-label": "Screenshots", tabindex: "0" }, ...app.screenshots.map((src, i) => el("img", { src, alt: `${app.name} screenshot ${i + 1}`, loading: "lazy",
       onerror: (e) => e.currentTarget.remove() }))),
       app.auto_screenshots ? el("p", { class: "fineprint" }, "Screenshot taken automatically when the app was added. It shows the first screen only.") : null)
     : null;
@@ -400,7 +481,7 @@ function detailView(app) {
         ic.innerHTML = `<svg viewBox="0 0 24 24"><path d="${path || CATEGORY_ICON.game[1]}"/></svg>`;
         return el("div", { class: "feature" }, ic, el("div", {}, el("b", {}, title), el("span", {}, text)));
       })),
-      el("p", { class: "fineprint" }, "Found by scanning the app's code. Not yet checked by a reviewer."))
+      el("p", { class: "fineprint" }, app.polished ? "Tested by a reviewer for the Polished badge." : "Found by scanning the app's code. Not yet checked by a reviewer."))
     : null;
   const tags = (app.tags || []).length
     ? el("div", { class: "chips" }, ...app.tags.map((t) => el("button", { class: "chip",
@@ -419,7 +500,7 @@ function detailView(app) {
 
   return [
     el("div", { class: "d-head" }, icon(app, 118),
-      el("div", { class: "d-title" }, el("h1", { id: "d-name" }, app.name), el("p", {}, subtitleOf(app)),
+      el("div", { class: "d-title" }, el("h1", { id: "d-name" }, app.name), el("p", {}, subtitleOf(app)), polishedBadge(app),
         app.author ? authorLink(app.author, "d-dev") : null,
         el("div", { class: "d-actions" }, getButton(app, "solid"), favButton(app), shareBtn))),
     editionPicker(app),
@@ -427,12 +508,15 @@ function detailView(app) {
     shots,
     el("section", { class: "d-section" }, el("p", { class: "d-desc" }, capitalize(app.description)), tags),
     features,
+    polishedSection(app),
     info.children.length ? el("section", { class: "d-section" }, el("h3", {}, "Information"), info) : null,
     donateUrl(app.author, app)
       ? el("section", { class: "d-section support" },
         el("div", {}, el("b", {}, `Support ${developers[app.author]?.donate ? app.author : app.name}`), el("span", { class: "muted" }, "Like this app? Chip in so the developer can keep building it.")),
         donateLink(app.author, app))
       : null,
+    el("p", { class: "report-app", ...(canReport() ? {} : { hidden: "" }) },
+      el("button", { class: "linklike", onclick: () => go({ tab: nav.tab, cat: nav.cat, sheet: "problem", app: app.edition || app.id }) }, "Report a problem with this app")),
   ];
 }
 
@@ -441,7 +525,7 @@ function openCategory(cat) {
   go({ tab: "categories", cat });
 }
 function catLink(cat, ...children) {
-  return el("button", { class: "cat-link", "aria-label": `Show all ${CATEGORY_LABEL[cat] || capitalize(cat)} apps`,
+  return el("button", { class: "cat-link",
     onclick: (e) => { e.stopPropagation(); openCategory(cat); } }, ...children);
 }
 
@@ -485,7 +569,7 @@ function authorView(name) {
           profile ? el("a", { class: "pill-btn ghost", href: profile }, new URL(profile).hostname.replace(/^www\./, "")) : null))),
     ...cats.map((cat) => el("section", { class: "block" },
       el("div", { class: "block-head" }, el("h2", {}, catLink(cat, catIcon(cat, 30), CATEGORY_LABEL[cat] || capitalize(cat)))),
-      el("ol", { class: "chart plain" }, ...apps.filter((a) => a.category === cat).map((a) => tile(a))))),
+      el("ol", { class: "chart plain", role: "list" }, ...apps.filter((a) => a.category === cat).map((a) => tile(a))))),
   ];
 }
 function fillAuthor(name) {
@@ -508,13 +592,9 @@ function setFavs(ids) {
 }
 const HEART = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.5s-7.5-4.6-9.2-9.1C1.6 8 3.6 4.5 7.1 4.5c2 0 3.5 1.1 4.9 2.8 1.4-1.7 2.9-2.8 4.9-2.8 3.5 0 5.5 3.5 4.3 6.9-1.7 4.5-9.2 9.1-9.2 9.1Z"/></svg>';
 function favButton(app) {
-  const b = el("button", { class: "fav-btn" });
+  const b = el("button", { class: "fav-btn", "aria-label": `Favourite ${app.name}` });
   b.innerHTML = HEART;
-  const sync = () => {
-    const on = getFavs().includes(app.id);
-    b.setAttribute("aria-pressed", String(on));
-    b.setAttribute("aria-label", on ? `Remove ${app.name} from favourites` : `Add ${app.name} to favourites`);
-  };
+  const sync = () => b.setAttribute("aria-pressed", String(getFavs().includes(app.id)));
   b.addEventListener("click", () => {
     const favs = getFavs();
     setFavs(favs.includes(app.id) ? favs.filter((id) => id !== app.id) : [...favs, app.id]);
@@ -559,6 +639,7 @@ function showCategory(cat) {
   $("#cat-bar-title").replaceChildren(...(cat ? [catIcon(cat, 22), CATEGORY_LABEL[cat] || capitalize(cat)] : []));
   $("#cat-title").replaceChildren(...(cat ? [catIcon(cat, 40), CATEGORY_LABEL[cat] || capitalize(cat)] : ["Categories"]));
   $("#cat-title").classList.toggle("with-icon", !!cat);
+  $("#cat-polished").hidden = !!cat || $("#cat-polished").classList.contains("none");
   if (cat) $("#cat-list").replaceChildren(...allApps.filter((a) => inCategory(a, cat)).map((a) => tile(a)));
 }
 $("#cat-back").addEventListener("click", () => back());
@@ -580,7 +661,7 @@ function renderProfile() {
 }
 
 // ---------- navigation ----------
-// Every screen is one history entry: { tab, cat, sheet, app | author, d (depth), y (scroll) }.
+// Every screen is one history entry: { tab, cat, sheet, app | author, d (depth), y (scroll), f (focus) }.
 // pushState only, no page loads, so it is safe in Delta Chat's picker. Back (the Back buttons,
 // Escape, the system back gesture) always returns to exactly the previous screen and its scroll
 // position. Sheets (app, developer, all apps, setup, ...) stack on top of the current tab; a
@@ -592,46 +673,103 @@ for (const sh of document.querySelectorAll(".sheet")) {
   sh.append(scroll);
 }
 const scrollBox = (id) => $(`#${id} .sheet-scroll`);
-const SHEET_HASH = { setup: "#setup", test: "#test", allapps: "#all", webxdc: "#webxdc", about: "#about", imprint: "#imprint", copyright: "#copyright", privacy: "#privacy" };
+const SHEET_HASH = { setup: "#setup", test: "#test", allapps: "#all", webxdc: "#webxdc", about: "#about", imprint: "#imprint", problem: "#report", terms: "#terms", privacy: "#privacy", polished: "#polished", polishedapps: "#polished-apps" };
 let nav = { tab: "discover", cat: null, sheet: null, d: 0 };
 let openSheet = null;
 function hashOf(s) {
   if (s.sheet === "detail") return `#app/${encodeURIComponent(s.app)}`;
   if (s.sheet === "author") return `#developer/${encodeURIComponent(s.author)}`;
+  if (s.sheet === "problem" && s.app) return `#report/${encodeURIComponent(s.app)}`;
   if (s.sheet) return SHEET_HASH[s.sheet] || `#${s.sheet}`;
   if (s.cat) return `#category/${encodeURIComponent(s.cat)}`;
   return s.tab === "discover" ? location.pathname + location.search : `#${s.tab}`;
 }
+// a broken %-escape in a link must not stop the store from loading
+function decodeHash(s) { try { return decodeURIComponent(s); } catch { return s; } }
 function stateFromHash() {
   const h = location.hash;
   let m;
-  if ((m = h.match(/^#app\/(.+)$/))) return { tab: "discover", sheet: "detail", app: decodeURIComponent(m[1]) };
-  if ((m = h.match(/^#developer\/(.+)$/))) return { tab: "discover", sheet: "author", author: decodeURIComponent(m[1]) };
-  if ((m = h.match(/^#category\/(.+)$/))) return { tab: "categories", cat: decodeURIComponent(m[1]) };
+  if ((m = h.match(/^#app\/(.+)$/))) return { tab: "discover", sheet: "detail", app: decodeHash(m[1]) };
+  if ((m = h.match(/^#developer\/(.+)$/))) return { tab: "discover", sheet: "author", author: decodeHash(m[1]) };
+  if ((m = h.match(/^#category\/(.+)$/))) return { tab: "categories", cat: decodeHash(m[1]) };
+  if ((m = h.match(/^#report\/(.+)$/))) return { tab: "discover", sheet: "problem", app: decodeHash(m[1]) };
+  if (h === "#copyright") return { tab: "discover", sheet: "problem", topic: "copyright" }; // the old copyright page
   if (h === "#categories" || h === "#profile") return { tab: h.slice(1) };
   for (const [id, hh] of Object.entries(SHEET_HASH)) if (h === hh) return { tab: "discover", sheet: id };
   return { tab: "discover" };
 }
+// ---------- keyboard focus ----------
+// Opening a screen moves the focus to its heading, and going back returns it to what opened the
+// screen. Lists and app pages are drawn anew in between, so the focus is remembered as a place
+// ("the button named X in #rows"), not as an element.
+const FOCUSABLE = "a[href], button, input, select, textarea, summary, [tabindex]";
+const nameOf = (e) => e.getAttribute("aria-label") || e.textContent;
+const isShown = (e) => e.isConnected && e.getClientRects().length > 0 && !e.closest("[inert]");
+let lastClicked = null; // Safari doesn't focus a button that is tapped
+document.addEventListener("click", (e) => { lastClicked = e.target.closest(FOCUSABLE); }, true);
+function focusPlace() {
+  const e = document.activeElement !== document.body ? document.activeElement : lastClicked;
+  if (!e || !isShown(e)) return null;
+  if (e.id) return { id: e.id };
+  const box = e.closest("[id]");
+  return box && { id: box.id, i: [...box.querySelectorAll(FOCUSABLE)].indexOf(e), name: nameOf(e) };
+}
+function findPlace(f) {
+  const box = f && document.getElementById(f.id);
+  if (!box || f.i === undefined) return box;
+  const all = [...box.querySelectorAll(FOCUSABLE)];
+  // the same name closest to where it was; if that is gone, whatever took its place
+  const same = all.filter((e) => nameOf(e) === f.name).sort((a, b) => Math.abs(all.indexOf(a) - f.i) - Math.abs(all.indexOf(b) - f.i));
+  return same[0] || all[Math.min(f.i, all.length - 1)];
+}
+function focusOn(e) {
+  if (!e || !isShown(e)) return false;
+  if (!e.matches(FOCUSABLE)) e.tabIndex = -1; // headings
+  e.focus({ preventScroll: true });
+  return true;
+}
+const headingOf = (s) => (s.sheet ? document.getElementById($(`#${s.sheet}`).getAttribute("aria-labelledby")) : $(`#view-${s.tab} h1`));
+// Redraw a part of the page without losing the focus inside it.
+function keepFocus(box, draw) {
+  const f = box.contains(document.activeElement) ? focusPlace() : null;
+  draw();
+  if (f) focusOn(findPlace(f));
+}
+
+const STORE_NAME = document.title; // as index.html has it, so a fork only names its store there
 const scrollerOf = (s) => (s.sheet ? scrollBox(s.sheet) : document.scrollingElement);
-function render(s, y = 0) {
+function render(s, y = 0, first = false) {
   const full = { tab: "discover", cat: null, sheet: null, d: 0, ...s };
+  if (full.sheet === "copyright") Object.assign(full, { sheet: "problem", topic: "copyright" }); // history from before that page was replaced
   if (full.sheet === "detail" && !fillDetail(full.app)) full.sheet = null;
   if (full.sheet === "author" && !fillAuthor(full.author)) full.sheet = null;
+  if (full.sheet === "problem") {
+    fillReport(full.app, full.topic);
+    delete full.topic; // only the first time, so a topic chosen since then stays
+  }
   if (full.cat && !allApps.some((a) => inCategory(a, full.cat))) full.cat = null;
   nav = full;
   showTab(full.tab);
   showCategory(full.tab === "categories" ? full.cat : null);
   for (const sh of document.querySelectorAll(".sheet")) sh.hidden = sh.id !== full.sheet;
   document.body.classList.toggle("locked", !!full.sheet);
+  // the page behind an open sheet can't be reached, by keyboard or screen reader
+  for (const e of [$("#home"), $("#dock")]) e.inert = !!full.sheet;
   openSheet = full.sheet;
+  const heading = headingOf(full);
+  document.title = full.sheet || full.cat || full.tab !== "discover" ? `${heading.textContent} · ${STORE_NAME}` : STORE_NAME;
   // set the scroll position after the target is visible, otherwise browsers ignore it
   scrollerOf(full).scrollTop = y;
   updateCatBar();
   if (full.sheet === "detail") showDetailBar(y > 140);
+  if (first && !full.sheet) return;
+  if (focusOn(findPlace(full.f))) return;
+  // a tab button that was just used keeps the focus
+  if (full.sheet || document.activeElement === document.body || !isShown(document.activeElement)) focusOn(heading);
 }
 function go(next, { replace = false } = {}) {
   const s = { tab: "discover", cat: null, sheet: null, ...next, d: replace ? nav.d : nav.d + 1 };
-  if (!replace) history.replaceState({ ...nav, y: scrollerOf(nav).scrollTop }, "", hashOf(nav));
+  if (!replace) history.replaceState({ ...nav, y: scrollerOf(nav).scrollTop, f: focusPlace() }, "", hashOf(nav));
   if (replace) history.replaceState(s, "", hashOf(s));
   else history.pushState(s, "", hashOf(s));
   render(s, 0);
@@ -668,7 +806,7 @@ function setMiniGet(app) {
 }
 function renderDetail(app) {
   const y = scrollBox("detail").scrollTop;
-  $("#detail-body").replaceChildren(...detailView(app).filter(Boolean));
+  keepFocus($("#detail-body"), () => $("#detail-body").replaceChildren(...detailView(app).filter(Boolean)));
   setMiniGet(app);
   scrollBox("detail").scrollTop = y;
 }
@@ -706,16 +844,20 @@ async function loadApps() {
   try {
     const res = await fetch("apps.json", { cache: "no-cache" });
     const data = await res.json();
+    // the store works without the criteria, only the lists behind the badge are missing then
+    criteria = await fetch("polished.json", { cache: "no-cache" }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+    renderCriteria();
     allApps = groupEditions(data.apps);
     showLoadError(false);
     developers = data.developers || {};
     renderHome();
     renderCategories();
+    renderPolishedApps();
     renderProfile();
     setupShareLab(data.apps);
     // the first screen comes from the address (deep links like #app/md-docs or #category/game)
     const start = history.state && history.state.tab ? history.state : { ...stateFromHash(), d: 0 };
-    render(start, start.y || 0);
+    render(start, start.y || 0, true);
     history.replaceState(nav, "", hashOf(nav)); // nav, not start: an unknown app id falls back to its tab
   } catch (e) {
     showLoadError(true);
@@ -728,7 +870,11 @@ function showLoadError(failed) {
   $(".hero").hidden = failed;
   $("#show-all").hidden = failed;
 }
-$("#load-retry").addEventListener("click", () => loadApps());
+$("#load-retry").addEventListener("click", async () => {
+  await loadApps();
+  if ($("#load-error").hidden) focusOn($("#discover-title"));
+  else say("The apps still couldn't be loaded");
+});
 
 // ---------- share lab: find out which share payload makes Delta Chat show up ----------
 const SHARE_VARIANTS = [
@@ -769,7 +915,7 @@ async function setupShareLab(apps) {
 }
 
 // ---------- copy helpers ----------
-async function copy(text, btn) {
+async function copy(text, btn, shown = btn.previousElementSibling) {
   const label = btn.dataset.label ||= btn.textContent;
   clearTimeout(btn.resetTimer);
   btn.resetTimer = setTimeout(() => { btn.textContent = label; }, 2500);
@@ -779,11 +925,12 @@ async function copy(text, btn) {
   } catch {
     // Clipboard API is often blocked in WebViews: fall back to selecting the text.
     const r = document.createRange();
-    r.selectNodeContents(btn.previousElementSibling);
+    r.selectNodeContents(shown);
     getSelection().removeAllRanges();
     getSelection().addRange(r);
     btn.textContent = "Selected, copy manually";
   }
+  say(btn.textContent);
 }
 
 // ---------- install ----------
@@ -825,6 +972,9 @@ function setupSetup() {
   $("#show-all").addEventListener("click", () => showSheet("allapps"));
   for (const id of ["#open-webxdc", "#p-webxdc", "#about-webxdc"]) $(id).addEventListener("click", () => showSheet("webxdc"));
   for (const id of ["#open-about", "#p-about"]) $(id).addEventListener("click", () => showSheet("about"));
+  $("#p-polished").addEventListener("click", () => showSheet("polished"));
+  for (const id of ["#polished-all", "#cat-polished"]) $(id).addEventListener("click", () => showSheet("polishedapps"));
+  $("#polishedapps-about").addEventListener("click", () => showSheet("polished"));
   if (env.probablyDeltaChatPicker) {
     $("#p-setup-end").hidden = true;
   }
@@ -840,7 +990,7 @@ async function loadOperator() {
   const url = typeof operator.imprint_url === "string" && /^https:\/\//.test(operator.imprint_url) ? operator.imprint_url : null;
   fillImprint();
   fillPolicyOperator(url);
-  setupDmca();
+  setupReports();
   if (!url && !operator.name) return; // nothing set: no imprint link
   for (const a of document.querySelectorAll(".imprint-link")) {
     if (url) { a.href = url; a.rel = "noopener"; }
@@ -863,7 +1013,7 @@ function fillImprint() {
 function fillPolicyOperator(imprintUrl) {
   const op = operator;
   if (op.repository && /^[\w.-]+\/[\w.-]+$/.test(op.repository))
-    $("#policy-history").href = `https://github.com/${op.repository}/commits/main/site/index.html`;
+    for (const a of document.querySelectorAll(".policy-history")) a.href = `https://github.com/${op.repository}/commits/main/site/index.html`;
   const email = op.email && /^[^\s@<>]+@[^\s@<>]+$/.test(op.email) ? op.email : null;
   if (op.name) $("#operator").replaceChildren(
     el("b", {}, op.name),
@@ -872,21 +1022,112 @@ function fillPolicyOperator(imprintUrl) {
   else if (imprintUrl) $("#operator").replaceChildren(
     el("span", {}, "The store's operator and their contact details are listed in the ", el("a", { href: imprintUrl, rel: "noopener" }, "imprint"), "."));
 }
-function setupDmca() {
-  const url = typeof operator.dmca_url === "string" && /^https:\/\//.test(operator.dmca_url) ? operator.dmca_url : null;
-  const email = operator.dmca_email && /^[^\s@<>]+@[^\s@<>]+$/.test(operator.dmca_email) ? operator.dmca_email : null;
-  $("#dmca-contact").replaceChildren(...(email
-    ? ["Send notices to ", el("a", { href: `mailto:${email}?subject=${encodeURIComponent("Copyright notice (DMCA)")}` }, email), "."]
-    : [el("span", { class: "muted" }, "This copy of the store hasn't set an address for copyright notices.")]));
-  if (!url && !email) return; // nothing set (e.g. a fork): no link
-  for (const a of document.querySelectorAll(".dmca-link")) if (url) { a.href = url; a.rel = "noopener"; }
-  $("#p-dmca").closest("li").hidden = false;
-  $("#footer-dmca").hidden = false;
+
+// ---------- problem reports and terms ----------
+// The store has no server, so a report is an email that the form prepares: "Write the email" opens it
+// in the email app, "Copy the text" is for places where that doesn't work (some in-app browsers).
+const REPORT_TOPICS = {
+  copyright: ["Copyright", "Say which work is yours, or link to it, and what in the app or its page uses it."],
+  trademark: ["Name or trademark", "Say which name or trademark it is, who owns it and where it is used."],
+  privacy: ["Privacy or personal data", "Say whose data it is and where it shows. You don't need to repeat the data itself."],
+  harmful: ["Harmful or unsafe app", "Say what the app does or did, and on which device and messenger you saw it."],
+  illegal: ["Other illegal content", "Say why you think it is illegal, and which law it breaks if you know."],
+  objection: ["Object to a decision", "Say which decision you mean and what we got wrong."],
+  other: ["Something else", "If an app has a bug, its developer can help better: see “Source code” on the app's page."],
+};
+const validEmail = (v) => (typeof v === "string" && /^[^\s@<>?&#%]+@[^\s@<>?&#%]+$/.test(v) ? v : null);
+let reportEmail = null;
+let reportApp = null; // the app the "Which app or page?" field was filled in for
+$("#report-topic").replaceChildren(el("option", { value: "" }, "Please choose"),
+  ...Object.entries(REPORT_TOPICS).map(([id, [label]]) => el("option", { value: id }, label)));
+function reportText() {
+  const topic = REPORT_TOPICS[$("#report-topic").value];
+  const name = $("#report-name").value.trim();
+  return [
+    ...(topic ? [`About: ${topic[0]}`] : []),
+    `App or page: ${$("#report-where").value.trim()}`,
+    "", "What is wrong, and why:", $("#report-what").value.trim(), "",
+    "I believe in good faith that this report is accurate and complete.",
+    ...(name ? ["", name] : []),
+  ].join("\n");
 }
-for (const id of ["#p-privacy", "#open-privacy"]) $(id).addEventListener("click", () => showSheet("privacy"));
-for (const a of document.querySelectorAll(".dmca-link")) a.addEventListener("click", (e) => {
-  if (a.getAttribute("href") === "#copyright") { e.preventDefault(); showSheet("copyright"); }
+function updateReport() {
+  const topic = $("#report-topic").value;
+  $("#report-hint").textContent = (REPORT_TOPICS[topic] || [, "Describe it so that we can find it and understand the problem."])[1];
+  $("#report-us").hidden = topic !== "copyright";
+  const subject = `Report: ${topic ? REPORT_TOPICS[topic][0] : "problem"}`;
+  // email uses CRLF line breaks, also in mailto links
+  if (reportEmail) $("#report-send").href = `mailto:${reportEmail}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(reportText().replace(/\n/g, "\r\n"))}`;
+}
+function checkReport() {
+  let first = null;
+  for (const [id, text] of [["report-where", "Please say which app or page you mean."], ["report-what", "Please say what is wrong."]]) {
+    const field = $(`#${id}`), missing = !field.value.trim();
+    $(`#${id}-error`).textContent = missing ? text : "";
+    field.setAttribute("aria-invalid", String(missing));
+    if (missing) first ||= field;
+  }
+  first?.focus();
+  return !first;
+}
+$("#report-form").addEventListener("input", (e) => {
+  updateReport();
+  if (e.target.getAttribute("aria-invalid") === "true" && e.target.value.trim()) {
+    e.target.setAttribute("aria-invalid", "false");
+    $(`#${e.target.id}-error`).textContent = "";
+  }
 });
+$("#report-send").addEventListener("click", (e) => { updateReport(); if (!checkReport()) e.preventDefault(); });
+$("#report-copy").addEventListener("click", (e) => {
+  if (!checkReport()) return;
+  // the text is also shown, because in-app browsers often block copying and people then select it by hand
+  $("#report-text").textContent = reportText();
+  $("#report-text").hidden = false;
+  copy(reportText(), e.target, $("#report-text"));
+});
+// Opened from an app's page the report is about that app. What someone typed stays when they come back,
+// except when they start a report about another app: the text about the first one doesn't belong there.
+function fillReport(appId, topic) {
+  if (appId && appId !== reportApp) {
+    const app = findApp(appId);
+    const edition = app && app.editions && app.editions.find((e) => e.id === app.edition);
+    if (reportApp) $("#report-what").value = "";
+    reportApp = appId;
+    // an app that isn't listed (any more) keeps its id, for example to object to its removal
+    $("#report-where").value = app ? `${app.name}${edition ? ` (${edition.label})` : ""}${app.version ? ` ${app.version}` : ""}, ${pickerUrl}#app/${encodeURIComponent(appId)}` : appId;
+  }
+  if (topic) $("#report-topic").value = topic;
+  $("#report-text").hidden = true;
+  updateReport();
+}
+const canReport = () => !!(reportEmail || operator.dmca_url);
+function setupReports() {
+  const url = typeof operator.dmca_url === "string" && /^https:\/\//.test(operator.dmca_url) ? operator.dmca_url : null;
+  operator.dmca_url = url;
+  // reports go to their own address, or else to the one for copyright notices or in the imprint
+  reportEmail = validEmail(operator.report_email) || validEmail(operator.dmca_email) || validEmail(operator.email);
+  if (url) $("#report-dmca-url a").href = url;
+  $("#report-dmca-url").hidden = !url;
+  $("#report-form").hidden = !reportEmail;
+  $("#report-none").hidden = canReport();
+  $("#report-intro").hidden = $("#report-next").hidden = !canReport();
+  if (reportEmail) {
+    $("#report-email").textContent = reportEmail;
+    $("#report-email").href = `mailto:${reportEmail}`;
+    const languages = typeof operator.languages === "string" && operator.languages;
+    $("#terms-contact").replaceChildren("Users and authorities can reach us at ", el("a", { href: `mailto:${reportEmail}` }, reportEmail), ".",
+      languages ? ` You can write in ${languages}.` : "", " A person reads your message.");
+  }
+  updateReport();
+  $("#p-report").closest("li").hidden = !canReport();
+  $("#footer-report").hidden = !canReport();
+  for (const b of document.querySelectorAll("#detail .report-app")) b.hidden = !canReport();
+}
+document.addEventListener("click", (e) => {
+  if (e.target.closest(".report-link")) showSheet("problem");
+  if (e.target.closest(".terms-link")) showSheet("terms");
+});
+for (const id of ["#p-privacy", "#open-privacy"]) $(id).addEventListener("click", () => showSheet("privacy"));
 for (const a of document.querySelectorAll(".imprint-link")) a.addEventListener("click", (e) => {
   if (a.getAttribute("href") === "#imprint") { e.preventDefault(); showSheet("imprint"); }
 });
@@ -913,8 +1154,8 @@ function closeSearch() {
   $("#search").value = "";
   $("#search").tabIndex = -1;
   $("#search-close").tabIndex = -1;
-  $("#search").blur();
   renderSearch();
+  focusOn($("#search-open"));
 }
 $("#search-open").addEventListener("click", openSearch);
 $("#search-close").addEventListener("click", closeSearch);

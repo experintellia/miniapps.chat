@@ -41,7 +41,8 @@ Counterpoints raised there, worth keeping in mind:
 ## What we want
 
 ### For people picking an app
-- Highlighted / featured quality apps, and a quality badge.
+- Highlighted / featured quality apps, and a quality badge: **Polished**, with a public checklist
+  ([POLISHED.md](POLISHED.md)).
 - Ratings (stars) and comments, comments visible after moderation.
 - Tags, from three sources:
   - **detected**: from webxdc API usage in the source (`sendUpdate` / `setUpdateListener`
@@ -159,8 +160,9 @@ Counterpoints raised there, worth keeping in mind:
     can tell it's you whenever Delta Chat loads it). Allow resetting the token.
 - **Privacy policy**: required as soon as login exists (what is stored, personal URLs, ratings
   and comments, download counts, retention, deletion of the account).
-- **Takedown requests**: a way to report copyright (DMCA) and abuse issues with an app, a review
-  or a comment, handled in the admin UI. See issue #7.
+- **Takedown requests**: reports about apps and listings go through the "Report a problem" page, by
+  email (done, see [REPORTS.md](REPORTS.md)). Once submissions and reviews exist, reports about them and
+  the reasons for removing something are handled in the admin UI. See issue #7.
 - **Federation**: import approved lists from allowlisted other store instances (like xdcget
   sources, but including moderation data). Fediverse integration as a later experiment,
   e.g. as a source of comments. Comments from any source, Fediverse included, go through
