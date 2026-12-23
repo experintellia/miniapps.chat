@@ -876,7 +876,7 @@
     {
       "xdcget": "r10s-pac-1d",
       "category": "game",
-      "subtitle": "Pac-Man, played in one dimension",
+      "subtitle": "Eat dots and dodge ghosts on one line",
       "tags": [
         "game:arcade"
       ],
@@ -888,7 +888,8 @@
     {
       "xdcget": "r10s-hextris",
       "category": "game",
-      "subtitle": "Fast-paced Tetris-inspired puzzle",
+      "subtitle": "Turn a hexagon to match falling blocks",
+      "description": "A fast puzzle game: turn the hexagon so that falling blocks land next to others of the same color. Best scores are shared in the chat.",
       "tags": [
         "game:puzzle",
         "game:arcade"
@@ -948,8 +949,10 @@
     },
     {
       "xdcget": "arcanecircle-arkanoid",
+      "name": "Brick Bounce",
       "category": "game",
       "subtitle": "Bounce a ball to break all bricks",
+      "description": "Move the paddle, keep the ball in play and clear every brick. The best scores of everyone in the chat appear in one ranking.",
       "behaviour": [
         "highscore"
       ],
@@ -989,8 +992,10 @@
     },
     {
       "xdcget": "arcanecircle-othello",
+      "name": "Reversi",
       "category": "game",
       "subtitle": "Flip discs to take over the board",
+      "description": "The classic disc-flipping board game for two people in the chat. Trap discs between your own to flip them, while everyone else can watch.",
       "behaviour": [
         "realtime",
         "multiplayer",
@@ -1807,8 +1812,9 @@
     },
     {
       "xdcget": "arcanecircle-c4",
+      "name": "Four in a Row",
       "category": "game",
-      "subtitle": "Drop discs and connect four in a row",
+      "subtitle": "Drop discs and line up four of a color",
       "description": "The classic four-in-a-row board game for two people in the chat. Take turns whenever you have time while everyone else can watch.",
       "behaviour": [
         "multiplayer",
