@@ -266,10 +266,130 @@ test.describe("Features", () => {
     await expect(get).not.toHaveAttribute("href", before);
   });
 
+  test("a curated behaviour list counts as it is, a missing one is guessed from the code", async ({ page }) => {
+    // test-game-2 calls the realtime API, but its curated list says that nothing fits
+    await open(page, "#app/test-game-2");
+    await expect(page.locator("#detail")).toContainText("Information");
+    await expect(page.locator("#detail")).not.toContainText("Live");
+    // test-tool-5 has no curated list
+    await open(page, "#app/test-tool-5");
+    await expect(page.locator("#detail")).toContainText("Shared with everyone");
+    await expect(page.locator("#detail")).toContainText("Live");
+  });
+
   test("developer page lists all their apps", async ({ page }) => {
     await open(page, "#developer/carol");
     await expect(page.locator("#author .tile")).toHaveCount(3);
   });
+});
+
+test.describe("Rough edges", () => {
+  test("a pick without a screenshot doesn't print null", async ({ page }) => {
+    await open(page);
+    await expect(page.locator("#hero .hero-card").first()).toHaveClass(/no-shot/); // no fixture app has one
+    await expect(page.locator("#hero")).not.toContainText("null");
+  });
+
+  test("a screenshot that isn't an image is left out", async ({ page }) => {
+    await page.route("**/apps.json", async (r) => {
+      const data = await (await r.fetch()).json();
+      for (const a of data.apps) a.screenshots = ["broken.png"];
+      await r.fulfill({ json: data });
+    });
+    await page.route("**/broken.png", (r) => r.fulfill({ contentType: "image/png", body: "<!DOCTYPE html>" }));
+    await open(page, "#app/md-docs");
+    await expect(page.locator("#detail .shots img")).toHaveCount(0);
+    await expect(page.locator("#hero .hero-card").first()).toHaveClass(/no-shot/);
+  });
+
+  test("says so when the apps can't be loaded, and can try again", async ({ page }) => {
+    await page.route("**/apps.json", (r) => r.abort());
+    await page.goto("/");
+    await expect(page.locator("#load-error")).toBeVisible();
+    await expect(page.locator("#show-all")).toBeHidden();
+    await page.unroute("**/apps.json");
+    await page.click("#load-retry");
+    await expect(page.locator("#new-row .tile").first()).toBeVisible();
+    await expect(page.locator("#load-error")).toBeHidden();
+    await expect(page.locator("#show-all")).toBeVisible();
+  });
+
+  test("keyboard: Enter and Space open an app, Enter on its Get doesn't", async ({ page }) => {
+    await open(page);
+    const first = page.locator("#new-row .tile").first();
+    // keep the browser from starting a real download
+    await page.evaluate(() => document.addEventListener("click", (e) => { if (e.target.closest("a.get")) e.preventDefault(); }, true));
+    await first.locator("a.get").press("Enter");
+    await expect(page.locator("#detail")).toBeHidden();
+    for (const key of ["Enter", "Space"]) {
+      await first.press(key);
+      await expect(page.locator("#detail")).toBeVisible();
+      await page.click("#detail-back");
+      await expect(page.locator("#detail")).toBeHidden();
+    }
+  });
+
+  test("an unknown category link shows all categories", async ({ page }) => {
+    await open(page, "#category/nonsense");
+    await expect(page.locator("#cat-title")).toHaveText("Categories");
+    await expect(page.locator("#cat-grid")).toBeVisible();
+  });
+
+  test("the app header fits a 320 px phone, also with Share", async ({ page }) => {
+    await page.addInitScript(() => { navigator.share = async () => {}; });
+    await page.setViewportSize({ width: 320, height: 640 });
+    await open(page, "#app/md-docs");
+    await expect(page.locator("#detail .share-btn")).toBeVisible();
+    const right = await page.locator("#detail .share-btn").evaluate((e) => e.getBoundingClientRect().right);
+    expect(right).toBeLessThanOrEqual(320);
+  });
+
+  test("every sheet has the same Back button", async ({ page }) => {
+    await open(page);
+    const wrong = await page.$$eval(".sheet .back", (bs) => bs.filter((b) => !b.classList.contains("glass") || !b.querySelector("svg") || b.textContent.trim()).length);
+    expect(wrong).toBe(0);
+  });
+});
+
+test.describe("Desktop", () => {
+  test.use({ viewport: { width: 1280, height: 900 }, isMobile: false, hasTouch: false });
+
+  test("arrows reach every editor's pick and hide at the ends", async ({ page }) => {
+    await open(page);
+    await expect(page.locator("#hero-prev")).toBeDisabled();
+    await page.click("#hero-next");
+    await expect(page.locator("#hero-prev")).toBeEnabled();
+    await expect(page.locator("#hero-next")).toBeDisabled(); // 3 picks, 2 visible
+    await expect(page.locator("#hero .hero-card").last()).toBeInViewport({ ratio: 0.95 });
+    await page.click("#hero-prev");
+    await expect(page.locator("#hero-prev")).toBeDisabled();
+  });
+
+  test("a category shows six apps, and See all opens its page", async ({ page }) => {
+    // every fixture app becomes a game, so there are more than six
+    await page.route("**/apps.json", async (r) => {
+      const data = await (await r.fetch()).json();
+      for (const a of data.apps) a.category = "game";
+      await r.fulfill({ json: data });
+    });
+    await open(page);
+    await expect(page.locator("#rows .tile:visible")).toHaveCount(6);
+    await page.click("#rows .see-all button");
+    await expect(page.locator("#cat-title")).toHaveText("Games");
+    await expect(page.locator("#cat-list .tile")).toHaveCount(13);
+  });
+});
+
+test("on a phone, category rows keep all apps and there are no arrows", async ({ page }) => {
+  await page.route("**/apps.json", async (r) => {
+    const data = await (await r.fetch()).json();
+    for (const a of data.apps) a.category = "game";
+    await r.fulfill({ json: data });
+  });
+  await open(page);
+  await expect(page.locator("#rows .tile:visible")).toHaveCount(13);
+  await expect(page.locator("#rows .see-all")).toBeHidden();
+  await expect(page.locator("#hero-next")).toBeHidden();
 });
 
 test.describe("Get link", () => {
