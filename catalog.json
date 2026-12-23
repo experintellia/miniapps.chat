@@ -65,7 +65,8 @@
         "game:simulation",
         "game:strategy",
         "education"
-      ]
+      ],
+      "license": "Artistic-2.0 AND CC-BY-SA-3.0-AT"
     },
     {
       "repo": "experintellia/data_dealer",
@@ -85,7 +86,8 @@
         "game:simulation",
         "game:strategy",
         "education"
-      ]
+      ],
+      "license": "Artistic-2.0 AND CC-BY-SA-3.0-AT"
     },
     {
       "xdcget": "alr86-bakht",
@@ -960,7 +962,8 @@
         "game:arcade",
         "game:action"
       ],
-      "screenshots": "arcanecircle-arkanoid"
+      "screenshots": "arcanecircle-arkanoid",
+      "license": "Unlicense AND CC-BY-SA-3.0"
     },
     {
       "xdcget": "arcanecircle-chess",
@@ -975,7 +978,8 @@
         "game:strategy"
       ],
       "featured": true,
-      "screenshots": "arcanecircle-chess"
+      "screenshots": "arcanecircle-chess",
+      "license": "GPL-3.0 AND CC-BY-SA-3.0"
     },
     {
       "xdcget": "arcanecircle-mah",
@@ -1624,7 +1628,8 @@
       "tags": [
         "game:puzzle"
       ],
-      "screenshots": "arcanecircle-super-castle"
+      "screenshots": "arcanecircle-super-castle",
+      "license": "GPL-3.0 AND CC-BY-4.0"
     },
     {
       "xdcget": "arcanecircle-takuzu",
@@ -1763,7 +1768,8 @@
         "game:word",
         "game:puzzle"
       ],
-      "screenshots": "arcanecircle-wonster"
+      "screenshots": "arcanecircle-wonster",
+      "license": "MIT AND CC-BY-SA-3.0"
     },
     {
       "xdcget": "tamnguyen-workout-tracker",

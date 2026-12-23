@@ -493,9 +493,13 @@ function detailView(app) {
   if ((shareBtn || IOS_PWA) && app.size < PRELOAD_LIMIT && !preloaded.has(app.id)) preload(app);
   // Only what the rest of the page doesn't show already.
   const info = el("dl", { class: "info" },
-    app.source_code_url ? el("div", {}, el("dt", {}, "Source code"), el("dd", {}, el("a", { href: app.source_code_url, class: "info-link" },
+    app.source_code_url ? el("div", {}, el("dt", {}, "Source code"), el("dd", {}, el("a", { href: app.source_version_url || app.source_code_url, class: "info-link" },
       new URL(app.source_code_url).hostname.replace(/^www\./, ""), el("span", { class: "chev", "aria-hidden": "true" }, "›")))) : null,
-    app.license ? el("div", {}, el("dt", {}, "License"), el("dd", {}, app.license)) : null,
+    // no licence recorded doesn't mean there is none, so this only says where to look
+    app.license || app.license_text || app.source_code_url ? el("div", {}, el("dt", {}, "License"), el("dd", {}, app.license_text
+      ? el("button", { class: "info-link", onclick: () => go({ tab: nav.tab, cat: nav.cat, sheet: "license", app: app.edition || app.id }) },
+        app.license || "Read the license", el("span", { class: "chev", "aria-hidden": "true" }, "›"))
+      : app.license || "See the source code")) : null,
   );
 
   return [
@@ -571,6 +575,23 @@ function fillAuthor(name) {
 }
 function openAuthor(name) {
   go({ tab: nav.tab, cat: nav.cat, sheet: "author", author: name });
+}
+
+// ---------- licence text of an app ----------
+function fillLicense(id) {
+  const app = findApp(id);
+  if (!app || !app.license_text) return false;
+  const text = el("pre", { class: "license-text" }, "Loading…");
+  const source = app.source_version_url || app.source_code_url;
+  $("#license-body").replaceChildren(
+    el("h2", { id: "license-title", class: "big" }, `License of ${app.name}`),
+    el("p", { class: "muted" }, [app.license, app.version].filter(Boolean).join(" · ")),
+    source ? el("p", {}, el("a", { href: source }, "Source code of this app")) : "",
+    text);
+  fetch(app.license_text).then((r) => (r.ok ? r.text() : Promise.reject(new Error(r.status))))
+    .then((t) => { text.textContent = t; })
+    .catch(() => { text.textContent = "The license text couldn't be loaded. You can find it in the app's source code."; });
+  return true;
 }
 
 // ---------- favourites (local to this browser, no account) ----------
@@ -671,6 +692,7 @@ let openSheet = null;
 function hashOf(s) {
   if (s.sheet === "detail") return `#app/${encodeURIComponent(s.app)}`;
   if (s.sheet === "author") return `#developer/${encodeURIComponent(s.author)}`;
+  if (s.sheet === "license") return `#license/${encodeURIComponent(s.app)}`;
   if (s.sheet === "problem" && s.app) return `#report/${encodeURIComponent(s.app)}`;
   if (s.sheet) return SHEET_HASH[s.sheet] || `#${s.sheet}`;
   if (s.cat) return `#category/${encodeURIComponent(s.cat)}`;
@@ -683,6 +705,7 @@ function stateFromHash() {
   let m;
   if ((m = h.match(/^#app\/(.+)$/))) return { tab: "discover", sheet: "detail", app: decodeHash(m[1]) };
   if ((m = h.match(/^#developer\/(.+)$/))) return { tab: "discover", sheet: "author", author: decodeHash(m[1]) };
+  if ((m = h.match(/^#license\/(.+)$/))) return { tab: "discover", sheet: "license", app: decodeHash(m[1]) };
   if ((m = h.match(/^#category\/(.+)$/))) return { tab: "categories", cat: decodeHash(m[1]) };
   if ((m = h.match(/^#report\/(.+)$/))) return { tab: "discover", sheet: "problem", app: decodeHash(m[1]) };
   if (h === "#copyright") return { tab: "discover", sheet: "problem", topic: "copyright" }; // the old copyright page
@@ -735,6 +758,7 @@ function render(s, y = 0, first = false) {
   if (full.sheet === "copyright") Object.assign(full, { sheet: "problem", topic: "copyright" }); // history from before that page was replaced
   if (full.sheet === "detail" && !fillDetail(full.app)) full.sheet = null;
   if (full.sheet === "author" && !fillAuthor(full.author)) full.sheet = null;
+  if (full.sheet === "license" && !fillLicense(full.app)) full.sheet = null;
   if (full.sheet === "problem") {
     fillReport(full.app, full.topic);
     delete full.topic; // only the first time, so a topic chosen since then stays

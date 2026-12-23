@@ -7,6 +7,10 @@ has looked at it and moved the pin.
   python3 scripts/pin_apps.py              pin apps in catalog.json that have no pin yet
   python3 scripts/pin_apps.py --check      list apps with a newer release, change nothing
   python3 scripts/pin_apps.py md-docs ...  move these apps to their newest release
+  python3 scripts/pin_apps.py --licenses [md-docs ...]  read the licences of the pinned versions again
+
+A pin also records the app's licence (scripts/licenses.py): the id in pins.json, the text in licenses/.
+A changed licence is printed, because it can change what the store may do with the app.
 
 Try the new version before committing the changed pin. Set GITHUB_TOKEN to avoid API rate limits.
 """
@@ -16,6 +20,7 @@ import sys
 import urllib.parse
 
 import build_apps as build
+import licenses
 
 
 def newest(item: dict) -> dict:
@@ -68,10 +73,38 @@ def write_pins(pins: dict) -> None:
     build.PINS.write_text(json.dumps(dict(sorted(pins.items())), indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
 
 
+def record_license(app_id: str, item: dict, pin: dict, data: bytes, old: dict) -> None:
+    """Put the licence of the pinned version in the pin and in licenses/<app id>.txt."""
+    file = build.LICENSES / f"{app_id}.txt"
+    old_text = file.read_text(encoding="utf-8") if file.exists() else None
+    try:
+        spdx, text = licenses.find(pin, data)
+    except OSError as e:
+        print(f"{app_id}: licence not checked, kept what was recorded: {e}", file=sys.stderr)
+        if old.get("license"):
+            pin["license"] = old["license"]
+        return
+    if text:
+        pin.pop("license", None)  # the file of this version, not what GitHub says about the newest code
+        if spdx:
+            pin["license"] = spdx
+        file.parent.mkdir(exist_ok=True)
+        file.write_text(text, encoding="utf-8")
+    else:
+        file.unlink(missing_ok=True)
+        pin.pop("license", None)
+    if old and text != old_text and (old_text or old.get("license")):
+        print(f"{app_id}: LICENCE CHANGED, compare licenses/{app_id}.txt: {old.get('license')} -> {pin.get('license')}")
+        if item.get("license"):
+            print(f"{app_id}: catalog.json says {item['license']}, which wins; check that it still fits")
+
+
 def main(args: list[str]) -> int:
     items = {build.app_id_of(i): i for i in json.loads((build.ROOT / "catalog.json").read_text())["apps"]}
     pins = json.loads(build.PINS.read_text()) if build.PINS.exists() else {}
     check = args == ["--check"]
+    if args[:1] == ["--licenses"]:
+        return read_licenses(items, pins, args[1:])
     unknown = [a for a in args if a not in items and not check]
     if unknown:
         print(f"not in catalog.json: {', '.join(unknown)}", file=sys.stderr)
@@ -85,7 +118,9 @@ def main(args: list[str]) -> int:
                 if (pin["version"], pin["released_at"]) != (old.get("version"), old.get("released_at")):
                     print(f"{app_id}: {old.get('version')} -> {pin['version']}  {pin['source_code_url']}")
                 continue
-            pin["sha256"] = hashlib.sha256(download(pin["urls"])).hexdigest()
+            data = download(pin["urls"])
+            pin["sha256"] = hashlib.sha256(data).hexdigest()
+            record_license(app_id, items[app_id], pin, data, old)
         except Exception as e:
             print(f"{app_id}: {e}", file=sys.stderr)
             failed = True
@@ -95,6 +130,24 @@ def main(args: list[str]) -> int:
         print(f"{app_id}: {old.get('version')} -> {pin['version']}")
     if not check:
         write_pins({k: v for k, v in pins.items() if k in items})
+        for file in build.LICENSES.glob("*.txt"):
+            if file.stem not in items:
+                file.unlink()
+    return 1 if failed else 0
+
+
+def read_licenses(items: dict, pins: dict, args: list[str]) -> int:
+    failed = False
+    for app_id in args or pins:
+        try:
+            old = pins[app_id]
+            pin = dict(old)
+            record_license(app_id, items[app_id], pin, build.pinned_file(app_id, pin), old)
+            pins[app_id] = pin
+        except (KeyError, ValueError) as e:
+            print(f"{app_id}: {e!r}", file=sys.stderr)
+            failed = True
+    write_pins(pins)
     return 1 if failed else 0
 
 

@@ -37,6 +37,7 @@ class Pins(unittest.TestCase):
         self.web = {}
         for target, name, value in (
             (build, "ROOT", self.root), (build, "OUT", self.root / "site" / "apps"), (build, "PINS", self.root / "pins.json"),
+            (build, "LICENSES", self.root / "licenses"),
             (build, "http_get", self.http_get), (build, "_official", {"one-app": self.entry("1", URL)}),
         ):
             p = mock.patch.object(target, name, value)
