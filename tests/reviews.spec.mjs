@@ -50,10 +50,25 @@ test.describe("reviews and moderation", () => {
     await storeSignIn(page, { username: "ann", display_name: "Ann Example", statuses_count: 812, created_at: "2019-04-02T00:00:00.000Z" });
     // after signing in the write sheet opens by itself
     await expect(page.locator("#write")).toBeVisible();
-    await page.click('#w-stars button[aria-label="5 stars"]');
+    // no stars yet: says so and leads there; the arrow keys choose like radio buttons
     await page.fill("#w-body", "We plan the weekly shopping with it.\nSyncing between two phones just works.");
     await page.click("#w-send");
+    await expect(page.locator("#w-error")).toHaveText("Pick 1 to 5 stars.");
+    await expect(page.locator("#w-stars button").first()).toBeFocused();
+    await page.keyboard.press("End");
+    await expect(page.locator('#w-stars button[aria-label="5 stars"]')).toBeFocused();
+    await page.keyboard.press("ArrowLeft");
+    await expect(page.locator('#w-stars [aria-checked="true"]')).toHaveAttribute("aria-label", "4 stars");
+    // leaving the sheet doesn't lose the text
+    await page.keyboard.press("Escape");
+    await expect(page.locator("#write")).toBeHidden();
+    await page.click("#ratings .r-write");
+    await expect(page.locator("#w-body")).toHaveValue(/Syncing between two phones/);
+    await expect(page.locator("#w-stars button.on")).toHaveCount(4);
+    await page.click('#w-stars button[aria-label="5 stars"]');
+    await page.click("#w-send");
     await expect(page.locator("#detail")).toBeVisible();
+    await expect(page.locator("#status")).toHaveText("Review sent. A moderator checks it before it's published.");
     await expect(page.locator("#ratings .my-review .st")).toHaveText("Waiting for a moderator");
     await expect(page.locator("#ratings .r-stars button.on")).toHaveCount(5);
     expect(await published("md-docs")).toEqual([]);
@@ -81,10 +96,20 @@ test.describe("reviews and moderation", () => {
     await expect(card.locator(".author")).toContainText("first review");
     await card.getByRole("button", { name: "Publish", exact: true }).click();
     await expect(card).toContainText("Published.");
+    await expect(card.getByRole("button", { name: "Undo" })).toBeFocused();
+    await expect(page.locator("#status")).toHaveText("Published.");
     await expect(page.locator('.tabs [data-key="waiting"]')).toHaveText("Waiting (0)");
     // Undo puts it back in the queue, unpublished, ready to decide again
     await card.getByRole("button", { name: "Undo" }).click();
     await expect(page.locator(".toast")).toHaveText("Back in Waiting.");
+    await expect(page.getByRole("heading", { name: "md-docs, review by Ann Example" })).toBeFocused();
+    // the tabs work with the arrow keys and keep the focus
+    await page.locator('.tabs [data-key="waiting"]').focus();
+    await page.keyboard.press("ArrowRight");
+    await expect(page.locator('.tabs [data-key="reported"]')).toBeFocused();
+    await expect(page.locator("#tabbody")).toContainText("No reports.");
+    await page.keyboard.press("Home");
+    await expect(page.locator("#tabbody .mcard")).toHaveCount(1);
     await expect(page.locator('.tabs [data-key="waiting"]')).toHaveText("Waiting (1)");
     await page.reload();
     await expect(page.locator(".mcard")).toHaveCount(1);
@@ -119,9 +144,14 @@ test.describe("reviews and moderation", () => {
     await page.evaluate(() => openSignIn());
     await storeSignIn(page, { username: "zoe", display_name: "Zoe" });
     await page.goto(`${store.base}/#app/md-docs`);
+    await page.route("**/helpful", (r) => r.request().method() === "POST" ? r.abort() : r.continue());
     await page.click(".rv-helpful");
+    await expect(page.locator(".rv .inline-error")).toContainText("Not saved");
+    await page.unroute("**/helpful");
+    await page.locator(".rv-helpful").press("Enter");
     await expect(page.locator(".rv-helpful")).toHaveText("👍Helpful · 1");
     await expect(page.locator(".rv-helpful")).toHaveAttribute("aria-pressed", "true");
+    await expect(page.locator(".rv-helpful")).toBeFocused();
     await waitFor(async () => (await published("md-docs"))[0]?.helpful === 1);
     await page.reload();
     await expect(page.locator(".rv-helpful")).toHaveText("👍Helpful · 1"); // counted once, not twice
@@ -135,7 +165,9 @@ test.describe("reviews and moderation", () => {
     await page.waitForFunction(() => typeof me !== "undefined" && me);
     await page.goto(`${store.base}/#app/md-docs`);
     await page.click(".rv-report");
+    await expect(page.locator(".rv-reasons button").first()).toBeFocused();
     await page.click(".rv-reasons >> text=Spam or advertising");
+    await expect(page.locator(".rv-reported")).toBeFocused();
     await expect(page.locator(".rv-reported")).toHaveText("Thanks, a moderator will look at it.");
 
     const mod = await (await browser.newContext(DESK)).newPage();
@@ -146,7 +178,8 @@ test.describe("reviews and moderation", () => {
     await card.getByRole("button", { name: "Take down…" }).click();
     await expect(card.locator("fieldset.reject legend")).toHaveText("Why take it down?");
     await card.getByRole("button", { name: "Take down", exact: true }).click();
-    await expect(mod.locator(".toast")).toHaveText("Pick a reason first.");
+    await expect(card.locator(".why-error")).toHaveText("Pick a reason first.");
+    expect(await mod.evaluate(() => document.activeElement.type)).toBe("radio");
     await card.getByLabel("Not about the app").check();
     await card.getByLabel("Note to the author").fill("Please write about the app itself.");
     await card.getByRole("button", { name: "Take down", exact: true }).click();

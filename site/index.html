@@ -103,7 +103,7 @@
 
       <section class="block" id="p-staff" hidden>
         <div class="block-head"><h2>Your tools</h2></div>
-        <ul class="menu links" id="p-staff-list"></ul>
+        <ul class="menu links" id="p-staff-list" role="list"></ul>
       </section>
 
       <section class="block">
@@ -113,8 +113,8 @@
 
       <section class="block" id="p-mine" hidden>
         <ul class="menu links">
-          <li id="p-ratings" hidden><button id="p-ratings-row"><span class="mi">★</span><span><b>Your ratings</b><span class="muted" id="p-ratings-sum"></span></span><span class="chev">›</span></button></li>
-          <li id="p-reviews" hidden><button id="p-reviews-row"><span class="mi">💬</span><span><b>Your reviews</b><span class="muted" id="p-reviews-sum"></span></span><span class="chev">›</span></button></li>
+          <li id="p-ratings" hidden><button id="p-ratings-row"><span class="mi" aria-hidden="true">★</span><span><b>Your ratings</b><span class="muted" id="p-ratings-sum"></span></span><span class="chev" aria-hidden="true">›</span></button></li>
+          <li id="p-reviews" hidden><button id="p-reviews-row"><span class="mi" aria-hidden="true">💬</span><span><b>Your reviews</b><span class="muted" id="p-reviews-sum"></span></span><span class="chev" aria-hidden="true">›</span></button></li>
         </ul>
       </section>
 
@@ -223,7 +223,7 @@
     <div class="sheet-body">
       <div style="padding: 0 var(--pad)"><h2 id="myratings-title" class="big">Your ratings</h2>
         <p class="muted">Your stars count right away. Tap an app to change them.</p></div>
-      <ol id="p-ratings-list" class="chart plain"></ol>
+      <ol id="p-ratings-list" class="chart plain" role="list"></ol>
     </div>
   </div>
 
@@ -232,7 +232,7 @@
     <div class="sheet-body">
       <div style="padding: 0 var(--pad)"><h2 id="myreviews-title" class="big">Your reviews</h2>
         <p class="muted">A moderator reads each review before it's published. Tap one to see it on the app's page or change it.</p></div>
-      <ul id="p-reviews-list" class="my-reviews"></ul>
+      <ul id="p-reviews-list" class="my-reviews" role="list"></ul>
     </div>
   </div>
 
@@ -274,7 +274,7 @@
       <form id="si-fedi" class="si-fedi">
         <label for="si-instance">Your server</label>
         <div class="si-row">
-          <input id="si-instance" name="instance" placeholder="social.example" autocomplete="off" autocapitalize="off" spellcheck="false" inputmode="url" required>
+          <input id="si-instance" name="instance" placeholder="social.example" autocomplete="off" autocapitalize="off" spellcheck="false" inputmode="url" aria-describedby="signin-error" required>
           <button class="si-btn">Continue</button>
         </div>
         <p class="fineprint">Mastodon, GoToSocial, Akkoma, Pleroma, Pixelfed, Misskey, Sharkey and others. Your server asks you to confirm. We only read your profile and never post.</p>
@@ -300,7 +300,7 @@
       <form id="w-form">
         <div class="w-stars" role="radiogroup" aria-label="Your rating" id="w-stars"></div>
         <label for="w-body" class="w-label">What do you like, what could be better?</label>
-        <textarea id="w-body" rows="7" maxlength="2000" required placeholder="We use it to plan our weekly shopping. Syncing between two phones works well, but …"></textarea>
+        <textarea id="w-body" rows="7" maxlength="2000" aria-describedby="w-count" required placeholder="We use it to plan our weekly shopping. Syncing between two phones works well, but …"></textarea>
         <div class="w-foot"><span id="w-count" class="muted">0 / 2000</span></div>
         <p class="w-note">A moderator checks every review before it shows up. Once published, it shows your name (and your Fediverse handle, if you turned that on in your profile). Please leave out personal details about yourself or others.</p>
         <p id="w-error" class="si-error" role="alert" hidden></p>
@@ -356,6 +356,9 @@
       <button id="copy-report" class="pill-btn">Copy report</button>
     </div>
   </div>
+
+  <!-- announcements for screen readers, see say() in app.js -->
+  <div id="status" class="visually-hidden" role="status"></div>
 
   <script src="app.js"></script>
 </body>

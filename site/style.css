@@ -406,6 +406,20 @@ body { padding-bottom: calc(env(safe-area-inset-bottom) + 96px); }
 .sheet-body.about { margin-left: auto; margin-right: auto; }
 
 /* ---------- account ---------- */
+.visually-hidden { position: absolute !important; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.tile-rating, .r-sum { position: relative; } /* keeps the hidden text inside the card, so it can't widen the page */
+.ratings h3:focus, .rv-reported:focus { outline: none; } /* focused by the page itself */
+.inline-error { margin: 10px 0 0; grid-column: 1 / -1; font-size: 14px; }
+/* tap areas a finger can hit; what shows stays the same */
+.r-stars button, .w-stars button, .rv-report, .rv-helpful, .signin .signout { position: relative; }
+.r-stars button::after { content: ""; position: absolute; inset: -6px -1px; }
+.w-stars button::after { content: ""; position: absolute; inset: -4px -2px; }
+.rv-report::after, .signin .signout::after { content: ""; position: absolute; inset: -11px -6px; }
+.rv-helpful::after { content: ""; position: absolute; inset: -8px 0; }
+@media (forced-colors: active) {
+  .r-stars button:not(.on), .w-stars button:not(.on) { opacity: .45; }
+  .show-handle input { appearance: auto; -webkit-appearance: auto; }
+}
 .signin .signout { display: none; }
 .signin.signed-in .signout { display: block; color: var(--accent); text-decoration: none; font-size: 15px; grid-column: 1 / -1; justify-self: start; margin-top: 6px; }
 .signin.signed-in .signin-avatar { background: var(--accent); color: #fff; font-size: 24px; font-weight: 700; }
@@ -449,7 +463,7 @@ body { padding-bottom: calc(env(safe-area-inset-bottom) + 96px); }
 .r-track span { display: block; height: 100%; background: var(--muted); border-radius: 4px; }
 .r-count { grid-column: 2; justify-self: end; margin: 2px 0 0; font-size: 13px; color: var(--muted); }
 .r-none { margin: 0; }
-.r-rate { display: flex; align-items: center; gap: 12px; margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); }
+.r-rate { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); }
 .r-label { font-size: 15px; color: var(--muted); }
 .r-stars { display: flex; gap: 2px; }
 .r-stars button { border: 0; background: none; padding: 2px 4px; font-size: 28px; line-height: 1; cursor: pointer; color: var(--line);

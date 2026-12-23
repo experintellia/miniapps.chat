@@ -64,6 +64,14 @@ function renderReport() {
   $("#report").textContent = lines.join("\n");
 }
 
+// Tells screen readers about something that only changed visually (a copied address, search results).
+let sayTimer;
+function say(text, delay = 50) {
+  clearTimeout(sayTimer);
+  $("#status").textContent = ""; // the same text twice in a row is announced twice
+  sayTimer = setTimeout(() => { $("#status").textContent = text; }, delay);
+}
+
 // ---------- apps ----------
 // navigator.share() needs a fresh user gesture. Safari in particular rejects it if we
 // await a network fetch first, so the .xdc files are fetched ahead of time.
@@ -581,7 +589,7 @@ function renderMyRatings() {
   $("#p-mine").hidden = $("#p-ratings").hidden && $("#p-reviews").hidden;
   $("#p-ratings-list").replaceChildren(...rated.map(([a, n]) => {
     const t = tile(a);
-    t.querySelector(".tile-text").append(el("span", { class: "my-stars", "aria-label": `You gave ${n} stars` }, "★".repeat(n), el("i", {}, "★".repeat(5 - n))));
+    t.querySelector(".tile-text").append(el("span", { class: "my-stars", role: "img", "aria-label": `You gave ${n} stars` }, "★".repeat(n), el("i", {}, "★".repeat(5 - n))));
     return t;
   }));
 }
@@ -949,8 +957,17 @@ $("#si-fedi").addEventListener("submit", (e) => {
   if (v) startLogin("fediverse", v);
 });
 async function signOut() {
+  drafts.clear();
   try { await svc("/api/logout", { method: "POST" }); } catch {}
   setStoreToken(null);
+}
+// An error below what it is about, until the next try
+function showError(near, text) {
+  const next = near.nextElementSibling;
+  if (next?.classList.contains("inline-error")) next.remove();
+  if (!text) return;
+  near.after(el("p", { class: "si-error inline-error" }, text));
+  say(text);
 }
 function renderAccount() {
   const card = $("#signin-card");
@@ -982,8 +999,9 @@ function renderAccount() {
     const box = toggle.querySelector("input");
     box.checked = !!me.show_handle;
     box.onchange = async () => {
+      showError(toggle, "");
       try { await svc("/api/me", { method: "PUT", body: { show_handle: box.checked } }); me.show_handle = box.checked; }
-      catch (e) { box.checked = !box.checked; note(`setting: ${e.message}`); }
+      catch (e) { box.checked = !box.checked; showError(toggle, `Not saved: ${e.message}`); note(`setting: ${e.message}`); }
     };
   }
   buttons.hidden = true;
@@ -991,15 +1009,19 @@ function renderAccount() {
   $("#p-staff").hidden = !staff;
   if (staff) {
     $("#p-staff-list").replaceChildren(
-      me.role === "reviewer" ? el("li", {}, el("a", { href: `${SERVICE}/review` }, el("span", { class: "mi" }, "✓"),
-        el("span", {}, el("b", {}, "Review submissions"), el("span", { class: "muted" }, "New apps and updates waiting for a reviewer")), el("span", { class: "chev" }, "›"))) : null,
-      el("li", {}, el("a", { href: `${SERVICE}/moderate` }, el("span", { class: "mi" }, "⚑"),
-        el("span", {}, el("b", {}, "Moderate reviews"), el("span", { class: "muted" }, "Written reviews waiting to be checked")), el("span", { class: "chev" }, "›"))));
+      me.role === "reviewer" ? el("li", {}, el("a", { href: `${SERVICE}/review` }, el("span", { class: "mi", "aria-hidden": "true" }, "✓"),
+        el("span", {}, el("b", {}, "Review submissions"), el("span", { class: "muted" }, "New apps and updates waiting for a reviewer")), el("span", { class: "chev", "aria-hidden": "true" }, "›"))) : null,
+      el("li", {}, el("a", { href: `${SERVICE}/moderate` }, el("span", { class: "mi", "aria-hidden": "true" }, "⚑"),
+        el("span", {}, el("b", {}, "Moderate reviews"), el("span", { class: "muted" }, "Written reviews waiting to be checked")), el("span", { class: "chev", "aria-hidden": "true" }, "›"))));
   }
 }
 $("#p-signin-dc").addEventListener("click", () => openSignIn());
 $("#p-signin-fedi").addEventListener("click", () => { openSignIn(); setTimeout(() => $("#si-instance").focus(), 50); });
-$("#p-signout").addEventListener("click", signOut);
+$("#p-signout").addEventListener("click", async () => {
+  await signOut();
+  $("#p-signin-dc").focus({ preventScroll: true }); // the button is gone, this one took its place
+  say("Signed out.");
+});
 async function loadMe() {
   renderAccount();
   if (!SERVICE || !storeToken()) return;
@@ -1021,6 +1043,7 @@ const PUBLIC = (document.querySelector('meta[name="xdcstore-public"]')?.content 
 let ratings = {};   // app id -> { count, average, histogram }
 let myRatings = {}; // app id -> stars, once signed in
 let justRated = null;
+let rateError = null; // { app, text }: the last rating that couldn't be saved
 function starRow(value, label) {
   const pct = Math.max(0, Math.min(100, (value / 5) * 100));
   return el("span", { class: "stars", role: "img", "aria-label": label || `${value} out of 5 stars` },
@@ -1030,16 +1053,20 @@ function starRow(value, label) {
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 function tileRating(app) {
   const r = ratings[app.id];
-  return r && r.count ? el("span", { class: "tile-rating" }, el("i", { "aria-hidden": "true" }, "★"), ` ${r.average.toFixed(1)}`, el("small", {}, ` (${r.count})`)) : null;
+  return r && r.count ? el("span", { class: "tile-rating" }, el("span", { "aria-hidden": "true" }, el("i", {}, "★"), ` ${r.average.toFixed(1)}`, el("small", {}, ` (${r.count})`)),
+    el("span", { class: "visually-hidden" }, `${r.average.toFixed(1)} out of 5, ${plural(r.count, "rating")}`)) : null;
 }
 function ratingStat(app) {
   if (!PUBLIC) return null;
   const r = ratings[app.id];
-  const go = () => document.getElementById("ratings")?.scrollIntoView({ behavior: "smooth", block: "start" });
-  return el("div", {}, el("button", { class: "stat-link", onclick: go, "aria-label": "Show ratings" },
+  const go = () => {
+    document.getElementById("ratings")?.scrollIntoView({ behavior: scrollBehavior(), block: "start" });
+    $("#ratings h3")?.focus({ preventScroll: true });
+  };
+  return el("div", {}, el("button", { class: "stat-link", onclick: go },
     el("small", {}, r && r.count ? plural(r.count, "rating") : "Ratings"),
     el("b", {}, r && r.count ? r.average.toFixed(1) : "–"),
-    r && r.count ? starRow(r.average) : el("span", {}, "None yet")));
+    r && r.count ? starRow(r.average, "out of 5 stars") : el("span", {}, "None yet")));
 }
 function ratingSection(app) {
   if (!PUBLIC) return null;
@@ -1051,6 +1078,7 @@ function ratingSection(app) {
       el("div", { class: "r-bars", "aria-hidden": "true" }, ...[5, 4, 3, 2, 1].map((n) =>
         el("div", { class: "r-bar" }, el("span", { class: "r-n" }, "★".repeat(n)),
           el("span", { class: "r-track" }, el("span", { style: `width:${r.count ? (r.histogram[n - 1] / r.count) * 100 : 0}%` }))))),
+      el("ul", { class: "visually-hidden" }, ...[5, 4, 3, 2, 1].map((n) => el("li", {}, `${plural(n, "star")}: ${plural(r.histogram[n - 1], "rating")}`))),
       el("p", { class: "r-count" }, plural(r.count, "rating")))
     : el("p", { class: "muted r-none" }, "No ratings yet.");
   const buttons = el("div", { class: "r-stars", role: "group", "aria-label": `Rate ${app.name}` },
@@ -1060,30 +1088,41 @@ function ratingSection(app) {
     el("span", { class: "r-label" }, mine ? "Your rating" : "Tap to rate"), buttons,
     mine ? el("button", { class: "linklike r-remove", onclick: () => rateApp(app, 0) }, "Remove") : null);
   const thanks = justRated === app.id
-    ? el("p", { class: "r-thanks", role: "status" }, "Thanks! The average above updates within a few minutes.",
+    ? el("p", { class: "r-thanks" }, "Thanks! The average above updates within a few minutes.",
       me && me.instance && me.instance !== "deltachat"
         ? el("a", { class: "r-share", href: `https://${me.instance}/share?text=${encodeURIComponent(
           `I gave ${app.name} ${"★".repeat(mine)} in the xdc store: ${location.origin}${location.pathname}#app/${app.id}`)}`, target: "_blank", rel: "noopener" },
         `Share on ${me.instance}`) : null)
     : null;
+  const failed = rateError?.app === app.id ? el("p", { class: "si-error inline-error" }, rateError.text) : null;
   return el("section", { class: "d-section ratings", id: "ratings" },
-    el("h3", {}, "Ratings & Reviews"), summary, rate, thanks, myReviewRow(app), reviewList(app));
+    el("h3", { tabindex: "-1" }, "Ratings & Reviews"), summary, rate, failed, thanks, myReviewRow(app), reviewList(app));
 }
 async function rateApp(app, stars) {
   if (!me) {
     try { sessionStorage.setItem("xs_pending_rating", JSON.stringify({ app: app.id, stars })); } catch {}
     return openSignIn(`Sign in to rate ${app.name}. No password and no email.`);
   }
+  const used = $("#ratings")?.contains(document.activeElement);
+  let outcome;
+  rateError = null;
   try {
     if (stars) await svc(`/api/ratings/${encodeURIComponent(app.id)}`, { method: "PUT", body: { stars } });
     else await svc(`/api/ratings/${encodeURIComponent(app.id)}`, { method: "DELETE" });
     if (stars) myRatings[app.id] = stars; else delete myRatings[app.id];
     justRated = stars ? app.id : null;
+    outcome = stars ? `You gave ${app.name} ${plural(stars, "star")}. Thanks!` : "Rating removed.";
   } catch (e) {
     if (e.status === 401) return openSignIn(`Sign in again to rate ${app.name}.`);
     note(`rating: ${e.message}`);
+    justRated = null;
+    outcome = `Your rating wasn't saved: ${e.message}`;
+    rateError = { app: app.id, text: outcome };
   }
   refreshRatings();
+  // the stars were drawn anew: the focus goes back to the one that was used
+  if (used) $(`#ratings .r-stars button:nth-child(${stars || 1})`)?.focus({ preventScroll: true });
+  say(outcome);
 }
 function refreshRatings() {
   if (!allApps.length) return;
@@ -1132,8 +1171,8 @@ function myReviewRow(app) {
 }
 function reviewCard(rv) {
   const body = el("p", { class: "rv-body" }, rv.body);
-  return el("li", { class: "rv" },
-    el("div", { class: "rv-head" }, rv.stars ? el("span", { class: "rv-stars", "aria-label": plural(rv.stars, "star") }, "★".repeat(rv.stars), el("i", {}, "★".repeat(5 - rv.stars))) : null,
+  return el("li", { class: "rv", "data-id": rv.id },
+    el("div", { class: "rv-head" }, rv.stars ? el("span", { class: "rv-stars", role: "img", "aria-label": plural(rv.stars, "star") }, "★".repeat(rv.stars), el("i", {}, "★".repeat(5 - rv.stars))) : null,
       el("span", { class: "rv-date" }, fmtDate(rv.date))),
     body,
     el("div", { class: "rv-foot" }, el("span", { class: "rv-who" }, el("b", {}, rv.name), rv.handle ? el("span", {}, ` ${rv.handle}`) : null),
@@ -1158,8 +1197,16 @@ async function toggleHelpful(rv) {
   try {
     await svc(`/api/reviews/${rv.id}/helpful`, { method: "POST", body: { on } });
     on ? myHelpful.add(rv.id) : myHelpful.delete(rv.id);
+    const place = `.rv[data-id="${rv.id}"] .rv-helpful`;
+    const used = $(place) === document.activeElement;
     refreshRatings();
-  } catch (e) { note(`helpful: ${e.message}`); }
+    if (used) $(place)?.focus({ preventScroll: true });
+  } catch (e) {
+    if (e.status === 401) return openSignIn("Sign in again to mark reviews as helpful.");
+    note(`helpful: ${e.message}`);
+    const button = $(`.rv[data-id="${rv.id}"] .rv-helpful`);
+    if (button) showError(button, `Not saved: ${e.message}`);
+  }
 }
 function reviewList(app) {
   const list = appReviews[app.id];
@@ -1168,7 +1215,7 @@ function reviewList(app) {
     return null;
   }
   if (!list.length) return null;
-  return el("div", { class: "rv-wrap" }, el("h4", {}, plural(list.length, "review")), el("ul", { class: "rv-list" }, ...list.map(reviewCard)));
+  return el("div", { class: "rv-wrap" }, el("h4", {}, plural(list.length, "review")), el("ul", { class: "rv-list", role: "list" }, ...list.map(reviewCard)));
 }
 async function loadAppReviews(app) {
   appReviews[app.id] = [];
@@ -1185,16 +1232,71 @@ async function reportReview(rv, btn) {
     el("span", {}, "Why?"), ...reasons.map(([k, label]) => el("button", { onclick: async () => {
       try {
         await svc(`/api/reviews/${rv.id}/report`, { method: "POST", body: { reason: k } });
-        pick.replaceWith(el("span", { class: "rv-reported", role: "status" }, "Thanks, a moderator will look at it."));
-      } catch (e) { pick.replaceWith(el("span", { class: "rv-reported" }, e.message)); }
+        done("Thanks, a moderator will look at it.");
+      } catch (e) {
+        if (e.status === 401) return openSignIn("Sign in again to report a review.");
+        showError(pick, `Not sent: ${e.message}`);
+      }
     } }, label)));
+  const done = (text) => {
+    showError(pick, "");
+    const line = el("span", { class: "rv-reported", tabindex: "-1" }, text);
+    pick.replaceWith(line);
+    line.focus({ preventScroll: true }); // read out, and the next Tab goes on from here
+  };
   btn.closest(".rv").append(pick);
   btn.remove();
+  pick.querySelector("button").focus({ preventScroll: true });
 }
 let writing = null, writeStars = 0;
+// One choice out of five, like radio buttons: one Tab stop, the arrow keys choose.
+$("#w-stars").append(...[1, 2, 3, 4, 5].map((n) => el("button", { type: "button", role: "radio", "aria-label": plural(n, "star"),
+  onclick: () => pickWriteStars(n) }, "★")));
+$("#w-stars").addEventListener("keydown", (e) => {
+  const at = [...e.currentTarget.children].indexOf(e.target) + 1;
+  const to = { ArrowRight: at + 1, ArrowUp: at + 1, ArrowLeft: at - 1, ArrowDown: at - 1, Home: 1, End: 5 }[e.key];
+  if (!at || to === undefined) return;
+  e.preventDefault();
+  const n = Math.max(1, Math.min(5, to));
+  pickWriteStars(n);
+  e.currentTarget.children[n - 1].focus();
+});
+function pickWriteStars(n) {
+  writeStars = n;
+  drawWriteStars();
+  saveDraft();
+}
 function drawWriteStars() {
-  $("#w-stars").replaceChildren(...[1, 2, 3, 4, 5].map((n) => el("button", { type: "button", role: "radio", "aria-checked": String(n === writeStars),
-    "aria-label": plural(n, "star"), class: n <= writeStars ? "on" : "", onclick: () => { writeStars = n; drawWriteStars(); } }, "★")));
+  [...$("#w-stars").children].forEach((b, i) => {
+    b.classList.toggle("on", i < writeStars);
+    b.setAttribute("aria-checked", String(i + 1 === writeStars));
+    b.tabIndex = i + 1 === (writeStars || 1) ? 0 : -1;
+  });
+  if (writeStars) starsMissing(false);
+}
+function starsMissing(yes) {
+  yes ? $("#w-stars").setAttribute("aria-describedby", "w-error") : $("#w-stars").removeAttribute("aria-describedby");
+  $("#w-stars").setAttribute("aria-invalid", String(yes));
+}
+// What was typed but not sent, per app, until the tab closes: Back or Escape shouldn't lose it.
+const drafts = {
+  all() { try { return JSON.parse(sessionStorage.getItem("xs_drafts")) || {}; } catch { return {}; } },
+  put(id, d) {
+    const all = this.all();
+    if (d) all[id] = d; else delete all[id];
+    try { sessionStorage.setItem("xs_drafts", JSON.stringify(all)); } catch {}
+  },
+  clear() { try { sessionStorage.removeItem("xs_drafts"); } catch {} },
+};
+function saveDraft() { drafts.put(writing.id, { stars: writeStars, body: $("#w-body").value }); }
+let leftSaid = null;
+function drawCount(speak) {
+  const n = $("#w-body").value.length, left = 2000 - n;
+  $("#w-count").textContent = `${n} / 2000`;
+  // screen readers hear about the limit when it gets close, not at every key
+  const step = [0, 20, 100].find((s) => left <= s) ?? null;
+  if (speak && step !== null && step !== leftSaid) say(left ? `${plural(left, "character")} left` : "No characters left");
+  leftSaid = step;
 }
 function openWrite(app) {
   if (!me) {
@@ -1203,37 +1305,56 @@ function openWrite(app) {
   }
   writing = app;
   const mine = myReviews[app.id];
-  writeStars = mine?.stars || myRatings[app.id] || 0;
+  const draft = drafts.all()[app.id];
+  writeStars = draft?.stars || mine?.stars || myRatings[app.id] || 0;
   $("#w-app").replaceChildren(icon(app, 44), el("div", {}, el("b", {}, app.name), el("span", { class: "muted" }, subtitleOf(app))));
   $("#write-title").textContent = mine ? "Edit your review" : "Write a review";
-  $("#w-body").value = mine?.body || "";
-  $("#w-count").textContent = `${$("#w-body").value.length} / 2000`;
+  $("#w-body").value = draft?.body ?? mine?.body ?? "";
+  drawCount(false);
   $("#w-error").hidden = true;
   $("#w-delete").hidden = !mine;
+  starsMissing(false);
   drawWriteStars();
   showSheet("write");
 }
-$("#w-body").addEventListener("input", () => { $("#w-count").textContent = `${$("#w-body").value.length} / 2000`; });
+$("#w-body").addEventListener("input", () => { drawCount(true); saveDraft(); });
+// signed out while writing: sign in again, then the sheet comes back with the text
+function writeAgainAfterSignIn() {
+  try { sessionStorage.setItem("xs_pending_write", writing.id); } catch {}
+  openSignIn("Please sign in again. Your text is kept.");
+}
 $("#w-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   const err = (t) => { $("#w-error").textContent = t; $("#w-error").hidden = false; };
-  if (!writeStars) return err("Pick 1 to 5 stars.");
+  if (!writeStars) {
+    err("Pick 1 to 5 stars.");
+    starsMissing(true);
+    return $("#w-stars button").focus();
+  }
   const body = $("#w-body").value.trim();
   try {
     await svc(`/api/reviews/${encodeURIComponent(writing.id)}`, { method: "PUT", body: { stars: writeStars, body } });
     myRatings[writing.id] = writeStars;
     myReviews[writing.id] = { body, stars: writeStars, status: "pending" };
+    drafts.put(writing.id, null);
     back();
     refreshRatings();
-  } catch (x) { err(x.message); }
+    say("Review sent. A moderator checks it before it's published.");
+  } catch (x) { x.status === 401 ? writeAgainAfterSignIn() : err(x.message); }
 });
 $("#w-delete").addEventListener("click", async () => {
   try {
     await svc(`/api/reviews/${encodeURIComponent(writing.id)}`, { method: "DELETE" });
     delete myReviews[writing.id];
+    drafts.put(writing.id, null);
     back();
     refreshRatings();
-  } catch (x) { $("#w-error").textContent = x.message; $("#w-error").hidden = false; }
+    say("Review deleted.");
+  } catch (x) {
+    if (x.status === 401) return writeAgainAfterSignIn();
+    $("#w-error").textContent = x.message;
+    $("#w-error").hidden = false;
+  }
 });
 function renderMyReviews() {
   const list = Object.entries(myReviews).map(([id, r]) => [findApp(id), r]).filter(([a]) => a);

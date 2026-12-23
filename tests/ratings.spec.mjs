@@ -57,11 +57,21 @@ test.describe("ratings", () => {
     await page.goto(`${store.base}/#app/md-docs`);
     await page.click('#ratings .r-stars button[aria-label="1 star"]');
     await expect(page.locator("#ratings .r-share")).toHaveText(`Share on 127.0.0.1:${MASTODON}`);
-    await page.click('#ratings .r-stars button[aria-label="2 stars"]'); // changes, doesn't add
+    // a rating that can't be saved says so
+    await page.route("**/api/ratings/md-docs", (r) => r.abort());
+    await page.click('#ratings .r-stars button[aria-label="2 stars"]');
+    await expect(page.locator("#ratings .inline-error")).toContainText("Your rating wasn't saved");
+    await page.unroute("**/api/ratings/md-docs");
+    await page.locator('#ratings .r-stars button[aria-label="2 stars"]').press("Enter"); // changes, doesn't add
+    await expect(page.locator("#status")).toHaveText("You gave MD-Docs 2 stars. Thanks!");
+    await expect(page.locator("#ratings .inline-error")).toHaveCount(0);
+    await expect(page.locator('#ratings .r-stars button[aria-label="2 stars"]')).toBeFocused();
     await waitForExport((a) => a["md-docs"]?.count === 2 && a["md-docs"].histogram[1] === 1);
     await page.reload();
     await expect(page.locator("#ratings .r-avg b")).toHaveText("3.0");
     await expect(page.locator("#ratings .r-count")).toHaveText("2 ratings");
+    await expect(page.locator("#ratings .r-sum li")).toHaveText(["5 stars: 0 ratings", "4 stars: 1 rating", "3 stars: 0 ratings", "2 stars: 1 rating", "1 star: 0 ratings"]);
+    await expect(page.locator(".d-stats").getByRole("button", { name: "2 ratings 3.0 out of 5 stars" })).toBeVisible();
     await expect(page.locator(".d-stats .stat-link b")).toHaveText("3.0");
     await page.click("#detail-back");
     await page.click(".tabbar [data-tab=profile]");
