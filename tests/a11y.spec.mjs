@@ -23,8 +23,7 @@ for (const colorScheme of ["light", "dark"]) {
         await open(page, hash);
         await page.addScriptTag({ path: AXE });
         const found = await page.evaluate(() => axe.run(document, { runOnly: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"],
-          rules: { "label-content-name-mismatch": { enabled: true },
-            "color-contrast": { enabled: false } } })); // some colours are still a little too light, see issue 19
+          rules: { "label-content-name-mismatch": { enabled: true } } }));
         expect(found.violations.map((v) => `${v.id}: ${v.nodes.map((n) => `${n.target} ${n.any[0]?.data?.contrastRatio || ""}`).join(", ")}`)).toEqual([]);
       });
     }
