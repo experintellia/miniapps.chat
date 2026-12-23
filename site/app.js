@@ -152,9 +152,13 @@ const BEHAVIOUR = {
 };
 const BEHAVIOUR_ORDER = Object.keys(BEHAVIOUR);
 function behaviourOf(app) {
-  const set = new Set(app.behaviour || []);
-  if (!set.size && app.detected_tags.includes("shared-state")) set.add("collaborative");
-  if (app.detected_tags.includes("realtime")) set.add("realtime");
+  // A curated list counts as it is, also when it's empty. The code scan only shows that an API is called
+  // (sometimes just inside a library), so it's a guess for apps nobody has looked at.
+  const set = new Set(app.behaviour);
+  if (!app.behaviour) {
+    if (app.detected_tags.includes("shared-state")) set.add("collaborative");
+    if (app.detected_tags.includes("realtime")) set.add("realtime");
+  }
   return BEHAVIOUR_ORDER.filter((b) => set.has(b));
 }
 function tagLabel(t) {
