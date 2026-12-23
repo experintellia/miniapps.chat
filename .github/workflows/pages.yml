@@ -37,6 +37,14 @@ jobs:
         run: python3 scripts/set_store_name.py
         env:
           STORE_NAME: ${{ vars.STORE_NAME }}
+      - name: Imprint details (from repository variables, never from the repo)
+        run: python3 scripts/write_operator.py
+        env:
+          STORE_IMPRINT_URL: ${{ vars.STORE_IMPRINT_URL }}
+          STORE_OPERATOR_NAME: ${{ vars.STORE_OPERATOR_NAME }}
+          STORE_OPERATOR_ADDRESS: ${{ vars.STORE_OPERATOR_ADDRESS }}
+          STORE_OPERATOR_EMAIL: ${{ vars.STORE_OPERATOR_EMAIL }}
+          STORE_OPERATOR_PHONE: ${{ vars.STORE_OPERATOR_PHONE }}
       - name: Screenshots for apps that have none (headless Chromium, no network)
         run: |
           npm ci --no-audit --no-fund
