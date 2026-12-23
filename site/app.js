@@ -237,6 +237,7 @@ function getButton(app, extraClass = "") {
 // ---------- home ----------
 let allApps = [];
 let developers = {}; // name -> { donate }
+let criteria = null; // polished.json: what the Polished badge stands for
 
 // Tiles and cards open the app wherever they are tapped: the name is a button that covers the whole
 // card (see .open-app in style.css), and Get and the category lie on top of it. The card itself is no
@@ -294,7 +295,7 @@ function tile(app, rank) {
   return el("li", { class: "tile" },
     icon(app, 64),
     rank ? el("span", { class: "rank" }, String(rank)) : null,
-    el("div", { class: "tile-text" }, openButton(app), el("span", {}, subtitleOf(app))),
+    el("div", { class: "tile-text" }, el("div", { class: "tile-name" }, openButton(app), polishedMark(app)), el("span", {}, subtitleOf(app))),
     el("div", { class: "get-wrap" }, getButton(app),
       el("span", { class: "get-note" }, app.editions ? `${app.editions.length} editions` : formatSize(app.size))),
   );
@@ -376,7 +377,7 @@ function renderSearch() {
   if (!q) return;
   const words = q.split(/\s+/);
   const hits = allApps.filter((app) => {
-    const hay = [app.name, app.subtitle, app.description, app.category, CATEGORY_LABEL[app.category], app.author, ...app.tags.map(tagLabel), ...behaviourOf(app).map((b) => BEHAVIOUR[b][2]),
+    const hay = [app.name, app.polished ? "polished" : "", app.subtitle, app.description, app.category, CATEGORY_LABEL[app.category], app.author, ...app.tags.map(tagLabel), ...behaviourOf(app).map((b) => BEHAVIOUR[b][2]),
       ...(app.editions || []).flatMap((e) => [e.app.name, e.label])].join(" ").toLowerCase();
     return words.every((w) => hay.includes(w));
   });
@@ -385,7 +386,71 @@ function renderSearch() {
   $("#results-list").replaceChildren(...(hits.length ? hits.map((a) => tile(a)) : [el("li", { class: "empty" }, "No apps match your search.")]));
 }
 
+// ---------- Polished badge ----------
+// app.polished is only there when the app has earned the badge (scripts/polished.py). Apps without it
+// show nothing: they are normal apps, not worse ones. The criteria come from polished.json.
+const GEM = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.6 3h3.2L7.6 8.6H2.2L6.6 3Zm5.1 0h.6l2.4 5.6H9.3L11.7 3Zm2.5 0h3.2l4.4 5.6h-5.4L14.2 3ZM2.2 10.2h5.3l2.9 9.4-8.2-9.4Zm6.9 0h5.8L12 20.6 9.1 10.2Zm7.4 0h5.3l-8.2 9.4 2.9-9.4Z"/></svg>';
+function polishedMark(app) {
+  if (!app.polished) return null;
+  const mark = el("span", { class: "polished-mark", role: "img", "aria-label": "Polished" });
+  mark.innerHTML = GEM;
+  return mark;
+}
+// next to the word itself, where the picture needs no name
+function gemIcon() {
+  const mark = polishedMark({ polished: true });
+  mark.removeAttribute("role");
+  mark.removeAttribute("aria-label");
+  mark.setAttribute("aria-hidden", "true");
+  return mark;
+}
+function polishedBadge(app) {
+  if (!app.polished) return null;
+  return el("button", { class: "polished-badge", onclick: () => showSheet("polished") }, gemIcon(), "Polished");
+}
+const CHECKED_BY = { auto: "Automatic", reviewer: "Reviewer", skip: "Doesn't apply" };
+function polishedSection(app) {
+  if (!app.polished || !criteria) return null;
+  const { checks, version, reviewed } = app.polished;
+  const groups = criteria.sections.map((s) => [s, s.items.filter((i) => checks[i.id] && !(s.bonus && checks[i.id] === "skip"))])
+    .filter(([, items]) => items.length);
+  return el("section", { class: "d-section" }, el("h3", {}, "Polished"),
+    el("details", { class: "polished-list", id: "d-polished" },
+      el("summary", {}, polishedMark({ polished: true }), el("span", {}, el("b", {}, "Looks good and works well in chats"), el("small", {}, "See what was checked")), el("span", { class: "chev", "aria-hidden": "true" }, "›")),
+      ...groups.flatMap(([s, items]) => [el("h4", {}, s.title), el("ul", {}, ...items.map((i) => {
+        const met = checks[i.id] !== "skip";
+        return el("li", { class: met ? "met" : "" }, el("span", { class: "tick", "aria-hidden": "true" }, met ? "✓" : "–"),
+          el("span", {}, i.title), el("small", {}, CHECKED_BY[checks[i.id]]));
+      }))]),
+      el("p", { class: "fineprint" }, `Checked ${version ? `with version ${version} ` : ""}on ${reviewed}. Updates keep the badge. `,
+        el("button", { class: "linklike", onclick: () => showSheet("polished") }, "What the badge means"))));
+}
+// the badge's page: a short summary, the way to all polished apps, and every criterion behind "Show all details"
+function renderCriteria() {
+  $("#polished-tested").hidden = !criteria;
+  if (!criteria) return;
+  $("#polished-summary").replaceChildren(...criteria.sections.filter((s) => s.short).map((s) =>
+    el("li", {}, el("span", {}, el("b", {}, s.title), el("span", { class: "muted" }, s.short)))));
+  $("#polished-criteria").replaceChildren(...criteria.sections.flatMap((s) => [
+    el("h3", { class: "about-sub" }, s.title),
+    el("p", { class: "muted small" }, s.bonus ? "Nice to have, never required." : s.by === "auto" ? "Checked automatically where possible, otherwise by a reviewer." : "Checked by a reviewer."),
+    el("ul", { class: "menu" }, ...s.items.map((i) => el("li", {}, el("span", {}, el("b", {}, i.title), el("span", { class: "muted" }, i.text, i.may_skip ? " Only if it applies." : ""))))),
+    s.examples ? el("dl", { class: "info examples" }, ...s.examples.map(([kind, what]) => el("div", {}, el("dt", {}, kind), el("dd", {}, what)))) : null,
+  ]).filter(Boolean));
+}
+
 // ---------- detail view ----------
+function renderPolishedApps() {
+  const apps = allApps.filter((a) => a.polished);
+  const count = apps.length ? `${apps.length} app${apps.length === 1 ? "" : "s"}` : "None yet";
+  $("#polishedapps-count").textContent = apps.length ? `${count} that look good and work well in chats.`
+    : "No app has the badge yet. It is new, and each app has to be reviewed first.";
+  $("#polishedapps-list").replaceChildren(...apps.map((a) => tile(a)));
+  $("#polished-all-count").textContent = count;
+  $("#cat-polished-count").textContent = count;
+  $("#cat-polished").classList.toggle("none", !apps.length);
+}
+
 function editionPicker(app) {
   if (!app.editions) return null;
   const cur = app.editions.find((e) => e.id === app.edition);
@@ -416,7 +481,7 @@ function detailView(app) {
         ic.innerHTML = `<svg viewBox="0 0 24 24"><path d="${path || CATEGORY_ICON.game[1]}"/></svg>`;
         return el("div", { class: "feature" }, ic, el("div", {}, el("b", {}, title), el("span", {}, text)));
       })),
-      el("p", { class: "fineprint" }, "Found by scanning the app's code. Not yet checked by a reviewer."))
+      el("p", { class: "fineprint" }, app.polished ? "Tested by a reviewer for the Polished badge." : "Found by scanning the app's code. Not yet checked by a reviewer."))
     : null;
   const tags = (app.tags || []).length
     ? el("div", { class: "chips" }, ...app.tags.map((t) => el("button", { class: "chip",
@@ -435,7 +500,7 @@ function detailView(app) {
 
   return [
     el("div", { class: "d-head" }, icon(app, 118),
-      el("div", { class: "d-title" }, el("h1", { id: "d-name" }, app.name), el("p", {}, subtitleOf(app)),
+      el("div", { class: "d-title" }, el("h1", { id: "d-name" }, app.name), el("p", {}, subtitleOf(app)), polishedBadge(app),
         app.author ? authorLink(app.author, "d-dev") : null,
         el("div", { class: "d-actions" }, getButton(app, "solid"), favButton(app), shareBtn))),
     editionPicker(app),
@@ -443,6 +508,7 @@ function detailView(app) {
     shots,
     el("section", { class: "d-section" }, el("p", { class: "d-desc" }, capitalize(app.description)), tags),
     features,
+    polishedSection(app),
     info.children.length ? el("section", { class: "d-section" }, el("h3", {}, "Information"), info) : null,
     app.author && developers[app.author] && developers[app.author].donate
       ? el("section", { class: "d-section support" },
@@ -565,6 +631,7 @@ function showCategory(cat) {
   $("#cat-bar-title").replaceChildren(...(cat ? [catIcon(cat, 22), CATEGORY_LABEL[cat] || capitalize(cat)] : []));
   $("#cat-title").replaceChildren(...(cat ? [catIcon(cat, 40), CATEGORY_LABEL[cat] || capitalize(cat)] : ["Categories"]));
   $("#cat-title").classList.toggle("with-icon", !!cat);
+  $("#cat-polished").hidden = !!cat || $("#cat-polished").classList.contains("none");
   if (cat) $("#cat-list").replaceChildren(...allApps.filter((a) => inCategory(a, cat)).map((a) => tile(a)));
 }
 $("#cat-back").addEventListener("click", () => back());
@@ -598,7 +665,7 @@ for (const sh of document.querySelectorAll(".sheet")) {
   sh.append(scroll);
 }
 const scrollBox = (id) => $(`#${id} .sheet-scroll`);
-const SHEET_HASH = { setup: "#setup", test: "#test", allapps: "#all", webxdc: "#webxdc", about: "#about", imprint: "#imprint", problem: "#report", terms: "#terms", privacy: "#privacy" };
+const SHEET_HASH = { setup: "#setup", test: "#test", allapps: "#all", webxdc: "#webxdc", about: "#about", imprint: "#imprint", problem: "#report", terms: "#terms", privacy: "#privacy", polished: "#polished", polishedapps: "#polished-apps" };
 let nav = { tab: "discover", cat: null, sheet: null, d: 0 };
 let openSheet = null;
 function hashOf(s) {
@@ -769,11 +836,15 @@ async function loadApps() {
   try {
     const res = await fetch("apps.json", { cache: "no-cache" });
     const data = await res.json();
+    // the store works without the criteria, only the lists behind the badge are missing then
+    criteria = await fetch("polished.json", { cache: "no-cache" }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+    renderCriteria();
     allApps = groupEditions(data.apps);
     showLoadError(false);
     developers = data.developers || {};
     renderHome();
     renderCategories();
+    renderPolishedApps();
     renderProfile();
     setupShareLab(data.apps);
     // the first screen comes from the address (deep links like #app/md-docs or #category/game)
@@ -893,6 +964,9 @@ function setupSetup() {
   $("#show-all").addEventListener("click", () => showSheet("allapps"));
   for (const id of ["#open-webxdc", "#p-webxdc", "#about-webxdc"]) $(id).addEventListener("click", () => showSheet("webxdc"));
   for (const id of ["#open-about", "#p-about"]) $(id).addEventListener("click", () => showSheet("about"));
+  $("#p-polished").addEventListener("click", () => showSheet("polished"));
+  for (const id of ["#polished-all", "#cat-polished"]) $(id).addEventListener("click", () => showSheet("polishedapps"));
+  $("#polishedapps-about").addEventListener("click", () => showSheet("polished"));
   if (env.probablyDeltaChatPicker) {
     $("#p-setup-end").hidden = true;
   }

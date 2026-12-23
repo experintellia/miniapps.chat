@@ -69,6 +69,7 @@
       <h1 id="cat-title">Categories</h1>
     </header>
     <main>
+      <button id="cat-polished" class="polished-card none" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.6 3h3.2L7.6 8.6H2.2L6.6 3Zm5.1 0h.6l2.4 5.6H9.3L11.7 3Zm2.5 0h3.2l4.4 5.6h-5.4L14.2 3ZM2.2 10.2h5.3l2.9 9.4-8.2-9.4Zm6.9 0h5.8L12 20.6 9.1 10.2Zm7.4 0h5.3l-8.2 9.4 2.9-9.4Z"/></svg><span><b>Polished apps</b><span id="cat-polished-count" class="muted"></span></span><span class="chev" aria-hidden="true">›</span></button>
       <div id="cat-grid" class="cat-grid"></div>
       <ol id="cat-list" class="chart plain" role="list" hidden></ol>
     </main>
@@ -123,6 +124,7 @@
         <ul class="menu links">
           <li><button id="p-about"><span class="mi" aria-hidden="true">i</span><span><b>About this store</b><span class="muted">What it is for and how to give feedback</span></span><span class="chev" aria-hidden="true">›</span></button></li>
           <li><button id="p-webxdc"><span class="mi" aria-hidden="true">?</span><span><b>What is webxdc?</b><span class="muted">How the apps work and which messengers run them</span></span><span class="chev" aria-hidden="true">›</span></button></li>
+          <li><button id="p-polished"><span class="mi"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.6 3h3.2L7.6 8.6H2.2L6.6 3Zm5.1 0h.6l2.4 5.6H9.3L11.7 3Zm2.5 0h3.2l4.4 5.6h-5.4L14.2 3ZM2.2 10.2h5.3l2.9 9.4-8.2-9.4Zm6.9 0h5.8L12 20.6 9.1 10.2Zm7.4 0h5.3l-8.2 9.4 2.9-9.4Z"/></svg></span><span><b>The Polished badge</b><span class="muted">What an app needs to get it</span></span><span class="chev" aria-hidden="true">›</span></button></li>
         </ul>
       </section>
 
@@ -252,6 +254,39 @@
         <li><a href="https://webxdc.org"><span class="mi logo"><img src="messengers/ditto.png" alt="" loading="lazy"></span><span><b>Ditto</b><span class="muted">Listed on webxdc.org</span></span><span class="chev" aria-hidden="true">›</span></a></li>
         <li><a href="https://webxdc.org"><span class="mi" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2Zm0 2v9h16V8H4Zm4 12h8v1.5H8V20ZM8.3 2.3l3.7 3 3.7-3 1 1.2L13.6 6h-3.2L7.3 3.5l1-1.2Z"/></svg></span><span><b>Watch2Gether</b><span class="muted">Built-in apps only, no adding your own yet</span></span><span class="chev" aria-hidden="true">›</span></a></li>
       </ul>
+    </div>
+  </div>
+
+  <!-- What the Polished badge stands for; what is tested is filled in from polished.json -->
+  <div id="polished" class="sheet" role="dialog" aria-modal="true" aria-labelledby="polished-title" hidden>
+    <div class="sheet-bar"><button class="back glass" data-close aria-label="Back"></button></div>
+    <div class="sheet-body pad about">
+      <h2 id="polished-title" class="big with-gem"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.6 3h3.2L7.6 8.6H2.2L6.6 3Zm5.1 0h.6l2.4 5.6H9.3L11.7 3Zm2.5 0h3.2l4.4 5.6h-5.4L14.2 3ZM2.2 10.2h5.3l2.9 9.4-8.2-9.4Zm6.9 0h5.8L12 20.6 9.1 10.2Zm7.4 0h5.3l-8.2 9.4 2.9-9.4Z"/></svg>The Polished badge</h2>
+      <p>Polished marks apps that look good and work well in chats, so you can pick one and expect it to just work.
+        A reviewer has tried the app, with several people where that matters, before it gets the badge.</p>
+      <p class="muted">Apps without it are simply normal apps. Many are good too, or haven't been reviewed yet.</p>
+      <ul class="menu links">
+        <li><button id="polished-all"><span class="mi"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.6 3h3.2L7.6 8.6H2.2L6.6 3Zm5.1 0h.6l2.4 5.6H9.3L11.7 3Zm2.5 0h3.2l4.4 5.6h-5.4L14.2 3ZM2.2 10.2h5.3l2.9 9.4-8.2-9.4Zm6.9 0h5.8L12 20.6 9.1 10.2Zm7.4 0h5.3l-8.2 9.4 2.9-9.4Z"/></svg></span><span><b>All polished apps</b><span id="polished-all-count" class="muted"></span></span><span class="chev" aria-hidden="true">›</span></button></li>
+      </ul>
+      <div id="polished-tested">
+        <h3 class="about-sub">What is tested</h3>
+        <ul id="polished-summary" class="menu" role="list"></ul>
+        <details class="polished-more">
+          <summary><span>Show all details</span><span class="chev" aria-hidden="true">›</span></summary>
+          <p class="muted">An app needs every point below that applies to it. Updates keep the badge.</p>
+          <div id="polished-criteria"></div>
+        </details>
+      </div>
+    </div>
+  </div>
+
+  <!-- All apps with the Polished badge -->
+  <div id="polishedapps" class="sheet" role="dialog" aria-modal="true" aria-labelledby="polishedapps-title" hidden>
+    <div class="sheet-bar"><button class="back glass" data-close aria-label="Back"></button></div>
+    <div class="sheet-body">
+      <div style="padding: 0 var(--pad)"><h2 id="polishedapps-title" class="big with-gem"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.6 3h3.2L7.6 8.6H2.2L6.6 3Zm5.1 0h.6l2.4 5.6H9.3L11.7 3Zm2.5 0h3.2l4.4 5.6h-5.4L14.2 3ZM2.2 10.2h5.3l2.9 9.4-8.2-9.4Zm6.9 0h5.8L12 20.6 9.1 10.2Zm7.4 0h5.3l-8.2 9.4 2.9-9.4Z"/></svg>Polished apps</h2>
+        <p class="muted"><span id="polishedapps-count"></span> <button class="linklike" id="polishedapps-about">What the badge means</button></p></div>
+      <ul id="polishedapps-list" class="chart plain" role="list"></ul>
     </div>
   </div>
 

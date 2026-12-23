@@ -29,6 +29,9 @@ import urllib.parse
 import urllib.request
 import zipfile
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # also when a test loads this file by path
+import polished
+
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 OUT = ROOT / "site" / "apps"
 
@@ -335,6 +338,9 @@ def main() -> None:
     apps = build_catalog_apps()
     if not apps:
         sys.exit("no apps could be fetched")
+    badges = polished.load_badges()
+    for a in apps:
+        a["polished"] = badges.get(a["id"])
     # editor's picks first, then newest release first
     apps = [a for a in apps if a["featured"]] + sorted(
         (a for a in apps if not a["featured"]), key=lambda a: a["released_at"] or "", reverse=True)
