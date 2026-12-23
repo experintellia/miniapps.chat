@@ -114,7 +114,8 @@
           <li><button id="p-test"><span class="mi" aria-hidden="true">🧪</span><span><b>Platform test</b></span><span class="chev" aria-hidden="true">›</span></button></li>
           <li><button id="p-privacy"><span class="mi" aria-hidden="true">🔒</span><span><b>Privacy policy</b><span class="muted">What this store processes about you</span></span><span class="chev" aria-hidden="true">›</span></button></li>
           <li hidden><a id="p-imprint" class="imprint-link" href="#imprint"><span class="mi" aria-hidden="true">§</span><span><b>Impressum / Imprint</b><span class="muted">Who runs this store</span></span><span class="chev" aria-hidden="true">›</span></a></li>
-          <li hidden><a id="p-dmca" class="dmca-link" href="#copyright"><span class="mi" aria-hidden="true">©</span><span><b>Report copyright infringement</b><span class="muted">DMCA notices about an app or its listing</span></span><span class="chev" aria-hidden="true">›</span></a></li>
+          <li><button id="p-terms" class="terms-link"><span class="mi" aria-hidden="true">¶</span><span><b>Terms of use</b><span class="muted">What we list, and how we decide</span></span><span class="chev" aria-hidden="true">›</span></button></li>
+          <li hidden><button id="p-report" class="report-link"><span class="mi" aria-hidden="true">⚑</span><span><b>Report a problem</b><span class="muted">Copyright, trademarks, privacy, harmful apps</span></span><span class="chev" aria-hidden="true">›</span></button></li>
         </ul>
       </section>
 
@@ -141,8 +142,9 @@
         <a href="https://github.com/experintellia/miniapps.chat">Source</a> ·
         <button class="linklike" id="open-setup">Add to Delta Chat</button> ·
         <button class="linklike" id="open-test">Platform test</button> ·
-        <button class="linklike" id="open-privacy">Privacy</button><span id="footer-dmca" hidden> ·
-        <a class="dmca-link" href="#copyright">Copyright / DMCA</a></span><span id="footer-imprint" hidden> ·
+        <button class="linklike" id="open-privacy">Privacy</button> ·
+        <button class="linklike terms-link" id="open-terms">Terms</button><span id="footer-report" hidden> ·
+        <button class="linklike report-link">Report a problem</button></span><span id="footer-imprint" hidden> ·
         <a class="imprint-link" href="#imprint">Impressum</a></span></p>
     </footer>
   </div>
@@ -399,9 +401,11 @@
         Developers can ask for a correction or for their name to be removed at the contact above.</p>
 
       <h3>When you contact us</h3>
-      <p>If you write to us, for example with a question or a copyright notice, we use your message and contact details only
+      <p>If you write to us, for example with a question or a report, we use your message and contact details only
         to deal with it (Art. 6(1)(f) GDPR, or Art. 6(1)(c) where the law requires us to act on it), and delete them once
-        it's handled and no legal duty requires us to keep them.</p>
+        it's handled, including any objection, and no legal duty requires us to keep them. The “Report a problem” form only prepares an email on your
+        device; the store doesn't receive anything until you send it. We tell a developer what a report about their app says,
+        but not who sent it unless that is necessary.</p>
 
       <h3>Your rights</h3>
       <p>You can ask for access to your data, correction, deletion or restriction of processing, data portability, and you can
@@ -411,30 +415,147 @@
       <h3>Changes</h3>
       <p>Features such as sign-in, ratings or app submissions don't exist yet. This policy will be updated before any of them
         goes live. Its history is public in the
-        <a id="policy-history" href="https://github.com/experintellia/miniapps.chat/commits/main/site/index.html">repository</a>.</p>
+        <a class="policy-history" href="https://github.com/experintellia/miniapps.chat/commits/main/site/index.html">repository</a>.</p>
     </div>
   </div>
 
-  <!-- Copyright (DMCA) notices: contact from operator.json, written at deploy time -->
-  <div id="copyright" class="sheet" role="dialog" aria-modal="true" aria-labelledby="copyright-title" hidden>
-    <div class="sheet-bar"><button class="back" data-close aria-label="Back">‹ Back</button></div>
-    <div class="sheet-body pad imprint">
-      <h2 id="copyright-title" class="big">Report copyright infringement</h2>
-      <p class="muted">If an app, a screenshot or a store listing here uses your work without permission, send a notice
-        and we'll look into it and remove what infringes.</p>
-      <p id="dmca-contact"></p>
-      <h3 class="about-sub">What to include</h3>
-      <ol class="dmca-list">
-        <li>Your name, postal address, phone number and email.</li>
-        <li>The work you hold the rights to, or a link to it.</li>
-        <li>The link to the app or listing in this store, and what in it infringes.</li>
-        <li>A statement that you believe in good faith that this use isn't authorised by you, your agent or the law.</li>
-        <li>A statement that the information is accurate and, under penalty of perjury, that you are the rights holder or
-          allowed to act for them.</li>
-        <li>Your physical or electronic signature (typing your full name is enough).</li>
-      </ol>
-      <p class="muted small">If you published the app yourself and think it was removed by mistake, you can send a counter-notice
-        to the same address. Apps are made by their developers, not by this store; we may pass a notice on to them.</p>
+  <!-- Problem reports: the form only prepares an email. The address comes from operator.json. -->
+  <div id="problem" class="sheet" role="dialog" aria-modal="true" aria-labelledby="problem-title" hidden>
+    <div class="sheet-bar"><button class="back glass" data-close aria-label="Back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4.5 7.5 12l7.5 7.5"/></svg></button></div>
+    <div class="sheet-body pad policy">
+      <h2 id="problem-title" class="big">Report a problem</h2>
+      <p id="report-intro" class="muted">Is something in this store wrong, harmful or illegal, or does it use your work, name or data without
+        permission? Tell us and a person will look at it.</p>
+      <p id="report-dmca-url" hidden>For copyright notices, see the
+        <a rel="noopener">copyright policy of this store</a>.</p>
+      <p id="report-none" class="muted" hidden>This copy of the store hasn't set an address for reports.</p>
+
+      <form id="report-form" novalidate hidden>
+        <div class="field">
+          <label for="report-topic">What is it about?</label>
+          <select id="report-topic"></select>
+        </div>
+        <div class="field">
+          <label for="report-where">Which app or page?</label>
+          <small id="report-where-hint">Its name, or better its link.</small>
+          <input id="report-where" required autocomplete="off" aria-describedby="report-where-hint report-where-error">
+          <span class="field-error" id="report-where-error"></span>
+        </div>
+        <div class="field">
+          <label for="report-what">What is wrong, and why?</label>
+          <small id="report-hint"></small>
+          <textarea id="report-what" rows="6" required aria-describedby="report-hint report-what-error"></textarea>
+          <span class="field-error" id="report-what-error"></span>
+        </div>
+        <div class="field">
+          <label for="report-name">Your name (optional)</label>
+          <small id="report-name-hint">Helps with claims about your rights. We don't give it to the developer unless that's
+            needed to deal with your report.</small>
+          <input id="report-name" autocomplete="name" aria-describedby="report-name-hint">
+        </div>
+
+        <details id="report-us" hidden>
+          <summary>Extra details for a formal US (DMCA) notice</summary>
+          <p>You don't need these to report something here. If you want to send a formal notice under US law, add to the email:</p>
+          <ul>
+            <li>Your postal address and phone number.</li>
+            <li>A statement that you believe in good faith that this use isn't authorised by you, your agent or the law.</li>
+            <li>A statement that the information is accurate and, under penalty of perjury, that you are the rights holder or
+              allowed to act for them.</li>
+            <li>Your physical or electronic signature (typing your full name is enough).</li>
+          </ul>
+          <p>If your app was removed after such a notice and you think that was a mistake, you can send a counter-notice to the
+            same address.</p>
+        </details>
+
+        <div class="report-actions">
+          <a id="report-send" class="pill-btn" href="#report">Write the email</a>
+          <button id="report-copy" type="button" class="pill-btn ghost">Copy the text</button>
+        </div>
+        <pre id="report-text" hidden></pre>
+        <p class="muted small">This opens your email app with the report filled in. Nothing is sent until you send it there.
+          If nothing opens, copy the text and send it to <a id="report-email"></a>. The email says that you believe your
+          report is accurate and complete.</p>
+      </form>
+
+      <div id="report-next">
+      <h3>What happens then</h3>
+      <p>We look into your report. If we can reach you, we confirm that we got it and tell you what we decided and why. While we check, we may take
+        the app out of the store. More in the <button class="linklike terms-link">terms of use</button>.</p>
+      </div>
+      <p>If someone is in immediate danger, call the police or emergency services first (112 in the EU).</p>
+    </div>
+  </div>
+
+  <!-- Terms of use. Contact and languages come from operator.json. -->
+  <div id="terms" class="sheet" role="dialog" aria-modal="true" aria-labelledby="terms-title" hidden>
+    <div class="sheet-bar"><button class="back glass" data-close aria-label="Back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4.5 7.5 12l7.5 7.5"/></svg></button></div>
+    <div class="sheet-body pad policy">
+      <h2 id="terms-title" class="big">Terms of use</h2>
+      <p class="muted small">Last updated 23 December 2026.</p>
+
+      <div class="notice">
+        <b>In short</b>
+        <ul>
+          <li>The store is free, and you don't need an account.</li>
+          <li>The apps are made by their developers and keep their own licences.</li>
+          <li>Anyone can report a problem. A person decides, and we explain the decision.</li>
+        </ul>
+      </div>
+
+      <h3>What this store does</h3>
+      <p>We choose webxdc mini apps, list them and offer their files for download. If an app comes from a
+        git repository, we pick up its new versions automatically. Every update is reviewed before it appears here. That
+        lowers the risk of a bad update, but we can't promise that every app is free of faults or always available. Statutory rights and liability that the law doesn't let us limit stay as they are.</p>
+
+      <h3>Using the apps</h3>
+      <p>Each app has its own licence from its developer. An app page shows the licence if we know it, and links to the
+        source code where there is one. What you share inside an app goes to the people in your chat, not to this store.</p>
+
+      <h3>What we don't list</h3>
+      <p>We don't list, or take out again, apps, texts and pictures that:</p>
+      <ul>
+        <li>break the law, or help others break it;</li>
+        <li>use someone's work, name or trademark without the permission they need;</li>
+        <li>reveal personal data about people who haven't agreed to it;</li>
+        <li>harm the people who use them, for example by spying on them, deceiving them or damaging their data;</li>
+        <li>threaten, harass or incite hatred against people.</li>
+      </ul>
+      <p>We may also leave out or remove an app for other reasons, for example because it no longer works or doesn't fit the store.</p>
+
+      <h3>How we decide</h3>
+      <p>We look at apps when we add or update them, and whenever someone reports a problem. Automated checks, including AI
+        tools, may help us find problems, but a person makes the decision. We look at each case on its own, weigh the interests
+        of everyone involved, including freedom of expression, and do no more than the problem needs.</p>
+
+      <h3>Reporting a problem</h3>
+      <p>Anyone can <button class="linklike report-link">report a problem</button>, without an account. We deal
+        with it as soon as we can. If we can reach you, we confirm that we got the report and tell you what we decided, why, and
+        what you can do if you disagree.
+        If a report points to a crime that threatens someone's life or safety, we pass it on to the authorities.</p>
+
+      <h3>If we remove your app</h3>
+      <p>If we have a way to reach you, we tell you at the latest when we remove or hide it:</p>
+      <ul>
+        <li>what we removed, and for how long;</li>
+        <li>the facts behind it, and whether it started with a report;</li>
+        <li>which law or which of these terms it is about, and why;</li>
+        <li>whether automated tools were involved;</li>
+        <li>how you can object.</li>
+      </ul>
+      <p>We only say who reported it if that is really necessary.</p>
+
+      <h3>If you disagree</h3>
+      <p>Reply to our message or <button class="linklike report-link">write to us</button> and say what we got wrong. A person
+        looks at it again. You can also go to court at any time.</p>
+
+      <h3>Contact</h3>
+      <p id="terms-contact">This copy of the store hasn't set a contact address.</p>
+
+      <h3>Changes</h3>
+      <p>If these terms change, the new version and its date appear here, and we point out important changes in the store.
+        Older versions are public in the
+        <a class="policy-history" href="https://github.com/experintellia/miniapps.chat/commits/main/site/index.html">repository</a>.</p>
     </div>
   </div>
 

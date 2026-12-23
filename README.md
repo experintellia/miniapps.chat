@@ -105,11 +105,21 @@ one, or the operator fields:
 | `STORE_OPERATOR_ADDRESS` | Full postal address (no PO box), lines separated by `\n` |
 | `STORE_OPERATOR_EMAIL` | Contact email |
 | `STORE_OPERATOR_PHONE` | Optional: a second quick way to reach you |
-| `STORE_DMCA_EMAIL` | Address for copyright (DMCA) notices; shown on the store's "Report copyright infringement" page |
-| `STORE_DMCA_URL` | Or: link to a copyright policy elsewhere (https); the copyright links go there instead |
+| `STORE_REPORT_EMAIL` | Address for the store's "Report a problem" page (copyright, trademarks, privacy, harmful apps) and the contact in its terms of use. Without it, `STORE_DMCA_EMAIL` or else `STORE_OPERATOR_EMAIL` is used. |
+| `STORE_CONTACT_LANGUAGES` | Languages people can write to you in, e.g. `English or German`; shown in the terms of use |
+| `STORE_DMCA_EMAIL` | Address for copyright (DMCA) notices; used for all reports if `STORE_REPORT_EMAIL` is empty |
+| `STORE_DMCA_URL` | Link to a copyright policy elsewhere (https); the report page links to it |
 
 They end up on the public site, so they are variables, not secrets. Forks don't copy them: with none
-set, the store shows no imprint link. Re-run the Pages workflow after changing them.
+set, the store shows no imprint link and no way to report a problem. `STORE_IMPRINT_URL` alone doesn't give people a way
+to report: that needs one of the email addresses. Re-run the Pages workflow after changing them.
+
+### Reports and terms of use
+
+*Report a problem* (footer, Profile and every app page) prepares an email to the address above; the
+store has no server that could receive a form. How to answer reports, and what to write to a developer
+whose app you remove: [docs/REPORTS.md](docs/REPORTS.md). The terms of use are part of `site/index.html`.
+If you run your own store, read them and change what doesn't fit: they are promises you make.
 
 ## Tests
 

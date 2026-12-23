@@ -1,7 +1,7 @@
 /* xdc store: app-store style layout. Plain CSS, light + dark. */
 :root {
   --bg: #f5f5f7; --surface: #fff; --fg: #111318; --muted: #666c79; --line: rgba(0,0,0,.08);
-  --accent: #2563eb; --solid: #2563eb; --get-bg: #e9eefc; --get-fg: #1d4ed8;
+  --error: #c02626; --accent: #2563eb; --solid: #2563eb; --get-bg: #e9eefc; --get-fg: #1d4ed8;
   --radius-l: 22px; --radius-icon: 22.5%;
   --shadow: 0 10px 30px rgba(17,19,24,.12);
   --pad: 20px;
@@ -10,7 +10,7 @@
 @media (prefers-color-scheme: dark) {
   :root {
     --bg: #000; --surface: #1c1c1e; --fg: #f5f5f7; --muted: #9a9aa2; --line: rgba(255,255,255,.1);
-    --accent: #5b8cff; --solid: #2f6bed; --get-bg: #2c2c2e; --get-fg: #6ea0ff; --shadow: none;
+    --error: #ff7b72; --accent: #5b8cff; --solid: #2f6bed; --get-bg: #2c2c2e; --get-fg: #6ea0ff; --shadow: none;
   }
 }
 * { box-sizing: border-box; }
@@ -460,7 +460,7 @@ body { padding-bottom: calc(env(safe-area-inset-bottom) + 96px); }
 .author-link::after, .info-link::after { content: ""; position: absolute; inset: -10px 0; }
 .pill-btn, .linklike, .search-close, .show-all, .seg button, .hero-card .cat-link, .see-all .cat-link { position: relative; }
 .pill-btn::after, .linklike::after, .see-all .cat-link::after { content: ""; position: absolute; inset: -11px 0; }
-footer .linklike::after, .intro .linklike::after { content: none; } /* in running text it would cover the links on the next line */
+footer .linklike::after, .intro .linklike::after, .policy .linklike::after { content: none; } /* in running text it would cover the links on the next line */
 .search-close::after, .seg button::after { content: ""; position: absolute; inset: -6px 0; }
 .hero-card .cat-link::after { content: ""; position: absolute; inset: -2px 0 -14px; }
 
@@ -479,8 +479,6 @@ footer .linklike::after, .intro .linklike::after { content: none; } /* in runnin
 .imprint p { margin: 0 0 14px; line-height: 1.5; }
 #imprint-body p > span { display: block; }
 .imprint .address { white-space: pre-line; }
-.dmca-list { margin: 0 0 14px; padding-left: 22px; line-height: 1.45; }
-.dmca-list li + li { margin-top: 4px; }
 
 /* privacy policy */
 .policy h3 { font-size: 18px; margin: 24px 0 6px; }
@@ -495,6 +493,26 @@ footer .linklike::after, .intro .linklike::after { content: none; } /* in runnin
 .notice.operator .address { white-space: pre-line; color: var(--fg); font-size: 15px; }
 .notice.operator a { display: inline; }
 .notice.operator > a { display: block; margin-top: 4px; }
+.policy ul { margin-bottom: 10px; }
+.policy .linklike { color: var(--accent); }
+
+/* problem reports */
+.report-app { margin: 26px var(--pad) 0; text-align: center; font-size: 14px; }
+.report-app .linklike { padding: 10px; }
+#report-form { margin: 18px 0 6px; }
+.field { margin: 0 0 16px; }
+.field label { display: block; font-weight: 600; font-size: 15px; }
+.field small { display: block; margin-top: 2px; font-weight: 400; font-size: 13px; color: var(--muted); }
+.field :is(input, select, textarea) { display: block; width: 100%; margin-top: 6px; padding: 11px 12px; border: 1px solid var(--muted);
+  border-radius: 12px; background: var(--surface); color: var(--fg); font: inherit; } /* 16px: iOS zooms in on smaller fields */
+.field textarea { resize: vertical; }
+.field [aria-invalid="true"] { border-color: var(--error); }
+.field-error { display: block; margin-top: 4px; font-size: 13px; color: var(--error); }
+.field-error:empty { display: none; }
+#report-form details { margin: 0 0 16px; font-size: 15px; }
+#report-form summary { cursor: pointer; font-weight: 600; padding: 4px 0; }
+.report-actions { display: flex; flex-wrap: wrap; gap: 10px; margin: 4px 0 10px; }
+.report-actions .pill-btn { padding: 11px 20px; font-size: 16px; text-decoration: none; }
 
 /* ---------- Polished badge ---------- */
 :root { --polished: #07664e; }
