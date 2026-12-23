@@ -13,7 +13,8 @@ store build ◀── pin + screenshots commit, merge ◀── reviewer approve
 
 ## 1. Submit page (`site/submit/`)
 
-A static page in the store (Profile → Submit an app). Before the first app it asks for the **developer
+A static page in the store. Profile → Submit an app says "Soon" and doesn't link to it until the app data has
+its own repository. Before the first app it asks for the **developer
 profile** (name required; profile and donation links optional), kept in the browser until store accounts
 exist and then part of the account. Release sources (GitHub, Codeberg) are the recommended ones. Guided fields with explanations, live validation
 with the same rules CI uses (`site/submit/schema.js`), and the chat behaviours with the exact labels and icons the
@@ -138,7 +139,8 @@ still says a lot. Above the files, a table shows the old and new value of every 
 and a warning appears when the source, author or donation link did. The store's screenshots stay unless the reviewer picks new ones.
 
 Apps from **GitHub or Codeberg releases** update by themselves: the **release watcher**
-(`.github/workflows/release-watch.yml`, `scripts/review/watch-releases.mjs`, daily) looks for a newer
+(`.github/workflows/release-watch.yml`, `scripts/review/watch-releases.mjs`; started by
+hand for now, daily later) looks for a newer
 release of every pinned app and opens an update pull request that moves `version` to the new tag, then
 starts the checks on it. One update per app at a time; newer releases wait until it is merged or closed.
 (It needs Settings → Actions → General → "Allow GitHub Actions to create and approve pull requests".)
