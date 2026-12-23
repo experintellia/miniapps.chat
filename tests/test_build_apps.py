@@ -1,4 +1,5 @@
 """Unit tests of the store build (python3 -m unittest tests/test_build_apps.py). No network."""
+import hashlib
 import importlib.util
 import io
 import json
@@ -36,6 +37,9 @@ class Build(unittest.TestCase):
         (self.root / "catalog.json").write_text(json.dumps(data))
 
     def submission(self, app_id, data, **fields):
+        """An approved upload: the review pinned the sha256 of its .xdc (pass sha256=None for an unreviewed one)."""
+        fields = {"sha256": hashlib.sha256(data).hexdigest(), **fields}
+        fields = {k: v for k, v in fields.items() if v is not None}
         (self.root / "catalog" / f"{app_id}.json").write_text(json.dumps({"upload": True, **fields}))
         (self.root / "catalog" / f"{app_id}.xdc").write_bytes(data)
 
@@ -52,6 +56,13 @@ class Build(unittest.TestCase):
         one, two = build.build_catalog_apps()
         self.assertEqual((one["source_code_url"], one["author"]), ("https://github.com/ada/one", "ada"))
         self.assertEqual((two["source_code_url"], two["author"]), (None, ""))
+
+    def test_only_pinned_submissions_are_shipped(self):
+        self.catalog({"apps": []})
+        self.submission("reviewed-app", xdc(""))
+        self.submission("unreviewed-app", xdc(""), sha256=None)
+        self.submission("swapped-app", xdc(""), sha256="0" * 64)
+        self.assertEqual([a["id"] for a in build.build_catalog_apps()], ["reviewed-app"])
 
     def test_curated_manifest_links_are_https(self):
         app = build.write_app("a-app", xdc('source_code_url = "javascript:alert(1)"'), {})

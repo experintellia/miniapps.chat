@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Build the store catalog: site/apps/* and site/apps.json.
 
-Apps come from catalog.json: each repo's newest GitHub release that has the .xdc
-asset is fetched and served from this site (same origin, so Web Share and the
-Delta Chat app picker both work without CORS or redirect surprises).
+Apps come from catalog.json, each at the version and checksum recorded in pins.json
+(scripts/pin_apps.py writes that file). They are served from this site (same origin, so
+Web Share and the Delta Chat app picker both work without CORS or redirect surprises).
 
 For every app it reads manifest.toml and the icon out of the .xdc and detects
 which webxdc APIs the code uses, turning that into tags. That detection only
@@ -12,11 +12,12 @@ greps the bundled code: it can be fooled, and it can't tell whether a feature wo
 It also writes site/xdcget-lock.json, the list format Delta Chat Desktop's app
 picker reads (it appends "xdcget-lock.json" to the configured App Picker URL).
 
-Stdlib only, so it runs in CI without installs. Set GITHUB_TOKEN to avoid API rate limits.
+Stdlib only, so it runs in CI without installs.
 Set STORE_BASE_URL to the public URL of site/ (CI does), so the desktop list has absolute
 download URLs.
 """
 import hashlib
+import http.client
 import io
 import json
 import os
@@ -226,35 +227,37 @@ def readme_screenshots(app_id: str, source_code_url: str, limit: int = 3) -> str
     return None
 
 
-def build_official_app(item: dict) -> dict | None:
-    """An app from the official collection, hosted wherever its author releases it (GitHub, Codeberg, ...)."""
-    entry = official_apps().get(item["xdcget"])
-    if not entry:
-        print(f"  skip {item['xdcget']}: not in the official collection", file=sys.stderr)
-        return None
-    try:
-        data = http_get(entry["url"], accept="application/octet-stream")
-    except OSError as e:  # the author moved or deleted the release file: use the collection's own copy of it
-        if not entry.get("cache_relname"):
-            raise
-        print(f"  {item['xdcget']}: {entry['url']}: {e}, using the collection's copy", file=sys.stderr)
-        data = http_get(urllib.parse.urljoin(OFFICIAL_FILES, entry["cache_relname"]), accept="application/octet-stream")
-    # the first line of an xdcget description is the short one, the rest the long one
-    meta = {
-        **item,
-        "name": item.get("name") or entry.get("name"),
-        "description": item.get("description") or official_description(entry),
-        "source_code_url": entry.get("source_code_url"),
-        "version": entry.get("tag_name"),
-        "released": (entry.get("date") or "")[:10] or None,
-        "released_at": entry.get("date"),
-        "official": True,
-    }
-    if "screenshots" not in item and item.get("readme_screenshots", True):
-        folder = readme_screenshots(entry["app_id"], entry.get("source_code_url") or "")
-        if folder:
-            meta["screenshots"] = folder
-    return write_app(entry["app_id"], data, meta)
+PINS = ROOT / "pins.json"
+
+
+def app_id_of(item: dict) -> str:
+    """The app id of a catalog.json entry; its pin in pins.json has the same key."""
+    if item.get("xdcget"):
+        return item["xdcget"]
+    return item["asset"].removesuffix(".xdc") if item.get("asset") else item["repo"].split("/")[1].lower()
+
+
+def pinned_file(app_id: str, pin: dict) -> bytes:
+    """The exact .xdc recorded in pins.json, from the first place that still has it. A file with any other
+    checksum is never used, so a re-uploaded or swapped release can't get into the store."""
+    problems = []
+    local = ROOT / "pinned" / f"{app_id}.xdc"  # for files with no lasting download address
+    if local.exists():
+        sources = [local]
+    else:
+        # last resort: the store's own copy from the previous deploy, for when an author deletes a release
+        base = os.environ.get("STORE_BASE_URL", "").rstrip("/")
+        sources = [*pin["urls"], *([f"{base}/apps/{app_id}.xdc"] if base.startswith("https://") else [])]
+    for src in sources:
+        try:
+            data = src.read_bytes() if isinstance(src, pathlib.Path) else http_get(src, accept="application/octet-stream")
+        except (OSError, http.client.HTTPException) as e:
+            problems.append(f"{src}: {e}")
+            continue
+        if hashlib.sha256(data).hexdigest() == pin["sha256"]:
+            return data
+        problems.append(f"{src}: not the pinned file (checksum differs)")
+    raise ValueError("; ".join(problems))
 
 
 def submitted_apps() -> list[dict]:
@@ -310,72 +313,74 @@ def build_upload_app(item: dict) -> dict:
     return write_app(item["id"], data, {**item, "version": item.get("version"), "released": None, "released_at": None})
 
 
-def build_catalog_apps() -> list[dict]:
-    catalog = json.loads((ROOT / "catalog.json").read_text())
+def build_repo_app(item: dict) -> dict:
+    """A submission with releases on GitHub or a Forgejo/Gitea host ("forge"), at the release the review pinned."""
+    repo = item["repo"]
+    forge = (item.get("forge") or "github.com").lower()  # both answer in the same shape here
+    api = f"https://api.github.com/repos/{repo}" if forge == "github.com" else f"https://{forge}/api/v1/repos/{repo}"
+    repo_info = json.loads(http_get(api))
+    tag = urllib.parse.quote(item["version"], safe="")
+    release = json.loads(http_get(f"{api}/releases/tags/{tag}"))
+    xdcs = [a for a in release["assets"] if a["name"].endswith(".xdc") and (not item.get("asset") or a["name"] == item["asset"])]
+    if len(xdcs) != 1:
+        raise ValueError(f"release {item['version']} has {len(xdcs)} matching .xdc files, not one")
+    data = http_get(xdcs[0]["url"] if forge == "github.com" else xdcs[0]["browser_download_url"], accept="application/octet-stream")
+    check_pin(item, data)
+    return write_app(item["id"], data, {
+        **item,
+        "source_code_url": repo_info["html_url"],
+        "version": release["tag_name"],
+        "released": (release.get("published_at") or "")[:10] or None,
+        "released_at": release.get("published_at"),
+    })
+
+
+def build_submitted_apps(curated: list[dict]) -> list[dict]:
+    """Approved submissions from catalog/<id>.json. The review pinned each one to the sha256 of the .xdc it saw
+    (and for "repo" the release tag), so only that file is shipped; a submission without a pin isn't."""
     apps = []
-    for item in catalog["apps"] + without_collisions(catalog["apps"], submitted_apps()):
-        if item.get("upload"):
-            try:
-                apps.append(build_upload_app(item))
-            except Exception as e:
-                print(f"  skip {item['id']}: {e}", file=sys.stderr)
-            continue
-        if "xdc_url" in item:
-            try:
-                apps.append(build_url_app(item))
-            except Exception as e:
-                print(f"  skip {item['id']}: {e}", file=sys.stderr)
-            continue
-        if "xdcget" in item:
-            try:
-                app = build_official_app(item)
-                if app:
-                    apps.append(app)
-            except Exception as e:  # one broken app shouldn't take the store down
-                print(f"  skip {item['xdcget']}: {e}", file=sys.stderr)
-            continue
-        repo = item["repo"]
+    for item in without_collisions(curated, submitted_apps()):
         try:
-            # GitHub, or a Forgejo/Gitea host such as codeberg.org ("forge"); both answer in the same shape here
-            forge = (item.get("forge") or "github.com").lower()
-            api = f"https://api.github.com/repos/{repo}" if forge == "github.com" else f"https://{forge}/api/v1/repos/{repo}"
-            repo_info = json.loads(http_get(api))
-            if item.get("version"):  # pinned by the review: exactly that release, never a newer one
-                tag = urllib.parse.quote(item["version"], safe="")
-                releases = [json.loads(http_get(f"{api}/releases/tags/{tag}"))]
-            else:
-                releases = json.loads(http_get(f"{api}/releases?per_page=20&limit=20"))
-            asset = release = None
-            for rel in releases:  # newest first; pre-releases count, drafts don't
-                if rel.get("draft"):
-                    continue
-                xdcs = [a for a in rel["assets"] if a["name"].endswith(".xdc")]
-                if item.get("asset"):
-                    xdcs = [a for a in xdcs if a["name"] == item["asset"]]
-                if len(xdcs) == 1:
-                    asset, release = xdcs[0], rel
-                    break
-            if not asset:
-                print(f"  skip {repo}: no release with a matching .xdc", file=sys.stderr)
-                continue
-            data = http_get(asset["url"] if forge == "github.com" else asset["browser_download_url"], accept="application/octet-stream")
-            check_pin(item, data)
-            app_id = item.get("id") or (asset["name"][:-4] if item.get("asset") else repo.split("/")[1].lower())
+            if not item.get("sha256") or ("repo" in item and not item.get("version")):
+                raise ValueError("not pinned by a review yet")
+            build = build_upload_app if item.get("upload") else build_url_app if "xdc_url" in item else build_repo_app
+            apps.append(build(item))
+        except Exception as e:  # one broken app shouldn't take the store down
+            print(f"::warning::skipped catalog/{item['id']}.json: {e}", file=sys.stderr)
+    return apps
+
+
+def build_catalog_apps() -> list[dict]:
+    """Every app in catalog.json, at the version pinned in pins.json, and the approved submissions in catalog/.
+    New releases wait until someone has looked at them and moved the pin (scripts/pin_apps.py, or a reviewed
+    update pull request for submissions)."""
+    catalog = json.loads((ROOT / "catalog.json").read_text())
+    pins = json.loads(PINS.read_text())
+    apps = []
+    for item in catalog["apps"]:
+        app_id = app_id_of(item)
+        try:
+            pin = pins.get(app_id)
+            if not pin:
+                raise ValueError(f"no pinned version, run: python3 scripts/pin_apps.py {app_id}")
+            data = pinned_file(app_id, pin)
             meta = {
                 **item,
-                "description": item.get("description") or official_description_for_repo(repo_info["html_url"])
-                or repo_info.get("description") or "",
-                "source_code_url": repo_info["html_url"],
-                # GitHub reports NOASSERTION when it can't tell which license a repo uses
-                "license": item.get("license") or (((repo_info.get("license") or {}).get("spdx_id") or "") if forge == "github.com" else "").replace("NOASSERTION", ""),
-                "version": release["tag_name"],
-                "released": release["published_at"][:10],
-                "released_at": release["published_at"],
+                # texts written in catalog.json win over the ones recorded with the pin
+                **{k: item.get(k) or pin.get(k) for k in ("name", "description", "license")},
+                "source_code_url": pin.get("source_code_url"),
+                "version": pin["version"],
+                "released": (pin.get("released_at") or "")[:10] or None,
+                "released_at": pin.get("released_at"),
             }
+            if "screenshots" not in item and "xdcget" in item and item.get("readme_screenshots", True):
+                folder = readme_screenshots(app_id, pin.get("source_code_url") or "")
+                if folder:
+                    meta["screenshots"] = folder
             apps.append(write_app(app_id, data, meta))
-        except Exception as e:  # one broken repo shouldn't take the store down
-            print(f"  skip {repo}: {e}", file=sys.stderr)
-    return apps
+        except Exception as e:  # one broken app shouldn't take the store down
+            print(f"::warning::skipped {app_id}: {e}", file=sys.stderr)
+    return apps + build_submitted_apps(catalog["apps"])
 
 
 # Delta Chat Desktop only has "tool" and "game" tabs; everything else shows under "home" only.

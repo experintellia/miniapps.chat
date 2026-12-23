@@ -1,5 +1,5 @@
 {
-  "_comment": "Starting set: experintellia's own apps. The build fetches each repo's newest non-draft GitHub release that has the asset, and serves the .xdc from this site. Optional per entry: asset (file name, default: the release's only .xdc), name/description (override; by default the handwritten description from the official collection is used, else the repo description), category, tags (curated), featured (true = editor's pick, shown first). subtitle: one-line tagline for tiles. screenshots: folder name under site/screenshots/ (default: app id), shown in file name order. For apps from the official collection without a screenshots folder the build copies up to 3 screenshots from the repo README (GitHub/Codeberg); readme_screenshots: false turns that off. Apps with none get an automatic screenshot. edition: groups variants of one app by the same author into one store entry ({group: shared id, label: short name for the switch, note: one line on what's different, main: true for the default edition}); Delta Chat Desktop still lists each edition separately. behaviour: how the app behaves in a chat, shown publicly; [] means none of these fit and nothing is shown, leaving it out means the store guesses from the code (collaborative, realtime, highscore, multiplayer, game:turn-based, game:realtime, solo, this-device-only, live-only). Permission-like signals (sends-to-chat, imports-files, notifies) are review-only and never listed here. tags: extra topics/genres shown as chips (e.g. finance, education, game:strategy). xdcget: an app_id from the official webxdc collection (apps.testrun.org/xdcget-lock.json); the build downloads the release listed there, so apps hosted on Codeberg or elsewhere work too.",
+  "_comment": "Starting set: experintellia's own apps. The build fetches the release pinned in pins.json (scripts/pin_apps.py writes it) and serves the .xdc from this site. Optional per entry: asset (file name, default: the release's only .xdc), name/description (override; by default the handwritten description from the official collection is used, else the repo description), category, tags (curated), featured (true = editor's pick, shown first). subtitle: one-line tagline for tiles. screenshots: folder name under site/screenshots/ (default: app id), shown in file name order. For apps from the official collection without a screenshots folder the build copies up to 3 screenshots from the repo README (GitHub/Codeberg); readme_screenshots: false turns that off. Apps with none get an automatic screenshot. edition: groups variants of one app by the same author into one store entry ({group: shared id, label: short name for the switch, note: one line on what's different, main: true for the default edition}); Delta Chat Desktop still lists each edition separately. behaviour: how the app behaves in a chat, shown publicly; [] means none of these fit and nothing is shown, leaving it out means the store guesses from the code (collaborative, realtime, highscore, multiplayer, game:turn-based, game:realtime, solo, this-device-only, live-only). Permission-like signals (sends-to-chat, imports-files, notifies) are review-only and never listed here. tags: extra topics/genres shown as chips (e.g. finance, education, game:strategy). xdcget: an app_id from the official webxdc collection (apps.testrun.org/xdcget-lock.json); scripts/pin_apps.py pins the release listed there, so apps hosted on Codeberg or elsewhere work too.",
   "developers_comment": "Optional per developer (GitHub name as key): donate = an https link to a donation page (Liberapay, Open Collective, Ko-fi, GitHub Sponsors, ...). Shown as a Donate button on the developer page and in each of their apps.",
   "developers": {
     "experintellia": {
@@ -304,7 +304,8 @@
       "tags": [
         "math"
       ],
-      "screenshots": "mestermim-scientific-calculator"
+      "screenshots": "mestermim-scientific-calculator",
+      "license": "MIT"
     },
     {
       "xdcget": "durian-moments",
@@ -371,20 +372,6 @@
         "encryption"
       ],
       "screenshots": "zalexanninev15-nexttools"
-    },
-    {
-      "xdcget": "arcanecircle-po12",
-      "category": "media",
-      "subtitle": "Pocket-operator style music sequencer",
-      "behaviour": [
-        "solo",
-        "this-device-only"
-      ],
-      "tags": [
-        "music",
-        "creative"
-      ],
-      "screenshots": "arcanecircle-po12"
     },
     {
       "xdcget": "jooray-nowhere",
@@ -743,7 +730,6 @@
       "tags": [
         "game:action"
       ],
-      "featured": true,
       "screenshots": "wofwca-quake3"
     },
     {
@@ -890,7 +876,7 @@
     {
       "xdcget": "r10s-pac-1d",
       "category": "game",
-      "subtitle": "Pac-Man, played in one dimension",
+      "subtitle": "Eat dots and dodge ghosts on one line",
       "tags": [
         "game:arcade"
       ],
@@ -902,7 +888,8 @@
     {
       "xdcget": "r10s-hextris",
       "category": "game",
-      "subtitle": "Fast-paced Tetris-inspired puzzle",
+      "subtitle": "Turn a hexagon to match falling blocks",
+      "description": "A fast puzzle game: turn the hexagon so that falling blocks land next to others of the same color. Best scores are shared in the chat.",
       "tags": [
         "game:puzzle",
         "game:arcade"
@@ -949,16 +936,6 @@
       "screenshots": "arcanecircle-2048"
     },
     {
-      "xdcget": "arcanecircle-crappybird",
-      "category": "game",
-      "subtitle": "Tap to keep a bird flying",
-      "behaviour": [],
-      "tags": [
-        "game:arcade"
-      ],
-      "screenshots": "arcanecircle-crappybird"
-    },
-    {
       "xdcget": "arcanecircle-sudoku",
       "category": "game",
       "subtitle": "Solve classic number-grid puzzles",
@@ -972,8 +949,10 @@
     },
     {
       "xdcget": "arcanecircle-arkanoid",
+      "name": "Brick Bounce",
       "category": "game",
       "subtitle": "Bounce a ball to break all bricks",
+      "description": "Move the paddle, keep the ball in play and clear every brick. The best scores of everyone in the chat appear in one ranking.",
       "behaviour": [
         "highscore"
       ],
@@ -1013,8 +992,10 @@
     },
     {
       "xdcget": "arcanecircle-othello",
+      "name": "Reversi",
       "category": "game",
       "subtitle": "Flip discs to take over the board",
+      "description": "The classic disc-flipping board game for two people in the chat. Trap discs between your own to flip them, while everyone else can watch.",
       "behaviour": [
         "realtime",
         "multiplayer",
@@ -1105,20 +1086,6 @@
         "work"
       ],
       "screenshots": "excalidraw"
-    },
-    {
-      "xdcget": "alr86-nonograms",
-      "category": "game",
-      "subtitle": "Solve number clues to reveal a picture",
-      "description": "Fill in cells by following the number clues to reveal a hidden picture. Includes over 1,700 single-color and multicolor puzzles in several sizes, a daily challenge and a random puzzle generator.",
-      "behaviour": [
-        "solo",
-        "this-device-only"
-      ],
-      "tags": [
-        "game:puzzle"
-      ],
-      "screenshots": "alr86-nonograms"
     },
     {
       "xdcget": "arcanecircle-pixelsocial",
@@ -1316,20 +1283,6 @@
         "game:drawing"
       ],
       "screenshots": "alr86-dartic-phone"
-    },
-    {
-      "xdcget": "arcanecircle-bejeweled",
-      "category": "game",
-      "subtitle": "Match three or more gems",
-      "description": "A match-3 puzzle: line up three or more gems of the same kind to score. Best scores are shared, and the start screen shows the top 10 of the chat.",
-      "behaviour": [
-        "highscore"
-      ],
-      "tags": [
-        "game:puzzle",
-        "game:arcade"
-      ],
-      "screenshots": "arcanecircle-bejeweled"
     },
     {
       "xdcget": "alr86-sudoku",
@@ -1702,20 +1655,6 @@
       "screenshots": "arcanecircle-templarsfinalstand"
     },
     {
-      "xdcget": "arcanecircle-tetris",
-      "category": "game",
-      "subtitle": "Stack falling blocks and clear lines",
-      "description": "Fill horizontal lines with falling blocks to clear them and score points. The best scores of everyone in the chat appear in one ranking.",
-      "behaviour": [
-        "highscore"
-      ],
-      "tags": [
-        "game:puzzle",
-        "game:arcade"
-      ],
-      "screenshots": "arcanecircle-tetris"
-    },
-    {
       "xdcget": "arcanecircle-textcards",
       "category": "media",
       "subtitle": "Turn a short text into a picture card",
@@ -1873,8 +1812,9 @@
     },
     {
       "xdcget": "arcanecircle-c4",
+      "name": "Four in a Row",
       "category": "game",
-      "subtitle": "Drop discs and connect four in a row",
+      "subtitle": "Drop discs and line up four of a color",
       "description": "The classic four-in-a-row board game for two people in the chat. Take turns whenever you have time while everyone else can watch.",
       "behaviour": [
         "multiplayer",
@@ -2154,20 +2094,6 @@
         "webxdc"
       ],
       "screenshots": "webxdc-test"
-    },
-    {
-      "xdcget": "mestermim-tic-tac-toe",
-      "category": "game",
-      "subtitle": "Play tic-tac-toe with someone in the chat",
-      "description": "Two people from the chat take turns as X and O, and the app counts rounds won. Restarting the match needs both sides to agree within 15 seconds.",
-      "behaviour": [
-        "multiplayer",
-        "game:turn-based"
-      ],
-      "tags": [
-        "game:board"
-      ],
-      "screenshots": "mestermim-tic-tac-toe"
     },
     {
       "xdcget": "arcanecircle-justgostraight",

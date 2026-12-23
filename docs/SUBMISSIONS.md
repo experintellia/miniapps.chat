@@ -203,5 +203,6 @@ screenshot links, or the commit the review UI adds when approving, doesn't rerun
 `fresh` redoes them.
 
 Updates of an app: the store build only ships the pinned file
-(`scripts/build_apps.py` skips an app whose `.xdc` no longer matches `sha256`), so a new release reaches the
+(`scripts/build_apps.py` skips an app whose `.xdc` no longer matches `sha256`, and one with no pin yet), the
+same way the hand-picked apps in `catalog.json` are pinned in `pins.json`. So a new release reaches the
 store only through a pull request that changes `version`/`sha256`.
