@@ -223,7 +223,10 @@ test.describe("reviewer UI", () => {
     // take the AI's subtitle, description and behaviours, choose the category by hand
     for (const k of ["subtitle", "description", "behaviours"])
       await page.locator(`.suggest:has-text("AI ${k}") button`).click();
+    await expect(page.locator("#f-shared-list-behaviour input").first()).toBeFocused(); // the form was redrawn, the focus stays with the field
     await page.selectOption("#f-shared-list-category", "organisation");
+    await expect(page.locator("#f-shared-list-category")).toBeFocused();
+    await expect(page.getByRole("button", { name: "Looks good: Name" })).toBeVisible();
     await expect(page.locator(".preview .app-name")).toHaveText("Shared List");
     await expect(page.locator(".preview")).toContainText("A shopping list the whole chat fills in");
     await expect(page.locator(".preview .bchip")).toHaveText(["Shared with everyone", "Live"]);
@@ -232,7 +235,9 @@ test.describe("reviewer UI", () => {
     // a subtitle that is too long blocks the approval
     await page.fill("#f-shared-list-subtitle", "x".repeat(61));
     await expect(page.locator(".errs")).toContainText('"subtitle" is 61 characters');
+    await expect(page.locator("#f-shared-list-subtitle")).toHaveAccessibleDescription(/is 61 characters/);
     await page.fill("#f-shared-list-subtitle", "A shopping list the whole chat fills in");
+    await expect(page.locator("#f-shared-list-subtitle")).not.toHaveAttribute("aria-invalid");
 
     // not tested yet: approving asks first
     await page.click("text=Approve and merge");

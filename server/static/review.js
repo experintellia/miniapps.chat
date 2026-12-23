@@ -271,19 +271,30 @@ function storeView(n, app, page, picks) {
   const root = el("div", { class: "store-edit" });
   const errBox = el("div", { class: "errs", role: "alert" });
   const todoBox = el("ul", { class: "todo" });
-  const preview = el("div", { class: "preview", "aria-label": "Store page preview" });
+  const preview = el("div", { class: "preview", role: "region", "aria-label": "Store page preview" });
+  let shownErrs = "";
   const refresh = () => {
     const errs = pageErrors(page);
-    errBox.replaceChildren(...errs.map((e) => el("p", { class: "warn" }, e)));
-    todoBox.replaceChildren(...pageTodo(page, picks).map((t) => el("li", { class: t.done ? "done" : "" }, el("span", { class: "tick", "aria-hidden": "true" }, t.done ? "✓" : "○"), t.text)));
+    // only when the problems change, or screen readers would read them out at every key
+    if (errs.join("\n") !== shownErrs) {
+      shownErrs = errs.join("\n");
+      errBox.replaceChildren(...errs.map((e, i) => el("p", { class: "warn", id: `err-${app.id}-${i}` }, e)));
+      for (const k of LISTING) {
+        const input = $(`#f-${CSS.escape(app.id)}-${k}`, root);
+        const at = errs.findIndex((e) => e.includes(`"${k}"`));
+        if (at < 0) { input?.removeAttribute("aria-invalid"); input?.removeAttribute("aria-describedby"); }
+        else { input?.setAttribute("aria-invalid", "true"); input?.setAttribute("aria-describedby", `err-${app.id}-${at}`); }
+      }
+    }
+    todoBox.replaceChildren(...pageTodo(page, picks).map((t) => el("li", { class: t.done ? "done" : "" }, el("span", { class: "tick", "aria-hidden": "true" }, t.done ? "✓" : "○"), t.text, el("span", { class: "visually-hidden" }, t.done ? " (done)" : " (to do)"))));
     preview.replaceChildren(...storePreview(n, app, page, picks));
     for (const [k, b] of okButtons) b.setAttribute("aria-pressed", String(page.ok.has(k)));
   };
   const set = (k, value) => { v[k] = value; refresh(); };
   const okButtons = new Map();
-  const okButton = (k) => {
+  const okButton = (k, label) => {
     if (!page.imported) return null;
-    const b = el("button", { class: "chip ok-toggle", type: "button", title: "Mark as reviewed without changing it",
+    const b = el("button", { class: "chip ok-toggle", type: "button", title: "Mark as reviewed without changing it", "aria-label": `Looks good: ${label}`,
       onclick: () => { page.ok.has(k) ? page.ok.delete(k) : page.ok.add(k); refresh(); } }, "Looks good");
     okButtons.set(k, b);
     return b;
@@ -298,13 +309,23 @@ function storeView(n, app, page, picks) {
     const has = Array.isArray(ai[k]) ? ai[k].length : ai[k];
     if (!has || same(ai[k], v[k])) return null;
     return el("div", { class: "suggest" }, el("span", { class: "muted" }, `AI ${label}: `), el("span", { class: k === "description" ? "pre" : "" }, show(ai[k])),
-      el("button", { class: "link", type: "button", onclick: () => { apply(ai[k]); views(); } }, "Use this"));
+      el("button", { class: "link", type: "button", "aria-label": `Use this ${label}`, onclick: () => { apply(ai[k]); views(k); } }, "Use this"));
   };
   // redraw the form after "Use this" so inputs and suggestions show the new value
-  const views = () => root.replaceWith(storeView(n, app, page, picks));
+  // and put the focus on the field that changed
+  const views = (k) => {
+    const fresh = storeView(n, app, page, picks);
+    root.replaceWith(fresh);
+    const f = $(`#f-${CSS.escape(app.id)}-${k}`, fresh);
+    (f.matches("input, select, textarea") ? f : $("input", f)).focus({ preventScroll: true });
+  };
 
-  const field = (k, label, input, extra = []) => el("div", { class: "field" },
-    el("div", { class: "row between" }, el("label", { for: `f-${app.id}-${k}` }, label), el("div", { class: "row" }, ...extra, okButton(k))), input);
+  const field = (k, label, input, extra = []) => {
+    const id = `f-${app.id}-${k}`, many = input.localName === "div"; // a group of checkboxes
+    if (many) for (const [a, x] of [["id", id], ["role", "group"], ["aria-labelledby", `${id}-label`]]) input.setAttribute(a, x);
+    return el("div", { class: "field" },
+      el("div", { class: "row between" }, el("label", many ? { id: `${id}-label` } : { for: id }, label), el("div", { class: "row" }, ...extra, okButton(k, label))), input);
+  };
 
   const name = el("input", { id: `f-${app.id}-name`, value: v.name, maxlength: String(LIMITS.name + 20), oninput: (e) => set("name", e.target.value) });
   const [subCount, subUpd] = counter("subtitle", LIMITS.subtitle);
@@ -312,7 +333,7 @@ function storeView(n, app, page, picks) {
   const [descCount, descUpd] = counter("description", LIMITS.description);
   const desc = el("textarea", { id: `f-${app.id}-description`, rows: "9", oninput: (e) => { set("description", e.target.value); descUpd(); } });
   desc.value = v.description;
-  const cat = el("select", { id: `f-${app.id}-category`, onchange: (e) => { set("category", e.target.value); views(); } },
+  const cat = el("select", { id: `f-${app.id}-category`, onchange: (e) => { set("category", e.target.value); views("category"); } },
     !CATEGORIES[v.category] ? el("option", { value: "", selected: true }, "Pick one") : null,
     Object.entries(CATEGORIES).map(([id, label]) => el("option", { value: id, selected: id === v.category }, label)));
 
@@ -387,7 +408,7 @@ function storePreview(n, app, page, picks) {
           el("div", { class: "muted" }, v.subtitle || "No subtitle"),
           el("div", { class: "muted small" }, [sub.author, CATEGORIES[v.category]].filter(Boolean).join(" · ")))),
       v.behaviour.length ? el("div", { class: "row bchips" }, v.behaviour.map(behaviourChip)) : null,
-      el("div", { class: "pshots" }, shots.length ? shots : el("p", { class: "muted small" }, "No screenshots picked.")),
+      el("div", { class: "pshots", role: "group", tabindex: "0", "aria-label": "Screenshots" }, shots.length ? shots : el("p", { class: "muted small" }, "No screenshots picked.")),
       el("div", { class: "pdesc" }, v.description.split(/\n\s*\n/).filter((p) => p.trim()).map((p) => el("p", {}, p.trim()))),
       v.tags.length ? el("div", { class: "row" }, v.tags.map((t) => el("span", { class: "chip" }, CATEGORIES[t] || t))) : null),
   ];
