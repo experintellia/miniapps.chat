@@ -58,8 +58,15 @@ Open http://localhost:8000. Service workers need `localhost` or HTTPS.
 ## GitHub Pages
 
 In the repo settings, set *Pages → Build and deployment → Source* to **GitHub Actions**.
-After that every push to `main` deploys to GitHub Pages. This store's address is
-<https://miniapps.chat>.
+After that every push to `main` deploys to GitHub Pages. experintellia's store
+is at <https://miniapps.chat>.
+
+### Store name
+
+Set the repository variable `STORE_NAME` (*Settings → Secrets and variables → Actions → Variables*)
+to your store's name. The deploy puts it into the page title, the installed web app and the about
+page. Forks don't copy variables, so each one chooses its own name; without one the store is called
+"xdc store". Re-run the Pages workflow after changing it.
 
 ## Tests
 

@@ -1,5 +1,8 @@
 // End-to-end tests for the store page. They run against site/ with tests/fixtures/apps.json.
 import { test, expect, devices } from "@playwright/test";
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
 
 const errors = [];
 test.beforeEach(async ({ page }) => {
@@ -59,6 +62,35 @@ test.describe("About pages", () => {
   test("the about page has its own address", async ({ page }) => {
     await open(page, "#about");
     await expect(page.getByRole("heading", { name: "About this store" })).toBeVisible();
+  });
+});
+
+test.describe("Store name", () => {
+  // runs the deploy step on a copy of the page
+  function deploy(dir, name) {
+    for (const f of ["index.html", "manifest.webmanifest"]) fs.copyFileSync(path.join("site", f), path.join(dir, f));
+    execFileSync("python3", ["scripts/set_store_name.py", dir], { env: { ...process.env, STORE_NAME: name } });
+    return { html: fs.readFileSync(path.join(dir, "index.html"), "utf8"),
+      manifest: JSON.parse(fs.readFileSync(path.join(dir, "manifest.webmanifest"), "utf8")) };
+  }
+
+  test("STORE_NAME names the page, the installed app and the about page", async ({ page }, info) => {
+    fs.mkdirSync(info.outputDir, { recursive: true });
+    const { html, manifest } = deploy(info.outputDir, 'Tom & "Jo" <apps>');
+    expect(manifest).toMatchObject({ name: 'Tom & "Jo" <apps>', short_name: 'Tom & "Jo" <apps>', display: "standalone" });
+    await page.route("http://127.0.0.1:4173/", (r) => r.fulfill({ contentType: "text/html", body: html }));
+    await open(page, "#about");
+    await expect(page).toHaveTitle('Tom & "Jo" <apps>');
+    await expect(page.locator('meta[name="apple-mobile-web-app-title"]')).toHaveAttribute("content", 'Tom & "Jo" <apps>');
+    await expect(page.locator("#about")).toContainText('Tom & "Jo" <apps> is a community-run store');
+  });
+
+  test("without STORE_NAME a fork shows the neutral name, not someone else's", async ({}, info) => {
+    fs.mkdirSync(info.outputDir, { recursive: true });
+    const { html, manifest } = deploy(info.outputDir, "");
+    expect(manifest.name).toBe("xdc store");
+    expect(html).toContain("<title>xdc store</title>");
+    expect(html).not.toContain("miniapps.chat");
   });
 });
 
