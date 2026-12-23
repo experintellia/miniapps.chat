@@ -112,6 +112,7 @@
         <ul class="menu links">
           <li><button id="p-test"><span class="mi">🧪</span><span><b>Platform test</b></span><span class="chev">›</span></button></li>
           <li hidden><a id="p-imprint" class="imprint-link" href="#imprint"><span class="mi">§</span><span><b>Impressum / Imprint</b><span class="muted">Who runs this store</span></span><span class="chev">›</span></a></li>
+          <li hidden><a id="p-dmca" class="dmca-link" href="#copyright"><span class="mi">©</span><span><b>Report copyright infringement</b><span class="muted">DMCA notices about an app or its listing</span></span><span class="chev">›</span></a></li>
         </ul>
       </section>
 
@@ -136,7 +137,8 @@
         <button class="linklike" id="open-about">About</button> ·
         <a href="https://github.com/experintellia/miniapps.chat">Source</a> ·
         <button class="linklike" id="open-setup">Add to Delta Chat</button> ·
-        <button class="linklike" id="open-test">Platform test</button><span id="footer-imprint" hidden> ·
+        <button class="linklike" id="open-test">Platform test</button><span id="footer-dmca" hidden> ·
+        <a class="dmca-link" href="#copyright">Copyright / DMCA</a></span><span id="footer-imprint" hidden> ·
         <a class="imprint-link" href="#imprint">Impressum</a></span></p>
     </footer>
   </div>
@@ -305,6 +307,29 @@
       <h2 id="imprint-title" class="big">Impressum</h2>
       <p class="muted">Imprint · Angaben gemäß § 5 DDG</p>
       <div id="imprint-body"></div>
+    </div>
+  </div>
+
+  <!-- Copyright (DMCA) notices: contact from operator.json, written at deploy time -->
+  <div id="copyright" class="sheet" role="dialog" aria-modal="true" aria-labelledby="copyright-title" hidden>
+    <div class="sheet-bar"><button class="back" data-close aria-label="Back">‹ Back</button></div>
+    <div class="sheet-body pad imprint">
+      <h2 id="copyright-title" class="big">Report copyright infringement</h2>
+      <p class="muted">If an app, a screenshot or a store listing here uses your work without permission, send a notice
+        and we'll look into it and remove what infringes.</p>
+      <p id="dmca-contact"></p>
+      <h3 class="about-sub">What to include</h3>
+      <ol class="dmca-list">
+        <li>Your name, postal address, phone number and email.</li>
+        <li>The work you hold the rights to, or a link to it.</li>
+        <li>The link to the app or listing in this store, and what in it infringes.</li>
+        <li>A statement that you believe in good faith that this use isn't authorised by you, your agent or the law.</li>
+        <li>A statement that the information is accurate and, under penalty of perjury, that you are the rights holder or
+          allowed to act for them.</li>
+        <li>Your physical or electronic signature (typing your full name is enough).</li>
+      </ol>
+      <p class="muted small">If you published the app yourself and think it was removed by mistake, you can send a counter-notice
+        to the same address. Apps are made by their developers, not by this store; we may pass a notice on to them.</p>
     </div>
   </div>
 

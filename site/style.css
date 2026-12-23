@@ -441,3 +441,5 @@ body { padding-bottom: calc(env(safe-area-inset-bottom) + 96px); }
 .imprint p { margin: 0 0 14px; line-height: 1.5; }
 .imprint p > span { display: block; }
 .imprint .address { white-space: pre-line; }
+.dmca-list { margin: 0 0 14px; padding-left: 22px; line-height: 1.45; }
+.dmca-list li + li { margin-top: 4px; }

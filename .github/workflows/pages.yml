@@ -45,6 +45,8 @@ jobs:
           STORE_OPERATOR_ADDRESS: ${{ vars.STORE_OPERATOR_ADDRESS }}
           STORE_OPERATOR_EMAIL: ${{ vars.STORE_OPERATOR_EMAIL }}
           STORE_OPERATOR_PHONE: ${{ vars.STORE_OPERATOR_PHONE }}
+          STORE_DMCA_URL: ${{ vars.STORE_DMCA_URL }}
+          STORE_DMCA_EMAIL: ${{ vars.STORE_DMCA_EMAIL }}
       - name: Screenshots for apps that have none (headless Chromium, no network)
         run: |
           npm ci --no-audit --no-fund

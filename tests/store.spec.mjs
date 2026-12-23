@@ -535,3 +535,35 @@ test.describe("Imprint", () => {
     await expect(page.locator("#footer-imprint")).toBeHidden();
   });
 });
+
+test.describe("Copyright notices", () => {
+  test("without a DMCA contact there is no link", async ({ page }) => {
+    await open(page);
+    await expect(page.locator("#footer-dmca")).toBeHidden();
+    await expect(page.locator("#p-dmca")).toBeHidden();
+  });
+
+  test("a DMCA email shows the copyright page with a mail link", async ({ page }) => {
+    await page.route("**/operator.json", (r) => r.fulfill({ json: { dmca_email: "dmca@example.org" } }));
+    await open(page);
+    await page.click("#footer-dmca a");
+    await expect(page.locator("#copyright")).toBeVisible();
+    await expect(page).toHaveURL(/#copyright$/);
+    await expect(page.locator('#dmca-contact a[href^="mailto:dmca@example.org"]')).toBeVisible();
+    await expect(page.locator("#footer-imprint")).toBeHidden(); // independent of the imprint
+    await page.keyboard.press("Escape");
+    await page.click('.tabbar [data-tab="profile"]');
+    await page.click("#p-dmca");
+    await expect(page.locator("#copyright")).toBeVisible();
+  });
+
+  test("a DMCA URL makes the links point there; a non-https one is ignored", async ({ page }) => {
+    await page.route("**/operator.json", (r) => r.fulfill({ json: { dmca_url: "https://example.org/dmca" } }));
+    await open(page);
+    await expect(page.locator("#footer-dmca a")).toHaveAttribute("href", "https://example.org/dmca");
+    await page.unroute("**/operator.json");
+    await page.route("**/operator.json", (r) => r.fulfill({ json: { dmca_url: "http://example.org/dmca" } }));
+    await open(page);
+    await expect(page.locator("#footer-dmca")).toBeHidden();
+  });
+});
