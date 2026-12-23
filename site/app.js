@@ -433,6 +433,8 @@ function detailView(app) {
         el("div", {}, el("b", {}, `Support ${app.author}`), el("span", { class: "muted" }, "Like this app? Chip in so the developer can keep building it.")),
         donateLink(app.author))
       : null,
+    el("p", { class: "report-app", ...(canReport() ? {} : { hidden: "" }) },
+      el("button", { class: "linklike", onclick: () => go({ tab: nav.tab, cat: nav.cat, sheet: "problem", app: app.id }) }, "Report a problem with this app")),
   ];
 }
 
@@ -584,12 +586,13 @@ for (const sh of document.querySelectorAll(".sheet")) {
   sh.append(scroll);
 }
 const scrollBox = (id) => $(`#${id} .sheet-scroll`);
-const SHEET_HASH = { setup: "#setup", test: "#test", allapps: "#all", webxdc: "#webxdc", about: "#about", imprint: "#imprint", copyright: "#copyright", privacy: "#privacy" };
+const SHEET_HASH = { setup: "#setup", test: "#test", allapps: "#all", webxdc: "#webxdc", about: "#about", imprint: "#imprint", problem: "#report", terms: "#terms", privacy: "#privacy" };
 let nav = { tab: "discover", cat: null, sheet: null, d: 0 };
 let openSheet = null;
 function hashOf(s) {
   if (s.sheet === "detail") return `#app/${encodeURIComponent(s.app)}`;
   if (s.sheet === "author") return `#developer/${encodeURIComponent(s.author)}`;
+  if (s.sheet === "problem" && s.app) return `#report/${encodeURIComponent(s.app)}`;
   if (s.sheet) return SHEET_HASH[s.sheet] || `#${s.sheet}`;
   if (s.cat) return `#category/${encodeURIComponent(s.cat)}`;
   return s.tab === "discover" ? location.pathname + location.search : `#${s.tab}`;
@@ -600,6 +603,8 @@ function stateFromHash() {
   if ((m = h.match(/^#app\/(.+)$/))) return { tab: "discover", sheet: "detail", app: decodeURIComponent(m[1]) };
   if ((m = h.match(/^#developer\/(.+)$/))) return { tab: "discover", sheet: "author", author: decodeURIComponent(m[1]) };
   if ((m = h.match(/^#category\/(.+)$/))) return { tab: "categories", cat: decodeURIComponent(m[1]) };
+  if ((m = h.match(/^#report\/(.+)$/))) return { tab: "discover", sheet: "problem", app: decodeURIComponent(m[1]) };
+  if (h === "#copyright") return { tab: "discover", sheet: "problem", topic: "copyright" }; // the old copyright page
   if (h === "#categories" || h === "#profile") return { tab: h.slice(1) };
   for (const [id, hh] of Object.entries(SHEET_HASH)) if (h === hh) return { tab: "discover", sheet: id };
   return { tab: "discover" };
@@ -609,6 +614,7 @@ function render(s, y = 0) {
   const full = { tab: "discover", cat: null, sheet: null, d: 0, ...s };
   if (full.sheet === "detail" && !fillDetail(full.app)) full.sheet = null;
   if (full.sheet === "author" && !fillAuthor(full.author)) full.sheet = null;
+  if (full.sheet === "problem") fillReport(full.app, full.topic);
   if (full.cat && !allApps.some((a) => inCategory(a, full.cat))) full.cat = null;
   nav = full;
   showTab(full.tab);
@@ -761,7 +767,7 @@ async function setupShareLab(apps) {
 }
 
 // ---------- copy helpers ----------
-async function copy(text, btn) {
+async function copy(text, btn, shown = btn.previousElementSibling) {
   const label = btn.dataset.label ||= btn.textContent;
   clearTimeout(btn.resetTimer);
   btn.resetTimer = setTimeout(() => { btn.textContent = label; }, 2500);
@@ -771,7 +777,7 @@ async function copy(text, btn) {
   } catch {
     // Clipboard API is often blocked in WebViews: fall back to selecting the text.
     const r = document.createRange();
-    r.selectNodeContents(btn.previousElementSibling);
+    r.selectNodeContents(shown);
     getSelection().removeAllRanges();
     getSelection().addRange(r);
     btn.textContent = "Selected, copy manually";
@@ -832,7 +838,7 @@ async function loadOperator() {
   const url = typeof operator.imprint_url === "string" && /^https:\/\//.test(operator.imprint_url) ? operator.imprint_url : null;
   fillImprint();
   fillPolicyOperator(url);
-  setupDmca();
+  setupReports();
   if (!url && !operator.name) return; // nothing set: no imprint link
   for (const a of document.querySelectorAll(".imprint-link")) {
     if (url) { a.href = url; a.rel = "noopener"; }
@@ -855,7 +861,7 @@ function fillImprint() {
 function fillPolicyOperator(imprintUrl) {
   const op = operator;
   if (op.repository && /^[\w.-]+\/[\w.-]+$/.test(op.repository))
-    $("#policy-history").href = `https://github.com/${op.repository}/commits/main/site/index.html`;
+    for (const a of document.querySelectorAll(".policy-history")) a.href = `https://github.com/${op.repository}/commits/main/site/index.html`;
   const email = op.email && /^[^\s@<>]+@[^\s@<>]+$/.test(op.email) ? op.email : null;
   if (op.name) $("#operator").replaceChildren(
     el("b", {}, op.name),
@@ -864,21 +870,107 @@ function fillPolicyOperator(imprintUrl) {
   else if (imprintUrl) $("#operator").replaceChildren(
     el("span", {}, "The store's operator and their contact details are listed in the ", el("a", { href: imprintUrl, rel: "noopener" }, "imprint"), "."));
 }
-function setupDmca() {
-  const url = typeof operator.dmca_url === "string" && /^https:\/\//.test(operator.dmca_url) ? operator.dmca_url : null;
-  const email = operator.dmca_email && /^[^\s@<>]+@[^\s@<>]+$/.test(operator.dmca_email) ? operator.dmca_email : null;
-  $("#dmca-contact").replaceChildren(...(email
-    ? ["Send notices to ", el("a", { href: `mailto:${email}?subject=${encodeURIComponent("Copyright notice (DMCA)")}` }, email), "."]
-    : [el("span", { class: "muted" }, "This copy of the store hasn't set an address for copyright notices.")]));
-  if (!url && !email) return; // nothing set (e.g. a fork): no link
-  for (const a of document.querySelectorAll(".dmca-link")) if (url) { a.href = url; a.rel = "noopener"; }
-  $("#p-dmca").closest("li").hidden = false;
-  $("#footer-dmca").hidden = false;
+
+// ---------- problem reports and terms ----------
+// The store has no server, so a report is an email that the form prepares: "Write the email" opens it
+// in the email app, "Copy the text" is for places where that doesn't work (some in-app browsers).
+const REPORT_TOPICS = {
+  copyright: ["Copyright", "Say which work is yours, or link to it, and what in the app or its page uses it."],
+  trademark: ["Name or trademark", "Say which name or trademark it is, who owns it and where it is used."],
+  privacy: ["Privacy or personal data", "Say whose data it is and where it shows. You don't need to repeat the data itself."],
+  harmful: ["Harmful or unsafe app", "Say what the app does or did, and on which device and messenger you saw it."],
+  illegal: ["Other illegal content", "Say why you think it is illegal, and which law it breaks if you know."],
+  objection: ["Object to a decision", "Say which decision you mean and what we got wrong."],
+  other: ["Something else", "If an app has a bug, its developer can help better: see “Source code” on the app's page."],
+};
+const validEmail = (v) => (typeof v === "string" && /^[^\s@<>]+@[^\s@<>]+$/.test(v) ? v : null);
+let reportEmail = null;
+let reportApp = null; // the app the "Which app or page?" field was filled in for
+$("#report-topic").replaceChildren(el("option", { value: "" }, "Please choose"),
+  ...Object.entries(REPORT_TOPICS).map(([id, [label]]) => el("option", { value: id }, label)));
+function reportText() {
+  const topic = REPORT_TOPICS[$("#report-topic").value];
+  const name = $("#report-name").value.trim();
+  return [
+    `About: ${topic ? topic[0] : "not chosen"}`,
+    `App or page: ${$("#report-where").value.trim()}`,
+    "", "What is wrong, and why:", $("#report-what").value.trim(), "",
+    "I believe in good faith that this report is accurate and complete.",
+    ...(name ? ["", name] : []),
+  ].join("\n");
 }
-for (const id of ["#p-privacy", "#open-privacy"]) $(id).addEventListener("click", () => showSheet("privacy"));
-for (const a of document.querySelectorAll(".dmca-link")) a.addEventListener("click", (e) => {
-  if (a.getAttribute("href") === "#copyright") { e.preventDefault(); showSheet("copyright"); }
+function updateReport() {
+  const topic = $("#report-topic").value;
+  $("#report-hint").textContent = (REPORT_TOPICS[topic] || [, "Describe it so that we can find it and understand the problem."])[1];
+  $("#report-us").hidden = topic !== "copyright";
+  const subject = `Report: ${topic ? REPORT_TOPICS[topic][0] : "problem"}`;
+  // email uses CRLF line breaks, also in mailto links
+  if (reportEmail) $("#report-send").href = `mailto:${reportEmail}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(reportText().replace(/\n/g, "\r\n"))}`;
+}
+function checkReport() {
+  let first = null;
+  for (const [id, text] of [["report-where", "Please say which app or page you mean."], ["report-what", "Please say what is wrong."]]) {
+    const field = $(`#${id}`), missing = !field.value.trim();
+    $(`#${id}-error`).textContent = missing ? text : "";
+    field.setAttribute("aria-invalid", String(missing));
+    if (missing) first ||= field;
+  }
+  first?.focus();
+  return !first;
+}
+$("#report-form").addEventListener("input", (e) => {
+  updateReport();
+  if (e.target.getAttribute("aria-invalid") === "true" && e.target.value.trim()) {
+    e.target.setAttribute("aria-invalid", "false");
+    $(`#${e.target.id}-error`).textContent = "";
+  }
 });
+$("#report-form").addEventListener("submit", (e) => { e.preventDefault(); $("#report-send").click(); }); // Enter in a field
+$("#report-send").addEventListener("click", (e) => { updateReport(); if (!checkReport()) e.preventDefault(); });
+$("#report-copy").addEventListener("click", (e) => {
+  if (!checkReport()) return;
+  // the text is also shown, because in-app browsers often block copying and people then select it by hand
+  $("#report-text").textContent = reportText();
+  $("#report-text").hidden = false;
+  copy(reportText(), e.target, $("#report-text"));
+});
+// Opened from an app's page the report is about that app. What someone typed stays when they come back.
+function fillReport(appId, topic) {
+  const app = appId ? findApp(appId) : null;
+  if ((app ? app.id : null) !== reportApp) {
+    reportApp = app ? app.id : null;
+    $("#report-where").value = app ? `${app.name}${app.version ? ` ${app.version}` : ""}, ${pickerUrl}#app/${encodeURIComponent(app.id)}` : "";
+  }
+  if (topic) $("#report-topic").value = topic;
+  updateReport();
+}
+const canReport = () => !!(reportEmail || operator.dmca_url);
+function setupReports() {
+  const url = typeof operator.dmca_url === "string" && /^https:\/\//.test(operator.dmca_url) ? operator.dmca_url : null;
+  operator.dmca_url = url;
+  // reports go to their own address, or else to the one for copyright notices or in the imprint
+  reportEmail = validEmail(operator.report_email) || validEmail(operator.dmca_email) || validEmail(operator.email);
+  if (url) $("#report-dmca-url a").href = url;
+  $("#report-dmca-url").hidden = !url;
+  $("#report-form").hidden = !reportEmail;
+  $("#report-none").hidden = canReport();
+  if (reportEmail) {
+    $("#report-email").textContent = reportEmail;
+    $("#report-email").href = `mailto:${reportEmail}`;
+    const languages = typeof operator.languages === "string" && operator.languages;
+    $("#terms-contact").replaceChildren("Users and authorities can reach us at ", el("a", { href: `mailto:${reportEmail}` }, reportEmail), ".",
+      languages ? ` You can write in ${languages}.` : "", " A person reads your message.");
+  }
+  updateReport();
+  $("#p-report").closest("li").hidden = !canReport();
+  $("#footer-report").hidden = !canReport();
+  for (const b of document.querySelectorAll("#detail .report-app")) b.hidden = !canReport();
+}
+document.addEventListener("click", (e) => {
+  if (e.target.closest(".report-link")) showSheet("problem");
+  if (e.target.closest(".terms-link")) showSheet("terms");
+});
+for (const id of ["#p-privacy", "#open-privacy"]) $(id).addEventListener("click", () => showSheet("privacy"));
 for (const a of document.querySelectorAll(".imprint-link")) a.addEventListener("click", (e) => {
   if (a.getAttribute("href") === "#imprint") { e.preventDefault(); showSheet("imprint"); }
 });

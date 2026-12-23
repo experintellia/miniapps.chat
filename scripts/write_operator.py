@@ -10,8 +10,11 @@ never from the repository, so a fork shows no one's name until its owner sets th
   STORE_OPERATOR_ADDRESS  full postal address; use "\\n" or real line breaks between lines
   STORE_OPERATOR_EMAIL    contact email
   STORE_OPERATOR_PHONE    optional second quick way to reach you (phone number)
+  STORE_REPORT_EMAIL      address for problem reports of all kinds; without it they go to
+                          STORE_DMCA_EMAIL, or else to STORE_OPERATOR_EMAIL
+  STORE_CONTACT_LANGUAGES languages people can write in, e.g. "English or German"
   STORE_DMCA_URL          link to a copyright / DMCA policy elsewhere (https only)
-  STORE_DMCA_EMAIL        address for copyright (DMCA) notices, shown on the store's own page
+  STORE_DMCA_EMAIL        address for copyright (DMCA) notices, used if STORE_REPORT_EMAIL is empty
   GITHUB_REPOSITORY       set by GitHub Actions: owner/name of the repository
 
 Empty values are left out. With STORE_IMPRINT_URL the store links there; otherwise it shows the
@@ -25,7 +28,8 @@ import sys
 FIELDS = [("imprint_url", "STORE_IMPRINT_URL"), ("name", "STORE_OPERATOR_NAME"),
           ("address", "STORE_OPERATOR_ADDRESS"), ("email", "STORE_OPERATOR_EMAIL"),
           ("phone", "STORE_OPERATOR_PHONE"), ("dmca_url", "STORE_DMCA_URL"),
-          ("dmca_email", "STORE_DMCA_EMAIL"), ("repository", "GITHUB_REPOSITORY")]
+          ("dmca_email", "STORE_DMCA_EMAIL"), ("report_email", "STORE_REPORT_EMAIL"),
+          ("languages", "STORE_CONTACT_LANGUAGES"), ("repository", "GITHUB_REPOSITORY")]
 
 out = {}
 for key, env in FIELDS:

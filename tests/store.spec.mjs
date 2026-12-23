@@ -536,35 +536,95 @@ test.describe("Imprint", () => {
   });
 });
 
-test.describe("Copyright notices", () => {
-  test("without a DMCA contact there is no link", async ({ page }) => {
+test.describe("Problem reports and terms", () => {
+  const operator = (page, json) => page.route("**/operator.json", (r) => r.fulfill({ json }));
+  const mail = async (page) => {
+    const url = new URL(await page.locator("#report-send").getAttribute("href"));
+    return { to: url.pathname, subject: url.searchParams.get("subject"), body: url.searchParams.get("body") };
+  };
+
+  test("without any contact there is no report link, and the terms say so", async ({ page }) => {
     await open(page);
-    await expect(page.locator("#footer-dmca")).toBeHidden();
-    await expect(page.locator("#p-dmca")).toBeHidden();
+    await expect(page.locator("#footer-report")).toBeHidden();
+    await expect(page.locator("#p-report")).toBeHidden();
+    await page.click("#open-terms");
+    await expect(page).toHaveURL(/#terms$/);
+    await expect(page.locator("#terms-contact")).toContainText("hasn't set a contact address");
+    await page.locator("#terms .report-link").first().click();
+    await expect(page.locator("#report-none")).toBeVisible();
+    await expect(page.locator("#report-form")).toBeHidden();
+    await open(page, "#app/md-docs");
+    await expect(page.locator("#detail .report-app")).toBeHidden();
   });
 
-  test("a DMCA email shows the copyright page with a mail link", async ({ page }) => {
-    await page.route("**/operator.json", (r) => r.fulfill({ json: { dmca_email: "dmca@example.org" } }));
+  test("a report becomes an email with everything filled in", async ({ page }) => {
+    await operator(page, { report_email: "report@store.example", dmca_email: "copyright@store.example" });
     await open(page);
-    await page.click("#footer-dmca a");
-    await expect(page.locator("#copyright")).toBeVisible();
-    await expect(page).toHaveURL(/#copyright$/);
-    await expect(page.locator('#dmca-contact a[href^="mailto:dmca@example.org"]')).toBeVisible();
-    await expect(page.locator("#footer-imprint")).toBeHidden(); // independent of the imprint
-    await page.keyboard.press("Escape");
-    await page.click('.tabbar [data-tab="profile"]');
-    await page.click("#p-dmca");
-    await expect(page.locator("#copyright")).toBeVisible();
+    await page.click("#footer-report button");
+    await expect(page).toHaveURL(/#report$/);
+    await page.click("#report-send"); // nothing filled in yet: says what is missing
+    await expect(page.locator("#report-where-error")).toHaveText("Please say which app or page you mean.");
+    await expect(page.locator("#report-what-error")).toHaveText("Please say what is wrong.");
+    await expect(page.locator("#report-where")).toBeFocused();
+    await page.selectOption("#report-topic", "privacy");
+    await page.fill("#report-where", "Example app");
+    await page.fill("#report-what", "Shows my address & phone\nin a screenshot");
+    await expect(page.locator("#report-where-error")).toBeHidden();
+    const { to, subject, body } = await mail(page);
+    expect(to).toBe("report@store.example");
+    expect(subject).toBe("Report: Privacy or personal data");
+    expect(body).toContain("App or page: Example app\r\n");
+    expect(body).toContain("Shows my address & phone\r\nin a screenshot");
+    expect(body).toContain("I believe in good faith");
+    await page.click("#report-copy");
+    await expect(page.locator("#report-text")).toContainText("Shows my address & phone");
   });
 
-  test("a DMCA URL makes the links point there; a non-https one is ignored", async ({ page }) => {
-    await page.route("**/operator.json", (r) => r.fulfill({ json: { dmca_url: "https://example.org/dmca" } }));
-    await open(page);
-    await expect(page.locator("#footer-dmca a")).toHaveAttribute("href", "https://example.org/dmca");
+  test("an app page starts a report about that app, also from its link", async ({ page }) => {
+    await operator(page, { report_email: "report@store.example" });
+    await open(page, "#app/md-docs");
+    await page.click("#detail .report-app button");
+    await expect(page).toHaveURL(/#report\/md-docs$/);
+    await expect(page.locator("#report-where")).toHaveValue(/^MD-Docs.*#app\/md-docs$/);
+    await page.fill("#report-what", "typed text");
+    await page.click("#problem [data-close]");
+    await expect(detailName(page)).toHaveText("MD-Docs");
+    await page.goForward();
+    await expect(page.locator("#report-what")).toHaveValue("typed text"); // going back doesn't lose it
+    await page.reload();
+    await expect(page.locator("#report-where")).toHaveValue(/#app\/md-docs$/);
+  });
+
+  test("the old copyright link opens the page with that topic and the US details", async ({ page }) => {
+    await operator(page, { dmca_email: "copyright@store.example" }); // used when there is no report address
+    await open(page, "#copyright");
+    await expect(page.locator("#report-topic")).toHaveValue("copyright");
+    await expect(page.locator("#report-us")).toBeVisible();
+    await expect(page.locator("#report-email")).toHaveText("copyright@store.example");
+    await page.selectOption("#report-topic", "harmful");
+    await expect(page.locator("#report-us")).toBeHidden();
+  });
+
+  test("the imprint's email is the last fallback; the terms show contact and languages", async ({ page }) => {
+    await operator(page, { name: "Jane Example", email: "jane@store.example", languages: "English or German" });
+    await open(page, "#profile");
+    await page.click("#p-terms");
+    await expect(page.locator("#terms-contact")).toContainText("jane@store.example. You can write in English or German.");
+    await page.locator("#terms .report-link").first().click();
+    await expect(page.locator("#report-email")).toHaveText("jane@store.example");
+  });
+
+  test("with only a copyright policy URL the page links to it; a non-https one is ignored", async ({ page }) => {
+    await operator(page, { dmca_url: "https://store.example/dmca" });
+    await open(page, "#profile");
+    await page.click("#p-report");
+    await expect(page.locator("#report-dmca-url a")).toHaveAttribute("href", "https://store.example/dmca");
+    await expect(page.locator("#report-form")).toBeHidden();
     await page.unroute("**/operator.json");
-    await page.route("**/operator.json", (r) => r.fulfill({ json: { dmca_url: "http://example.org/dmca" } }));
-    await open(page);
-    await expect(page.locator("#footer-dmca")).toBeHidden();
+    await operator(page, { dmca_url: "http://store.example/dmca" });
+    await page.reload();
+    await expect(page.locator("#report-none")).toBeVisible();
+    await expect(page.locator("#report-dmca-url")).toBeHidden();
   });
 });
 
@@ -588,7 +648,7 @@ test.describe("Privacy policy", () => {
     await expect(page.locator("#operator b")).toHaveText("Jane Example");
     await expect(page.locator("#operator .address")).toContainText("12345 Example City");
     await expect(page.locator('#operator a[href="mailto:jane@example.org"]')).toBeVisible();
-    await expect(page.locator("#policy-history")).toHaveAttribute("href", /github\.com\/someone\/store\//);
+    await expect(page.locator("#privacy .policy-history")).toHaveAttribute("href", /github\.com\/someone\/store\//);
   });
 
   test("with only an imprint URL it points there", async ({ page }) => {
