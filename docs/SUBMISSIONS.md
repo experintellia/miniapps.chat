@@ -48,7 +48,8 @@ what's possible with it. The rules below come on top of the store's terms of use
 - **No extremist content.**
 - **AI-made apps are welcome.** Code, artwork or text made with AI is fine, as long as you, the author,
   take full responsibility for it: you guarantee that it doesn't copy anyone else's work without permission
-  and that it follows these rules. (At the very least, ask your AI agent to check it.)
+  and that it follows these rules. That's easier than it sounds: your AI agent can help you look for
+  borrowed code, art or sounds and go through these rules with you. The responsibility stays with you.
 - Not every app has to be in this store. Reviewers may turn down an app that doesn't fit, and say why.
 
 **Code of conduct.** Be kind and respectful to each other, in submissions, reviews, pull requests and
