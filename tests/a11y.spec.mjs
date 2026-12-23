@@ -123,3 +123,14 @@ test("enlarged text doesn't overlap on picks and app facts", async ({ page }) =>
   await page.click("#detail-back");
   expect(await overlaps(".hero-card .hero-title", ".hero-card .hero-foot")).toBe(false);
 });
+
+test("the page title uses the store's name from index.html", async ({ page }) => {
+  await page.route(/\/(#.*)?$/, async (r) => {
+    const res = await r.fetch();
+    await r.fulfill({ response: res, body: (await res.text()).replace(/<title>.*?<\/title>/, "<title>Example store</title>") });
+  });
+  await open(page, "#setup");
+  await expect(page).toHaveTitle("Use this store in Delta Chat · Example store");
+  await page.keyboard.press("Escape");
+  await expect(page).toHaveTitle("Example store");
+});

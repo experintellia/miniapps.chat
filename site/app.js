@@ -654,6 +654,7 @@ function keepFocus(box, draw) {
   if (f) focusOn(findPlace(f));
 }
 
+const STORE_NAME = document.title; // as index.html has it, so a fork only names its store there
 const scrollerOf = (s) => (s.sheet ? scrollBox(s.sheet) : document.scrollingElement);
 function render(s, y = 0, first = false) {
   const full = { tab: "discover", cat: null, sheet: null, d: 0, ...s };
@@ -669,7 +670,7 @@ function render(s, y = 0, first = false) {
   for (const e of [$("#home"), $("#dock")]) e.inert = !!full.sheet;
   openSheet = full.sheet;
   const heading = headingOf(full);
-  document.title = full.sheet || full.cat || full.tab !== "discover" ? `${heading.textContent} · xdc store` : "xdc store";
+  document.title = full.sheet || full.cat || full.tab !== "discover" ? `${heading.textContent} · ${STORE_NAME}` : STORE_NAME;
   // set the scroll position after the target is visible, otherwise browsers ignore it
   scrollerOf(full).scrollTop = y;
   updateCatBar();
