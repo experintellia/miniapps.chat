@@ -58,8 +58,12 @@ Open http://localhost:8000. Service workers need `localhost` or HTTPS.
 ## GitHub Pages
 
 In the repo settings, set *Pages → Build and deployment → Source* to **GitHub Actions**.
-After that every push to `main` deploys to
-`https://experintellia.github.io/potential-octo-parakeet/`.
+After that every push to `main` deploys to GitHub Pages. experintellia's store
+is at <https://miniapps.chat>.
+
+A fork is served at `https://<owner>.github.io/<repo>/` unless you set your own domain under
+*Pages → Custom domain*. After changing the domain or renaming the repo, re-run the Pages workflow:
+the app list for Delta Chat Desktop contains full download addresses, which are written at deploy time.
 
 ### Imprint (Impressum)
 
