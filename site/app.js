@@ -584,7 +584,7 @@ for (const sh of document.querySelectorAll(".sheet")) {
   sh.append(scroll);
 }
 const scrollBox = (id) => $(`#${id} .sheet-scroll`);
-const SHEET_HASH = { setup: "#setup", test: "#test", allapps: "#all", webxdc: "#webxdc" };
+const SHEET_HASH = { setup: "#setup", test: "#test", allapps: "#all", webxdc: "#webxdc", imprint: "#imprint" };
 let nav = { tab: "discover", cat: null, sheet: null, d: 0 };
 let openSheet = null;
 function hashOf(s) {
@@ -821,6 +821,36 @@ function setupSetup() {
   if (env.probablyDeltaChatPicker) $("#open-setup").hidden = true;
 }
 
+// ---------- imprint ----------
+// operator.json is written at deploy time from repository variables (scripts/write_operator.py),
+// so no name or address is in the code and a fork shows no imprint until its owner sets their own.
+let operator = {};
+async function loadOperator() {
+  try { const r = await fetch("operator.json", { cache: "no-cache" }); if (r.ok) operator = await r.json(); } catch {}
+  const url = typeof operator.imprint_url === "string" && /^https:\/\//.test(operator.imprint_url) ? operator.imprint_url : null;
+  fillImprint();
+  if (!url && !operator.name) return; // nothing set: no imprint link
+  for (const a of document.querySelectorAll(".imprint-link")) {
+    if (url) { a.href = url; a.rel = "noopener"; }
+  }
+  $("#p-imprint").closest("li").hidden = false;
+  $("#footer-imprint").hidden = false;
+}
+function fillImprint() {
+  const op = operator;
+  const email = op.email && /^[^\s@<>]+@[^\s@<>]+$/.test(op.email) ? op.email : null;
+  const phone = op.phone && /^[+\d][\d ()/.-]{3,}$/.test(op.phone) ? op.phone : null;
+  $("#imprint-body").replaceChildren(...(op.name ? [
+    el("p", {}, el("b", {}, op.name), op.address ? el("span", { class: "address" }, op.address) : null),
+    email || phone ? el("p", {},
+      email ? el("span", {}, "Email: ", el("a", { href: `mailto:${email}` }, email)) : null,
+      phone ? el("span", {}, "Phone: ", el("a", { href: `tel:${phone.replace(/[^+\d]/g, "")}` }, phone)) : null) : null,
+  ] : [el("p", { class: "muted" }, "This copy of the store hasn't set its imprint details.")]));
+}
+for (const a of document.querySelectorAll(".imprint-link")) a.addEventListener("click", (e) => {
+  if (a.getAttribute("href") === "#imprint") { e.preventDefault(); showSheet("imprint"); }
+});
+
 // ---------- init ----------
 const pickerUrl = new URL("./", location.href).href;
 $("#picker-url").textContent = pickerUrl;
@@ -877,3 +907,4 @@ if ("serviceWorker" in navigator && !env.probablyDeltaChatPicker) {
 
 renderReport();
 loadApps();
+loadOperator();

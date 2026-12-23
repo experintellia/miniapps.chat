@@ -61,6 +61,24 @@ In the repo settings, set *Pages → Build and deployment → Source* to **GitHu
 After that every push to `main` deploys to
 `https://experintellia.github.io/potential-octo-parakeet/`.
 
+### Imprint (Impressum)
+
+The store shows an imprint link (footer and Profile → More), but no name or address is in the code:
+a fork would otherwise show someone else's details. The deploy writes `site/operator.json` from these
+repository variables (*Settings → Secrets and variables → Actions → Variables*). Set either the first
+one, or the operator fields:
+
+| Variable | What |
+| --- | --- |
+| `STORE_IMPRINT_URL` | Link to an imprint elsewhere, e.g. on your own website (https). It should say that it also covers this store. |
+| `STORE_OPERATOR_NAME` | Person or organisation responsible for the store |
+| `STORE_OPERATOR_ADDRESS` | Full postal address (no PO box), lines separated by `\n` |
+| `STORE_OPERATOR_EMAIL` | Contact email |
+| `STORE_OPERATOR_PHONE` | Optional: a second quick way to reach you |
+
+They end up on the public site, so they are variables, not secrets. Forks don't copy them: with none
+set, the store shows no imprint link. Re-run the Pages workflow after changing them.
+
 ## Tests
 
 End-to-end tests (Playwright) check the main flows of the store page: Discover, app details,
