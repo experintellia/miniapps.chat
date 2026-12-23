@@ -304,7 +304,8 @@
       "tags": [
         "math"
       ],
-      "screenshots": "mestermim-scientific-calculator"
+      "screenshots": "mestermim-scientific-calculator",
+      "license": "MIT"
     },
     {
       "xdcget": "durian-moments",
@@ -2094,20 +2095,6 @@
         "webxdc"
       ],
       "screenshots": "webxdc-test"
-    },
-    {
-      "xdcget": "mestermim-tic-tac-toe",
-      "category": "game",
-      "subtitle": "Play tic-tac-toe with someone in the chat",
-      "description": "Two people from the chat take turns as X and O, and the app counts rounds won. Restarting the match needs both sides to agree within 15 seconds.",
-      "behaviour": [
-        "multiplayer",
-        "game:turn-based"
-      ],
-      "tags": [
-        "game:board"
-      ],
-      "screenshots": "mestermim-tic-tac-toe"
     },
     {
       "xdcget": "arcanecircle-justgostraight",

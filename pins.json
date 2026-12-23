@@ -1373,18 +1373,6 @@
   "source_code_url": "https://github.com/MesterMiM/Delta-Scientific-Calculator",
   "sha256": "c58d36905c9e0de4ca08b512a5b11e9b842121f41090979f735dc94f252cee1e"
  },
- "mestermim-tic-tac-toe": {
-  "version": "1.0.1",
-  "released_at": "2026-07-26T09:26:39Z",
-  "urls": [
-   "https://github.com/MesterMiM/delta-tic-tac-toe/releases/download/1.0.1/xo-game.xdc",
-   "https://apps.testrun.org/mestermim-tic-tac-toe-1.0.1.xdc"
-  ],
-  "name": "Tic Tac Toe",
-  "description": "A fun and interactive X-O game. Includes two-step restart and turn locks",
-  "source_code_url": "https://github.com/MesterMiM/delta-tic-tac-toe",
-  "sha256": "9fb5b1a05277c8b592d8fbc9cef50f7cd25b25377cfee87d2107898b7d10d088"
- },
  "ms702-traero": {
   "version": "v0.8.14",
   "released_at": "2026-02-25T19:37:12Z",
