@@ -17,10 +17,14 @@ const app = (page, scope, name) => page.locator(`${scope} .open-app`, { hasText:
 for (const colorScheme of ["light", "dark"]) {
   test.describe(`axe, ${colorScheme}`, () => {
     test.use({ colorScheme });
-    for (const hash of ["", "#categories", "#category/game", "#profile", "#app/md-docs", "#app/data-dealer", "#developer/carol", "#all", "#setup", "#webxdc", "#test"]) {
+    for (const hash of ["", "#categories", "#category/game", "#profile", "#app/md-docs", "#app/data-dealer", "#developer/carol", "#all", "#setup", "#webxdc", "#about", "#imprint", "#copyright", "#test"]) {
       test(hash || "Discover", async ({ page }) => {
         await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+        // the deploy writes this file; with it the imprint and copyright links and pages are filled in
+        await page.route("**/operator.json", (r) => r.fulfill({ json: { name: "Example Org", address: "Example Street 1\n12345 Example Town",
+          email: "hello@store.example", phone: "+49 30 1234567", dmca_email: "copyright@store.example" } }));
         await open(page, hash);
+        await expect(page.locator("#footer-imprint")).not.toHaveAttribute("hidden");
         await page.addScriptTag({ path: AXE });
         const found = await page.evaluate(() => axe.run(document, { runOnly: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"],
           rules: { "label-content-name-mismatch": { enabled: true } } }));
@@ -134,3 +138,14 @@ test("the page title uses the store's name from index.html", async ({ page }) =>
   await page.keyboard.press("Escape");
   await expect(page).toHaveTitle("Example store");
 });
+
+for (const [link, sheet] of [["#open-about", "about"], ["#footer-imprint a", "imprint"], ["#footer-dmca a", "copyright"]]) {
+  test(`the footer's ${sheet} page takes the focus and gives it back`, async ({ page }) => {
+    await page.route("**/operator.json", (r) => r.fulfill({ json: { name: "Example Org", dmca_email: "copyright@store.example" } }));
+    await open(page);
+    await page.locator(link).press("Enter");
+    await expect(page.locator(`#${sheet}-title`)).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(page.locator(link)).toBeFocused();
+  });
+}
