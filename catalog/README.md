@@ -11,9 +11,16 @@ the store's [submit page](../site/submit/). The format and its rules live in
   "description": "What it does and who it's for.",
   "category": "finance",
   "tags": ["organisation"],
-  "behaviour": ["collaborative"]
+  "behaviour": ["collaborative"],
+  "license": "MIT",
+  "rights_confirmed": true
 }
 ```
+
+`license` (an SPDX id) and `"rights_confirmed": true` are required: you confirm that you may publish everything
+in the app, including artwork, sounds, fonts and names, under that licence, and its licence file (`LICENSE`,
+`LICENCE` or `COPYING`) is in the `.xdc` or at the top of the source repository. Details:
+[Rights and licence](../docs/SUBMISSIONS.md#rights-and-licence).
 
 The `.xdc` comes from exactly one of:
 

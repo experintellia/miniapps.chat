@@ -95,3 +95,4 @@ input:not([type=checkbox]):not([type=radio]), textarea, select { font: inherit; 
   .actions .btn { flex: 1 1 100%; }
 }
 #accept-row { margin-top: 12px; }
+.rights { align-items: flex-start; gap: 10px; font-weight: 400; } .rights input { margin-top: 2px; } .rights small { display: block; margin-top: 2px; }

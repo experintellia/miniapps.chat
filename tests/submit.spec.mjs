@@ -19,6 +19,8 @@ async function fill(page) {
   await page.fill('input[name="subtitle"]', "A shared shopping list");
   await page.fill('textarea[name="description"]', "Add items together, everyone in the chat sees them.");
   await page.selectOption("#category", "organisation");
+  await page.fill('input[name="license"]', "MIT");
+  await page.check('input[name="rights_confirmed"]');
 }
 
 test("offers the pull request only once the file is valid", async ({ page }) => {
@@ -39,7 +41,7 @@ test("offers the pull request only once the file is valid", async ({ page }) => 
   expect(file).toEqual({
     repo: "someone/shared-list", author: "Ada", subtitle: "A shared shopping list",
     description: "Add items together, everyone in the chat sees them.", category: "organisation",
-    tags: ["finance"], behaviour: ["collaborative", "realtime"],
+    tags: ["finance"], behaviour: ["collaborative", "realtime"], license: "MIT", rights_confirmed: true,
   });
   expect(validate(file, "shared-list")).toEqual([]);
 });
@@ -160,4 +162,19 @@ test("fits a small phone: no sideways scrolling, big enough buttons", async ({ p
     const box = await el.boundingBox();
     expect(box.height, await el.textContent()).toBeGreaterThanOrEqual(44);
   }
+});
+
+test("needs a licence and the promise that the developer may publish the app", async ({ page }) => {
+  await fill(page);
+  await page.locator(".behaviour", { hasText: "Shared with everyone" }).click();
+  await expect(page.locator("#problems li")).toHaveCount(0);
+  await page.uncheck('input[name="rights_confirmed"]');
+  await expect(page.locator("#problems")).toContainText('"Permission to publish"');
+  await page.check('input[name="rights_confirmed"]');
+  await page.fill('input[name="license"]', "my own licence");
+  await expect(page.locator("#problems")).toContainText("SPDX");
+  await page.fill('input[name="license"]', "GPL-3.0-or-later");
+  await expect(page.locator("#problems li")).toHaveCount(0);
+  const file = JSON.parse((await page.locator("#preview").textContent()).replace(/^[^\n]*\n\n/, ""));
+  expect(file).toMatchObject({ license: "GPL-3.0-or-later", rights_confirmed: true });
 });

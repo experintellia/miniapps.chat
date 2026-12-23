@@ -99,8 +99,11 @@
         <input name="subtitle" maxlength="60" required placeholder="Split bills with your group"></label>
       <label>Description <small>What it does and who it's for. Up to 1500 characters.</small>
         <textarea name="description" rows="5" maxlength="1500" required></textarea></label>
-      <label>License <small>Optional, e.g. MIT or GPL-3.0.</small>
-        <input name="license" maxlength="40"></label>
+      <label>License <small>The app's licence as an SPDX id, e.g. MIT or GPL-3.0-or-later. Its licence file (LICENSE, COPYING) must be in the .xdc or at the top of the source repository.</small>
+        <input name="license" maxlength="60" required aria-required="true" autocomplete="off" placeholder="MIT"></label>
+      <label class="radio rights"><input type="checkbox" name="rights_confirmed" value="1" required>
+        <span>I made this app or have permission to publish everything in it (code, artwork, sounds, fonts and names) under this licence.
+          <small>See the <a href="https://github.com/experintellia/miniapps.chat/blob/main/docs/SUBMISSIONS.md#rights-and-licence" target="_blank" rel="noopener">submission guidelines</a>.</small></span></label>
     </fieldset>
 
     <fieldset>

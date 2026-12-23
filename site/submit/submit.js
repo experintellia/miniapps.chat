@@ -125,6 +125,7 @@ function collect() {
   if (profile?.url) sub.author_url = profile.url;
   if (profile?.donate) sub.donate = profile.donate;
   for (const k of ["license", "contact_note"]) if (get(k)) sub[k] = get(k);
+  if (f.get("rights_confirmed")) sub.rights_confirmed = true;
   const tags = f.getAll("tags").map(String), behaviour = [...form.querySelectorAll('input[name="behaviour"]:checked')].map((i) => i.value);
   if (tags.length) sub.tags = tags;
   if (behaviour.length) sub.behaviour = behaviour;
@@ -141,6 +142,7 @@ const control = (key) => { const f = inputFor(key); return f instanceof RadioNod
 function labelOf(field) {
   if (field.name === "tags") return "Topics";
   if (field.name === "behaviour") return "How it works in the chat";
+  if (field.name === "rights_confirmed") return "Permission to publish";
   const label = field.closest("label").cloneNode(true);
   for (const x of label.querySelectorAll("small, input, select, textarea, [hidden]")) x.remove();
   return label.textContent.trim().replace(/\s+/g, " ");
@@ -239,6 +241,7 @@ function restore() {
   for (const k of ["repo", "asset", "xdc_url", "source_code_url", "subtitle", "description", "category", "license", "contact_note"])
     if (s[k] && field(k)) field(k).value = s[k];
   field("screenshot_urls").value = (s.screenshot_urls || []).join("\n");
+  field("rights_confirmed").checked = s.rights_confirmed === true;
   drawTags();
   for (const i of form.querySelectorAll('input[name="tags"]')) i.checked = (s.tags || []).includes(i.value);
   const b = s.behaviour || [];

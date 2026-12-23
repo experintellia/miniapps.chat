@@ -11,6 +11,24 @@ developer ──▶ submit page ──▶ pull request ──▶ CI: checks, AI 
 store build ◀── pin + screenshots commit, merge ◀── reviewer approves in the review UI ◀┘
 ```
 
+## Rights and licence
+
+Every submission needs two things, on the submit page and in the file:
+
+- **Permission.** The developer confirms that they made the app, or have permission to publish everything in
+  it under the app's licence: code and libraries, artwork and icons, sounds and music, fonts, and names and
+  logos. Other people's game graphics, brands or sound samples are only allowed with their permission. On
+  the submit page that is a required checkbox; in the file it is `"rights_confirmed": true`.
+- **A licence and its file.** `license` is the app's licence as an [SPDX](https://spdx.org/licenses/) id or
+  expression (`MIT`, `GPL-3.0-or-later`, `MIT OR Apache-2.0`). The full licence text, with the copyright
+  line, has to be in a file named `LICENSE`, `LICENCE` or `COPYING` (any extension) at the top of the `.xdc`
+  or at the top of the source repository (`repo`, or a GitHub or Forgejo link in `source_code_url`).
+  Libraries and assets from others keep their own licence notices.
+
+The checks in CI look for that file, in the `.xdc` first and then in the repository; without it the
+pull request fails. The reviewer checks that the file matches `license` and that nothing in the app
+looks borrowed without permission.
+
 ## 1. Submit page (`site/submit/`)
 
 A static page in the store. Profile → Submit an app says "Soon" and doesn't link to it until the app data has
@@ -57,12 +75,14 @@ that for local runs). Two jobs:
 
 `node scripts/review/run.mjs` does, per app:
 
-- **validate** the file (`schema.js`);
+- **validate** the file (`schema.js`), including `license` and `rights_confirmed` (see
+  [Rights and licence](#rights-and-licence));
 - **fetch** the `.xdc` (the GitHub release named by `version`, else the newest; or the `xdc_url`; or the
   uploaded `catalog/<id>.xdc`), at most 50 MB, and record its sha256. A `sha256` in the file that doesn't
   match is an error;
 - **unpack** it with a strict zip reader (`zip.mjs`: no `..` or absolute paths, size and file count limits);
-- **check** it (`check.mjs`): `index.html`, `manifest.toml`, icon, size; which webxdc APIs the code calls;
+- **check** it (`check.mjs`): the licence file (in the `.xdc`, else at the top of the source repository;
+  missing is an error); `index.html`, `manifest.toml`, icon, size; which webxdc APIs the code calls;
   claimed behaviours vs. the code (claims "Live" but never joins a realtime channel, and so on);
   review-only flags: network attempts, `eval`, obfuscation, external URLs, `sendToChat`, `importFiles`,
   notifications;

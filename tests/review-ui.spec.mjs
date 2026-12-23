@@ -22,7 +22,7 @@ test.describe("reviewer UI", () => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), "xs-"));
     const sub = path.join(dir, "shared-list.json");
     fs.writeFileSync(sub, JSON.stringify({ xdc_url: "https://example.org/shared-list.xdc", source_code_url: "https://github.com/experintellia/potential-octo-parakeet",
-      subtitle: "A shared shopping list", description: "Add items together.", category: "organisation", behaviour: ["collaborative", "realtime"] }));
+      subtitle: "A shared shopping list", description: "Add items together.", category: "organisation", license: "MIT", rights_confirmed: true, behaviour: ["collaborative", "realtime"] }));
     const bundle = path.join(dir, "forge", "7");
     execFileSync("node", ["scripts/review/run.mjs", "--out", bundle, "--xdc", "tests/fixtures/shared-list.xdc", sub], { stdio: "inherit", env: { ...process.env, AI_API_KEY: "" } });
     const ix = JSON.parse(fs.readFileSync(path.join(bundle, "index.json"), "utf8"));
@@ -40,12 +40,12 @@ test.describe("reviewer UI", () => {
     const prev = path.join(dir, "approved");
     fs.mkdirSync(prev);
     fs.writeFileSync(path.join(prev, "shared-list.json"), JSON.stringify({ upload: true, sha256: sha256("tests/fixtures/shared-list.xdc"),
-      subtitle: "A shared shopping list", description: "Add items together.", category: "organisation", behaviour: ["collaborative", "realtime"] }));
+      subtitle: "A shared shopping list", description: "Add items together.", category: "organisation", license: "MIT", rights_confirmed: true, behaviour: ["collaborative", "realtime"] }));
     fs.copyFileSync("tests/fixtures/shared-list.xdc", path.join(prev, "shared-list.xdc"));
     const upd = path.join(dir, "forge", "9");
     const updSub = path.join(dir, "update", "shared-list.json");
     fs.mkdirSync(path.dirname(updSub));
-    fs.writeFileSync(updSub, JSON.stringify({ upload: true, subtitle: "A shared shopping list", description: "Add items together.", category: "organisation", behaviour: ["collaborative", "realtime"], donate: "https://pay.example/eve" }));
+    fs.writeFileSync(updSub, JSON.stringify({ upload: true, subtitle: "A shared shopping list", description: "Add items together.", category: "organisation", license: "MIT", rights_confirmed: true, behaviour: ["collaborative", "realtime"], donate: "https://pay.example/eve" }));
     execFileSync("node", ["scripts/review/run.mjs", "--out", upd, "--xdc", "tests/fixtures/shared-list-v2.xdc", "--previous", path.join(prev, "shared-list.json"), updSub], { stdio: "inherit", env: { ...process.env, AI_API_KEY: "" } });
     const uix = JSON.parse(fs.readFileSync(path.join(upd, "index.json"), "utf8"));
     fs.writeFileSync(path.join(upd, "index.json"), JSON.stringify({ ...uix, title: "Update Shared List", author: "alice-dev", head_sha: "9999aaaa9999aaaa" }));
@@ -169,7 +169,7 @@ test.describe("reviewer UI", () => {
     await expect(page.locator(".change.changed")).toContainText("index.html");
     await expect(page.locator(".change.added")).toContainText("style.css");
     await expect(page.locator(".change:not(.same)")).toHaveCount(2);
-    await expect(page.locator(".change.same")).toHaveCount(2);
+    await expect(page.locator(".change.same")).toHaveCount(3); // icon.png, LICENSE, manifest.toml
     await signIn(request);
     const before = actions().length;
     expect((await request.post("/api/submissions/9/approve", { headers: { "x-xdcstore": "1" }, data: { head_sha: "9999aaaa9999aaaa", screenshots: {} } })).status()).toBe(200);
@@ -181,13 +181,13 @@ test.describe("reviewer UI", () => {
     fs.mkdirSync(path.join(dir, "forge", "main"), { recursive: true });
     fs.copyFileSync("catalog.json", path.join(dir, "forge", "main", "catalog.json"));
     const res = await request.post("/api/submit", { multipart: { app_id: "md-docs", accept_public: "1",
-      meta: JSON.stringify({ name: "Docs", author: "Mallory", subtitle: "Docs", description: "Docs.", category: "office" }),
+      meta: JSON.stringify({ name: "Docs", author: "Mallory", subtitle: "Docs", description: "Docs.", category: "office", license: "MIT", rights_confirmed: true }),
       xdc: { name: "x.xdc", mimeType: "application/octet-stream", buffer: fs.readFileSync("tests/fixtures/shared-list.xdc") } } });
     expect(res.status()).toBe(409);
   });
 
   test("upload an .xdc and the service opens the pull request", async ({ request }) => {
-    const meta = { name: "Fresh List", author: "Ada", subtitle: "Another list", description: "Lists.", category: "organisation" };
+    const meta = { name: "Fresh List", author: "Ada", subtitle: "Another list", description: "Lists.", category: "organisation", license: "MIT", rights_confirmed: true };
     const form = (over = {}) => ({ app_id: "fresh-list", meta: JSON.stringify(meta), accept_public: "1",
       xdc: { name: "fresh.xdc", mimeType: "application/octet-stream", buffer: fs.readFileSync("tests/fixtures/shared-list.xdc") }, ...over });
     const bad = await request.post("/api/submit", { multipart: form({ accept_public: "0", app_id: "-x" }) });
