@@ -74,7 +74,11 @@ async function openApp(browser, url, colorScheme, wait) {
     page.on("dialog", (d) => d.dismiss().catch(() => {}));
     await page.goto(url, { timeout: 15000 }).catch((e) => errors.push(String(e.message).split("\n")[0]));
     await page.waitForTimeout(wait);
-    const pixels = await look(page, browser);
+    let pixels = await look(page, browser);
+    if (pixels.spread < 2) { // big apps can still be loading
+      await page.waitForTimeout(wait * 2);
+      pixels = await look(page, browser);
+    }
     const layout = await page.evaluate(() => {
       window.scrollTo(10000, 0);
       const sideways = Math.round(window.scrollX);
