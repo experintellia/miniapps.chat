@@ -151,6 +151,14 @@ Readers can mark a published review as helpful, once each and not their own
 when; moderators see how many helpful votes an author gave, as one more sign of a real person.
 Replies from developers are an idea for later and not built.
 
+People can delete their account in the store's profile ("Delete my account…", then a second tap;
+`DELETE /api/me`). That removes their ratings, reviews (with the helpful votes and reports on them),
+the helpful votes and reports they gave, their "show my handle" choice and all their sessions. The
+public files are written again in the next export round, so the store and CDN copies lose them within
+`XDCSTORE_EXPORT_SECS` plus the CDN's cache time. Reviews they moderated stay, without their name. If
+they were a reviewer who decided on app submissions, that record of who approved an app stays, under
+"Deleted account" with nothing that identifies the person. Signing in again later starts a new account.
+
 The moderation page is `/moderate` (moderators and reviewers, cookie sign-in):
 - **Waiting**: new and edited reviews, oldest first. Each shows the stars, the app, the text and the
   author: server, account age, post count and their earlier reviews here, with young accounts, few posts

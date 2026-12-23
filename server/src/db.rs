@@ -938,6 +938,59 @@ impl Db {
         }
     }
 
+    /// Delete an account and everything it made: ratings, reviews (with the helpful votes and reports
+    /// on them), the helpful votes and reports it gave, and its sessions. Reviews it moderated stay,
+    /// without its name. If it made review decisions on app submissions, those are the store's record
+    /// of who approved an app, so the account row stays as "Deleted account" with nothing that
+    /// identifies the person; otherwise the row goes too. Ok(true) if a published review went away,
+    /// so the public files have to be written again.
+    pub fn delete_account(&self, user_id: i64) -> Result<bool> {
+        let mut c = self.0.lock().unwrap();
+        let tx = c.transaction()?;
+        let published: i64 = tx.query_row(
+            "SELECT (SELECT COUNT(*) FROM reviews WHERE user_id = ?1 AND status = 'approved')
+                  + (SELECT COUNT(*) FROM ratings WHERE user_id = ?1)
+                  + (SELECT COUNT(*) FROM helpful h JOIN reviews v ON v.id = h.review_id
+                       WHERE h.user_id = ?1 AND v.status = 'approved')",
+            [user_id],
+            |r| r.get(0),
+        )?;
+        tx.execute("DELETE FROM helpful WHERE user_id = ?1", [user_id])?;
+        tx.execute("DELETE FROM reports WHERE user_id = ?1", [user_id])?;
+        tx.execute(
+            "DELETE FROM helpful WHERE review_id IN (SELECT id FROM reviews WHERE user_id = ?1)",
+            [user_id],
+        )?;
+        tx.execute(
+            "DELETE FROM reports WHERE review_id IN (SELECT id FROM reviews WHERE user_id = ?1)",
+            [user_id],
+        )?;
+        tx.execute("DELETE FROM reviews WHERE user_id = ?1", [user_id])?;
+        tx.execute("DELETE FROM ratings WHERE user_id = ?1", [user_id])?;
+        tx.execute("DELETE FROM sessions WHERE user_id = ?1", [user_id])?;
+        tx.execute(
+            "UPDATE reviews SET moderated_by = NULL WHERE moderated_by = ?1",
+            [user_id],
+        )?;
+        let decided: i64 = tx.query_row(
+            "SELECT COUNT(*) FROM decisions WHERE user_id = ?1",
+            [user_id],
+            |r| r.get(0),
+        )?;
+        if decided > 0 {
+            tx.execute(
+                "UPDATE users SET identity = 'deleted:' || id, name = 'Deleted account', role = 'user',
+                   instance = '', account_created_at = NULL, post_count = NULL, last_login_at = NULL,
+                   role_from_config = 0, show_handle = 0 WHERE id = ?1",
+                [user_id],
+            )?;
+        } else {
+            tx.execute("DELETE FROM users WHERE id = ?1", [user_id])?;
+        }
+        tx.commit()?;
+        Ok(published > 0)
+    }
+
     pub fn show_handle(&self, user_id: i64) -> Result<bool> {
         let c = self.0.lock().unwrap();
         Ok(c.query_row(
@@ -1242,6 +1295,76 @@ mod tests {
             ("rejected", Some("spam"))
         );
         assert!(!db.delete_review(a.id, "md-docs").unwrap());
+    }
+
+    #[test]
+    fn deleting_an_account_removes_what_it_made() {
+        let db = Db::memory().unwrap();
+        let ann = db
+            .upsert_user("fedi:@ann@fediverse.example", "Ann", Role::User)
+            .unwrap();
+        let bo = db.upsert_user("dc:ABCDEF", "Bo", Role::User).unwrap();
+        let m = db
+            .upsert_user("fedi:@m@social.example", "M", Role::Reviewer)
+            .unwrap();
+        db.set_show_handle(ann.id, true).unwrap();
+        db.rate(&ann, "md-docs", 5).unwrap();
+        db.rate(&bo, "md-docs", 3).unwrap();
+        let a_rev = db.save_review(ann.id, "md-docs", "Ann's text").unwrap();
+        let b_rev = db.save_review(bo.id, "md-docs", "Bo's text").unwrap();
+        for id in [a_rev, b_rev] {
+            let seen = db
+                .queue(Queue::Waiting, 10)
+                .unwrap()
+                .into_iter()
+                .find(|r| r.id == id)
+                .unwrap()
+                .updated_at;
+            assert!(matches!(
+                db.moderate(id, m.id, seen, true, None, None).unwrap(),
+                Moderated::Done(_)
+            ));
+        }
+        assert!(db.set_helpful(b_rev, ann.id, true).unwrap());
+        assert!(db.set_helpful(a_rev, bo.id, true).unwrap());
+        assert!(db.report(b_rev, ann.id, "spam").unwrap());
+        db.create_session("h", ann.id, SessionKind::Store, 3600)
+            .unwrap();
+
+        assert!(db.delete_account(ann.id).unwrap());
+        assert!(db.user(ann.id).unwrap().is_none());
+        assert!(db.session_user("h", SessionKind::Store).unwrap().is_none());
+        let summary = &db.summaries().unwrap()[0].1;
+        assert_eq!(summary.count, 1);
+        let public = db.public_reviews().unwrap();
+        let reviews = &public[0].1;
+        assert_eq!(reviews.len(), 1);
+        assert_eq!(reviews[0].body, "Bo's text");
+        assert_eq!(reviews[0].helpful, 0); // Ann's vote went with her
+        assert!(db.queue(Queue::Reported, 10).unwrap().is_empty()); // and her report
+
+        // a reviewer who approved an app stays in that record, but as nobody in particular
+        db.record_decision(
+            7,
+            "abc",
+            "md-docs",
+            m.id,
+            "approve",
+            &serde_json::json!([]),
+            "",
+        )
+        .unwrap();
+        assert!(!db.delete_account(m.id).unwrap());
+        let gone = db.user(m.id).unwrap().unwrap();
+        assert_eq!(gone.name, "Deleted account");
+        assert_eq!(gone.identity, format!("deleted:{}", m.id));
+        assert_eq!(gone.role, Role::User);
+        assert_eq!(db.decisions(7).unwrap().len(), 1);
+        // the same person can sign in again later and starts fresh
+        let again = db
+            .upsert_user("fedi:@m@social.example", "M", Role::User)
+            .unwrap();
+        assert_ne!(again.id, m.id);
     }
 
     #[test]

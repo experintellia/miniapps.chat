@@ -185,7 +185,10 @@ fn store_api(state: Arc<AppState>) -> Router<Arc<AppState>> {
     Router::new()
         .route(
             "/api/me",
-            get(auth::me).put(reviews::settings).options(|| async {}),
+            get(auth::me)
+                .put(reviews::settings)
+                .delete(auth::delete_me)
+                .options(|| async {}),
         )
         .route(
             "/api/helpful/mine",

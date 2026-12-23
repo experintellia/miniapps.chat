@@ -1017,6 +1017,31 @@ function renderAccount() {
 }
 $("#p-signin-dc").addEventListener("click", () => openSignIn());
 $("#p-signin-fedi").addEventListener("click", () => { openSignIn(); setTimeout(() => $("#si-instance").focus(), 50); });
+// Deleting the account: one more tap to confirm, then everything it made is gone.
+function showDeleteConfirm(open) {
+  $("#p-delete-confirm").hidden = !open;
+  $("#p-delete").hidden = open;
+  $("#p-delete").setAttribute("aria-expanded", String(open));
+  showError($("#p-delete-confirm"), "");
+  (open ? $("#p-delete-no") : $("#p-delete")).focus({ preventScroll: true });
+}
+$("#p-delete").addEventListener("click", () => showDeleteConfirm(true));
+$("#p-delete-no").addEventListener("click", () => showDeleteConfirm(false));
+$("#p-delete-yes").addEventListener("click", async () => {
+  try {
+    await svc("/api/me", { method: "DELETE" });
+  } catch (e) {
+    return showError($("#p-delete-confirm"), `Not deleted: ${e.message}`);
+  }
+  myRatings = {}; myReviews = {}; myHelpful = new Set();
+  drafts.clear();
+  setStoreToken(null);
+  $("#p-delete-confirm").hidden = true;
+  $("#p-delete").hidden = false;
+  refreshRatings();
+  $("#p-signin-dc").focus({ preventScroll: true });
+  say("Your account is deleted.");
+});
 $("#p-signout").addEventListener("click", async () => {
   await signOut();
   $("#p-signin-dc").focus({ preventScroll: true }); // the button is gone, this one took its place

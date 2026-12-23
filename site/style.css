@@ -582,3 +582,7 @@ body { padding-bottom: calc(env(safe-area-inset-bottom) + 96px); }
 .fav-btn::after { content: ""; position: absolute; inset: -4px; }
 .chip::after { content: ""; position: absolute; inset: -4px 0; }
 .author-link::after, .info-link::after { content: ""; position: absolute; inset: -10px 0; }
+.signin .delete-account { display: none; }
+.signin.signed-in .delete-account { display: block; grid-column: 1 / -1; justify-self: start; color: var(--bad); text-decoration: none; font-size: 15px; margin-top: 2px; }
+.signin .delete-confirm { grid-column: 1 / -1; margin-top: 4px; }
+.signin:not(.signed-in) .delete-confirm { display: none; }

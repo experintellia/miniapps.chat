@@ -99,6 +99,11 @@
           <input type="checkbox" role="switch">
         </label>
         <button class="linklike signout" id="p-signout">Sign out</button>
+        <button class="linklike delete-account" id="p-delete" aria-expanded="false" aria-controls="p-delete-confirm">Delete my account…</button>
+        <div id="p-delete-confirm" class="w-confirm delete-confirm" role="group" aria-labelledby="p-delete-text" hidden>
+          <p id="p-delete-text"><b>Delete your account?</b> Your ratings, reviews and helpful votes are removed, also from the public store pages within a few minutes. This can't be undone.</p>
+          <div class="row"><button type="button" class="si-btn" id="p-delete-no">Keep it</button><button type="button" class="si-btn bad" id="p-delete-yes">Delete account</button></div>
+        </div>
       </section>
 
       <section class="block" id="p-staff" hidden>

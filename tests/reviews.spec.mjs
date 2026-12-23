@@ -268,4 +268,37 @@ test.describe("reviews and moderation", () => {
     await pat.goto(`${svc.base}/moderate`);
     await expect(pat.locator("#tabbody")).toHaveText("Your account isn't a moderator.");
   });
+
+  test("deleting your account takes your rating and review with it", async ({ page, browser }) => {
+    const count = async () => (await (await fetch(`${svc.base}/public/ratings.json`)).json()).apps["halvsies"]?.count || 0;
+    const before = await count();
+    await page.goto(`${store.base}/`);
+    await page.evaluate(() => openSignIn());
+    await storeSignIn(page, { username: "dee", display_name: "Dee" });
+    await page.evaluate(() => svc("/api/reviews/halvsies", { method: "PUT", body: { stars: 2, body: "Dee wrote this and then left." } }));
+    await waitFor(async () => (await count()) === before + 1);
+
+    const mod = await (await browser.newContext(DESK)).newPage();
+    await modSignIn(mod);
+    await expect(mod.locator(".mcard", { hasText: "Dee wrote this" })).toHaveCount(1);
+
+    await page.click(".tabbar [data-tab=profile]");
+    await page.click("#p-delete");
+    await expect(page.locator("#p-delete-confirm")).toBeVisible();
+    await page.click("#p-delete-no"); // changed their mind
+    await expect(page.locator("#p-delete-confirm")).toBeHidden();
+    await expect(page.locator("#p-delete")).toBeFocused();
+    await page.click("#p-delete");
+    await page.click("#p-delete-yes");
+    await expect(page.locator("#signin-card")).not.toHaveClass(/signed-in/);
+    await expect(page.locator("#p-signin-dc")).toBeFocused();
+    expect(await page.evaluate(() => localStorage.getItem("xs_token"))).toBeNull();
+
+    await waitFor(async () => (await count()) === before);
+    await mod.reload();
+    await expect(mod.locator(".mcard", { hasText: "Dee wrote this" })).toHaveCount(0);
+    await expect(mod.locator('.tabs [data-key="people"]')).toBeVisible();
+    await mod.click('.tabs [data-key="people"]');
+    await expect(mod.locator(".person", { hasText: "Dee" })).toHaveCount(0);
+  });
 });
