@@ -321,6 +321,47 @@ test.describe("Rough edges", () => {
   });
 });
 
+test.describe("Desktop", () => {
+  test.use({ viewport: { width: 1280, height: 900 }, isMobile: false, hasTouch: false });
+
+  test("arrows reach every editor's pick and hide at the ends", async ({ page }) => {
+    await open(page);
+    await expect(page.locator("#hero-prev")).toBeDisabled();
+    await page.click("#hero-next");
+    await expect(page.locator("#hero-prev")).toBeEnabled();
+    await expect(page.locator("#hero-next")).toBeDisabled(); // 3 picks, 2 visible
+    await expect(page.locator("#hero .hero-card").last()).toBeInViewport({ ratio: 0.95 });
+    await page.click("#hero-prev");
+    await expect(page.locator("#hero-prev")).toBeDisabled();
+  });
+
+  test("a category shows six apps, and See all opens its page", async ({ page }) => {
+    // every fixture app becomes a game, so there are more than six
+    await page.route("**/apps.json", async (r) => {
+      const data = await (await r.fetch()).json();
+      for (const a of data.apps) a.category = "game";
+      await r.fulfill({ json: data });
+    });
+    await open(page);
+    await expect(page.locator("#rows .tile:visible")).toHaveCount(6);
+    await page.click("#rows .see-all button");
+    await expect(page.locator("#cat-title")).toHaveText("Games");
+    await expect(page.locator("#cat-list .tile")).toHaveCount(13);
+  });
+});
+
+test("on a phone, category rows keep all apps and there are no arrows", async ({ page }) => {
+  await page.route("**/apps.json", async (r) => {
+    const data = await (await r.fetch()).json();
+    for (const a of data.apps) a.category = "game";
+    await r.fulfill({ json: data });
+  });
+  await open(page);
+  await expect(page.locator("#rows .tile:visible")).toHaveCount(13);
+  await expect(page.locator("#rows .see-all")).toBeHidden();
+  await expect(page.locator("#hero-next")).toBeHidden();
+});
+
 test.describe("Get link", () => {
   const firstGet = (page) => page.locator("#new-row a.get").first();
 
