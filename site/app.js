@@ -152,9 +152,13 @@ const BEHAVIOUR = {
 };
 const BEHAVIOUR_ORDER = Object.keys(BEHAVIOUR);
 function behaviourOf(app) {
-  const set = new Set(app.behaviour || []);
-  if (!set.size && app.detected_tags.includes("shared-state")) set.add("collaborative");
-  if (app.detected_tags.includes("realtime")) set.add("realtime");
+  // A curated list counts as it is, also when it's empty. The code scan only shows that an API is called
+  // (sometimes just inside a library), so it's a guess for apps nobody has looked at.
+  const set = new Set(app.behaviour);
+  if (!app.behaviour) {
+    if (app.detected_tags.includes("shared-state")) set.add("collaborative");
+    if (app.detected_tags.includes("realtime")) set.add("realtime");
+  }
   return BEHAVIOUR_ORDER.filter((b) => set.has(b));
 }
 function tagLabel(t) {
@@ -222,19 +226,27 @@ function getButton(app, extraClass = "") {
 let allApps = [];
 let developers = {}; // name -> { donate }
 
+// Tiles and cards act as buttons, so Enter and Space open them. Keys pressed on a button inside
+// (Get, category) belong to that button.
+function openOnKey(e, app) {
+  if (e.target !== e.currentTarget || (e.key !== "Enter" && e.key !== " ")) return;
+  e.preventDefault(); // Space would also scroll the page
+  openDetail(app.id);
+}
 function heroCard(app) {
   const card = el("div", { class: "hero-card", role: "button", tabindex: "0", "aria-label": app.name,
-    onclick: () => openDetail(app.id),
-    onkeydown: (e) => { if (e.key === "Enter") openDetail(app.id); } });
+    onclick: () => openDetail(app.id), onkeydown: (e) => openOnKey(e, app) });
   const bg = el("div", { class: "hero-bg" });
   bg.style.backgroundImage = `url("${iconOf(app)}")`;
-  card.append(
+  if (!app.screenshots[0]) card.classList.add("no-shot");
+  card.append(...[
     bg,
     el("span", { class: "hero-label" }, "Editor's pick"),
     el("div", { class: "hero-title" }, subtitleOf(app)),
-    app.screenshots[0] ? el("img", { class: "hero-shot", src: app.screenshots[0], alt: "" }) : null,
+    app.screenshots[0] ? el("img", { class: "hero-shot", src: app.screenshots[0], alt: "",
+      onerror: (e) => { e.currentTarget.remove(); card.classList.add("no-shot"); } }) : null,
     el("div", { class: "hero-foot" }, icon(app, 52), el("div", { class: "meta" }, el("b", {}, app.name), catLink(app.category, CATEGORY_LABEL[app.category] || capitalize(app.category))), getButton(app)),
-  );
+  ].filter(Boolean)); // append() would print a missing screenshot as "null"
   card.querySelector(".hero-foot .icon").style.cssText = "width:52px;height:52px";
   return card;
 }
@@ -270,7 +282,7 @@ function findApp(id) {
 
 function tile(app, rank) {
   return el("li", { class: "tile", role: "button", tabindex: "0", onclick: () => openDetail(app.id),
-    onkeydown: (e) => { if (e.key === "Enter") openDetail(app.id); } },
+    onkeydown: (e) => openOnKey(e, app) },
     icon(app, 64),
     rank ? el("span", { class: "rank" }, String(rank)) : null,
     el("div", { class: "tile-text" }, el("b", {}, app.name), el("span", {}, subtitleOf(app)), tileRating(app)),
@@ -287,16 +299,33 @@ function dailyShuffle(list) {
   for (let i = out.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [out[i], out[j]] = [out[j], out[i]]; }
   return out;
 }
+const heroStep = () => $("#hero").firstElementChild?.offsetWidth + 14 || 1; // a card and the gap after it
+function updateHero() {
+  const track = $("#hero");
+  const i = Math.round(track.scrollLeft / heroStep());
+  [...$("#hero-dots").children].forEach((d, j) => d.classList.toggle("on", j === i));
+  $("#hero-prev").disabled = track.scrollLeft < 2;
+  $("#hero-next").disabled = track.scrollLeft + track.clientWidth > track.scrollWidth - 2;
+}
+// the arrows move by as many cards as fit
+function moveHero(dir) {
+  const track = $("#hero"), step = heroStep();
+  const visible = Math.max(1, Math.floor(track.clientWidth / step));
+  track.scrollTo({ left: (Math.round(track.scrollLeft / step) + dir * visible) * step, behavior: scrollBehavior() });
+}
+$("#hero-prev").addEventListener("click", () => moveHero(-1));
+$("#hero-next").addEventListener("click", () => moveHero(1));
+window.addEventListener("resize", updateHero);
+const scrollBehavior = () => (matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth");
+
+const DESKTOP_ROW_MAX = 6; // wide screens show this many apps per category, see .row-track.capped in style.css
 function renderHome() {
   const picks = dailyShuffle(allApps.filter((a) => a.featured));
   const heroApps = picks.length ? picks : allApps.slice(0, 3);
   $("#hero").replaceChildren(...heroApps.map(heroCard));
   $("#hero-dots").replaceChildren(...heroApps.map((_, i) => el("span", { class: i === 0 ? "on" : "" })));
-  $("#hero").onscroll = () => {
-    const track = $("#hero");
-    const i = Math.round(track.scrollLeft / (track.firstElementChild?.offsetWidth + 14 || 1));
-    [...$("#hero-dots").children].forEach((d, j) => d.classList.toggle("on", j === i));
-  };
+  $("#hero").onscroll = updateHero;
+  updateHero();
 
   const newest = [...allApps].sort((a, b) => (b.released_at || "").localeCompare(a.released_at || ""));
   const newTrack = el("ul", { class: "row-track" }, ...newest.slice(0, 10).map((a) => tile(a)));
@@ -310,8 +339,12 @@ function renderHome() {
   $("#rows").replaceChildren(...[...byCat].filter(([, apps]) => apps.length >= 3).sort((a, b) => b[1].length - a[1].length).map(([cat, apps]) => {
     const track = el("ul", { class: "row-track" }, ...apps.map((a) => tile(a)));
     track.style.setProperty("--rows", Math.min(3, apps.length));
+    const capped = apps.length > DESKTOP_ROW_MAX;
+    track.classList.toggle("capped", capped);
     return el("section", { class: "block" },
-      el("div", { class: "block-head" }, el("h2", {}, catLink(cat, catIcon(cat, 30), CATEGORY_LABEL[cat] || capitalize(cat))), el("span", { class: "sub" }, `${apps.length} app${apps.length === 1 ? "" : "s"}`)),
+      el("div", { class: "block-head" }, el("h2", {}, catLink(cat, catIcon(cat, 30), CATEGORY_LABEL[cat] || capitalize(cat))), el("span", { class: `sub${capped ? " narrow-only" : ""}` }, `${apps.length} app${apps.length === 1 ? "" : "s"}`),
+        // the category page also lists apps that have this as a second category, so count those here
+        capped ? el("span", { class: "see-all" }, catLink(cat, `See all ${allApps.filter((a) => inCategory(a, cat)).length}`, el("span", { class: "chev", "aria-hidden": "true" }, "›"))) : null),
       track);
   }));
 
@@ -354,7 +387,8 @@ function detailView(app) {
     el("div", {}, el("small", {}, "Version"), el("b", {}, app.version || "–"), el("span", {}, app.released || "")),
   );
   const shots = app.screenshots.length
-    ? el("div", {}, el("div", { class: "shots" }, ...app.screenshots.map((src, i) => el("img", { src, alt: `${app.name} screenshot ${i + 1}`, loading: "lazy" }))),
+    ? el("div", {}, el("div", { class: "shots" }, ...app.screenshots.map((src, i) => el("img", { src, alt: `${app.name} screenshot ${i + 1}`, loading: "lazy",
+      onerror: (e) => e.currentTarget.remove() }))),
       app.auto_screenshots ? el("p", { class: "fineprint" }, "Screenshot taken automatically when the app was added. It shows the first screen only.") : null)
     : null;
   const beh = behaviourOf(app);
@@ -505,7 +539,7 @@ for (const b of document.querySelectorAll(".tabbar button")) {
   b.addEventListener("click", () => {
     const t = b.dataset.tab;
     // tapping the tab you're on, at its top level, just scrolls up; otherwise it goes to that tab's start
-    if (t === nav.tab && !nav.sheet && !nav.cat) window.scrollTo({ top: 0, behavior: "smooth" });
+    if (t === nav.tab && !nav.sheet && !nav.cat) window.scrollTo({ top: 0, behavior: scrollBehavior() });
     else go({ tab: t });
   });
 }
@@ -595,6 +629,7 @@ function render(s, y = 0) {
   const full = { tab: "discover", cat: null, sheet: null, d: 0, ...s };
   if (full.sheet === "detail" && !fillDetail(full.app)) full.sheet = null;
   if (full.sheet === "author" && !fillAuthor(full.author)) full.sheet = null;
+  if (full.cat && !allApps.some((a) => inCategory(a, full.cat))) full.cat = null;
   nav = full;
   showTab(full.tab);
   showCategory(full.tab === "categories" ? full.cat : null);
@@ -639,17 +674,21 @@ document.addEventListener("keydown", (e) => {
   if (nav.sheet || nav.cat || nav.d > 0) back();
 });
 
+function setMiniGet(app) {
+  $("#d-get-mini").href = app.xdc;
+  $("#d-get-mini").setAttribute("aria-label", `Get ${app.name}`);
+}
 function renderDetail(app) {
   const y = scrollBox("detail").scrollTop;
   $("#detail-body").replaceChildren(...detailView(app).filter(Boolean));
-  $("#d-get-mini").href = app.xdc;
+  setMiniGet(app);
   scrollBox("detail").scrollTop = y;
 }
 function fillDetail(id) {
   const app = findApp(id);
   if (!app) return false;
   $("#detail-body").replaceChildren(...detailView(app).filter(Boolean));
-  $("#d-get-mini").href = app.xdc;
+  setMiniGet(app);
   $("#d-bar-icon").replaceChildren(icon(app, 30));
   return true;
 }
@@ -668,7 +707,12 @@ $("#d-get-mini").addEventListener("click", (e) => {
   if (IOS_PWA && navigator.share) { e.preventDefault(); $("#detail .d-actions a.get").click(); }
 });
 $("#detail-back").addEventListener("click", back);
-for (const b of document.querySelectorAll("[data-close]")) b.addEventListener("click", back);
+// every sheet's Back looks the same, whatever its markup says
+for (const b of document.querySelectorAll("[data-close]")) {
+  b.classList.add("glass");
+  b.innerHTML = $("#detail-back").innerHTML;
+  b.addEventListener("click", back);
+}
 
 let appsLoadedResolve;
 const appsLoaded = new Promise((r) => { appsLoadedResolve = r; });
@@ -677,6 +721,7 @@ async function loadApps() {
     const res = await fetch("apps.json", { cache: "no-cache" });
     const data = await res.json();
     allApps = groupEditions(data.apps);
+    showLoadError(false);
     developers = data.developers || {};
     renderHome();
     renderCategories();
@@ -687,12 +732,19 @@ async function loadApps() {
     render(start, start.y || 0);
     history.replaceState(nav, "", hashOf(nav)); // nav, not start: an unknown app id falls back to its tab
   } catch (e) {
-    $("#chart").replaceChildren(el("li", { class: "empty" }, "Could not load apps."));
+    showLoadError(true);
     note(`apps.json: ${e}`);
   } finally {
     appsLoadedResolve(); // the account still loads without the app list
   }
 }
+
+function showLoadError(failed) {
+  $("#load-error").hidden = !failed;
+  $(".hero").hidden = failed;
+  $("#show-all").hidden = failed;
+}
+$("#load-retry").addEventListener("click", () => loadApps());
 
 // ---------- share lab: find out which share payload makes Delta Chat show up ----------
 const SHARE_VARIANTS = [
@@ -734,6 +786,9 @@ async function setupShareLab(apps) {
 
 // ---------- copy helpers ----------
 async function copy(text, btn) {
+  const label = btn.dataset.label ||= btn.textContent;
+  clearTimeout(btn.resetTimer);
+  btn.resetTimer = setTimeout(() => { btn.textContent = label; }, 2500);
   try {
     await navigator.clipboard.writeText(text);
     btn.textContent = "Copied";
@@ -780,13 +835,11 @@ function setupSetup() {
   $("#setup-banner").addEventListener("click", open);
   $("#open-setup").addEventListener("click", open);
   $("#open-test").addEventListener("click", () => showSheet("test", { sheet: "test", hash: "#test" }));
-  $("#p-setup").addEventListener("click", open);
   $("#p-setup-end").addEventListener("click", open);
   $("#p-test").addEventListener("click", () => showSheet("test", { sheet: "test", hash: "#test" }));
   $("#show-all").addEventListener("click", () => showSheet("allapps"));
   $("#p-webxdc").addEventListener("click", () => showSheet("webxdc", { sheet: "webxdc", hash: "#webxdc" }));
   if (env.probablyDeltaChatPicker) {
-    $("#p-setup").closest("li").hidden = true;
     $("#p-setup-end").hidden = true;
   }
   if (env.probablyDeltaChatPicker) $("#open-setup").hidden = true;
