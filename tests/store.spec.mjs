@@ -434,3 +434,41 @@ test("setup page offers to install the store as a web app, and stops offering on
   await expect(box).toBeHidden();
   await ctx.close();
 });
+
+test.describe("Imprint", () => {
+  test("without operator details there is no imprint link", async ({ page }) => {
+    await open(page);
+    await expect(page.locator("#footer-imprint")).toBeHidden();
+    await expect(page.locator("#p-imprint")).toBeHidden();
+  });
+
+  test("operator details from operator.json show on the imprint page", async ({ page }) => {
+    await page.route("**/operator.json", (r) => r.fulfill({ json: {
+      name: "Jane Example", address: "Example Street 1\n12345 Example City", email: "jane@example.org", phone: "+49 123 456789" } }));
+    await open(page);
+    await page.click("#footer-imprint a");
+    await expect(page.locator("#imprint")).toBeVisible();
+    await expect(page).toHaveURL(/#imprint$/);
+    await expect(page.locator("#imprint-body b")).toHaveText("Jane Example");
+    await expect(page.locator("#imprint-body .address")).toContainText("12345 Example City");
+    await expect(page.locator('#imprint-body a[href="mailto:jane@example.org"]')).toBeVisible();
+    await expect(page.locator('#imprint-body a[href="tel:+49123456789"]')).toBeVisible();
+    await page.keyboard.press("Escape");
+    await page.click('.tabbar [data-tab="profile"]');
+    await page.click("#p-imprint");
+    await expect(page.locator("#imprint")).toBeVisible();
+  });
+
+  test("an imprint URL makes both links point there", async ({ page }) => {
+    await page.route("**/operator.json", (r) => r.fulfill({ json: { imprint_url: "https://example.org/impressum" } }));
+    await open(page);
+    await expect(page.locator("#footer-imprint a")).toHaveAttribute("href", "https://example.org/impressum");
+    await expect(page.locator("#p-imprint")).toHaveAttribute("href", "https://example.org/impressum");
+  });
+
+  test("a non-https imprint URL is ignored", async ({ page }) => {
+    await page.route("**/operator.json", (r) => r.fulfill({ json: { imprint_url: "javascript:alert(1)" } }));
+    await open(page);
+    await expect(page.locator("#footer-imprint")).toBeHidden();
+  });
+});

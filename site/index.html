@@ -109,6 +109,7 @@
         <div class="block-head"><h2>More</h2></div>
         <ul class="menu links">
           <li><button id="p-test"><span class="mi">🧪</span><span><b>Platform test</b></span><span class="chev">›</span></button></li>
+          <li hidden><a id="p-imprint" class="imprint-link" href="#imprint"><span class="mi">§</span><span><b>Impressum / Imprint</b><span class="muted">Who runs this store</span></span><span class="chev">›</span></a></li>
         </ul>
       </section>
 
@@ -145,7 +146,8 @@
       <p>A prototype app store for <a href="https://webxdc.org">webxdc</a> mini apps.
         <a href="https://github.com/experintellia/potential-octo-parakeet">Source</a> ·
         <button class="linklike" id="open-setup">Add to Delta Chat</button> ·
-        <button class="linklike" id="open-test">Platform test</button></p>
+        <button class="linklike" id="open-test">Platform test</button><span id="footer-imprint" hidden> ·
+        <a class="imprint-link" href="#imprint">Impressum</a></span></p>
     </footer>
   </div>
 
@@ -265,6 +267,16 @@
       </div>
       <pre id="report"></pre>
       <button id="copy-report" class="pill-btn">Copy report</button>
+    </div>
+  </div>
+
+  <!-- Imprint: filled from operator.json, which the deploy writes from repository variables -->
+  <div id="imprint" class="sheet" role="dialog" aria-modal="true" aria-labelledby="imprint-title" hidden>
+    <div class="sheet-bar"><button class="back" data-close aria-label="Back">‹ Back</button></div>
+    <div class="sheet-body pad imprint">
+      <h2 id="imprint-title" class="big">Impressum</h2>
+      <p class="muted">Imprint · Angaben gemäß § 5 DDG</p>
+      <div id="imprint-body"></div>
     </div>
   </div>
 
