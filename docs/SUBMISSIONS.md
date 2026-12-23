@@ -37,9 +37,10 @@ their own instance replaces this section with theirs. For the store at miniapps.
 - **No apps for adults only.** The store has no age checks yet, so it only accepts apps that wouldn't need
   an 18+ age rating: no explicit sexual content, no graphic violence, no gambling. Reviewers turn down a
   submission that would. This may change once the store can handle age ratings.
-- **No political or extremist content.** This store stays out of politics: it doesn't take apps whose
-  purpose is political campaigning or activism, or that spread extremist content. That isn't a judgement on
-  anyone's views; such apps can still be shared in chats or through other sources.
+- **No political apps.** This store stays out of politics: it doesn't take apps whose purpose is political
+  campaigning or activism. That isn't a judgement on anyone's views; such apps can still be shared in chats
+  or through other sources.
+- **No extremist content.**
 - Not every app has to be in this store. Reviewers may turn down an app that doesn't fit, and say why.
 
 ## 1. Submit page (`site/submit/`)
