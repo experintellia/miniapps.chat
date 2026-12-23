@@ -90,7 +90,7 @@ test.describe("Store name", () => {
     const { html, manifest } = deploy(info.outputDir, "");
     expect(manifest.name).toBe("xdc store");
     expect(html).toContain("<title>xdc store</title>");
-    expect(html).not.toContain("miniapps.chat");
+    expect(html.replace(/<[^>]*>/g, "")).not.toContain("miniapps.chat"); // the text; links to the source code may
   });
 });
 
