@@ -380,6 +380,14 @@ function polishedMark(app) {
   mark.innerHTML = GEM;
   return mark;
 }
+// next to the word itself, where the picture needs no name
+function gemIcon() {
+  const mark = polishedMark({ polished: true });
+  mark.removeAttribute("role");
+  mark.removeAttribute("aria-label");
+  mark.setAttribute("aria-hidden", "true");
+  return mark;
+}
 function polishedBadge(app) {
   if (!app.polished) return null;
   return el("button", { class: "polished-badge", onclick: () => {
@@ -387,7 +395,8 @@ function polishedBadge(app) {
     const list = $("#d-polished");
     list.open = true;
     list.scrollIntoView({ block: "center" });
-  } }, polishedMark({ polished: true }), "Polished");
+    list.querySelector("summary").focus({ preventScroll: true });
+  } }, gemIcon(), "Polished");
 }
 const CHECKED_BY = { auto: "Automatic", reviewer: "Reviewer", skip: "Doesn't apply" };
 function polishedSection(app) {

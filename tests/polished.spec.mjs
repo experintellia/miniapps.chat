@@ -8,9 +8,10 @@ import { checkApp, launch, makeRecord } from "../scripts/check-polished.mjs";
 test.describe("in the store", () => {
   test("a polished app has the mark on its tile and explains it on its page", async ({ page }) => {
     await page.goto("/#app/test-game-8");
-    await page.click(".polished-badge");
+    await page.getByRole("button", { name: "Polished", exact: true }).press("Enter");
     const list = page.locator("#d-polished");
     await expect(list).toHaveAttribute("open", "");
+    await expect(list.locator("summary")).toBeFocused();
     await expect(list.locator("li", { hasText: "Works offline" })).toContainText("✓Works offlineAutomatic");
     await expect(list.locator("li", { hasText: "No big bugs in state sync" })).toContainText("Reviewer");
     await expect(list.locator("li", { hasText: "Clear about who sees what" })).toContainText("–Clear about who sees whatDoesn't apply");
