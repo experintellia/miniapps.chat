@@ -64,6 +64,14 @@ function renderReport() {
   $("#report").textContent = lines.join("\n");
 }
 
+// Tells screen readers about something that only changed visually (a copied address, search results).
+let sayTimer;
+function say(text, delay = 50) {
+  clearTimeout(sayTimer);
+  $("#status").textContent = ""; // the same text twice in a row is announced twice
+  sayTimer = setTimeout(() => { $("#status").textContent = text; }, delay);
+}
+
 // ---------- apps ----------
 // navigator.share() needs a fresh user gesture. Safari in particular rejects it if we
 // await a network fetch first, so the .xdc files are fetched ahead of time.
@@ -285,7 +293,7 @@ function tile(app, rank) {
     onkeydown: (e) => openOnKey(e, app) },
     icon(app, 64),
     rank ? el("span", { class: "rank" }, String(rank)) : null,
-    el("div", { class: "tile-text" }, el("b", {}, app.name), el("span", {}, subtitleOf(app))),
+    el("div", { class: "tile-text" }, el("b", {}, app.name), el("span", {}, subtitleOf(app)), tileRating(app)),
     el("div", { class: "get-wrap" }, getButton(app),
       el("span", { class: "get-note" }, app.editions ? `${app.editions.length} editions` : formatSize(app.size))),
   );
@@ -381,6 +389,7 @@ function editionPicker(app) {
 }
 function detailView(app) {
   const stats = el("div", { class: "d-stats" },
+    ratingStat(app),
     el("div", {}, catLink(app.category, el("small", {}, "Category"), catIcon(app.category, 28), el("span", {}, CATEGORY_LABEL[app.category] || capitalize(app.category)))),
     el("div", {}, el("small", {}, "Size"), el("b", {}, formatSize(app.size))),
     el("div", {}, el("small", {}, "Version"), el("b", {}, app.version || "–"), el("span", {}, app.released || "")),
@@ -427,6 +436,7 @@ function detailView(app) {
     shots,
     el("section", { class: "d-section" }, el("p", { class: "d-desc" }, capitalize(app.description)), tags),
     features,
+    ratingSection(app),
     info.children.length ? el("section", { class: "d-section" }, el("h3", {}, "Information"), info) : null,
     donateUrl(app.author, app)
       ? el("section", { class: "d-section support" },
@@ -572,7 +582,20 @@ function updateCatBar() {
 }
 window.addEventListener("scroll", updateCatBar, { passive: true });
 
+function renderMyRatings() {
+  const rated = Object.entries(myRatings).map(([id, n]) => [findApp(id), n]).filter(([a]) => a);
+  $("#p-ratings").hidden = !rated.length;
+  $("#p-ratings-sum").textContent = `${rated.length} app${rated.length === 1 ? "" : "s"} rated`;
+  $("#p-mine").hidden = $("#p-ratings").hidden && $("#p-reviews").hidden;
+  $("#p-ratings-list").replaceChildren(...rated.map(([a, n]) => {
+    const t = tile(a);
+    t.querySelector(".tile-text").append(el("span", { class: "my-stars", role: "img", "aria-label": `You gave ${n} stars` }, "★".repeat(n), el("i", {}, "★".repeat(5 - n))));
+    return t;
+  }));
+}
 function renderProfile() {
+  renderMyRatings();
+  renderMyReviews();
   // favourites saved before an app got editions point at an edition id
   const favs = [...new Set(getFavs().map((id) => allApps.find((a) => a.id === id || (a.editions && a.editions.some((e) => e.id === id)))))].filter(Boolean);
   $("#fav-list").replaceChildren(...(favs.length ? favs.map((a) => tile(a))
@@ -592,7 +615,7 @@ for (const sh of document.querySelectorAll(".sheet")) {
   sh.append(scroll);
 }
 const scrollBox = (id) => $(`#${id} .sheet-scroll`);
-const SHEET_HASH = { setup: "#setup", test: "#test", allapps: "#all", webxdc: "#webxdc", signin: "#signin" };
+const SHEET_HASH = { setup: "#setup", test: "#test", allapps: "#all", webxdc: "#webxdc", signin: "#signin", write: "#write", myratings: "#my-ratings", myreviews: "#my-reviews" };
 let nav = { tab: "discover", cat: null, sheet: null, d: 0 };
 let openSheet = null;
 function hashOf(s) {
@@ -702,6 +725,8 @@ for (const b of document.querySelectorAll("[data-close]")) {
   b.addEventListener("click", back);
 }
 
+let appsLoadedResolve;
+const appsLoaded = new Promise((r) => { appsLoadedResolve = r; });
 async function loadApps() {
   try {
     const res = await fetch("apps.json", { cache: "no-cache" });
@@ -720,6 +745,8 @@ async function loadApps() {
   } catch (e) {
     showLoadError(true);
     note(`apps.json: ${e}`);
+  } finally {
+    appsLoadedResolve(); // the account still loads without the app list
   }
 }
 
@@ -930,8 +957,17 @@ $("#si-fedi").addEventListener("submit", (e) => {
   if (v) startLogin("fediverse", v);
 });
 async function signOut() {
+  drafts.clear();
   try { await svc("/api/logout", { method: "POST" }); } catch {}
   setStoreToken(null);
+}
+// An error below what it is about, until the next try
+function showError(near, text) {
+  const next = near.nextElementSibling;
+  if (next?.classList.contains("inline-error")) next.remove();
+  if (!text) return;
+  near.after(el("p", { class: "si-error inline-error" }, text));
+  say(text);
 }
 function renderAccount() {
   const card = $("#signin-card");
@@ -939,6 +975,8 @@ function renderAccount() {
   $("#p-signin-dc").disabled = !on;
   $("#p-signin-fedi").disabled = !on;
   $("#p-signin-soon").hidden = on;
+  $("#p-soon-ratings").hidden = on;
+  $("#p-soon-reviews").hidden = on;
   card.classList.toggle("signed-in", !!me);
   const avatar = card.querySelector(".signin-avatar");
   const text = card.querySelector(".signin-text");
@@ -950,30 +988,72 @@ function renderAccount() {
       el("span", { class: "muted" }, "With Delta Chat or your Fediverse account. No password, no email."));
     buttons.hidden = false;
     $("#p-staff").hidden = true;
+    $("#p-show-handle").hidden = true;
     return;
   }
   avatar.textContent = (me.name.trim()[0] || "?").toUpperCase();
   text.replaceChildren(el("b", {}, me.name), el("span", { class: "muted" }, me.handle || "Signed in with Delta Chat"));
+  const toggle = $("#p-show-handle");
+  toggle.hidden = !me.handle; // Delta Chat has no handle to show
+  if (me.handle) {
+    const box = toggle.querySelector("input");
+    box.checked = !!me.show_handle;
+    box.onchange = async () => {
+      showError(toggle, "");
+      try { await svc("/api/me", { method: "PUT", body: { show_handle: box.checked } }); me.show_handle = box.checked; }
+      catch (e) { box.checked = !box.checked; showError(toggle, `Not saved: ${e.message}`); note(`setting: ${e.message}`); }
+    };
+  }
   buttons.hidden = true;
   const staff = me.role === "reviewer" || me.role === "moderator";
   $("#p-staff").hidden = !staff;
   if (staff) {
     $("#p-staff-list").replaceChildren(
-      me.role === "reviewer" ? el("li", {}, el("a", { href: `${SERVICE}/review` }, el("span", { class: "mi" }, "✓"),
-        el("span", {}, el("b", {}, "Review submissions"), el("span", { class: "muted" }, "New apps and updates waiting for a reviewer")), el("span", { class: "chev" }, "›"))) : null,
-      el("li", {}, el("a", { href: `${SERVICE}/moderate` }, el("span", { class: "mi" }, "⚑"),
-        el("span", {}, el("b", {}, "Moderate reviews"), el("span", { class: "muted" }, "Written reviews waiting to be checked")), el("span", { class: "chev" }, "›"))));
+      me.role === "reviewer" ? el("li", {}, el("a", { href: `${SERVICE}/review` }, el("span", { class: "mi", "aria-hidden": "true" }, "✓"),
+        el("span", {}, el("b", {}, "Review submissions"), el("span", { class: "muted" }, "New apps and updates waiting for a reviewer")), el("span", { class: "chev", "aria-hidden": "true" }, "›"))) : null,
+      el("li", {}, el("a", { href: `${SERVICE}/moderate` }, el("span", { class: "mi", "aria-hidden": "true" }, "⚑"),
+        el("span", {}, el("b", {}, "Moderate reviews"), el("span", { class: "muted" }, "Written reviews waiting to be checked")), el("span", { class: "chev", "aria-hidden": "true" }, "›"))));
   }
 }
 $("#p-signin-dc").addEventListener("click", () => openSignIn());
 $("#p-signin-fedi").addEventListener("click", () => { openSignIn(); setTimeout(() => $("#si-instance").focus(), 50); });
-$("#p-signout").addEventListener("click", signOut);
+// Deleting the account: one more tap to confirm, then everything it made is gone.
+function showDeleteConfirm(open) {
+  $("#p-delete-confirm").hidden = !open;
+  $("#p-delete").hidden = open;
+  $("#p-delete").setAttribute("aria-expanded", String(open));
+  showError($("#p-delete-confirm"), "");
+  (open ? $("#p-delete-no") : $("#p-delete")).focus({ preventScroll: true });
+}
+$("#p-delete").addEventListener("click", () => showDeleteConfirm(true));
+$("#p-delete-no").addEventListener("click", () => showDeleteConfirm(false));
+$("#p-delete-yes").addEventListener("click", async () => {
+  try {
+    await svc("/api/me", { method: "DELETE" });
+  } catch (e) {
+    return showError($("#p-delete-confirm"), `Not deleted: ${e.message}`);
+  }
+  myRatings = {}; myReviews = {}; myHelpful = new Set();
+  drafts.clear();
+  setStoreToken(null);
+  $("#p-delete-confirm").hidden = true;
+  $("#p-delete").hidden = false;
+  refreshRatings();
+  $("#p-signin-dc").focus({ preventScroll: true });
+  say("Your account is deleted.");
+});
+$("#p-signout").addEventListener("click", async () => {
+  await signOut();
+  $("#p-signin-dc").focus({ preventScroll: true }); // the button is gone, this one took its place
+  say("Signed out.");
+});
 async function loadMe() {
   renderAccount();
   if (!SERVICE || !storeToken()) return;
   try {
     me = await svc("/api/me");
     renderAccount();
+    await appsLoaded;
     accountChanged();
   } catch (e) { note(`account: ${e.message}`); }
 }
@@ -981,6 +1061,381 @@ async function loadMe() {
 const accountHooks = [];
 function accountChanged() { for (const f of accountHooks) f(); }
 if (loginError) setTimeout(() => openSignIn(), 0);
+
+// ---------- ratings: averages from the static export, your own rating through the service ----------
+// Reading needs no service at all: the averages are a JSON file (ratings.json) the service exports.
+const PUBLIC = (document.querySelector('meta[name="xdcstore-public"]')?.content || (SERVICE ? `${SERVICE}/public` : "")).replace(/\/+$/, "");
+let ratings = {};   // app id -> { count, average, histogram }
+let myRatings = {}; // app id -> stars, once signed in
+let justRated = null;
+let rateError = null; // { app, text }: the last rating that couldn't be saved
+function starRow(value, label) {
+  const pct = Math.max(0, Math.min(100, (value / 5) * 100));
+  return el("span", { class: "stars", role: "img", "aria-label": label || `${value} out of 5 stars` },
+    el("span", { class: "s-bg", "aria-hidden": "true" }, "★★★★★"),
+    el("span", { class: "s-fg", "aria-hidden": "true", style: `width:${pct}%` }, "★★★★★"));
+}
+const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+function tileRating(app) {
+  const r = ratings[app.id];
+  return r && r.count ? el("span", { class: "tile-rating" }, el("span", { "aria-hidden": "true" }, el("i", {}, "★"), ` ${r.average.toFixed(1)}`, el("small", {}, ` (${r.count})`)),
+    el("span", { class: "visually-hidden" }, `${r.average.toFixed(1)} out of 5, ${plural(r.count, "rating")}`)) : null;
+}
+function ratingStat(app) {
+  if (!PUBLIC) return null;
+  const r = ratings[app.id];
+  const go = () => {
+    document.getElementById("ratings")?.scrollIntoView({ behavior: scrollBehavior(), block: "start" });
+    $("#ratings h3")?.focus({ preventScroll: true });
+  };
+  return el("div", {}, el("button", { class: "stat-link", onclick: go },
+    el("small", {}, r && r.count ? plural(r.count, "rating") : "Ratings"),
+    el("b", {}, r && r.count ? r.average.toFixed(1) : "–"),
+    r && r.count ? starRow(r.average, "out of 5 stars") : el("span", {}, "None yet")));
+}
+function ratingSection(app) {
+  if (!PUBLIC) return null;
+  const r = ratings[app.id];
+  const mine = myRatings[app.id] || 0;
+  const summary = r && r.count
+    ? el("div", { class: "r-sum" },
+      el("div", { class: "r-avg" }, el("b", {}, r.average.toFixed(1)), el("span", {}, "out of 5")),
+      el("div", { class: "r-bars", "aria-hidden": "true" }, ...[5, 4, 3, 2, 1].map((n) =>
+        el("div", { class: "r-bar" }, el("span", { class: "r-n" }, "★".repeat(n)),
+          el("span", { class: "r-track" }, el("span", { style: `width:${r.count ? (r.histogram[n - 1] / r.count) * 100 : 0}%` }))))),
+      el("ul", { class: "visually-hidden" }, ...[5, 4, 3, 2, 1].map((n) => el("li", {}, `${plural(n, "star")}: ${plural(r.histogram[n - 1], "rating")}`))),
+      el("p", { class: "r-count" }, plural(r.count, "rating")))
+    : el("p", { class: "muted r-none" }, "No ratings yet.");
+  const buttons = el("div", { class: "r-stars", role: "group", "aria-label": `Rate ${app.name}` },
+    ...[1, 2, 3, 4, 5].map((n) => el("button", { class: n <= mine ? "on" : "", "aria-label": plural(n, "star"),
+      "aria-pressed": String(n === mine), onclick: () => rateApp(app, n) }, "★")));
+  const rate = el("div", { class: "r-rate" },
+    el("span", { class: "r-label" }, mine ? "Your rating" : "Tap to rate"), buttons,
+    mine ? el("button", { class: "linklike r-remove", onclick: () => rateApp(app, 0) }, "Remove") : null);
+  const thanks = justRated === app.id
+    ? el("p", { class: "r-thanks" }, "Thanks! The average above updates within a few minutes.",
+      me && me.instance && me.instance !== "deltachat"
+        ? el("a", { class: "r-share", href: `https://${me.instance}/share?text=${encodeURIComponent(
+          `I gave ${app.name} ${"★".repeat(mine)} in the xdc store: ${location.origin}${location.pathname}#app/${app.id}`)}`, target: "_blank", rel: "noopener" },
+        `Share on ${me.instance}`) : null)
+    : null;
+  const failed = rateError?.app === app.id ? el("p", { class: "si-error inline-error" }, rateError.text) : null;
+  return el("section", { class: "d-section ratings", id: "ratings" },
+    el("h3", { tabindex: "-1" }, "Ratings & Reviews"), summary, rate, failed, thanks, myReviewRow(app), reviewList(app));
+}
+async function rateApp(app, stars) {
+  if (!me) {
+    try { sessionStorage.setItem("xs_pending_rating", JSON.stringify({ app: app.id, stars })); } catch {}
+    return openSignIn(`Sign in to rate ${app.name}. No password and no email.`);
+  }
+  const used = $("#ratings")?.contains(document.activeElement);
+  let outcome;
+  rateError = null;
+  try {
+    if (stars) await svc(`/api/ratings/${encodeURIComponent(app.id)}`, { method: "PUT", body: { stars } });
+    else await svc(`/api/ratings/${encodeURIComponent(app.id)}`, { method: "DELETE" });
+    if (stars) myRatings[app.id] = stars; else delete myRatings[app.id];
+    justRated = stars ? app.id : null;
+    outcome = stars ? `You gave ${app.name} ${plural(stars, "star")}. Thanks!` : "Rating removed.";
+  } catch (e) {
+    if (e.status === 401) return openSignIn(`Sign in again to rate ${app.name}.`);
+    note(`rating: ${e.message}`);
+    justRated = null;
+    outcome = `Your rating wasn't saved: ${e.message}`;
+    rateError = { app: app.id, text: outcome };
+  }
+  refreshRatings();
+  // the stars were drawn anew: the focus goes back to the one that was used
+  if (used) $(`#ratings .r-stars button:nth-child(${stars || 1})`)?.focus({ preventScroll: true });
+  say(outcome);
+}
+function refreshRatings() {
+  if (!allApps.length) return;
+  renderHome();
+  renderCategories();
+  renderProfile();
+  if (nav.sheet === "detail" && findApp(nav.app)) renderDetail(findApp(nav.app));
+}
+async function loadRatings() {
+  if (!PUBLIC) return;
+  try {
+    const data = await (await fetch(`${PUBLIC}/ratings.json`, { cache: "no-cache" })).json();
+    ratings = data.apps || {};
+    refreshRatings();
+  } catch (e) { note(`ratings.json: ${e}`); }
+}
+accountHooks.push(async () => {
+  try {
+    myRatings = await svc("/api/ratings/mine");
+    // a star tapped before signing in
+    const pending = JSON.parse(sessionStorage.getItem("xs_pending_rating") || "null");
+    sessionStorage.removeItem("xs_pending_rating");
+    const app = pending && findApp(pending.app);
+    if (app) await rateApp(app, pending.stars);
+    else refreshRatings();
+  } catch (e) { note(`my ratings: ${e.message}`); }
+});
+loadRatings();
+
+// ---------- written reviews: published ones from the static export, your own through the service ----------
+let myReviews = {};      // app id -> { id, body, stars, status, reason, note }
+const appReviews = {};   // app id -> published reviews (loaded when the app page opens)
+const REVIEW_STATUS = { pending: "Waiting for a moderator", approved: "Published", rejected: "Not published" };
+const REJECT_TEXT = { spam: "it looked like spam or advertising", "off-topic": "it wasn't about the app", abusive: "it was abusive",
+  "personal-data": "it had personal details in it", other: "of something else" };
+function fmtDate(t) { return new Date(t * 1000).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }); }
+function myReviewRow(app) {
+  const r = myReviews[app.id];
+  if (!r) return el("button", { class: "r-write", onclick: () => openWrite(app) },
+    el("span", { "aria-hidden": "true" }, "✎"), "Write a review");
+  return el("div", { class: `my-review ${r.status}` },
+    el("div", { class: "mr-head" }, el("b", {}, "Your review"), el("span", { class: `st ${r.status}` }, REVIEW_STATUS[r.status])),
+    ...cutOff(el("p", { class: "mr-body" }, r.body), `mine-${app.id}`),
+    r.status === "rejected" ? el("p", { class: "mr-why" }, `A moderator didn't publish it because ${REJECT_TEXT[r.reason] || REJECT_TEXT.other}.`, r.note ? ` “${r.note}”` : "") : null,
+    el("button", { class: "linklike r-edit", onclick: () => openWrite(app) }, "Edit"));
+}
+// Long reviews are cut off after a few lines; "More" shows the rest. It is only there when something is cut off.
+const openReviews = new Set();
+function cutOff(p, id) {
+  const more = el("button", { class: "linklike rv-more", hidden: "", onclick: () => {
+    openReviews.has(id) ? openReviews.delete(id) : openReviews.add(id);
+    draw();
+  } });
+  const draw = () => {
+    const open = openReviews.has(id);
+    p.classList.toggle("open", open);
+    more.textContent = open ? "Less" : "More";
+    more.setAttribute("aria-expanded", String(open));
+    more.hidden = !open && p.scrollHeight <= p.clientHeight + 1;
+  };
+  new ResizeObserver(draw).observe(p);
+  return [p, more];
+}
+function reviewCard(rv) {
+  const body = el("p", { class: "rv-body" }, rv.body);
+  return el("li", { class: "rv", "data-id": rv.id },
+    el("div", { class: "rv-head" }, rv.stars ? el("span", { class: "rv-stars", role: "img", "aria-label": plural(rv.stars, "star") }, "★".repeat(rv.stars), el("i", {}, "★".repeat(5 - rv.stars))) : null,
+      el("span", { class: "rv-date" }, fmtDate(rv.date))),
+    ...cutOff(body, rv.id),
+    el("div", { class: "rv-foot" }, el("span", { class: "rv-who" }, el("b", {}, rv.name), rv.handle ? el("span", {}, ` ${rv.handle}`) : null),
+      SERVICE && !Object.values(myReviews).some((r) => r.id === rv.id) ? el("button", { class: "rv-report", "aria-label": `Report review by ${rv.name}`, onclick: (e) => reportReview(rv, e.currentTarget) }, "Report") : null),
+    helpfulButton(rv));
+}
+// "Helpful": one per reader, sorts the reviews (the export orders by it)
+let myHelpful = new Set();
+function helpfulButton(rv) {
+  if (!SERVICE) return rv.helpful ? el("span", { class: "rv-helpful-n" }, `${plural(rv.helpful, "person", "people")} found this helpful`) : null;
+  const own = Object.values(myReviews).some((r) => r.id === rv.id);
+  const on = myHelpful.has(rv.id);
+  const n = (rv.helpful || 0) + (on && !rv._counted ? 1 : 0) - (!on && rv._counted ? 1 : 0);
+  const label = n ? `Helpful · ${n}` : "Helpful";
+  if (own) return n ? el("span", { class: "rv-helpful-n" }, `${plural(n, "person", "people")} found this helpful`) : null;
+  return el("button", { class: `rv-helpful${on ? " on" : ""}`, "aria-pressed": String(on), onclick: () => toggleHelpful(rv) },
+    el("span", { "aria-hidden": "true" }, "👍"), label);
+}
+async function toggleHelpful(rv) {
+  if (!me) return openSignIn("Sign in to mark reviews as helpful.");
+  const on = !myHelpful.has(rv.id);
+  try {
+    await svc(`/api/reviews/${rv.id}/helpful`, { method: "POST", body: { on } });
+    on ? myHelpful.add(rv.id) : myHelpful.delete(rv.id);
+    const place = `.rv[data-id="${rv.id}"] .rv-helpful`;
+    const used = $(place) === document.activeElement;
+    refreshRatings();
+    if (used) $(place)?.focus({ preventScroll: true });
+  } catch (e) {
+    if (e.status === 401) return openSignIn("Sign in again to mark reviews as helpful.");
+    note(`helpful: ${e.message}`);
+    const button = $(`.rv[data-id="${rv.id}"] .rv-helpful`);
+    if (button) showError(button, `Not saved: ${e.message}`);
+  }
+}
+function reviewList(app) {
+  const list = appReviews[app.id];
+  if (!list) {
+    if (ratings[app.id]?.reviews) loadAppReviews(app);
+    return null;
+  }
+  if (!list.length) return null;
+  return el("div", { class: "rv-wrap" }, el("h4", {}, plural(list.length, "review")), el("ul", { class: "rv-list", role: "list" }, ...list.map(reviewCard)));
+}
+async function loadAppReviews(app) {
+  appReviews[app.id] = [];
+  try {
+    const data = await (await fetch(`${PUBLIC}/reviews/${encodeURIComponent(app.id)}.json`, { cache: "no-cache" })).json();
+    appReviews[app.id] = (data.reviews || []).map((r) => ({ ...r, _counted: myHelpful.has(r.id) }));
+    if (nav.sheet === "detail" && findApp(nav.app)?.id === app.id) renderDetail(findApp(nav.app));
+  } catch (e) { note(`reviews: ${e}`); }
+}
+async function reportReview(rv, btn) {
+  if (!me) return openSignIn("Sign in to report a review.");
+  const reasons = [["spam", "Spam or advertising"], ["abusive", "Abusive or hateful"], ["off-topic", "Not about the app"], ["personal-data", "Personal data"], ["other", "Something else"]];
+  const pick = el("div", { class: "rv-reasons", role: "group", "aria-label": "Why?" },
+    el("span", {}, "Why?"), ...reasons.map(([k, label]) => el("button", { onclick: async () => {
+      try {
+        await svc(`/api/reviews/${rv.id}/report`, { method: "POST", body: { reason: k } });
+        done("Thanks, a moderator will look at it.");
+      } catch (e) {
+        if (e.status === 401) return openSignIn("Sign in again to report a review.");
+        showError(pick, `Not sent: ${e.message}`);
+      }
+    } }, label)));
+  const done = (text) => {
+    showError(pick, "");
+    const line = el("span", { class: "rv-reported", tabindex: "-1" }, text);
+    pick.replaceWith(line);
+    line.focus({ preventScroll: true }); // read out, and the next Tab goes on from here
+  };
+  btn.closest(".rv").append(pick);
+  btn.remove();
+  pick.querySelector("button").focus({ preventScroll: true });
+}
+let writing = null, writeStars = 0;
+// One choice out of five, like radio buttons: one Tab stop, the arrow keys choose.
+$("#w-stars").append(...[1, 2, 3, 4, 5].map((n) => el("button", { type: "button", role: "radio", "aria-label": plural(n, "star"),
+  onclick: () => pickWriteStars(n) }, "★")));
+$("#w-stars").addEventListener("keydown", (e) => {
+  const at = [...e.currentTarget.children].indexOf(e.target) + 1;
+  const to = { ArrowRight: at + 1, ArrowUp: at + 1, ArrowLeft: at - 1, ArrowDown: at - 1, Home: 1, End: 5 }[e.key];
+  if (!at || to === undefined) return;
+  e.preventDefault();
+  const n = Math.max(1, Math.min(5, to));
+  pickWriteStars(n);
+  e.currentTarget.children[n - 1].focus();
+});
+function pickWriteStars(n) {
+  writeStars = n;
+  drawWriteStars();
+  saveDraft();
+}
+function drawWriteStars() {
+  [...$("#w-stars").children].forEach((b, i) => {
+    b.classList.toggle("on", i < writeStars);
+    b.setAttribute("aria-checked", String(i + 1 === writeStars));
+    b.tabIndex = i + 1 === (writeStars || 1) ? 0 : -1;
+  });
+  if (writeStars) starsMissing(false);
+}
+function starsMissing(yes) {
+  yes ? $("#w-stars").setAttribute("aria-describedby", "w-error") : $("#w-stars").removeAttribute("aria-describedby");
+  $("#w-stars").setAttribute("aria-invalid", String(yes));
+}
+// What was typed but not sent, per app, until the tab closes: Back or Escape shouldn't lose it.
+const drafts = {
+  all() { try { return JSON.parse(sessionStorage.getItem("xs_drafts")) || {}; } catch { return {}; } },
+  put(id, d) {
+    const all = this.all();
+    if (d) all[id] = d; else delete all[id];
+    try { sessionStorage.setItem("xs_drafts", JSON.stringify(all)); } catch {}
+  },
+  clear() { try { sessionStorage.removeItem("xs_drafts"); } catch {} },
+};
+function saveDraft() { drafts.put(writing.id, { stars: writeStars, body: $("#w-body").value }); }
+let leftSaid = null;
+function drawCount(speak) {
+  const n = $("#w-body").value.length, left = 2000 - n;
+  $("#w-count").textContent = `${n} / 2000`;
+  // screen readers hear about the limit when it gets close, not at every key
+  const step = [0, 20, 100].find((s) => left <= s) ?? null;
+  if (speak && step !== null && step !== leftSaid) say(left ? `${plural(left, "character")} left` : "No characters left");
+  leftSaid = step;
+}
+function openWrite(app) {
+  if (!me) {
+    try { sessionStorage.setItem("xs_pending_write", app.id); } catch {}
+    return openSignIn(`Sign in to review ${app.name}. No password and no email.`);
+  }
+  writing = app;
+  const mine = myReviews[app.id];
+  const draft = drafts.all()[app.id];
+  writeStars = draft?.stars || mine?.stars || myRatings[app.id] || 0;
+  $("#w-app").replaceChildren(icon(app, 44), el("div", {}, el("b", {}, app.name), el("span", { class: "muted" }, subtitleOf(app))));
+  $("#write-title").textContent = mine ? "Edit your review" : "Write a review";
+  $("#w-body").value = draft?.body ?? mine?.body ?? "";
+  drawCount(false);
+  $("#w-error").hidden = true;
+  $("#w-delete").hidden = !mine;
+  $("#w-confirm").hidden = true;
+  starsMissing(false);
+  drawWriteStars();
+  showSheet("write");
+}
+$("#w-body").addEventListener("input", () => { drawCount(true); saveDraft(); });
+// signed out while writing: sign in again, then the sheet comes back with the text
+function writeAgainAfterSignIn() {
+  try { sessionStorage.setItem("xs_pending_write", writing.id); } catch {}
+  openSignIn("Please sign in again. Your text is kept.");
+}
+$("#w-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const err = (t) => { $("#w-error").textContent = t; $("#w-error").hidden = false; };
+  if (!writeStars) {
+    err("Pick 1 to 5 stars.");
+    starsMissing(true);
+    return $("#w-stars button").focus();
+  }
+  const body = $("#w-body").value.trim();
+  try {
+    await svc(`/api/reviews/${encodeURIComponent(writing.id)}`, { method: "PUT", body: { stars: writeStars, body } });
+    myRatings[writing.id] = writeStars;
+    myReviews[writing.id] = { body, stars: writeStars, status: "pending" };
+    drafts.put(writing.id, null);
+    back();
+    refreshRatings();
+    say("Review sent. A moderator checks it before it's published.");
+  } catch (x) { x.status === 401 ? writeAgainAfterSignIn() : err(x.message); }
+});
+function askDelete(yes) {
+  $("#w-confirm").hidden = !yes;
+  $("#w-delete").hidden = yes;
+  $(yes ? "#w-keep" : "#w-delete").focus();
+}
+$("#w-delete").addEventListener("click", () => askDelete(true));
+$("#w-keep").addEventListener("click", () => askDelete(false));
+$("#w-delete-yes").addEventListener("click", async () => {
+  try {
+    await svc(`/api/reviews/${encodeURIComponent(writing.id)}`, { method: "DELETE" });
+    delete myReviews[writing.id];
+    drafts.put(writing.id, null);
+    back();
+    refreshRatings();
+    say("Review deleted.");
+  } catch (x) {
+    if (x.status === 401) return writeAgainAfterSignIn();
+    $("#w-error").textContent = x.message;
+    $("#w-error").hidden = false;
+  }
+});
+function renderMyReviews() {
+  const list = Object.entries(myReviews).map(([id, r]) => [findApp(id), r]).filter(([a]) => a);
+  $("#p-reviews").hidden = !list.length;
+  const waiting = list.filter(([, r]) => r.status === "pending").length;
+  const declined = list.filter(([, r]) => r.status === "rejected").length;
+  $("#p-reviews-sum").textContent = [`${list.length} review${list.length === 1 ? "" : "s"}`,
+    waiting ? `${waiting} waiting` : "", declined ? `${declined} not published` : ""].filter(Boolean).join(" · ");
+  $("#p-mine").hidden = $("#p-ratings").hidden && $("#p-reviews").hidden;
+  $("#p-reviews-list").replaceChildren(...list.map(([a, r]) => el("li", {},
+    el("button", { onclick: () => openDetail(a.id) }, icon(a, 40),
+      el("span", {}, el("b", {}, a.name), el("span", { class: "muted" }, r.body)),
+      el("span", { class: `st ${r.status}` }, REVIEW_STATUS[r.status])))));
+}
+accountHooks.push(async () => {
+  try {
+    const { reviews } = await svc("/api/reviews/mine");
+    myReviews = Object.fromEntries(reviews.map((r) => [r.app_id, r]));
+    myHelpful = new Set((await svc("/api/helpful/mine")).reviews);
+    for (const list of Object.values(appReviews)) for (const r of list) r._counted = myHelpful.has(r.id);
+    refreshRatings();
+    const pending = sessionStorage.getItem("xs_pending_write");
+    sessionStorage.removeItem("xs_pending_write");
+    const app = pending && findApp(pending);
+    if (app) openWrite(app);
+  } catch (e) { note(`my reviews: ${e.message}`); }
+});
+
+$("#p-ratings-row").addEventListener("click", () => showSheet("myratings"));
+$("#p-reviews-row").addEventListener("click", () => showSheet("myreviews"));
+
 loadMe();
 
 // iOS (and Android Chrome) draw the keyboard over the page without shrinking it, so the fixed dock

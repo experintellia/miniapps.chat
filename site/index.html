@@ -18,6 +18,8 @@
   <link rel="stylesheet" href="style.css">
   <!-- the service (server/) for signing in, rating and reviewing; empty = those stay off -->
   <meta name="xdcstore-service" content="">
+  <!-- where the service's static export (ratings.json) is served; empty = <service>/public -->
+  <meta name="xdcstore-public" content="">
 </head>
 <body>
   <div id="home">
@@ -92,12 +94,21 @@
           <button class="get" id="p-signin-fedi" disabled>Fediverse</button>
           <span class="soon" id="p-signin-soon">Coming soon</span>
         </div>
+        <label class="show-handle" id="p-show-handle" hidden>
+          <span><b>Show my handle on my reviews</b><span class="muted">Off: your reviews show only your name. Moderators always see your handle.</span></span>
+          <input type="checkbox" role="switch">
+        </label>
         <button class="linklike signout" id="p-signout">Sign out</button>
+        <button class="linklike delete-account" id="p-delete" aria-expanded="false" aria-controls="p-delete-confirm">Delete my account…</button>
+        <div id="p-delete-confirm" class="w-confirm delete-confirm" role="group" aria-labelledby="p-delete-text" hidden>
+          <p id="p-delete-text"><b>Delete your account?</b> Your ratings, reviews and helpful votes are removed, also from the public store pages within a few minutes. This can't be undone.</p>
+          <div class="row"><button type="button" class="si-btn" id="p-delete-no">Keep it</button><button type="button" class="si-btn bad" id="p-delete-yes">Delete account</button></div>
+        </div>
       </section>
 
       <section class="block" id="p-staff" hidden>
         <div class="block-head"><h2>Your tools</h2></div>
-        <ul class="menu links" id="p-staff-list"></ul>
+        <ul class="menu links" id="p-staff-list" role="list"></ul>
       </section>
 
       <section class="block">
@@ -105,11 +116,18 @@
         <ol id="fav-list" class="chart plain"></ol>
       </section>
 
+      <section class="block" id="p-mine" hidden>
+        <ul class="menu links">
+          <li id="p-ratings" hidden><button id="p-ratings-row"><span class="mi" aria-hidden="true">★</span><span><b>Your ratings</b><span class="muted" id="p-ratings-sum"></span></span><span class="chev" aria-hidden="true">›</span></button></li>
+          <li id="p-reviews" hidden><button id="p-reviews-row"><span class="mi" aria-hidden="true">💬</span><span><b>Your reviews</b><span class="muted" id="p-reviews-sum"></span></span><span class="chev" aria-hidden="true">›</span></button></li>
+        </ul>
+      </section>
+
       <section class="block">
         <div class="block-head"><h2>Coming soon</h2></div>
         <ul class="menu">
-          <li><span class="mi">★</span><span><b>Your ratings</b><span class="muted">Rate apps you've used.</span></span><span class="soon">Soon</span></li>
-          <li><span class="mi">💬</span><span><b>Your reviews</b><span class="muted">Write reviews, see replies and moderation status.</span></span><span class="soon">Soon</span></li>
+          <li id="p-soon-ratings"><span class="mi">★</span><span><b>Your ratings</b><span class="muted">Rate apps you've used.</span></span><span class="soon">Soon</span></li>
+          <li id="p-soon-reviews"><span class="mi">💬</span><span><b>Your reviews</b><span class="muted">Write reviews, see replies and moderation status.</span></span><span class="soon">Soon</span></li>
           <li><span class="mi">☰</span><span><b>Your lists</b><span class="muted">Collections you can share, synced across devices.</span></span><span class="soon">Soon</span></li>
         </ul>
       </section>
@@ -205,6 +223,24 @@
     </div>
   </div>
 
+  <div id="myratings" class="sheet" role="dialog" aria-modal="true" aria-labelledby="myratings-title" hidden>
+    <div class="sheet-bar"><button class="back" data-close aria-label="Back">‹ Back</button></div>
+    <div class="sheet-body">
+      <div style="padding: 0 var(--pad)"><h2 id="myratings-title" class="big">Your ratings</h2>
+        <p class="muted">Your stars count right away. Tap an app to change them.</p></div>
+      <ol id="p-ratings-list" class="chart plain" role="list"></ol>
+    </div>
+  </div>
+
+  <div id="myreviews" class="sheet" role="dialog" aria-modal="true" aria-labelledby="myreviews-title" hidden>
+    <div class="sheet-bar"><button class="back" data-close aria-label="Back">‹ Back</button></div>
+    <div class="sheet-body">
+      <div style="padding: 0 var(--pad)"><h2 id="myreviews-title" class="big">Your reviews</h2>
+        <p class="muted">A moderator reads each review before it's published. Tap one to see it on the app's page or change it.</p></div>
+      <ul id="p-reviews-list" class="my-reviews" role="list"></ul>
+    </div>
+  </div>
+
   <div id="webxdc" class="sheet" role="dialog" aria-modal="true" aria-labelledby="webxdc-title" hidden>
     <div class="sheet-bar"><button class="back glass" data-close aria-label="Back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4.5 7.5 12l7.5 7.5"/></svg></button></div>
     <div class="sheet-body pad about">
@@ -243,7 +279,7 @@
       <form id="si-fedi" class="si-fedi">
         <label for="si-instance">Your server</label>
         <div class="si-row">
-          <input id="si-instance" name="instance" placeholder="social.example" autocomplete="off" autocapitalize="off" spellcheck="false" inputmode="url" required>
+          <input id="si-instance" name="instance" placeholder="social.example" autocomplete="off" autocapitalize="off" spellcheck="false" inputmode="url" aria-describedby="signin-error" required>
           <button class="si-btn">Continue</button>
         </div>
         <p class="fineprint">Mastodon, GoToSocial, Akkoma, Pleroma, Pixelfed, Misskey, Sharkey and others. Your server asks you to confirm. We only read your profile and never post.</p>
@@ -251,12 +287,35 @@
       <div class="si-keep">
         <h3>What the store keeps</h3>
         <ul>
-          <li><b>Your name and handle</b>, shown next to your reviews.</li>
+          <li><b>Your name</b>, shown next to your reviews. Your Fediverse handle only if you turn that on.</li>
           <li><b>When your account was made and how many posts it has</b>, so fake ratings are easier to spot.</li>
           <li><b>Your ratings and reviews.</b></li>
         </ul>
         <p class="fineprint">No password, no email address, no IP addresses.</p>
       </div>
+    </div>
+  </div>
+
+  <!-- Write a review -->
+  <div id="write" class="sheet" role="dialog" aria-modal="true" aria-labelledby="write-title" hidden>
+    <div class="sheet-bar"><button class="back" data-close aria-label="Back">‹ Back</button></div>
+    <div class="sheet-body pad write-sheet">
+      <div class="w-app" id="w-app"></div>
+      <h2 id="write-title" class="big">Write a review</h2>
+      <form id="w-form">
+        <div class="w-stars" role="radiogroup" aria-label="Your rating" id="w-stars"></div>
+        <label for="w-body" class="w-label">What do you like, what could be better?</label>
+        <textarea id="w-body" rows="7" maxlength="2000" aria-describedby="w-count" required placeholder="We use it to plan our weekly shopping. Syncing between two phones works well, but …"></textarea>
+        <div class="w-foot"><span id="w-count" class="muted">0 / 2000</span></div>
+        <p class="w-note">A moderator checks every review before it shows up. Once published, it shows your name (and your Fediverse handle, if you turned that on in your profile). Please leave out personal details about yourself or others.</p>
+        <p id="w-error" class="si-error" role="alert" hidden></p>
+        <button class="si-btn primary" id="w-send">Send for review</button>
+        <button type="button" class="linklike w-delete" id="w-delete" hidden>Delete my review</button>
+        <div id="w-confirm" class="w-confirm" role="group" aria-labelledby="w-confirm-text" hidden>
+          <p id="w-confirm-text"><b>Delete your review?</b> This can't be undone.</p>
+          <div class="row"><button type="button" class="si-btn" id="w-keep">Keep it</button><button type="button" class="si-btn bad" id="w-delete-yes">Delete</button></div>
+        </div>
+      </form>
     </div>
   </div>
 
@@ -306,6 +365,9 @@
       <button id="copy-report" class="pill-btn">Copy report</button>
     </div>
   </div>
+
+  <!-- announcements for screen readers, see say() in app.js -->
+  <div id="status" class="visually-hidden" role="status"></div>
 
   <script src="app.js"></script>
 </body>

@@ -191,14 +191,42 @@ pub async fn store_logout(State(state): State<Arc<AppState>>, headers: HeaderMap
 }
 
 /// GET /api/me: who is signed in. The store shows the name and the handle.
-pub async fn me(SignedIn(u): SignedIn) -> axum::Json<serde_json::Value> {
+pub async fn me(
+    State(st): State<Arc<AppState>>,
+    SignedIn(u): SignedIn,
+) -> axum::Json<serde_json::Value> {
     axum::Json(json!({
+        "show_handle": st.db.show_handle(u.id).unwrap_or(false),
+        "id": u.id,
         "name": u.name,
         "handle": handle(&u.identity),
         "identity": u.identity,
         "instance": u.instance,
         "role": u.role,
     }))
+}
+
+/// DELETE /api/me: delete the signed-in account and everything it made (see `Db::delete_account`).
+/// The published files are written again in the next export round, within XDCSTORE_EXPORT_SECS.
+pub async fn delete_me(State(st): State<Arc<AppState>>, SignedIn(u): SignedIn) -> Response {
+    match st.db.delete_account(u.id) {
+        Ok(published) => {
+            if published {
+                st.export.dirty();
+            }
+            tracing::info!("account {} deleted", u.id);
+            let gone = format!("{COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0");
+            ([(header::SET_COOKIE, gone)], StatusCode::NO_CONTENT).into_response()
+        }
+        Err(e) => {
+            tracing::error!("deleting account {}: {e:#}", u.id);
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                axum::Json(json!({ "error": "Couldn't delete the account. Please try again." })),
+            )
+                .into_response()
+        }
+    }
 }
 
 /// The handle next to someone's name: `@name@instance` for the Fediverse. Delta Chat has no handle,

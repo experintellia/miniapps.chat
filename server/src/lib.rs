@@ -1,17 +1,21 @@
 //! xdcstore: the one small service of the xdc store.
 //!
 //! Everything people *read* in the store stays static (JSON on a CDN). This service does the parts that
-//! need a server: login (Fediverse, Delta Chat) and the review UI for app submissions; star ratings
-//! and moderated text reviews come next (see issue #24). If it is down, browsing the store still works.
+//! need a server: login (Fediverse, Delta Chat), star ratings, written reviews with their moderation,
+//! and the review UI for app submissions (see issue #24). If it is down, browsing the store still works.
 
 pub mod auth;
 pub mod bundles;
+pub mod catalog;
 pub mod config;
 pub mod db;
+pub mod export;
 pub mod forge;
 pub mod limits;
 pub mod login;
+pub mod ratings;
 pub mod review;
+pub mod reviews;
 pub mod sandbox;
 pub mod submit;
 
@@ -34,17 +38,27 @@ pub struct AppState {
     pub limits: Limits,
     /// Logins in progress on another server (see login/mod.rs).
     pub logins: login::PendingLogins,
+    /// The static JSON files (see export.rs).
+    pub export: export::Export,
+    /// The store's app ids (see catalog.rs).
+    pub catalog: catalog::Catalog,
 }
 
 impl AppState {
     pub fn new(cfg: config::Config, db: db::Db, forge: Arc<dyn forge::Forge>) -> Self {
         Self {
-            cfg,
             db,
             forge,
             caps: Default::default(),
             limits: Default::default(),
             logins: Default::default(),
+            export: export::Export::new(
+                cfg.export_dir.clone(),
+                std::time::Duration::from_secs(cfg.export_secs),
+                cfg.export_hook.clone(),
+            ),
+            catalog: catalog::Catalog::new(cfg.apps_source.clone()),
+            cfg,
         }
     }
 }
@@ -57,6 +71,11 @@ pub struct Limits {
     /// 500 overall, and 3 per domain (so wildcard DNS under one domain can't use up the overall limit).
     pub fedi_apps: limits::Limiter,
     pub fedi_app_domains: limits::Limiter<String>,
+    /// Rating changes: 200 per person (by user id, no addresses) per hour.
+    pub ratings: limits::Limiter<i64>,
+    /// Written reviews: 20 per person per day. Reports: 50 per person per day.
+    pub reviews: limits::Limiter<i64>,
+    pub reports: limits::Limiter<i64>,
     /// Anonymous app uploads: 5 per client per hour, 50 overall per day.
     pub submit_client: limits::Limiter,
     pub submit_total: limits::Limiter,
@@ -69,6 +88,9 @@ impl Default for Limits {
             login_starts: limits::Limiter::new(20, 2000, Duration::from_secs(15 * 60)),
             fedi_apps: limits::Limiter::new(5, 500, Duration::from_secs(3600)),
             fedi_app_domains: limits::Limiter::new(3, usize::MAX, Duration::from_secs(3600)),
+            ratings: limits::Limiter::new(200, usize::MAX, Duration::from_secs(3600)),
+            reviews: limits::Limiter::new(20, usize::MAX, Duration::from_secs(24 * 3600)),
+            reports: limits::Limiter::new(50, usize::MAX, Duration::from_secs(24 * 3600)),
             submit_client: limits::Limiter::new(5, usize::MAX, Duration::from_secs(3600)),
             submit_total: limits::Limiter::new(usize::MAX, 50, Duration::from_secs(24 * 3600)),
         }
@@ -79,6 +101,8 @@ const REVIEW_HTML: &str = include_str!("../static/review.html");
 const REVIEW_JS: &str = include_str!("../static/review.js");
 const REVIEW_CSS: &str = include_str!("../static/review.css");
 const LOGIN_HTML: &str = include_str!("../static/login.html");
+const MODERATE_HTML: &str = include_str!("../static/moderate.html");
+const MODERATE_JS: &str = include_str!("../static/moderate.js");
 const ACCOUNT_HTML: &str = include_str!("../static/account.html");
 const MONACO_CDN: &str = "https://cdn.jsdelivr.net/npm/monaco-editor@0.52.2/min/vs";
 
@@ -129,6 +153,17 @@ pub fn router(state: Arc<AppState>) -> Router {
             post(review::request_changes),
         )
         .route("/webhook", post(review::webhook))
+        .route("/public/{*path}", get(export::serve))
+        .route("/api/moderation/votes", get(ratings::votes))
+        .route("/api/moderation/queue", get(reviews::queue))
+        .route("/api/moderation/reviews/{id}", post(reviews::decide))
+        .route("/api/moderation/users", get(reviews::users))
+        .route("/api/moderation/users/{id}/role", post(reviews::set_role))
+        .route("/moderate", get(moderate_page))
+        .route(
+            "/static/moderate.js",
+            get(|| async { asset("text/javascript; charset=utf-8", MODERATE_JS) }),
+        )
         .route(
             "/api/submit",
             post(submit::submit)
@@ -148,8 +183,40 @@ pub fn router(state: Arc<AppState>) -> Router {
 /// What the static store calls with its token: CORS for the store's origins.
 fn store_api(state: Arc<AppState>) -> Router<Arc<AppState>> {
     Router::new()
-        .route("/api/me", get(auth::me).options(|| async {}))
+        .route(
+            "/api/me",
+            get(auth::me)
+                .put(reviews::settings)
+                .delete(auth::delete_me)
+                .options(|| async {}),
+        )
+        .route(
+            "/api/helpful/mine",
+            get(reviews::my_helpful).options(|| async {}),
+        )
+        .route(
+            "/api/reviews/{id}/helpful",
+            post(reviews::helpful).options(|| async {}),
+        )
         .route("/api/logout", post(auth::store_logout).options(|| async {}))
+        .route("/api/ratings/mine", get(ratings::mine).options(|| async {}))
+        .route(
+            "/api/ratings/{app}",
+            axum::routing::put(ratings::put)
+                .delete(ratings::delete)
+                .options(|| async {}),
+        )
+        .route("/api/reviews/mine", get(reviews::mine).options(|| async {}))
+        .route(
+            "/api/reviews/{app}",
+            axum::routing::put(reviews::put)
+                .delete(reviews::delete)
+                .options(|| async {}),
+        )
+        .route(
+            "/api/reviews/{id}/report",
+            post(reviews::report).options(|| async {}),
+        )
         .layer(axum::middleware::from_fn_with_state(
             state,
             auth::store_cors,
@@ -236,6 +303,10 @@ async fn login_page(
     let clear = header::HeaderValue::from_static(login::CLEAR_ERROR);
     res.headers_mut().insert(header::SET_COOKIE, clear);
     res
+}
+
+async fn moderate_page() -> Response {
+    page(MODERATE_HTML.to_string())
 }
 
 /// Where a plain user lands after signing in on this service: who they are, and the way back.
