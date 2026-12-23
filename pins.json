@@ -107,18 +107,6 @@
   "source_code_url": "https://github.com/alr-rashidi/md-xdc-webxdc",
   "sha256": "dde59b20a828ad7eb00d4526560c2bcd99f811b4fa0eaf08e1aa198b00893cab"
  },
- "alr86-nonograms": {
-  "version": "v1.1",
-  "released_at": "2026-11-28T18:52:35Z",
-  "urls": [
-   "https://github.com/alr-rashidi/nonograms-webxdc/releases/download/v1.1/nonograms-1.1.xdc",
-   "https://apps.testrun.org/alr86-nonograms-v1.1.xdc"
-  ],
-  "name": "Nonograms",
-  "description": "Monochrome and multicolor puzzles with multiple difficulty levels.",
-  "source_code_url": "https://github.com/alr-rashidi/nonograms-webxdc/",
-  "sha256": "68682ef9934c9e7a0bd101523f4e0841eebd1ea95866ff871d8513809367274d"
- },
  "alr86-share-list": {
   "version": "v1.2",
   "released_at": "2026-09-04T16:59:58Z",
@@ -275,18 +263,6 @@
   "source_code_url": "https://github.com/ArcaneCircle/balance-fish",
   "sha256": "1b06747016afa23c22474b1bce6cb65055009833b12c6ba52b890d2290a53881"
  },
- "arcanecircle-bejeweled": {
-  "version": "v1.4.0",
-  "released_at": "2024-12-13T18:50:47Z",
-  "urls": [
-   "https://github.com/ArcaneCircle/bejeweled/releases/download/v1.4.0/app.xdc",
-   "https://apps.testrun.org/arcanecircle-bejeweled-v1.4.0.xdc"
-  ],
-  "name": "Dejeweled",
-  "description": "Inspired by the classic Bejeweled game.\nYou can compete with other chat members for the top of the scoreboard!",
-  "source_code_url": "https://github.com/ArcaneCircle/bejeweled",
-  "sha256": "c1ab4f3e0fecede43ce280abdcc26931f28dd1abcd72093d65cc89db323dca5c"
- },
  "arcanecircle-blackcat": {
   "version": "v1.0.0",
   "released_at": "2026-04-24T22:59:49Z",
@@ -370,18 +346,6 @@
   "description": "You're finally fed up with your fleet and their incompetence. Take down all of them and claim your spot at the top. Along the way, you'll discover precious cargo dice that represent your ship's vitality and firepower. You may also encounter friendly merchants, carpenters, and potential crew members.\nBe careful not to let your cargo's total value reach the dreaded number: 13, as even rolling that in combat can have unfavorable consequences",
   "source_code_url": "https://github.com/ArcaneCircle/coup-ahoo",
   "sha256": "6d518f349df55dc51c6773fa3b261bea4db7ed32b36f4872c1c62222fc21bc25"
- },
- "arcanecircle-crappybird": {
-  "version": "v1.5.0",
-  "released_at": "2024-12-14T19:19:33Z",
-  "urls": [
-   "https://github.com/ArcaneCircle/CrappyBird/releases/download/v1.5.0/app.xdc",
-   "https://apps.testrun.org/arcanecircle-crappybird-v1.5.0.xdc"
-  ],
-  "name": "CrappyBird",
-  "description": "Help a little bird to fly avoiding the pipes",
-  "source_code_url": "https://github.com/ArcaneCircle/CrappyBird",
-  "sha256": "764d26b0db887ad71fc5528b8f6e11f6bf4c69d0c7ab14060298c6d3f3615243"
  },
  "arcanecircle-crashdown": {
   "version": "v1.0.0",
@@ -599,18 +563,6 @@
   "source_code_url": "https://github.com/ArcaneCircle/pixelsocial",
   "sha256": "c01824e0af32a88ecb34747ae68df1362c6a2b30733a7651448aacf8be3de1d9"
  },
- "arcanecircle-po12": {
-  "version": "v1.0.0",
-  "released_at": "2026-04-21T21:42:29Z",
-  "urls": [
-   "https://github.com/ArcaneCircle/po-12/releases/download/v1.0.0/app.xdc",
-   "https://apps.testrun.org/arcanecircle-po12-v1.0.0.xdc"
-  ],
-  "name": "PO-12",
-  "description": "If you liked the PO-12 pocket operator by teenage engineering\nyou will love this lovely little PO-12 emulator",
-  "source_code_url": "https://github.com/ArcaneCircle/po-12",
-  "sha256": "dbb3c69393ec28c0bd48b7070a2181af76b014d37f01201f628b0e616d6c9c2f"
- },
  "arcanecircle-power-crisis": {
   "version": "v0.4.0",
   "released_at": "2024-12-14T19:43:59Z",
@@ -826,18 +778,6 @@
   "description": "2133 AD: Artificial Intelligence finally took your job,\nworried about not being able to pay rent for your sleep capsule,\nyou decided to get your hands dirty as a cleaner in a terraforming company,\nclearing planets from hostile live forms for a low wage.\nHow to play: Attacking is automatic, WASD/arrows/touch & drag to move, click/touch/space to use menus & select items",
   "source_code_url": "https://github.com/ArcaneCircle/terraformers",
   "sha256": "d5dbd51388eed68992cf0f02ea6253676209e443f17ec72e3eda53457ea08d46"
- },
- "arcanecircle-tetris": {
-  "version": "v2.3.0",
-  "released_at": "2025-11-04T21:04:52Z",
-  "urls": [
-   "https://github.com/ArcaneCircle/tetris/releases/download/v2.3.0/app.xdc",
-   "https://apps.testrun.org/arcanecircle-tetris-v2.3.0.xdc"
-  ],
-  "name": "Tetris",
-  "description": "Clone of the classic Tetris game.\nFill horizontal lines to make them disappear and increase your score.\nYou can compete with other chat members for the top of the scoreboard!",
-  "source_code_url": "https://github.com/ArcaneCircle/tetris",
-  "sha256": "e62435b346a0483e8d7c7b128c713df98670b6ee89579fa8537a92a73b23877f"
  },
  "arcanecircle-textcards": {
   "version": "v0.6.0",

@@ -373,20 +373,6 @@
       "screenshots": "zalexanninev15-nexttools"
     },
     {
-      "xdcget": "arcanecircle-po12",
-      "category": "media",
-      "subtitle": "Pocket-operator style music sequencer",
-      "behaviour": [
-        "solo",
-        "this-device-only"
-      ],
-      "tags": [
-        "music",
-        "creative"
-      ],
-      "screenshots": "arcanecircle-po12"
-    },
-    {
       "xdcget": "jooray-nowhere",
       "category": "tool",
       "subtitle": "Open nowhr.xyz link sites offline",
@@ -949,16 +935,6 @@
       "screenshots": "arcanecircle-2048"
     },
     {
-      "xdcget": "arcanecircle-crappybird",
-      "category": "game",
-      "subtitle": "Tap to keep a bird flying",
-      "behaviour": [],
-      "tags": [
-        "game:arcade"
-      ],
-      "screenshots": "arcanecircle-crappybird"
-    },
-    {
       "xdcget": "arcanecircle-sudoku",
       "category": "game",
       "subtitle": "Solve classic number-grid puzzles",
@@ -1105,20 +1081,6 @@
         "work"
       ],
       "screenshots": "excalidraw"
-    },
-    {
-      "xdcget": "alr86-nonograms",
-      "category": "game",
-      "subtitle": "Solve number clues to reveal a picture",
-      "description": "Fill in cells by following the number clues to reveal a hidden picture. Includes over 1,700 single-color and multicolor puzzles in several sizes, a daily challenge and a random puzzle generator.",
-      "behaviour": [
-        "solo",
-        "this-device-only"
-      ],
-      "tags": [
-        "game:puzzle"
-      ],
-      "screenshots": "alr86-nonograms"
     },
     {
       "xdcget": "arcanecircle-pixelsocial",
@@ -1316,20 +1278,6 @@
         "game:drawing"
       ],
       "screenshots": "alr86-dartic-phone"
-    },
-    {
-      "xdcget": "arcanecircle-bejeweled",
-      "category": "game",
-      "subtitle": "Match three or more gems",
-      "description": "A match-3 puzzle: line up three or more gems of the same kind to score. Best scores are shared, and the start screen shows the top 10 of the chat.",
-      "behaviour": [
-        "highscore"
-      ],
-      "tags": [
-        "game:puzzle",
-        "game:arcade"
-      ],
-      "screenshots": "arcanecircle-bejeweled"
     },
     {
       "xdcget": "alr86-sudoku",
@@ -1700,20 +1648,6 @@
         "game:roguelike"
       ],
       "screenshots": "arcanecircle-templarsfinalstand"
-    },
-    {
-      "xdcget": "arcanecircle-tetris",
-      "category": "game",
-      "subtitle": "Stack falling blocks and clear lines",
-      "description": "Fill horizontal lines with falling blocks to clear them and score points. The best scores of everyone in the chat appear in one ranking.",
-      "behaviour": [
-        "highscore"
-      ],
-      "tags": [
-        "game:puzzle",
-        "game:arcade"
-      ],
-      "screenshots": "arcanecircle-tetris"
     },
     {
       "xdcget": "arcanecircle-textcards",
