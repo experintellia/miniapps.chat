@@ -46,6 +46,10 @@ what's possible with it. The rules below come on top of the store's terms of use
   right to repair, which is close to what this store is about. That isn't a judgement on anyone's views;
   such apps can still be shared in chats or through other sources.
 - **No extremist content.**
+- **Personal opinions.** Apps may contain their authors' personal opinions. Those are the authors' own, not
+  the store's, and we treat them the same whichever side they take, as long as they don't call for violence
+  or hatred. We may choose not to feature apps that show off-topic opinions, for example in the editor's
+  picks.
 - **AI-made apps are welcome.** Code, artwork or text made with AI is fine, as long as you, the author,
   take full responsibility for it: you guarantee that it doesn't copy anyone else's work without permission
   and that it follows these rules. That's easier than it sounds: your AI agent can help you look for
