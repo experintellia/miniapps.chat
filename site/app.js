@@ -584,7 +584,7 @@ for (const sh of document.querySelectorAll(".sheet")) {
   sh.append(scroll);
 }
 const scrollBox = (id) => $(`#${id} .sheet-scroll`);
-const SHEET_HASH = { setup: "#setup", test: "#test", allapps: "#all", webxdc: "#webxdc", about: "#about", imprint: "#imprint" };
+const SHEET_HASH = { setup: "#setup", test: "#test", allapps: "#all", webxdc: "#webxdc", about: "#about", imprint: "#imprint", copyright: "#copyright" };
 let nav = { tab: "discover", cat: null, sheet: null, d: 0 };
 let openSheet = null;
 function hashOf(s) {
@@ -831,6 +831,7 @@ async function loadOperator() {
   try { const r = await fetch("operator.json", { cache: "no-cache" }); if (r.ok) operator = await r.json(); } catch {}
   const url = typeof operator.imprint_url === "string" && /^https:\/\//.test(operator.imprint_url) ? operator.imprint_url : null;
   fillImprint();
+  setupDmca();
   if (!url && !operator.name) return; // nothing set: no imprint link
   for (const a of document.querySelectorAll(".imprint-link")) {
     if (url) { a.href = url; a.rel = "noopener"; }
@@ -849,6 +850,20 @@ function fillImprint() {
       phone ? el("span", {}, "Phone: ", el("a", { href: `tel:${phone.replace(/[^+\d]/g, "")}` }, phone)) : null) : null,
   ] : [el("p", { class: "muted" }, "This copy of the store hasn't set its imprint details.")]));
 }
+function setupDmca() {
+  const url = typeof operator.dmca_url === "string" && /^https:\/\//.test(operator.dmca_url) ? operator.dmca_url : null;
+  const email = operator.dmca_email && /^[^\s@<>]+@[^\s@<>]+$/.test(operator.dmca_email) ? operator.dmca_email : null;
+  $("#dmca-contact").replaceChildren(...(email
+    ? ["Send notices to ", el("a", { href: `mailto:${email}?subject=${encodeURIComponent("Copyright notice (DMCA)")}` }, email), "."]
+    : [el("span", { class: "muted" }, "This copy of the store hasn't set an address for copyright notices.")]));
+  if (!url && !email) return; // nothing set (e.g. a fork): no link
+  for (const a of document.querySelectorAll(".dmca-link")) if (url) { a.href = url; a.rel = "noopener"; }
+  $("#p-dmca").closest("li").hidden = false;
+  $("#footer-dmca").hidden = false;
+}
+for (const a of document.querySelectorAll(".dmca-link")) a.addEventListener("click", (e) => {
+  if (a.getAttribute("href") === "#copyright") { e.preventDefault(); showSheet("copyright"); }
+});
 for (const a of document.querySelectorAll(".imprint-link")) a.addEventListener("click", (e) => {
   if (a.getAttribute("href") === "#imprint") { e.preventDefault(); showSheet("imprint"); }
 });
