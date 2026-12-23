@@ -429,3 +429,8 @@ body { padding-bottom: calc(env(safe-area-inset-bottom) + 96px); }
 .fav-btn::after { content: ""; position: absolute; inset: -4px; }
 .chip::after { content: ""; position: absolute; inset: -4px 0; }
 .author-link::after, .info-link::after { content: ""; position: absolute; inset: -10px 0; }
+
+/* imprint */
+.imprint p { margin: 0 0 14px; line-height: 1.5; }
+.imprint p > span { display: block; }
+.imprint .address { white-space: pre-line; }
