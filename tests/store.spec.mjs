@@ -567,3 +567,33 @@ test.describe("Copyright notices", () => {
     await expect(page.locator("#footer-dmca")).toBeHidden();
   });
 });
+
+test.describe("Privacy policy", () => {
+  test("opens from the footer and Profile, and names no one without operator details", async ({ page }) => {
+    await open(page);
+    await page.click("#open-privacy");
+    await expect(page.locator("#privacy")).toBeVisible();
+    await expect(page).toHaveURL(/#privacy$/);
+    await expect(page.locator("#operator")).toContainText("hasn't named who runs it");
+    await page.keyboard.press("Escape");
+    await page.click('.tabbar [data-tab="profile"]');
+    await page.click("#p-privacy");
+    await expect(page.locator("#privacy")).toBeVisible();
+  });
+
+  test("uses the imprint's operator details", async ({ page }) => {
+    await page.route("**/operator.json", (r) => r.fulfill({ json: {
+      name: "Jane Example", address: "Example Street 1\n12345 Example City", email: "jane@example.org", repository: "someone/store" } }));
+    await open(page, "#privacy");
+    await expect(page.locator("#operator b")).toHaveText("Jane Example");
+    await expect(page.locator("#operator .address")).toContainText("12345 Example City");
+    await expect(page.locator('#operator a[href="mailto:jane@example.org"]')).toBeVisible();
+    await expect(page.locator("#policy-history")).toHaveAttribute("href", /github\.com\/someone\/store\//);
+  });
+
+  test("with only an imprint URL it points there", async ({ page }) => {
+    await page.route("**/operator.json", (r) => r.fulfill({ json: { imprint_url: "https://example.org/impressum" } }));
+    await open(page, "#privacy");
+    await expect(page.locator('#operator a[href="https://example.org/impressum"]')).toBeVisible();
+  });
+});

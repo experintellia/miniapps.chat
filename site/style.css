@@ -443,3 +443,17 @@ body { padding-bottom: calc(env(safe-area-inset-bottom) + 96px); }
 .imprint .address { white-space: pre-line; }
 .dmca-list { margin: 0 0 14px; padding-left: 22px; line-height: 1.45; }
 .dmca-list li + li { margin-top: 4px; }
+
+/* privacy policy */
+.policy h3 { font-size: 18px; margin: 24px 0 6px; }
+.policy p, .policy li { font-size: 15px; line-height: 1.45; }
+.policy p { margin: 0 0 10px; }
+.policy ul { margin: 6px 0 0; padding-left: 22px; }
+.policy li + li { margin-top: 4px; }
+.policy .small { font-size: 13px; }
+.notice { background: var(--surface); border-radius: 14px; padding: 14px 16px; margin: 14px 0; }
+.notice b { display: block; font-size: 16px; margin-bottom: 4px; }
+.notice span { display: block; color: var(--muted); font-size: 14px; line-height: 1.4; }
+.notice.operator .address { white-space: pre-line; color: var(--fg); font-size: 15px; }
+.notice.operator a { display: inline; }
+.notice.operator > a { display: block; margin-top: 4px; }
