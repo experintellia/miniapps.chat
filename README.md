@@ -34,6 +34,9 @@ dragging them in from a file browser mostly works, except in the Flatpak build.)
 - `scripts/build_apps.py`: fetches the catalog releases, writes
   `site/apps.json` and `site/xdcget-lock.json` (the list Delta Chat Desktop's app picker reads), and tags each app by detected webxdc API usage (a first sketch of
   the tagging idea: it shows an API is called, not that the feature is good).
+- **Polished badge**: marks apps that look good and integrate cleanly with webxdc. The criteria and how to
+  review an app: [docs/POLISHED.md](docs/POLISHED.md). `scripts/check-polished.mjs` runs the automatic checks,
+  the reviewer's answers are in `polished/`.
 - `.github/workflows/pages.yml`: builds and deploys `site/` to GitHub Pages on push to `main`
   and once a day, so new app releases show up.
 

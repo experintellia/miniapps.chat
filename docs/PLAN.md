@@ -41,7 +41,8 @@ Counterpoints raised there, worth keeping in mind:
 ## What we want
 
 ### For people picking an app
-- Highlighted / featured quality apps, and a quality badge.
+- Highlighted / featured quality apps, and a quality badge: **Polished**, with a public checklist
+  ([POLISHED.md](POLISHED.md)).
 - Ratings (stars) and comments, comments visible after moderation.
 - Tags, from three sources:
   - **detected**: from webxdc API usage in the source (`sendUpdate` / `setUpdateListener`

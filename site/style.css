@@ -429,3 +429,35 @@ body { padding-bottom: calc(env(safe-area-inset-bottom) + 96px); }
 .fav-btn::after { content: ""; position: absolute; inset: -4px; }
 .chip::after { content: ""; position: absolute; inset: -4px 0; }
 .author-link::after, .info-link::after { content: ""; position: absolute; inset: -10px 0; }
+
+/* ---------- Polished badge ---------- */
+:root { --polished: #0b7a5f; }
+@media (prefers-color-scheme: dark) { :root { --polished: #3fcf9f; } }
+.polished-mark { display: inline-grid; flex: none; color: var(--polished); }
+.polished-mark svg { width: 16px; height: 16px; fill: currentColor; }
+.tile-name { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.tile-text .polished-mark { display: inline-grid; color: var(--polished); }
+.polished-badge { display: flex; width: fit-content; align-items: center; gap: 5px; margin: 0 0 12px; padding: 4px 10px 4px 7px; border: 0;
+  border-radius: 999px; background: color-mix(in srgb, var(--polished) 14%, transparent); color: var(--polished);
+  font-size: 13px; font-weight: 700; cursor: pointer; position: relative; }
+.polished-badge::after { content: ""; position: absolute; inset: -9px 0; }
+.polished-badge + .d-dev { margin-top: 0; }
+.polished-list { background: var(--surface); border-radius: 14px; padding: 0 14px; }
+.polished-list summary { display: flex; align-items: center; gap: 12px; padding: 12px 0; cursor: pointer; list-style: none; }
+.polished-list summary::-webkit-details-marker { display: none; }
+.polished-list summary .polished-mark svg { width: 30px; height: 30px; }
+.polished-list summary b, .polished-list summary small { display: block; }
+.polished-list small { color: var(--muted); font-size: 13px; }
+.polished-list summary .chev { transition: transform .2s; }
+.polished-list[open] summary .chev { transform: rotate(90deg); }
+.polished-list h4 { margin: 12px 0 2px; font-size: 14px; }
+.polished-list ul { list-style: none; margin: 0; padding: 0; }
+.polished-list li { display: grid; grid-template-columns: 16px 1fr auto; gap: 8px; align-items: baseline; padding: 7px 0; font-size: 15px; }
+.polished-list li + li { border-top: 1px solid var(--line); }
+.polished-list .tick { color: var(--muted); font-weight: 700; }
+.polished-list .met .tick { color: var(--polished); }
+.polished-list .fineprint { margin: 10px 0 14px; }
+#polished .menu li > span { flex: 1; min-width: 0; }
+.examples { margin-top: 12px; font-size: 14px; }
+.examples dt, .examples dd { flex: 1; }
+@media (prefers-reduced-motion: reduce) { .polished-list summary .chev { transition: none; } }

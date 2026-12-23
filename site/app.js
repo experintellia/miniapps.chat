@@ -225,6 +225,7 @@ function getButton(app, extraClass = "") {
 // ---------- home ----------
 let allApps = [];
 let developers = {}; // name -> { donate }
+let criteria = null; // polished.json: what the Polished badge stands for
 
 // Tiles and cards act as buttons, so Enter and Space open them. Keys pressed on a button inside
 // (Get, category) belong to that button.
@@ -285,7 +286,7 @@ function tile(app, rank) {
     onkeydown: (e) => openOnKey(e, app) },
     icon(app, 64),
     rank ? el("span", { class: "rank" }, String(rank)) : null,
-    el("div", { class: "tile-text" }, el("b", {}, app.name), el("span", {}, subtitleOf(app))),
+    el("div", { class: "tile-text" }, el("div", { class: "tile-name" }, el("b", {}, app.name), polishedMark(app)), el("span", {}, subtitleOf(app))),
     el("div", { class: "get-wrap" }, getButton(app),
       el("span", { class: "get-note" }, app.editions ? `${app.editions.length} editions` : formatSize(app.size))),
   );
@@ -361,12 +362,59 @@ function renderSearch() {
   if (!q) return;
   const words = q.split(/\s+/);
   const hits = allApps.filter((app) => {
-    const hay = [app.name, app.subtitle, app.description, app.category, CATEGORY_LABEL[app.category], app.author, ...app.tags.map(tagLabel), ...behaviourOf(app).map((b) => BEHAVIOUR[b][2]),
+    const hay = [app.name, app.polished ? "polished" : "", app.subtitle, app.description, app.category, CATEGORY_LABEL[app.category], app.author, ...app.tags.map(tagLabel), ...behaviourOf(app).map((b) => BEHAVIOUR[b][2]),
       ...(app.editions || []).flatMap((e) => [e.app.name, e.label])].join(" ").toLowerCase();
     return words.every((w) => hay.includes(w));
   });
   $("#results-title").textContent = `${hits.length} result${hits.length === 1 ? "" : "s"}`;
   $("#results-list").replaceChildren(...(hits.length ? hits.map((a) => tile(a)) : [el("li", { class: "empty" }, "No apps match your search.")]));
+}
+
+// ---------- Polished badge ----------
+// app.polished is only there when the app has earned the badge (scripts/polished.py). Apps without it
+// show nothing: they are normal apps, not worse ones. The criteria come from polished.json.
+const SEAL = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m23 12-2.44-2.79.34-3.69-3.61-.82-1.89-3.2L12 2.96 8.6 1.5 6.71 4.69 3.1 5.5l.34 3.7L1 12l2.44 2.79-.34 3.7 3.61.82L8.6 22.5l3.4-1.47 3.4 1.46 1.89-3.19 3.61-.82-.34-3.69L23 12Zm-12.91 4.72-3.8-3.81 1.48-1.48 2.32 2.33 5.85-5.87 1.48 1.48-7.33 7.35Z"/></svg>';
+function polishedMark(app) {
+  if (!app.polished) return null;
+  const mark = el("span", { class: "polished-mark", role: "img", "aria-label": "Polished" });
+  mark.innerHTML = SEAL;
+  return mark;
+}
+function polishedBadge(app) {
+  if (!app.polished) return null;
+  return el("button", { class: "polished-badge", onclick: () => {
+    if (!criteria) return showSheet("polished");
+    const list = $("#d-polished");
+    list.open = true;
+    list.scrollIntoView({ block: "center" });
+  } }, polishedMark({ polished: true }), "Polished");
+}
+const CHECKED_BY = { auto: "Automatic", reviewer: "Reviewer", skip: "Doesn't apply" };
+function polishedSection(app) {
+  if (!app.polished || !criteria) return null;
+  const { checks, version, reviewed } = app.polished;
+  const groups = criteria.sections.map((s) => [s, s.items.filter((i) => checks[i.id] && !(s.bonus && checks[i.id] === "skip"))])
+    .filter(([, items]) => items.length);
+  return el("section", { class: "d-section" }, el("h3", {}, "Polished"),
+    el("details", { class: "polished-list", id: "d-polished" },
+      el("summary", {}, polishedMark({ polished: true }), el("span", {}, el("b", {}, "Looks good and works well in chats"), el("small", {}, "See what was checked")), el("span", { class: "chev", "aria-hidden": "true" }, "›")),
+      ...groups.flatMap(([s, items]) => [el("h4", {}, s.title), el("ul", {}, ...items.map((i) => {
+        const met = checks[i.id] !== "skip";
+        return el("li", { class: met ? "met" : "" }, el("span", { class: "tick", "aria-hidden": "true" }, met ? "✓" : "–"),
+          el("span", {}, i.title), el("small", {}, CHECKED_BY[checks[i.id]]));
+      }))]),
+      el("p", { class: "fineprint" }, `Checked ${version ? `with version ${version} ` : ""}on ${reviewed}. Updates keep the badge. `,
+        el("button", { class: "linklike", onclick: () => showSheet("polished") }, "What the badge means"))));
+}
+function renderCriteria() {
+  $("#p-polished").closest("li").hidden = !criteria;
+  if (!criteria) return;
+  $("#polished-criteria").replaceChildren(...criteria.sections.flatMap((s) => [
+    el("h3", { class: "about-sub" }, s.title),
+    el("p", { class: "muted small" }, s.bonus ? "Nice to have, never required." : s.by === "auto" ? "Checked automatically where possible, otherwise by a reviewer." : "Checked by a reviewer."),
+    el("ul", { class: "menu" }, ...s.items.map((i) => el("li", {}, el("span", {}, el("b", {}, i.title), el("span", { class: "muted" }, i.text, i.may_skip ? " Only if it applies." : ""))))),
+    s.examples ? el("dl", { class: "info examples" }, ...s.examples.map(([kind, what]) => el("div", {}, el("dt", {}, kind), el("dd", {}, what)))) : null,
+  ]).filter(Boolean));
 }
 
 // ---------- detail view ----------
@@ -400,7 +448,7 @@ function detailView(app) {
         ic.innerHTML = `<svg viewBox="0 0 24 24"><path d="${path || CATEGORY_ICON.game[1]}"/></svg>`;
         return el("div", { class: "feature" }, ic, el("div", {}, el("b", {}, title), el("span", {}, text)));
       })),
-      el("p", { class: "fineprint" }, "Found by scanning the app's code. Not yet checked by a reviewer."))
+      el("p", { class: "fineprint" }, app.polished ? "Tested by a reviewer for the Polished badge." : "Found by scanning the app's code. Not yet checked by a reviewer."))
     : null;
   const tags = (app.tags || []).length
     ? el("div", { class: "chips" }, ...app.tags.map((t) => el("button", { class: "chip",
@@ -419,7 +467,7 @@ function detailView(app) {
 
   return [
     el("div", { class: "d-head" }, icon(app, 118),
-      el("div", { class: "d-title" }, el("h1", { id: "d-name" }, app.name), el("p", {}, subtitleOf(app)),
+      el("div", { class: "d-title" }, el("h1", { id: "d-name" }, app.name), el("p", {}, subtitleOf(app)), polishedBadge(app),
         app.author ? authorLink(app.author, "d-dev") : null,
         el("div", { class: "d-actions" }, getButton(app, "solid"), favButton(app), shareBtn))),
     editionPicker(app),
@@ -427,6 +475,7 @@ function detailView(app) {
     shots,
     el("section", { class: "d-section" }, el("p", { class: "d-desc" }, capitalize(app.description)), tags),
     features,
+    polishedSection(app),
     info.children.length ? el("section", { class: "d-section" }, el("h3", {}, "Information"), info) : null,
     app.author && developers[app.author] && developers[app.author].donate
       ? el("section", { class: "d-section support" },
@@ -584,7 +633,7 @@ for (const sh of document.querySelectorAll(".sheet")) {
   sh.append(scroll);
 }
 const scrollBox = (id) => $(`#${id} .sheet-scroll`);
-const SHEET_HASH = { setup: "#setup", test: "#test", allapps: "#all", webxdc: "#webxdc" };
+const SHEET_HASH = { setup: "#setup", test: "#test", allapps: "#all", webxdc: "#webxdc", polished: "#polished" };
 let nav = { tab: "discover", cat: null, sheet: null, d: 0 };
 let openSheet = null;
 function hashOf(s) {
@@ -698,6 +747,9 @@ async function loadApps() {
   try {
     const res = await fetch("apps.json", { cache: "no-cache" });
     const data = await res.json();
+    // the store works without the criteria, only the lists behind the badge are missing then
+    criteria = await fetch("polished.json", { cache: "no-cache" }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+    renderCriteria();
     allApps = groupEditions(data.apps);
     showLoadError(false);
     developers = data.developers || {};
@@ -815,6 +867,7 @@ function setupSetup() {
   $("#p-test").addEventListener("click", () => showSheet("test", { sheet: "test", hash: "#test" }));
   $("#show-all").addEventListener("click", () => showSheet("allapps"));
   $("#p-webxdc").addEventListener("click", () => showSheet("webxdc", { sheet: "webxdc", hash: "#webxdc" }));
+  $("#p-polished").addEventListener("click", () => showSheet("polished"));
   if (env.probablyDeltaChatPicker) {
     $("#p-setup-end").hidden = true;
   }

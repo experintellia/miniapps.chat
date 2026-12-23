@@ -125,6 +125,7 @@
             store, not a ranking or a recommendation. Apps missing here are not worse, just not added yet.
             For the full collection see <a href="https://webxdc.org/apps/">webxdc.org</a>.</p>
           <ul class="menu links">
+            <li><button id="p-polished"><span class="mi"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m23 12-2.44-2.79.34-3.69-3.61-.82-1.89-3.2L12 2.96 8.6 1.5 6.71 4.69 3.1 5.5l.34 3.7L1 12l2.44 2.79-.34 3.7 3.61.82L8.6 22.5l3.4-1.47 3.4 1.46 1.89-3.19 3.61-.82-.34-3.69L23 12Zm-12.91 4.72-3.8-3.81 1.48-1.48 2.32 2.33 5.85-5.87 1.48 1.48-7.33 7.35Z"/></svg></span><span><b>The Polished badge</b><span class="muted">What an app needs to get it</span></span><span class="chev">›</span></button></li>
             <li><button id="p-webxdc"><span class="mi">?</span><span><b>More about webxdc</b><span class="muted">What it is and which messengers run it</span></span><span class="chev">›</span></button></li>
           </ul>
           <ul class="menu links">
@@ -216,6 +217,17 @@
         <li><a href="https://webxdc.org"><span class="mi logo"><img src="messengers/ditto.png" alt="" loading="lazy"></span><span><b>Ditto</b><span class="muted">Listed on webxdc.org</span></span><span class="chev">›</span></a></li>
         <li><a href="https://webxdc.org"><span class="mi"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2Zm0 2v9h16V8H4Zm4 12h8v1.5H8V20ZM8.3 2.3l3.7 3 3.7-3 1 1.2L13.6 6h-3.2L7.3 3.5l1-1.2Z"/></svg></span><span><b>Watch2Gether</b><span class="muted">Built-in apps only, no adding your own yet</span></span><span class="chev">›</span></a></li>
       </ul>
+    </div>
+  </div>
+
+  <!-- What the Polished badge stands for; the criteria are filled in from polished.json -->
+  <div id="polished" class="sheet" role="dialog" aria-modal="true" aria-labelledby="polished-title" hidden>
+    <div class="sheet-bar"><button class="back glass" data-close aria-label="Back"></button></div>
+    <div class="sheet-body pad about">
+      <h2 id="polished-title" class="big">The Polished badge</h2>
+      <p class="muted">Polished marks apps that look good and work well in chats. An app gets it when it meets
+        every point below that applies to it. Apps without it are simply normal apps, and updates keep the badge.</p>
+      <div id="polished-criteria"></div>
     </div>
   </div>
 
