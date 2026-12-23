@@ -80,8 +80,40 @@ test.describe("reviews and moderation", () => {
     await expect(page.locator("#p-reviews-list .st")).toHaveText("Waiting for a moderator");
     await page.click("#p-reviews-list button");
     await expect(page.locator("#detail")).toBeVisible();
+    // deleting asks first, and "Keep it" changes nothing
+    await page.click("#ratings .r-edit");
+    await page.click("#w-delete");
+    await expect(page.locator("#w-keep")).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(page.locator("#w-confirm")).toBeHidden();
+    await expect(page.locator("#w-delete")).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(page.locator("#detail")).toBeVisible();
+    await expect(page.locator("#ratings .my-review")).toBeVisible();
     await page.click("#detail-back");
     await expect(page.locator("#myreviews")).toBeVisible();
+  });
+
+  test("a long review can be opened, and deleting takes a second tap", async ({ page }) => {
+    await page.goto(`${store.base}/`);
+    await page.evaluate(() => openSignIn());
+    await storeSignIn(page, { username: "lou", display_name: "Lou Example" });
+    await page.goto(`${store.base}/#app/halvsies`);
+    await page.click("#ratings .r-write");
+    await page.click('#w-stars button[aria-label="3 stars"]');
+    await page.fill("#w-body", "It splits the bill, and it does so every single time we ask it to. ".repeat(12));
+    await page.click("#w-send");
+    const more = page.locator("#ratings .my-review .rv-more");
+    await expect(more).toHaveText("More");
+    await more.click();
+    await expect(more).toHaveText("Less");
+    await expect(more).toHaveAttribute("aria-expanded", "true");
+    expect(await page.locator(".mr-body").evaluate((e) => e.scrollHeight <= e.clientHeight + 1)).toBe(true);
+    await page.click("#ratings .r-edit");
+    await page.click("#w-delete");
+    await page.click("#w-delete-yes");
+    await expect(page.locator("#ratings .r-write")).toBeVisible();
+    await expect(page.locator("#status")).toHaveText("Review deleted.");
   });
 
   test("a moderator publishes it and the store shows it", async ({ browser }) => {
@@ -206,6 +238,7 @@ test.describe("reviews and moderation", () => {
     await page.fill('input[type="search"]', "Simon");
     const sel = page.locator('select[aria-label="Role of Simon"]');
     await sel.selectOption("moderator");
+    await page.getByRole("button", { name: "Save role of Simon" }).click();
     await expect(page.locator(".toast")).toHaveText("Simon is now moderator.");
     await page.fill('input[type="search"]', "");
     await expect(page.locator('select[aria-label="Role of Mo Derator"]')).toBeDisabled();
@@ -215,6 +248,7 @@ test.describe("reviews and moderation", () => {
     await modSignIn(cat, { username: "cat", display_name: "Cat" });
     await page.fill('input[type="search"]', "Cat");
     await page.locator('select[aria-label="Role of Cat"]').selectOption("user");
+    await page.getByRole("button", { name: "Save role of Cat" }).click();
     await expect(page.locator(".toast").last()).toHaveText("Cat is now user until their next sign-in: the server's configuration makes them moderator again.");
 
     // decisions carry what the moderator saw; just the counts with limit=0

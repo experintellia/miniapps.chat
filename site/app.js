@@ -1165,16 +1165,33 @@ function myReviewRow(app) {
     el("span", { "aria-hidden": "true" }, "✎"), "Write a review");
   return el("div", { class: `my-review ${r.status}` },
     el("div", { class: "mr-head" }, el("b", {}, "Your review"), el("span", { class: `st ${r.status}` }, REVIEW_STATUS[r.status])),
-    el("p", { class: "mr-body" }, r.body),
+    ...cutOff(el("p", { class: "mr-body" }, r.body), `mine-${app.id}`),
     r.status === "rejected" ? el("p", { class: "mr-why" }, `A moderator didn't publish it because ${REJECT_TEXT[r.reason] || REJECT_TEXT.other}.`, r.note ? ` “${r.note}”` : "") : null,
     el("button", { class: "linklike r-edit", onclick: () => openWrite(app) }, "Edit"));
+}
+// Long reviews are cut off after a few lines; "More" shows the rest. It is only there when something is cut off.
+const openReviews = new Set();
+function cutOff(p, id) {
+  const more = el("button", { class: "linklike rv-more", hidden: "", onclick: () => {
+    openReviews.has(id) ? openReviews.delete(id) : openReviews.add(id);
+    draw();
+  } });
+  const draw = () => {
+    const open = openReviews.has(id);
+    p.classList.toggle("open", open);
+    more.textContent = open ? "Less" : "More";
+    more.setAttribute("aria-expanded", String(open));
+    more.hidden = !open && p.scrollHeight <= p.clientHeight + 1;
+  };
+  new ResizeObserver(draw).observe(p);
+  return [p, more];
 }
 function reviewCard(rv) {
   const body = el("p", { class: "rv-body" }, rv.body);
   return el("li", { class: "rv", "data-id": rv.id },
     el("div", { class: "rv-head" }, rv.stars ? el("span", { class: "rv-stars", role: "img", "aria-label": plural(rv.stars, "star") }, "★".repeat(rv.stars), el("i", {}, "★".repeat(5 - rv.stars))) : null,
       el("span", { class: "rv-date" }, fmtDate(rv.date))),
-    body,
+    ...cutOff(body, rv.id),
     el("div", { class: "rv-foot" }, el("span", { class: "rv-who" }, el("b", {}, rv.name), rv.handle ? el("span", {}, ` ${rv.handle}`) : null),
       SERVICE && !Object.values(myReviews).some((r) => r.id === rv.id) ? el("button", { class: "rv-report", "aria-label": `Report review by ${rv.name}`, onclick: (e) => reportReview(rv, e.currentTarget) }, "Report") : null),
     helpfulButton(rv));
@@ -1313,6 +1330,7 @@ function openWrite(app) {
   drawCount(false);
   $("#w-error").hidden = true;
   $("#w-delete").hidden = !mine;
+  $("#w-confirm").hidden = true;
   starsMissing(false);
   drawWriteStars();
   showSheet("write");
@@ -1342,7 +1360,14 @@ $("#w-form").addEventListener("submit", async (e) => {
     say("Review sent. A moderator checks it before it's published.");
   } catch (x) { x.status === 401 ? writeAgainAfterSignIn() : err(x.message); }
 });
-$("#w-delete").addEventListener("click", async () => {
+function askDelete(yes) {
+  $("#w-confirm").hidden = !yes;
+  $("#w-delete").hidden = yes;
+  $(yes ? "#w-keep" : "#w-delete").focus();
+}
+$("#w-delete").addEventListener("click", () => askDelete(true));
+$("#w-keep").addEventListener("click", () => askDelete(false));
+$("#w-delete-yes").addEventListener("click", async () => {
   try {
     await svc(`/api/reviews/${encodeURIComponent(writing.id)}`, { method: "DELETE" });
     delete myReviews[writing.id];

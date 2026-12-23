@@ -189,15 +189,21 @@ async function peopleView() {
     box.replaceChildren(...(users.length ? users.map((u) => {
       const sel = el("select", { "aria-label": `Role of ${u.name}`, disabled: u.id === me.id || null },
         ...["user", "moderator", "reviewer"].map((r) => el("option", { value: r, selected: u.role === r || null }, r)));
-      sel.addEventListener("change", async () => {
+      // choosing doesn't change anything yet: the arrow keys alone would hand out rights
+      const save = el("button", { class: "btn primary", hidden: "", "aria-label": `Save role of ${u.name}` }, "Save");
+      sel.addEventListener("change", () => { save.hidden = sel.value === u.role; });
+      save.addEventListener("click", async () => {
         try {
           const { configured_role: conf } = await api(`/api/moderation/users/${u.id}/role`, { role: sel.value });
           toast(conf ? `${u.name} is now ${sel.value} until their next sign-in: the server's configuration makes them ${conf} again.`
             : `${u.name} is now ${sel.value}.`);
+          u.role = sel.value;
+          sel.focus();
+          save.hidden = true;
         } catch (e) { failed(e); }
       });
       return el("div", { class: "card person" }, el("span", { class: "avatar", "aria-hidden": "true" }, (u.name.trim()[0] || "?").toUpperCase()),
-        el("div", {}, el("b", {}, u.name), el("br"), el("span", { class: "muted" }, handleOf(u.identity))), sel);
+        el("div", {}, el("b", {}, u.name), el("br"), el("span", { class: "muted" }, handleOf(u.identity))), el("div", { class: "row" }, sel, save));
     }) : [el("p", { class: "muted" }, "Nobody found.")]));
   };
   let t;

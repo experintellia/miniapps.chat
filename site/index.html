@@ -306,6 +306,10 @@
         <p id="w-error" class="si-error" role="alert" hidden></p>
         <button class="si-btn primary" id="w-send">Send for review</button>
         <button type="button" class="linklike w-delete" id="w-delete" hidden>Delete my review</button>
+        <div id="w-confirm" class="w-confirm" role="group" aria-labelledby="w-confirm-text" hidden>
+          <p id="w-confirm-text"><b>Delete your review?</b> This can't be undone.</p>
+          <div class="row"><button type="button" class="si-btn" id="w-keep">Keep it</button><button type="button" class="si-btn bad" id="w-delete-yes">Delete</button></div>
+        </div>
       </form>
     </div>
   </div>

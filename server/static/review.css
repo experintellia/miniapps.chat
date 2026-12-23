@@ -1,11 +1,12 @@
 /* Review UI. Plain CSS, light + dark, same look as the store. */
 :root {
-  --bg: #f5f5f7; --surface: #fff; --fg: #111318; --muted: #6b7280; --line: rgba(0,0,0,.1);
-  --accent: #2563eb; --solid: #2563eb; --ok: #16a34a; --warn: #d97706; --bad: #dc2626; --info: #2563eb;
+  --bg: #f5f5f7; --surface: #fff; --fg: #111318; --muted: #666c79; --line: rgba(0,0,0,.1); --field: #858a95;
+  --accent: #2563eb; --solid: #2563eb; --ok: #166534; --warn: #92400e; --bad: #b91c1c; --bad-solid: #dc2626; --info: #1d4ed8;
   color-scheme: light dark;
 }
 @media (prefers-color-scheme: dark) {
-  :root { --bg: #000; --surface: #1c1c1e; --fg: #f5f5f7; --muted: #9a9aa2; --line: rgba(255,255,255,.12); --accent: #5b8cff; --solid: #2f6bed; }
+  :root { --bg: #000; --surface: #1c1c1e; --fg: #f5f5f7; --muted: #9a9aa2; --line: rgba(255,255,255,.12); --accent: #5b8cff; --solid: #2f6bed;
+    --field: #74747c; --ok: #4ade80; --warn: #fbbf24; --bad: #f87171; --info: #8ab4ff; }
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
@@ -27,7 +28,7 @@ main { max-width: 1280px; margin: 0 auto; padding: 20px; }
 main.narrow { max-width: 420px; padding-top: 12vh; }
 .stack { display: grid; gap: 12px; }
 label { display: grid; gap: 4px; font-weight: 600; }
-input, textarea, select { font: inherit; padding: 9px 11px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); color: var(--fg); width: 100%; }
+input, textarea, select { font: inherit; padding: 9px 11px; border-radius: 10px; border: 1px solid var(--field); background: var(--surface); color: var(--fg); width: 100%; }
 .btn { font: inherit; font-weight: 600; padding: 8px 14px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); color: var(--fg); cursor: pointer; }
 .btn.primary { background: var(--solid); border-color: var(--solid); color: #fff; }
 .btn.danger { color: var(--bad); }
@@ -112,8 +113,10 @@ main.mod { max-width: 920px; }
 .mhead { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .mhead .app { font-weight: 700; }
 .mhead .badge { margin-left: auto; }
-.mstars { color: #f5a623; letter-spacing: 1px; }
-.mstars i { font-style: normal; color: var(--line); }
+.mstars { color: var(--stars); letter-spacing: 1px; }
+.mstars i { font-style: normal; color: transparent; -webkit-text-stroke: 1px var(--field); }
+:root { --stars: #b45309; }
+@media (prefers-color-scheme: dark) { :root { --stars: #f5a623; } }
 .mcard .body { margin: 0; white-space: pre-wrap; font-size: 16px; }
 .mcard .reports { margin: 0; color: var(--bad); font-weight: 600; }
 .small { font-size: 13px; margin: 0; }
@@ -129,7 +132,7 @@ fieldset.reject legend { padding: 0 6px; font-weight: 700; color: var(--bad); }
 .reason { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); cursor: pointer; font-size: 14px; }
 .reason input { margin: 0; accent-color: var(--bad); width: auto; }
 .reason:has(input:checked) { border-color: var(--bad); color: var(--bad); font-weight: 600; }
-.btn.danger.solid { background: var(--bad); border-color: var(--bad); color: #fff; }
+.btn.danger.solid { background: var(--bad-solid); border-color: var(--bad-solid); color: #fff; }
 .done { margin: 0; }
 .empty { padding: 30px 0; text-align: center; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 12px; }
@@ -138,6 +141,7 @@ fieldset.reject legend { padding: 0 6px; font-weight: 700; color: var(--bad); }
 table.votes { border-collapse: collapse; width: 100%; font-size: 14px; }
 table.votes th, table.votes td { text-align: left; padding: 8px 12px; border-bottom: 1px solid var(--line); white-space: nowrap; }
 table.votes th { color: var(--muted); font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
+.person .row { justify-content: flex-end; }
 .person { display: grid; grid-template-columns: auto 1fr auto; gap: 12px; align-items: center; }
 .person select { width: auto; }
 #tabbody > input[type=search] { margin-bottom: 12px; }
