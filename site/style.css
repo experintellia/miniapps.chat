@@ -495,3 +495,51 @@ footer .linklike::after, .intro .linklike::after { content: none; } /* in runnin
 .notice.operator .address { white-space: pre-line; color: var(--fg); font-size: 15px; }
 .notice.operator a { display: inline; }
 .notice.operator > a { display: block; margin-top: 4px; }
+
+/* ---------- Polished badge ---------- */
+:root { --polished: #07664e; }
+@media (prefers-color-scheme: dark) { :root { --polished: #3fcf9f; } }
+.polished-mark { display: inline-grid; flex: none; color: var(--polished); }
+.polished-mark svg { width: 16px; height: 16px; fill: currentColor; }
+.tile-name { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.tile-name .open-app { width: auto; } /* the mark sits right after the name */
+.tile-text .polished-mark { display: inline-grid; color: var(--polished); }
+.polished-badge { display: flex; width: fit-content; align-items: center; gap: 5px; margin: 0 0 12px; padding: 4px 10px 4px 7px; border: 0;
+  border-radius: 999px; background: color-mix(in srgb, var(--polished) 14%, transparent); color: var(--polished);
+  font-size: 13px; font-weight: 700; cursor: pointer; position: relative; }
+.polished-badge::after { content: ""; position: absolute; inset: -9px 0; }
+.polished-badge + .d-dev { margin-top: 0; }
+.polished-list { background: var(--surface); border-radius: 14px; padding: 0 14px; }
+.polished-list summary { display: flex; align-items: center; gap: 12px; padding: 12px 0; cursor: pointer; list-style: none; }
+.polished-list summary::-webkit-details-marker { display: none; }
+.polished-list summary .polished-mark svg { width: 30px; height: 30px; }
+.polished-list summary b, .polished-list summary small { display: block; }
+.polished-list small { color: var(--muted); font-size: 13px; }
+.polished-list summary .chev { transition: transform .2s; }
+.polished-list[open] summary .chev { transform: rotate(90deg); }
+.polished-list h4 { margin: 12px 0 2px; font-size: 14px; }
+.polished-list ul { list-style: none; margin: 0; padding: 0; }
+.polished-list li { display: grid; grid-template-columns: 16px 1fr auto; gap: 8px; align-items: baseline; padding: 7px 0; font-size: 15px; }
+.polished-list li + li { border-top: 1px solid var(--line); }
+.polished-list .tick { color: var(--muted); font-weight: 700; }
+.polished-list .met .tick { color: var(--polished); }
+.polished-list .fineprint { margin: 10px 0 14px; }
+#polished .menu:not(.links) li > span { flex: 1; min-width: 0; }
+.with-gem { display: flex; align-items: center; gap: 10px; }
+.with-gem svg { flex: none; width: 34px; height: 34px; fill: var(--polished); }
+.polished-more summary { display: flex; align-items: center; justify-content: space-between; margin-top: 12px; padding: 12px 14px; min-height: 24px;
+  border-radius: 16px; background: var(--surface); color: var(--accent); font-weight: 600; cursor: pointer; list-style: none; }
+.polished-more summary::-webkit-details-marker { display: none; }
+.polished-more summary .chev { font-size: 22px; line-height: 1; transition: transform .2s; }
+.polished-more[open] summary .chev { transform: rotate(90deg); }
+.polished-card { display: flex; align-items: center; gap: 14px; width: calc(100% - 2 * var(--pad)); margin: 8px var(--pad) 6px; padding: 14px 16px; border: 0;
+  border-radius: 20px; background: color-mix(in srgb, var(--polished) 10%, var(--surface)); color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.polished-card[hidden] { display: none; }
+.polished-card > svg { flex: none; width: 34px; height: 34px; fill: var(--polished); }
+.polished-card > span:not(.chev) { flex: 1; }
+.polished-card b { display: block; font-size: 17px; }
+.polished-card .muted { font-size: 13px; }
+.polished-card .chev { font-size: 22px; color: var(--muted); }
+.examples { margin-top: 12px; font-size: 14px; }
+.examples dt, .examples dd { flex: 1; }
+@media (prefers-reduced-motion: reduce) { .polished-list summary .chev, .polished-more summary .chev { transition: none; } }

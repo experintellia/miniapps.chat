@@ -17,7 +17,7 @@ const app = (page, scope, name) => page.locator(`${scope} .open-app`, { hasText:
 for (const colorScheme of ["light", "dark"]) {
   test.describe(`axe, ${colorScheme}`, () => {
     test.use({ colorScheme });
-    for (const hash of ["", "#categories", "#category/game", "#profile", "#app/md-docs", "#app/data-dealer", "#developer/carol", "#all", "#setup", "#webxdc", "#about", "#imprint", "#copyright", "#privacy", "#test"]) {
+    for (const hash of ["", "#categories", "#category/game", "#profile", "#app/md-docs", "#app/data-dealer", "#app/test-game-8", "#polished", "#polished-apps", "#developer/carol", "#all", "#setup", "#webxdc", "#about", "#imprint", "#copyright", "#privacy", "#test"]) {
       test(hash || "Discover", async ({ page }) => {
         await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
         // the deploy writes this file; with it the imprint and copyright links and pages are filled in
