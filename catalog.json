@@ -1,5 +1,5 @@
 {
-  "_comment": "Starting set: experintellia's own apps. The build fetches each repo's newest non-draft GitHub release that has the asset, and serves the .xdc from this site. Optional per entry: asset (file name, default: the release's only .xdc), name/description (override; by default the handwritten description from the official collection is used, else the repo description), category, tags (curated), featured (true = editor's pick, shown first). subtitle: one-line tagline for tiles. screenshots: folder name under site/screenshots/ (default: app id). For apps from the official collection the build copies up to 3 screenshots from the repo README (GitHub/Codeberg); readme_screenshots: false turns that off. Apps with none get an automatic screenshot. edition: groups variants of one app by the same author into one store entry ({group: shared id, label: short name for the switch, note: one line on what's different, main: true for the default edition}); Delta Chat Desktop still lists each edition separately. behaviour: how the app behaves in a chat, shown publicly (collaborative, realtime, highscore, multiplayer, game:turn-based, game:realtime, solo, this-device-only, live-only); permission-like signals (sends-to-chat, imports-files, notifies) are review-only and never listed here. tags: extra topics/genres shown as chips (e.g. finance, education, game:strategy). xdcget: an app_id from the official webxdc collection (apps.testrun.org/xdcget-lock.json); the build downloads the release listed there, so apps hosted on Codeberg or elsewhere work too.",
+  "_comment": "Starting set: experintellia's own apps. The build fetches each repo's newest non-draft GitHub release that has the asset, and serves the .xdc from this site. Optional per entry: asset (file name, default: the release's only .xdc), name/description (override; by default the handwritten description from the official collection is used, else the repo description), category, tags (curated), featured (true = editor's pick, shown first). subtitle: one-line tagline for tiles. screenshots: folder name under site/screenshots/ (default: app id), shown in file name order. For apps from the official collection without a screenshots folder the build copies up to 3 screenshots from the repo README (GitHub/Codeberg); readme_screenshots: false turns that off. Apps with none get an automatic screenshot. edition: groups variants of one app by the same author into one store entry ({group: shared id, label: short name for the switch, note: one line on what's different, main: true for the default edition}); Delta Chat Desktop still lists each edition separately. behaviour: how the app behaves in a chat, shown publicly; [] means none of these fit and nothing is shown, leaving it out means the store guesses from the code (collaborative, realtime, highscore, multiplayer, game:turn-based, game:realtime, solo, this-device-only, live-only). Permission-like signals (sends-to-chat, imports-files, notifies) are review-only and never listed here. tags: extra topics/genres shown as chips (e.g. finance, education, game:strategy). xdcget: an app_id from the official webxdc collection (apps.testrun.org/xdcget-lock.json); the build downloads the release listed there, so apps hosted on Codeberg or elsewhere work too.",
   "developers_comment": "Optional per developer (GitHub name as key): donate = an https link to a donation page (Liberapay, Open Collective, Ko-fi, GitHub Sponsors, ...). Shown as a Donate button on the developer page and in each of their apps.",
   "developers": {
     "experintellia": {
@@ -15,6 +15,10 @@
       "behaviour": [
         "collaborative",
         "realtime"
+      ],
+      "tags": [
+        "markdown",
+        "notes"
       ]
     },
     {
@@ -26,7 +30,8 @@
         "collaborative"
       ],
       "tags": [
-        "organisation"
+        "organisation",
+        "household"
       ]
     },
     {
@@ -35,13 +40,16 @@
       "subtitle": "A shared shopping list, sorted by aisle",
       "behaviour": [
         "collaborative"
+      ],
+      "tags": [
+        "shopping",
+        "household"
       ]
     },
     {
       "repo": "experintellia/data_dealer",
       "asset": "data-dealer-casual.xdc",
       "category": "game",
-      "screenshots": "data-dealer",
       "subtitle": "Satirical data-trading idle game",
       "name": "Data Dealer",
       "edition": {
@@ -54,7 +62,7 @@
         "highscore"
       ],
       "tags": [
-        "game:idle",
+        "game:simulation",
         "game:strategy",
         "education"
       ]
@@ -64,7 +72,6 @@
       "asset": "data-dealer-hq.xdc",
       "category": "game",
       "name": "Data Dealer HQ",
-      "screenshots": "data-dealer",
       "subtitle": "Lossless graphics edition",
       "edition": {
         "group": "data-dealer",
@@ -75,7 +82,7 @@
         "highscore"
       ],
       "tags": [
-        "game:idle",
+        "game:simulation",
         "game:strategy",
         "education"
       ]
@@ -85,19 +92,25 @@
       "category": "poll",
       "subtitle": "Spin to pick a random choice together",
       "behaviour": [
-        "collaborative"
+        "solo"
       ],
       "tags": [
         "decision"
-      ]
+      ],
+      "screenshots": "alr86-bakht"
     },
     {
       "xdcget": "wginolas-deltatiddly",
       "category": "office",
       "subtitle": "Shared TiddlyWiki for your chat",
       "tags": [
-        "wiki"
-      ]
+        "wiki",
+        "notes"
+      ],
+      "behaviour": [
+        "collaborative"
+      ],
+      "screenshots": "wginolas-deltatiddly"
     },
     {
       "xdcget": "baby-tracker",
@@ -106,18 +119,25 @@
       "tags": [
         "family",
         "wellbeing"
-      ]
+      ],
+      "behaviour": [
+        "collaborative"
+      ],
+      "screenshots": "baby-tracker"
     },
     {
       "xdcget": "davidsm10-webxdc-code-playground",
       "category": "dev",
       "subtitle": "Write and preview webxdc apps in chat",
       "behaviour": [
-        "collaborative"
+        "solo",
+        "this-device-only"
       ],
       "tags": [
-        "webxdc"
-      ]
+        "webxdc",
+        "web"
+      ],
+      "screenshots": "davidsm10-webxdc-code-playground"
     },
     {
       "xdcget": "maphouse-pomodoros",
@@ -128,16 +148,23 @@
       ],
       "tags": [
         "focus",
-        "wellbeing"
-      ]
+        "wellbeing",
+        "work"
+      ],
+      "screenshots": "maphouse-pomodoros"
     },
     {
       "xdcget": "bespinas-conviu",
       "category": "organisation",
       "subtitle": "Track shared recurring chores and tasks",
       "tags": [
-        "household"
-      ]
+        "household",
+        "family"
+      ],
+      "behaviour": [
+        "collaborative"
+      ],
+      "screenshots": "bespinas-conviu"
     },
     {
       "xdcget": "simon-timetracking",
@@ -148,7 +175,8 @@
       ],
       "tags": [
         "work"
-      ]
+      ],
+      "screenshots": "simon-timetracking"
     },
     {
       "xdcget": "alr86-crab-fit",
@@ -159,19 +187,24 @@
       ],
       "tags": [
         "poll",
-        "meeting"
-      ]
+        "meeting",
+        "events"
+      ],
+      "screenshots": "alr86-crab-fit"
     },
     {
       "xdcget": "alr86-md-xdc",
       "category": "office",
       "subtitle": "Turn a Markdown note into a mini app",
       "behaviour": [
-        "solo"
+        "solo",
+        "this-device-only"
       ],
       "tags": [
-        "markdown"
-      ]
+        "markdown",
+        "notes"
+      ],
+      "screenshots": "alr86-md-xdc"
     },
     {
       "xdcget": "alr86-share-list",
@@ -179,7 +212,11 @@
       "subtitle": "Create lists and share them",
       "behaviour": [
         "collaborative"
-      ]
+      ],
+      "tags": [
+        "community"
+      ],
+      "screenshots": "alr86-share-list"
     },
     {
       "xdcget": "maplediss-quiet-journal",
@@ -189,16 +226,20 @@
         "collaborative"
       ],
       "tags": [
-        "journal"
-      ]
+        "journal",
+        "notes"
+      ],
+      "screenshots": "maplediss-quiet-journal"
     },
     {
       "xdcget": "maplediss-quiet-checklists",
       "category": "organisation",
       "subtitle": "Several checklists, personal or shared",
       "behaviour": [
-        "collaborative"
-      ]
+        "collaborative",
+        "this-device-only"
+      ],
+      "screenshots": "maplediss-quiet-checklists"
     },
     {
       "xdcget": "breisa-betterlist",
@@ -209,7 +250,8 @@
       ],
       "tags": [
         "shopping"
-      ]
+      ],
+      "screenshots": "breisa-betterlist"
     },
     {
       "xdcget": "davidsm10-docs-browser",
@@ -219,17 +261,24 @@
         "solo"
       ],
       "tags": [
-        "reading",
-        "webxdc"
-      ]
+        "webxdc",
+        "web",
+        "reading"
+      ],
+      "screenshots": "davidsm10-docs-browser"
     },
     {
       "xdcget": "bespinas-divvy-bill",
       "category": "finance",
       "subtitle": "Split shared expenses with your group",
       "tags": [
-        "organisation"
-      ]
+        "organisation",
+        "household"
+      ],
+      "behaviour": [
+        "collaborative"
+      ],
+      "screenshots": "bespinas-divvy-bill"
     },
     {
       "xdcget": "davidsm10-poll",
@@ -238,26 +287,37 @@
       "behaviour": [
         "collaborative"
       ],
-      "featured": true
+      "featured": true,
+      "tags": [
+        "decision",
+        "organisation"
+      ],
+      "screenshots": "davidsm10-poll"
     },
     {
       "xdcget": "mestermim-scientific-calculator",
       "category": "tool",
       "subtitle": "Scientific calculator, send results",
       "behaviour": [
-        "collaborative"
+        "solo"
       ],
       "tags": [
         "math"
-      ]
+      ],
+      "screenshots": "mestermim-scientific-calculator"
     },
     {
       "xdcget": "durian-moments",
       "category": "office",
       "subtitle": "A minimalist personal journal",
       "tags": [
-        "journal"
-      ]
+        "journal",
+        "community"
+      ],
+      "behaviour": [
+        "collaborative"
+      ],
+      "screenshots": "durian-moments"
     },
     {
       "xdcget": "webxdc-calc",
@@ -267,67 +327,104 @@
         "collaborative"
       ],
       "tags": [
-        "spreadsheet"
-      ]
+        "spreadsheet",
+        "math"
+      ],
+      "screenshots": "webxdc-calc"
     },
     {
       "xdcget": "featherwiki",
       "category": "office",
       "subtitle": "Shared wiki pages for your chat",
       "tags": [
-        "wiki"
-      ]
+        "wiki",
+        "notes",
+        "markdown"
+      ],
+      "behaviour": [
+        "collaborative"
+      ],
+      "screenshots": "featherwiki"
     },
     {
       "xdcget": "zalexanninev15-ittools",
       "category": "dev",
-      "subtitle": "Encoders, converters and generators for devs"
+      "subtitle": "Encoders, converters and generators for devs",
+      "behaviour": [
+        "solo"
+      ],
+      "tags": [
+        "tool",
+        "encryption"
+      ],
+      "screenshots": "zalexanninev15-ittools"
     },
     {
       "xdcget": "zalexanninev15-nexttools",
       "category": "dev",
-      "subtitle": "Next-gen IT-Tools developer toolbox"
+      "subtitle": "Next-gen IT-Tools developer toolbox",
+      "behaviour": [
+        "solo"
+      ],
+      "tags": [
+        "tool",
+        "encryption"
+      ],
+      "screenshots": "zalexanninev15-nexttools"
     },
     {
       "xdcget": "arcanecircle-po12",
       "category": "media",
       "subtitle": "Pocket-operator style music sequencer",
       "behaviour": [
-        "solo"
+        "solo",
+        "this-device-only"
       ],
       "tags": [
-        "music"
-      ]
+        "music",
+        "creative"
+      ],
+      "screenshots": "arcanecircle-po12"
     },
     {
       "xdcget": "jooray-nowhere",
       "category": "tool",
       "subtitle": "Open nowhr.xyz link sites offline",
       "behaviour": [
-        "collaborative"
+        "solo"
       ],
       "tags": [
-        "web"
-      ]
+        "web",
+        "creative"
+      ],
+      "screenshots": "jooray-nowhere"
     },
     {
       "xdcget": "amzd-radio-station",
       "category": "media",
       "subtitle": "Listen to music together",
       "behaviour": [
-        "collaborative"
+        "collaborative",
+        "realtime",
+        "live-only"
       ],
       "tags": [
         "music"
-      ]
+      ],
+      "screenshots": "amzd-radio-station"
     },
     {
       "xdcget": "anedroid-birthday-order",
       "category": "organisation",
       "subtitle": "Birthday wishlist with claimable gifts",
       "tags": [
-        "gifts"
-      ]
+        "gifts",
+        "shopping"
+      ],
+      "behaviour": [
+        "collaborative"
+      ],
+      "screenshots": "anedroid-birthday-order"
     },
     {
       "xdcget": "webxdc-calendar",
@@ -336,7 +433,11 @@
       "featured": true,
       "behaviour": [
         "collaborative"
-      ]
+      ],
+      "tags": [
+        "events"
+      ],
+      "screenshots": "webxdc-calendar"
     },
     {
       "xdcget": "stbaeumer-meet-up",
@@ -346,8 +447,10 @@
         "solo"
       ],
       "tags": [
+        "events",
         "meeting"
-      ]
+      ],
+      "screenshots": "stbaeumer-meet-up"
     },
     {
       "xdcget": "lil5-myswap",
@@ -355,23 +458,37 @@
       "subtitle": "Plan clothes and item swaps with neighbours",
       "tags": [
         "community"
-      ]
+      ],
+      "behaviour": [
+        "collaborative"
+      ],
+      "screenshots": "lil5-myswap"
     },
     {
       "xdcget": "durian-colors",
       "category": "media",
       "subtitle": "Generate colour scheme palettes",
       "tags": [
-        "design"
-      ]
+        "design",
+        "creative"
+      ],
+      "behaviour": [
+        "collaborative"
+      ],
+      "screenshots": "durian-colors"
     },
     {
       "xdcget": "durian-time",
-      "category": "tool",
+      "category": "calendar",
       "subtitle": "Compare time zones across a group",
       "tags": [
-        "timezone"
-      ]
+        "timezone",
+        "meeting"
+      ],
+      "behaviour": [
+        "collaborative"
+      ],
+      "screenshots": "durian-time"
     },
     {
       "xdcget": "dc09-dclogin",
@@ -379,7 +496,11 @@
       "subtitle": "Make Delta Chat login links and QR codes",
       "tags": [
         "deltachat"
-      ]
+      ],
+      "behaviour": [
+        "solo"
+      ],
+      "screenshots": "dc09-dclogin"
     },
     {
       "xdcget": "link2xt-skedz",
@@ -387,7 +508,11 @@
       "subtitle": "Browse event schedules, mark favourites",
       "tags": [
         "events"
-      ]
+      ],
+      "behaviour": [
+        "collaborative"
+      ],
+      "screenshots": "link2xt-skedz"
     },
     {
       "xdcget": "arcanecircle-tic80",
@@ -395,16 +520,28 @@
       "subtitle": "Play and make retro fantasy console games",
       "tags": [
         "emulator",
-        "game"
-      ]
+        "game",
+        "dev",
+        "creative"
+      ],
+      "behaviour": [
+        "solo",
+        "this-device-only"
+      ],
+      "screenshots": "arcanecircle-tic80"
     },
     {
       "xdcget": "ms702-v86emu",
       "category": "retro",
       "subtitle": "Run old x86 operating systems",
       "tags": [
-        "emulator"
-      ]
+        "emulator",
+        "network"
+      ],
+      "behaviour": [
+        "realtime"
+      ],
+      "screenshots": "ms702-v86emu"
     },
     {
       "xdcget": "arcanecircle-ruffle",
@@ -413,19 +550,24 @@
       "tags": [
         "emulator",
         "game"
-      ]
+      ],
+      "behaviour": [],
+      "screenshots": "arcanecircle-ruffle"
     },
     {
       "xdcget": "arcanecircle-filesync",
       "category": "tool",
       "subtitle": "Sync and share files in a chat",
       "behaviour": [
-        "collaborative"
+        "collaborative",
+        "realtime",
+        "live-only"
       ],
       "tags": [
         "files"
       ],
-      "featured": true
+      "featured": true,
+      "screenshots": "arcanecircle-filesync"
     },
     {
       "xdcget": "durian-river",
@@ -434,29 +576,50 @@
       "tags": [
         "relax",
         "wellbeing"
-      ]
+      ],
+      "behaviour": [
+        "solo"
+      ],
+      "screenshots": "durian-river"
     },
     {
       "xdcget": "webxdc-poll",
       "category": "poll",
-      "subtitle": "Simple single-question poll"
+      "subtitle": "Simple single-question poll",
+      "behaviour": [
+        "collaborative"
+      ],
+      "tags": [
+        "decision"
+      ],
+      "screenshots": "webxdc-poll"
     },
     {
       "xdcget": "r10s-asc-to-vcard",
       "category": "tool",
       "subtitle": "Convert PGP keys to vCard contacts",
       "tags": [
+        "contacts",
         "encryption",
-        "contacts"
-      ]
+        "deltachat"
+      ],
+      "behaviour": [
+        "solo"
+      ],
+      "screenshots": "r10s-asc-to-vcard"
     },
     {
       "xdcget": "rtn-decker",
       "category": "media",
       "subtitle": "Make HyperCard-style interactive decks",
       "tags": [
-        "creative"
-      ]
+        "creative",
+        "dev"
+      ],
+      "behaviour": [
+        "solo"
+      ],
+      "screenshots": "rtn-decker"
     },
     {
       "xdcget": "rtn-totp",
@@ -464,30 +627,50 @@
       "subtitle": "Generate two-factor login codes",
       "tags": [
         "security"
-      ]
+      ],
+      "behaviour": [
+        "collaborative"
+      ],
+      "screenshots": "rtn-totp"
     },
     {
       "xdcget": "webxdc-editor",
       "category": "office",
-      "subtitle": "Shared rich-text document editor"
+      "subtitle": "Shared rich-text document editor",
+      "behaviour": [
+        "collaborative"
+      ],
+      "tags": [
+        "notes"
+      ],
+      "screenshots": "webxdc-editor"
     },
     {
       "xdcget": "durian-realtime-editor",
       "category": "office",
-      "subtitle": "Shared text editor with live cursors"
+      "subtitle": "Shared text editor with live cursors",
+      "behaviour": [
+        "collaborative",
+        "realtime"
+      ],
+      "tags": [
+        "notes"
+      ],
+      "screenshots": "durian-realtime-editor"
     },
     {
       "xdcget": "webxdc-realtime-check",
       "category": "dev",
       "subtitle": "Check realtime ping times between peers",
       "behaviour": [
-        "collaborative",
-        "realtime"
+        "realtime",
+        "live-only"
       ],
       "tags": [
         "webxdc",
         "network"
-      ]
+      ],
+      "screenshots": "webxdc-realtime-check"
     },
     {
       "xdcget": "webratte-i-got-time",
@@ -499,7 +682,8 @@
       "tags": [
         "poll",
         "meeting"
-      ]
+      ],
+      "screenshots": "webratte-i-got-time"
     },
     {
       "xdcget": "webratte-shared-memo",
@@ -510,7 +694,8 @@
       ],
       "tags": [
         "notes"
-      ]
+      ],
+      "screenshots": "webratte-shared-memo"
     },
     {
       "xdcget": "webratte-event-countdown",
@@ -521,12 +706,17 @@
       ],
       "tags": [
         "events"
-      ]
+      ],
+      "screenshots": "webratte-event-countdown"
     },
     {
       "xdcget": "webxdc-checklist",
       "category": "organisation",
-      "subtitle": "Shared checklist anyone can edit"
+      "subtitle": "Shared checklist anyone can edit",
+      "behaviour": [
+        "collaborative"
+      ],
+      "screenshots": "webxdc-checklist"
     },
     {
       "xdcget": "nelson9608-calculator-xdc",
@@ -537,7 +727,8 @@
       ],
       "tags": [
         "math"
-      ]
+      ],
+      "screenshots": "nelson9608-calculator-xdc"
     },
     {
       "xdcget": "wofwca-quake3",
@@ -545,66 +736,77 @@
       "subtitle": "Shoot other players in 3D",
       "behaviour": [
         "realtime",
-        "game:realtime",
-        "multiplayer"
+        "multiplayer",
+        "game:realtime"
       ],
       "tags": [
         "game:action"
       ],
-      "featured": true
+      "featured": true,
+      "screenshots": "wofwca-quake3"
     },
     {
       "xdcget": "pea-webxdcfishing",
       "category": "game",
       "subtitle": "Fish in 3D with other players",
       "tags": [
-        "game:simulation"
+        "game:simulation",
+        "relax"
       ],
       "featured": true,
       "behaviour": [
-        "multiplayer"
-      ]
+        "realtime",
+        "multiplayer",
+        "game:realtime"
+      ],
+      "screenshots": "pea-webxdcfishing"
     },
     {
       "xdcget": "arcanecircle-kleptokitty",
       "category": "game",
       "subtitle": "Sneak a cat through stealth puzzles",
       "tags": [
-        "game:puzzle"
-      ]
+        "game:puzzle",
+        "game:action"
+      ],
+      "behaviour": [],
+      "screenshots": "arcanecircle-kleptokitty"
     },
     {
       "xdcget": "arcanecircle-sub13",
       "category": "game",
       "subtitle": "Switch lanes in a psychedelic racer",
-      "behaviour": [
-        "highscore"
-      ],
+      "behaviour": [],
       "tags": [
-        "game:arcade"
-      ]
+        "game:arcade",
+        "game:racing"
+      ],
+      "screenshots": "arcanecircle-sub13"
     },
     {
       "xdcget": "arcanecircle-idlenecromancer",
       "category": "game",
       "subtitle": "Run a necromancer in an idle game",
       "behaviour": [
-        "solo"
+        "solo",
+        "this-device-only"
       ],
       "tags": [
-        "game:idle"
-      ]
+        "game:idle",
+        "game:card"
+      ],
+      "screenshots": "arcanecircle-idlenecromancer"
     },
     {
       "xdcget": "arcanecircle-snakesandladders",
       "category": "game",
       "subtitle": "Dodge hazards in a fast platform game",
-      "behaviour": [
-        "highscore"
-      ],
+      "behaviour": [],
       "tags": [
-        "game:action"
-      ]
+        "game:action",
+        "game:platformer"
+      ],
+      "screenshots": "arcanecircle-snakesandladders"
     },
     {
       "xdcget": "arcanecircle-balance",
@@ -614,31 +816,37 @@
         "solo"
       ],
       "tags": [
-        "game:simulation"
-      ]
+        "game:arcade",
+        "game:action"
+      ],
+      "screenshots": "arcanecircle-balance"
     },
     {
       "xdcget": "arcanecircle-breakout71",
       "category": "game",
       "subtitle": "Break colourful bricks with a paddle",
       "behaviour": [
-        "highscore"
+        "this-device-only"
       ],
       "tags": [
-        "game:arcade"
-      ]
+        "game:arcade",
+        "game:action",
+        "game:roguelike"
+      ],
+      "screenshots": "arcanecircle-breakout71"
     },
     {
       "xdcget": "davidsm10-checkers",
       "category": "game",
       "subtitle": "Jump and capture pieces on the board",
       "behaviour": [
-        "game:turn-based",
-        "multiplayer"
+        "multiplayer",
+        "game:turn-based"
       ],
       "tags": [
         "game:board"
-      ]
+      ],
+      "screenshots": "davidsm10-checkers"
     },
     {
       "xdcget": "arcanecircle-dogspinner",
@@ -648,16 +856,23 @@
         "solo"
       ],
       "tags": [
-        "game:idle"
-      ]
+        "game:idle",
+        "relax"
+      ],
+      "screenshots": "arcanecircle-dogspinner"
     },
     {
       "xdcget": "arcanecircle-musasquest",
       "category": "game",
       "subtitle": "Find an exotic gift in a medieval world",
       "tags": [
+        "game:adventure",
         "game:puzzle"
-      ]
+      ],
+      "behaviour": [
+        "solo"
+      ],
+      "screenshots": "arcanecircle-musasquest"
     },
     {
       "xdcget": "arcanecircle-stackup",
@@ -668,7 +883,8 @@
       ],
       "tags": [
         "game:arcade"
-      ]
+      ],
+      "screenshots": "arcanecircle-stackup"
     },
     {
       "xdcget": "r10s-pac-1d",
@@ -676,18 +892,24 @@
       "subtitle": "Pac-Man, played in one dimension",
       "tags": [
         "game:arcade"
-      ]
+      ],
+      "behaviour": [
+        "highscore"
+      ],
+      "screenshots": "r10s-pac-1d"
     },
     {
       "xdcget": "r10s-hextris",
       "category": "game",
       "subtitle": "Fast-paced Tetris-inspired puzzle",
       "tags": [
-        "game:puzzle"
+        "game:puzzle",
+        "game:arcade"
       ],
       "behaviour": [
         "highscore"
-      ]
+      ],
+      "screenshots": "r10s-hextris"
     },
     {
       "xdcget": "r10s-packabunchas",
@@ -695,7 +917,11 @@
       "subtitle": "Work together on a packing puzzle",
       "tags": [
         "game:puzzle"
-      ]
+      ],
+      "behaviour": [
+        "multiplayer"
+      ],
+      "screenshots": "r10s-packabunchas"
     },
     {
       "xdcget": "r10s-tower-builder",
@@ -703,7 +929,11 @@
       "subtitle": "Build a tower, piece by piece",
       "tags": [
         "game:arcade"
-      ]
+      ],
+      "behaviour": [
+        "highscore"
+      ],
+      "screenshots": "r10s-tower-builder"
     },
     {
       "xdcget": "arcanecircle-2048",
@@ -714,18 +944,18 @@
       ],
       "tags": [
         "game:puzzle"
-      ]
+      ],
+      "screenshots": "arcanecircle-2048"
     },
     {
       "xdcget": "arcanecircle-crappybird",
       "category": "game",
       "subtitle": "Tap to keep a bird flying",
-      "behaviour": [
-        "highscore"
-      ],
+      "behaviour": [],
       "tags": [
         "game:arcade"
-      ]
+      ],
+      "screenshots": "arcanecircle-crappybird"
     },
     {
       "xdcget": "arcanecircle-sudoku",
@@ -736,7 +966,8 @@
       ],
       "tags": [
         "game:puzzle"
-      ]
+      ],
+      "screenshots": "arcanecircle-sudoku"
     },
     {
       "xdcget": "arcanecircle-arkanoid",
@@ -746,55 +977,63 @@
         "highscore"
       ],
       "tags": [
-        "game:arcade"
-      ]
+        "game:arcade",
+        "game:action"
+      ],
+      "screenshots": "arcanecircle-arkanoid"
     },
     {
       "xdcget": "arcanecircle-chess",
       "category": "game",
       "subtitle": "Classic chess for two players",
       "behaviour": [
-        "game:turn-based",
-        "multiplayer"
+        "multiplayer",
+        "game:turn-based"
       ],
       "tags": [
-        "game:board"
+        "game:board",
+        "game:strategy"
       ],
-      "featured": true
+      "featured": true,
+      "screenshots": "arcanecircle-chess"
     },
     {
       "xdcget": "arcanecircle-mah",
       "category": "game",
       "subtitle": "Match tile pairs to clear the board",
       "behaviour": [
-        "solo"
+        "solo",
+        "this-device-only"
       ],
       "tags": [
         "game:puzzle"
-      ]
+      ],
+      "screenshots": "arcanecircle-mah"
     },
     {
       "xdcget": "arcanecircle-othello",
       "category": "game",
       "subtitle": "Flip discs to take over the board",
       "behaviour": [
-        "game:turn-based",
-        "multiplayer"
+        "realtime",
+        "multiplayer",
+        "game:turn-based"
       ],
       "tags": [
-        "game:board"
-      ]
+        "game:board",
+        "game:strategy"
+      ],
+      "screenshots": "arcanecircle-othello"
     },
     {
       "xdcget": "arcanecircle-runekeeper",
       "category": "game",
       "subtitle": "Draw runes to cast spells at enemies",
-      "behaviour": [
-        "highscore"
-      ],
+      "behaviour": [],
       "tags": [
         "game:action"
-      ]
+      ],
+      "screenshots": "arcanecircle-runekeeper"
     },
     {
       "xdcget": "arcanecircle-super-bunny",
@@ -804,39 +1043,1228 @@
         "highscore"
       ],
       "tags": [
-        "game:action"
-      ]
+        "game:action",
+        "game:arcade"
+      ],
+      "screenshots": "arcanecircle-super-bunny"
     },
     {
       "xdcget": "arcanecircle-tiny-yurts",
       "category": "game",
       "subtitle": "Connect yurts and farms with paths",
-      "behaviour": [
-        "highscore"
-      ],
+      "behaviour": [],
       "tags": [
+        "game:simulation",
         "game:strategy"
-      ]
+      ],
+      "screenshots": "arcanecircle-tiny-yurts"
     },
     {
       "xdcget": "webxdc-pong",
       "category": "game",
       "subtitle": "Play table tennis in real time",
       "tags": [
-        "game:arcade"
-      ]
+        "game:arcade",
+        "game:action"
+      ],
+      "behaviour": [
+        "realtime",
+        "multiplayer",
+        "game:realtime",
+        "live-only"
+      ],
+      "screenshots": "webxdc-pong"
     },
     {
       "xdcget": "arcanecircle-tictactoe",
       "category": "game",
       "subtitle": "Get three in a row against a friend",
       "behaviour": [
-        "game:turn-based",
-        "multiplayer"
+        "multiplayer",
+        "game:turn-based"
       ],
       "tags": [
         "game:board"
+      ],
+      "screenshots": "arcanecircle-tictactoe"
+    },
+    {
+      "xdcget": "excalidraw",
+      "category": "office",
+      "subtitle": "Sketch on a shared whiteboard",
+      "description": "A whiteboard with a hand-drawn look, based on Excalidraw. People who have it open see each other's strokes and cursors live. Save to the chat, or turn on auto-save, so that others can open the drawing later.",
+      "behaviour": [
+        "collaborative",
+        "realtime"
+      ],
+      "tags": [
+        "media",
+        "creative",
+        "design",
+        "work"
+      ],
+      "screenshots": "excalidraw"
+    },
+    {
+      "xdcget": "alr86-nonograms",
+      "category": "game",
+      "subtitle": "Solve number clues to reveal a picture",
+      "description": "Fill in cells by following the number clues to reveal a hidden picture. Includes over 1,700 single-color and multicolor puzzles in several sizes, a daily challenge and a random puzzle generator.",
+      "behaviour": [
+        "solo",
+        "this-device-only"
+      ],
+      "tags": [
+        "game:puzzle"
+      ],
+      "screenshots": "alr86-nonograms"
+    },
+    {
+      "xdcget": "arcanecircle-pixelsocial",
+      "category": "tool",
+      "subtitle": "A private social feed for your group",
+      "description": "A small social network for the members of a chat. Write posts, add pictures or short videos, reply and like.",
+      "behaviour": [
+        "collaborative"
+      ],
+      "tags": [
+        "chat",
+        "community",
+        "images"
+      ],
+      "screenshots": "arcanecircle-pixelsocial"
+    },
+    {
+      "xdcget": "yosvanyalain-creator-studio",
+      "category": "dev",
+      "subtitle": "Build mini apps with blocks or code",
+      "description": "Make your own webxdc mini apps from templates, visual blocks or code, and test them in a preview that simulates several chat members. Also includes pixel art, sound tools and lessons. Projects stay on your device; finished apps can be sent to a chat.",
+      "behaviour": [
+        "solo",
+        "this-device-only"
+      ],
+      "tags": [
+        "webxdc",
+        "education",
+        "creative"
+      ],
+      "screenshots": "yosvanyalain-creator-studio"
+    },
+    {
+      "xdcget": "sbkaf-dice-box",
+      "category": "tool",
+      "subtitle": "Roll 3D dice and share the results",
+      "description": "Roll 3D dice from d2 to d100, plus fate and other special dice. The dice setup and a log of every roll are shared with the chat.",
+      "behaviour": [
+        "collaborative"
+      ],
+      "tags": [
+        "game:board"
+      ],
+      "screenshots": "sbkaf-dice-box"
+    },
+    {
+      "xdcget": "arcanecircle-pixel-dungeon",
+      "category": "game",
+      "subtitle": "Explore a dungeon and survive as a hero",
+      "description": "A traditional roguelike with pixel-art graphics. Pick a hero, go down into the dungeon and look for the Amulet of Yendor. The best runs appear in a ranking shared by the chat.",
+      "behaviour": [
+        "highscore"
+      ],
+      "tags": [
+        "game:roguelike",
+        "game:adventure"
+      ],
+      "screenshots": "arcanecircle-pixel-dungeon"
+    },
+    {
+      "xdcget": "arcanecircle-audiodash",
+      "category": "game",
+      "subtitle": "Ride the waveform of a song",
+      "description": "Steer along the waveform of a song and avoid the waves. Play the built-in song or pick an audio file from your device. Best times are kept on your device only.",
+      "behaviour": [
+        "solo"
+      ],
+      "tags": [
+        "game:arcade",
+        "music"
+      ],
+      "screenshots": "arcanecircle-audiodash"
+    },
+    {
+      "xdcget": "arcanecircle-balancefish",
+      "category": "game",
+      "subtitle": "Plug in cables to power a deep-sea city",
+      "description": "You are a deep-sea fish with legs who has to bring power back to the city. Carry cables to the substations and meet sea creatures along the way. A single-player game that does not save progress when you close it.",
+      "behaviour": [
+        "solo"
+      ],
+      "tags": [
+        "game:adventure"
+      ],
+      "screenshots": "arcanecircle-balancefish"
+    },
+    {
+      "xdcget": "arcanecircle-blackcat",
+      "category": "game",
+      "subtitle": "Run across the rooftops against the clock",
+      "description": "A fast platform game. You are Black Cat and have one minute to cross a dangerous roof, catch Black Bird and save Kitty. New personal bests are posted in the chat.",
+      "behaviour": [
+        "solo"
+      ],
+      "tags": [
+        "game:platformer",
+        "game:action"
+      ],
+      "screenshots": "arcanecircle-blackcat"
+    },
+    {
+      "xdcget": "calendario",
+      "category": "calendar",
+      "subtitle": "Keep a shared calendar with your chat",
+      "description": "A calendar shared with everyone in the chat. Create events, invite people from the chat and accept or decline invitations. You can filter events, and import or export them as .ics files.",
+      "behaviour": [
+        "collaborative"
+      ],
+      "tags": [
+        "events",
+        "meeting"
+      ],
+      "screenshots": "calendario"
+    },
+    {
+      "xdcget": "alr86-categories",
+      "category": "game",
+      "subtitle": "Find words that start with one letter",
+      "description": "Everyone gets the same letter and fills in a word for each category, then the group judges the answers and scores are added up. Needs at least 2 players at the same time. In English and Persian.",
+      "behaviour": [
+        "multiplayer",
+        "game:realtime"
+      ],
+      "tags": [
+        "game:word"
+      ],
+      "screenshots": "alr86-categories"
+    },
+    {
+      "xdcget": "arcanecircle-color-lines",
+      "category": "game",
+      "subtitle": "Line up balls of the same colour",
+      "description": "Move coloured balls on a grid to form lines of the same colour before the board fills up. Best scores appear in a scoreboard shared with the chat.",
+      "behaviour": [
+        "highscore"
+      ],
+      "tags": [
+        "game:puzzle"
+      ],
+      "screenshots": "arcanecircle-color-lines"
+    },
+    {
+      "xdcget": "arcanecircle-coloron",
+      "category": "game",
+      "subtitle": "Match the ball's color to each platform",
+      "description": "Tap the platforms to change their color so the bouncing ball lands on a matching one. A new personal best is posted in the chat.",
+      "behaviour": [
+        "solo"
+      ],
+      "tags": [
+        "game:arcade",
+        "game:action"
+      ],
+      "screenshots": "arcanecircle-coloron"
+    },
+    {
+      "xdcget": "r10s-congrats",
+      "category": "media",
+      "subtitle": "Send a greeting card with confetti",
+      "description": "Write a greeting, choose a confetti style or your own emoji, and send it to a chat. Everyone who has it open can tap to throw confetti together.",
+      "behaviour": [
+        "realtime"
+      ],
+      "tags": [
+        "events",
+        "gifts",
+        "creative"
+      ],
+      "screenshots": "r10s-congrats"
+    },
+    {
+      "xdcget": "arcanecircle-coupahoo",
+      "category": "game",
+      "subtitle": "Fight pirate ships with dice",
+      "description": "Sail against a fleet of pirate ships and fight them by rolling the dice you carry as cargo. Trade with merchants and pick up crew along the way. Wins and defeats are announced in the chat.",
+      "behaviour": [
+        "solo"
+      ],
+      "tags": [
+        "game:strategy",
+        "game:roguelike"
+      ],
+      "screenshots": "arcanecircle-coupahoo"
+    },
+    {
+      "xdcget": "alr86-dartic-phone",
+      "category": "game",
+      "subtitle": "Write, draw and guess with your group",
+      "description": "A party game for two or more people who are online together. Write a phrase, draw what you receive and describe what others drew, in timed rounds. At the end you see how each idea changed.",
+      "behaviour": [
+        "multiplayer",
+        "game:realtime"
+      ],
+      "tags": [
+        "game:drawing"
+      ],
+      "screenshots": "alr86-dartic-phone"
+    },
+    {
+      "xdcget": "arcanecircle-bejeweled",
+      "category": "game",
+      "subtitle": "Match three or more gems",
+      "description": "A match-3 puzzle: line up three or more gems of the same kind to score. Best scores are shared, and the start screen shows the top 10 of the chat.",
+      "behaviour": [
+        "highscore"
+      ],
+      "tags": [
+        "game:puzzle",
+        "game:arcade"
+      ],
+      "screenshots": "arcanecircle-bejeweled"
+    },
+    {
+      "xdcget": "alr86-sudoku",
+      "category": "game",
+      "subtitle": "Solve Sudoku and compare times",
+      "description": "Sudoku in several board sizes and difficulty levels. Results appear in a list shared with the chat, sorted by time. You can also send a puzzle to the chat so others can solve the same one.",
+      "behaviour": [
+        "highscore"
+      ],
+      "tags": [
+        "game:puzzle"
+      ],
+      "screenshots": "alr86-sudoku"
+    },
+    {
+      "xdcget": "simon-event-planner",
+      "category": "calendar",
+      "subtitle": "Find a date that works for everyone",
+      "description": "Create a poll with possible dates and times for an event. Everyone in the chat marks each slot as available, maybe or unavailable, and all answers are shown by name.",
+      "behaviour": [
+        "collaborative"
+      ],
+      "tags": [
+        "poll",
+        "events",
+        "meeting"
+      ],
+      "screenshots": "simon-event-planner"
+    },
+    {
+      "xdcget": "grzgrz-fundit",
+      "category": "game",
+      "subtitle": "Fund projects to give away your wealth",
+      "description": "A turn-based card game for 2 to 4 players. Collect matching cards to fund projects, and be the first to give away all your wealth tokens. Available in English and Polish.",
+      "behaviour": [
+        "multiplayer",
+        "game:turn-based",
+        "highscore"
+      ],
+      "tags": [
+        "game:card",
+        "game:strategy"
+      ],
+      "screenshots": "grzgrz-fundit"
+    },
+    {
+      "xdcget": "arcanecircle-back-up",
+      "category": "game",
+      "subtitle": "Help an egg jump back up the tree",
+      "description": "Jump from platform to platform to get an egg back up its tree. Hold to charge a jump and release to leap. New personal bests are announced in the chat.",
+      "behaviour": [
+        "solo"
+      ],
+      "tags": [
+        "game:arcade",
+        "game:platformer"
+      ],
+      "screenshots": "arcanecircle-back-up"
+    },
+    {
+      "xdcget": "s427-marl",
+      "category": "tool",
+      "subtitle": "Browse your Mastodon archive file",
+      "description": "Open a Mastodon archive file to look through its account data, posts and attachments. The data stays on your device and is not shared with the chat.",
+      "behaviour": [
+        "solo"
+      ],
+      "tags": [
+        "reading",
+        "files"
+      ],
+      "screenshots": "s427-marl"
+    },
+    {
+      "xdcget": "muslim-prayer-times",
+      "category": "calendar",
+      "subtitle": "Look up daily prayer times by city",
+      "description": "Shows Muslim prayer times for a chosen date and place. Pick a capital city or enter coordinates, then choose the calculation method and time zone. Your settings are remembered on the device.",
+      "behaviour": [
+        "solo"
+      ],
+      "tags": [
+        "religion",
+        "timezone"
+      ],
+      "screenshots": "muslim-prayer-times"
+    },
+    {
+      "xdcget": "sbkaf-wishlist",
+      "category": "organisation",
+      "subtitle": "Share wishes and secretly reserve gifts",
+      "description": "Write down your wishes, with a picture if you like. Others in the chat can reserve a gift or add wishes for you, and the app does not show you what they reserved or added.",
+      "behaviour": [
+        "collaborative"
+      ],
+      "tags": [
+        "gifts",
+        "family",
+        "shopping"
+      ],
+      "screenshots": "sbkaf-wishlist"
+    },
+    {
+      "xdcget": "arcanecircle-necroticcommander",
+      "category": "game",
+      "subtitle": "Defend yourself with an undead army",
+      "description": "You are a necromancer who raises the dead to fight off waves of angry villagers. Survive as many waves as you can. A new personal best is posted in the chat.",
+      "behaviour": [
+        "solo"
+      ],
+      "tags": [
+        "game:strategy",
+        "game:action"
+      ],
+      "screenshots": "arcanecircle-necroticcommander"
+    },
+    {
+      "xdcget": "arcanecircle-numberknight",
+      "category": "game",
+      "subtitle": "Fight monsters in order of their numbers",
+      "description": "A logic puzzle in levels. Defeat weaker monsters to absorb their power, and use fire, water and plant elements to beat stronger ones. Your level progress is kept on your device.",
+      "behaviour": [
+        "solo",
+        "this-device-only"
+      ],
+      "tags": [
+        "game:puzzle"
+      ],
+      "screenshots": "arcanecircle-numberknight"
+    },
+    {
+      "xdcget": "omidz4t-planner",
+      "category": "organisation",
+      "subtitle": "Plan projects and tasks with your group",
+      "description": "Plan projects and tasks together with the people in the chat. Tasks can be viewed as a list, a Kanban board or a Gantt chart. You can save a backup and restore it later.",
+      "behaviour": [
+        "collaborative"
+      ],
+      "tags": [
+        "work",
+        "calendar"
+      ],
+      "screenshots": "omidz4t-planner"
+    },
+    {
+      "xdcget": "maplediss-quiet-bible-reader",
+      "category": "office",
+      "subtitle": "Read the Bible offline and take notes",
+      "description": "Read the King James, Darby and Berean Standard Bibles in English without internet. Add notes and highlights or follow a one-year reading plan. Notes can optionally sync to your other devices through the chat.",
+      "behaviour": [
+        "solo"
+      ],
+      "tags": [
+        "religion",
+        "reading",
+        "notes"
+      ],
+      "screenshots": "maplediss-quiet-bible-reader"
+    },
+    {
+      "xdcget": "arcanecircle-rainbow",
+      "category": "game",
+      "subtitle": "Pick the right colour before time runs out",
+      "description": "Read the question and pick the matching colour name or text colour before time runs out. Best scores appear in a scoreboard shared with the chat.",
+      "behaviour": [
+        "highscore"
+      ],
+      "tags": [
+        "game:arcade"
+      ],
+      "screenshots": "arcanecircle-rainbow"
+    },
+    {
+      "xdcget": "arcanecircle-ricochlime",
+      "category": "game",
+      "subtitle": "Stop monsters with bouncing shots",
+      "description": "Aim shots that bounce off the walls to stop waves of advancing monsters. A new personal best is posted in the chat.",
+      "behaviour": [
+        "solo"
+      ],
+      "tags": [
+        "game:arcade",
+        "game:action"
+      ],
+      "screenshots": "arcanecircle-ricochlime"
+    },
+    {
+      "xdcget": "acbnnick-scramble",
+      "category": "game",
+      "subtitle": "Form words with letter tiles for two players",
+      "description": "A turn-based word game for two people in the chat. Place letter tiles on the board to form words and score points, or swap tiles or pass. Moves can be made at any time.",
+      "behaviour": [
+        "multiplayer",
+        "game:turn-based"
+      ],
+      "tags": [
+        "game:word",
+        "game:board"
+      ],
+      "screenshots": "acbnnick-scramble"
+    },
+    {
+      "xdcget": "arcanecircle-sector13",
+      "category": "game",
+      "subtitle": "Dodge and shoot through space sectors",
+      "description": "A fast space shooter with retro graphics. Drag to move your ship and collect power-ups in story or hardcore mode. New personal bests are announced in the chat.",
+      "behaviour": [
+        "solo"
+      ],
+      "tags": [
+        "game:action",
+        "game:arcade"
+      ],
+      "screenshots": "arcanecircle-sector13"
+    },
+    {
+      "xdcget": "davidsm10-sharer",
+      "category": "tool",
+      "subtitle": "Send big files to the chat in small parts",
+      "description": "Splits a file into parts, sends them to the chat and joins them again for everyone. Pictures, audio and video can be viewed in the app, and any file can be exported. Keep the app open until all parts are sent.",
+      "behaviour": [
+        "collaborative"
+      ],
+      "tags": [
+        "files"
+      ],
+      "screenshots": "davidsm10-sharer"
+    },
+    {
+      "xdcget": "hupf-shopping-list",
+      "category": "organisation",
+      "subtitle": "Share a shopping list with your chat",
+      "description": "A shopping list that everyone in the chat can add to, edit and tick off. Each item has a name and a quantity, and the list can be sorted again with ticked items at the end.",
+      "behaviour": [
+        "collaborative"
+      ],
+      "tags": [
+        "shopping",
+        "household",
+        "family"
+      ],
+      "screenshots": "hupf-shopping-list"
+    },
+    {
+      "xdcget": "arcanecircle-snake",
+      "category": "game",
+      "subtitle": "Eat, grow and don't bite yourself",
+      "description": "The classic snake game: steer the snake to food and avoid biting yourself as it grows. The chat shares a list of best scores.",
+      "behaviour": [
+        "highscore"
+      ],
+      "tags": [
+        "game:arcade"
+      ],
+      "screenshots": "arcanecircle-snake"
+    },
+    {
+      "xdcget": "freddi301-sondaggio",
+      "category": "poll",
+      "subtitle": "Make a poll everyone can edit and vote in",
+      "description": "A poll in which everyone in the chat can edit the title, description and options. Vote for several options or spread five points between them, and change your votes at any time. Names can be hidden on screen, and the app shows who has viewed the poll.",
+      "behaviour": [
+        "collaborative"
+      ],
+      "tags": [
+        "decision"
+      ],
+      "screenshots": "freddi301-sondaggio"
+    },
+    {
+      "xdcget": "durian-splitbill",
+      "category": "finance",
+      "subtitle": "Split bills with your group",
+      "description": "Keep a shared list of who paid for what. The total is split equally between everyone who joined, and the app shows how much each person owes or gets back.",
+      "behaviour": [
+        "collaborative"
+      ],
+      "tags": [
+        "household",
+        "friends",
+        "travel"
+      ],
+      "screenshots": "durian-splitbill"
+    },
+    {
+      "xdcget": "useroqqq-spoilerapp",
+      "category": "tool",
+      "subtitle": "Send pictures hidden behind a spoiler",
+      "description": "Pick one or more images and send them to the chat as a spoiler. The pictures stay blurred or covered until someone opens and reveals them.",
+      "behaviour": [
+        "solo"
+      ],
+      "tags": [
+        "images",
+        "chat"
+      ],
+      "screenshots": "useroqqq-spoilerapp"
+    },
+    {
+      "xdcget": "arcanecircle-stolen-sword",
+      "category": "game",
+      "subtitle": "Aim, jump and slash through demons",
+      "description": "A one-finger platform game: drag to aim, release to jump and slash through enemies. The chat gets a message when you reach a new level or finish the game.",
+      "behaviour": [
+        "solo",
+        "this-device-only"
+      ],
+      "tags": [
+        "game:platformer",
+        "game:action"
+      ],
+      "screenshots": "arcanecircle-stolen-sword"
+    },
+    {
+      "repo": "Amzd/strudel-webxdc",
+      "name": "Strudel",
+      "license": "AGPL-3.0",
+      "category": "media",
+      "subtitle": "Make music with code, together",
+      "description": "Write short Strudel code patterns and play them as music. Code you play is shared with the chat, and you can see others' drafts while they type. Limitation: only the built-in sounds work, you can't add other sound packs or your own samples.",
+      "behaviour": [
+        "collaborative",
+        "realtime"
+      ],
+      "tags": [
+        "music",
+        "creative",
+        "dev"
       ]
+    },
+    {
+      "xdcget": "arcanecircle-super-castle",
+      "category": "game",
+      "subtitle": "Move blocks to build a castle",
+      "description": "A logic puzzle game played level by level. Move your blocks around the board, join them with others and get them onto the marked squares. Your progress is saved on your device.",
+      "behaviour": [
+        "solo"
+      ],
+      "tags": [
+        "game:puzzle"
+      ],
+      "screenshots": "arcanecircle-super-castle"
+    },
+    {
+      "xdcget": "arcanecircle-takuzu",
+      "category": "game",
+      "subtitle": "Fill the grid with two colors by logic",
+      "description": "A logic puzzle, also known as Binairo, where you fill a grid with two colors following simple rules. Solved puzzles add points to a scoreboard shared by the chat.",
+      "behaviour": [
+        "highscore"
+      ],
+      "tags": [
+        "game:puzzle"
+      ],
+      "screenshots": "arcanecircle-takuzu"
+    },
+    {
+      "xdcget": "arcanecircle-templarsfinalstand",
+      "category": "game",
+      "subtitle": "Move, fight and survive as a Templar knight",
+      "description": "A single-player strategy game inspired by 2048. Pick a class, move across the board, defeat enemies and collect items, but watch your weight: at 13, every step hurts. A new personal best is posted to the chat.",
+      "behaviour": [
+        "solo"
+      ],
+      "tags": [
+        "game:strategy",
+        "game:puzzle",
+        "game:roguelike"
+      ],
+      "screenshots": "arcanecircle-templarsfinalstand"
+    },
+    {
+      "xdcget": "arcanecircle-tetris",
+      "category": "game",
+      "subtitle": "Stack falling blocks and clear lines",
+      "description": "Fill horizontal lines with falling blocks to clear them and score points. The best scores of everyone in the chat appear in one ranking.",
+      "behaviour": [
+        "highscore"
+      ],
+      "tags": [
+        "game:puzzle",
+        "game:arcade"
+      ],
+      "screenshots": "arcanecircle-tetris"
+    },
+    {
+      "xdcget": "arcanecircle-textcards",
+      "category": "media",
+      "subtitle": "Turn a short text into a picture card",
+      "description": "Write a short text, pick one of many coloured backgrounds and send it to a chat as a picture.",
+      "behaviour": [
+        "solo"
+      ],
+      "tags": [
+        "design",
+        "images",
+        "chat"
+      ],
+      "screenshots": "arcanecircle-textcards"
+    },
+    {
+      "xdcget": "arcanecircle-the-cube",
+      "category": "game",
+      "subtitle": "Solve a twisty colour cube",
+      "description": "Swipe and drag to solve a 3D colour cube in several sizes. It keeps your solve times on this device and posts each solved cube with its time in the chat.",
+      "behaviour": [
+        "solo",
+        "this-device-only"
+      ],
+      "tags": [
+        "game:puzzle"
+      ],
+      "screenshots": "arcanecircle-the-cube"
+    },
+    {
+      "xdcget": "sbkaf-the-wandering-wraith",
+      "category": "game",
+      "subtitle": "Guide a wraith back to its grave",
+      "description": "A dark 2D platform game where you run and jump through levels, use power-ups and collect red crystals. The Highscores page lists the results of everyone in the chat.",
+      "behaviour": [
+        "highscore"
+      ],
+      "tags": [
+        "game:platformer"
+      ],
+      "screenshots": "sbkaf-the-wandering-wraith"
+    },
+    {
+      "xdcget": "durian-todolist",
+      "category": "organisation",
+      "subtitle": "Keep a shared to-do list in the chat",
+      "description": "Everyone in the chat can add items to one list and tick them off. Lists can be exported to a chat as text and imported from a text file.",
+      "behaviour": [
+        "collaborative"
+      ],
+      "tags": [
+        "shopping",
+        "household"
+      ],
+      "screenshots": "durian-todolist"
+    },
+    {
+      "xdcget": "ms702-traero",
+      "category": "organisation",
+      "subtitle": "Keep a shopping list with your chat",
+      "description": "A shopping list that everyone in the chat can edit. Tap an item to tick it off or put it back, and hold it to remove it. Lists can be exported and imported as a file.",
+      "behaviour": [
+        "collaborative"
+      ],
+      "tags": [
+        "shopping",
+        "household",
+        "family"
+      ],
+      "screenshots": "ms702-traero"
+    },
+    {
+      "xdcget": "arcanecircle-triska",
+      "category": "game",
+      "subtitle": "Jump from wall to wall as high as you can",
+      "description": "Help the ninja cat Unlucky climb as high as possible by tapping the screen or pressing the space bar. Your best height goes on a scoreboard shared with the chat.",
+      "behaviour": [
+        "highscore"
+      ],
+      "tags": [
+        "game:arcade"
+      ],
+      "screenshots": "arcanecircle-triska"
+    },
+    {
+      "xdcget": "alr86-where-are-you-all",
+      "category": "poll",
+      "subtitle": "Ask your group where they are on a map",
+      "description": "Create a map poll for the world, a continent or a country and send it to a chat. People tap their region, and the map is coloured by the number of votes. Open it in Saved Messages first to create a poll.",
+      "behaviour": [
+        "collaborative"
+      ],
+      "tags": [
+        "community"
+      ],
+      "screenshots": "alr86-where-are-you-all"
+    },
+    {
+      "xdcget": "arcanecircle-wonster",
+      "category": "game",
+      "subtitle": "Guess the monster's word of the day",
+      "description": "Guess a five-letter word in six tries to befriend the monster. There is a new word every day, the same for everyone in the chat. Your result is posted in the chat.",
+      "behaviour": [
+        "solo"
+      ],
+      "tags": [
+        "game:word",
+        "game:puzzle"
+      ],
+      "screenshots": "arcanecircle-wonster"
+    },
+    {
+      "xdcget": "tamnguyen-workout-tracker",
+      "category": "organisation",
+      "subtitle": "Plan workouts, log sets and see progress",
+      "description": "Build workout plans from your own exercises, log your sets with a timer, and see your progress in charts. Data stays on your device, and you can move it with a backup file.",
+      "behaviour": [
+        "solo",
+        "this-device-only"
+      ],
+      "tags": [
+        "wellbeing",
+        "journal"
+      ],
+      "screenshots": "tamnguyen-workout-tracker"
+    },
+    {
+      "xdcget": "arcanecircle-backread",
+      "category": "game",
+      "subtitle": "Read backwards text against the clock",
+      "description": "Read sentences written backwards and pick the right answer before time runs out. Correct answers add time and wrong ones take it away. The chat shares a scoreboard of best scores.",
+      "behaviour": [
+        "highscore"
+      ],
+      "tags": [
+        "game:word",
+        "game:quiz"
+      ],
+      "screenshots": "arcanecircle-backread"
+    },
+    {
+      "xdcget": "arcanecircle-pixel",
+      "category": "media",
+      "subtitle": "Draw pixel art together in the chat",
+      "description": "A shared 30 by 30 pixel canvas for the whole chat. Each person draws in their own automatically assigned colour, and tapping your own pixel erases it.",
+      "behaviour": [
+        "collaborative",
+        "realtime"
+      ],
+      "tags": [
+        "game:drawing",
+        "creative",
+        "design"
+      ],
+      "screenshots": "arcanecircle-pixel"
+    },
+    {
+      "xdcget": "arcanecircle-c4",
+      "category": "game",
+      "subtitle": "Drop discs and connect four in a row",
+      "description": "The classic four-in-a-row board game for two people in the chat. Take turns whenever you have time while everyone else can watch.",
+      "behaviour": [
+        "multiplayer",
+        "game:turn-based"
+      ],
+      "tags": [
+        "game:board",
+        "game:strategy"
+      ],
+      "screenshots": "arcanecircle-c4"
+    },
+    {
+      "xdcget": "arcanecircle-crashdown",
+      "category": "game",
+      "subtitle": "Clear groups of same-coloured blocks",
+      "description": "Tap two or more touching blocks of the same colour to remove them before the stack reaches the top. The game speeds up as you play. A new personal best is posted in the chat.",
+      "behaviour": [
+        "solo"
+      ],
+      "tags": [
+        "game:puzzle",
+        "game:arcade"
+      ],
+      "screenshots": "arcanecircle-crashdown"
+    },
+    {
+      "xdcget": "jooray-d21poll",
+      "category": "poll",
+      "subtitle": "Vote with plus and minus points",
+      "description": "Ask one question with several options. Everyone gets a limited number of plus votes and, if allowed, minus votes, and the option with the best balance wins. Based on the D21 voting method by Karel Janeček.",
+      "behaviour": [
+        "collaborative"
+      ],
+      "tags": [
+        "decision"
+      ],
+      "screenshots": "jooray-d21poll"
+    },
+    {
+      "xdcget": "alr86-dont-miss-the-lyrics",
+      "category": "media",
+      "subtitle": "Turn a song into a lyrics puzzle",
+      "description": "Pick a music or video file, sync the lyrics and choose which lines become word puzzles or multiple-choice questions. The result is sent to a chat as a playable game. Your project is kept on this device only.",
+      "behaviour": [
+        "solo",
+        "this-device-only"
+      ],
+      "tags": [
+        "music",
+        "game:quiz",
+        "game:word"
+      ],
+      "screenshots": "alr86-dont-miss-the-lyrics"
+    },
+    {
+      "xdcget": "arcanecircle-draw",
+      "category": "media",
+      "subtitle": "Draw a picture and send it to a chat",
+      "description": "A simple drawing board. Draw from scratch or on top of an image, then send the result to a chat as a picture. The board is not shared and is not saved when you close the app.",
+      "behaviour": [
+        "solo"
+      ],
+      "tags": [
+        "creative",
+        "images"
+      ],
+      "screenshots": "arcanecircle-draw"
+    },
+    {
+      "xdcget": "arcanecircle-fspider",
+      "category": "game",
+      "subtitle": "Play Spider Solitaire and compare scores",
+      "description": "A Spider Solitaire card game. Everyone plays their own game, and finished games appear on a scoreboard shared by the chat. An unfinished game is saved on your device.",
+      "behaviour": [
+        "highscore"
+      ],
+      "tags": [
+        "game:card",
+        "game:puzzle"
+      ],
+      "screenshots": "arcanecircle-fspider"
+    },
+    {
+      "xdcget": "image-album",
+      "category": "media",
+      "subtitle": "Bundle pictures into one album to send",
+      "description": "Collect several pictures into one album and send it to a chat as a single mini app or zip file. Pictures can be compressed to the smaller AVIF format. The album you are working on stays on your device.",
+      "behaviour": [
+        "solo",
+        "this-device-only"
+      ],
+      "tags": [
+        "images",
+        "files"
+      ],
+      "screenshots": "image-album"
+    },
+    {
+      "xdcget": "alr86-image-compressor",
+      "category": "tool",
+      "subtitle": "Make images smaller and send them to a chat",
+      "description": "Pick an image, set the quality, size limit and format (WEBP, JPEG or PNG), and see how much smaller it gets. Then send the smaller image to a chat with an optional message.",
+      "behaviour": [
+        "solo"
+      ],
+      "tags": [
+        "images",
+        "files"
+      ],
+      "screenshots": "alr86-image-compressor"
+    },
+    {
+      "xdcget": "arcanecircle-knight-arena",
+      "category": "game",
+      "subtitle": "Fight through random rooms as a knight",
+      "description": "A small roguelike with randomly generated rooms, where you combine weapons with different attack patterns against enemies. New personal bests are announced in the chat.",
+      "behaviour": [
+        "solo"
+      ],
+      "tags": [
+        "game:roguelike",
+        "game:action"
+      ],
+      "screenshots": "arcanecircle-knight-arena"
+    },
+    {
+      "xdcget": "arcanecircle-livechat",
+      "category": "tool",
+      "subtitle": "Talk live in a separate, temporary thread",
+      "description": "A live chat room inside your chat, for side discussions. See who is online and who is typing. Messages reach only people who have the app open and are not saved.",
+      "behaviour": [
+        "collaborative",
+        "realtime",
+        "live-only"
+      ],
+      "tags": [
+        "chat"
+      ],
+      "screenshots": "arcanecircle-livechat"
+    },
+    {
+      "xdcget": "alr8-meme-editor",
+      "category": "media",
+      "subtitle": "Add text to pictures and GIFs",
+      "description": "Open a picture or GIF, place text on it and choose its font, size and colours. Send the finished image or GIF to a chat.",
+      "behaviour": [
+        "solo"
+      ],
+      "tags": [
+        "images",
+        "creative"
+      ],
+      "screenshots": "alr8-meme-editor"
+    },
+    {
+      "xdcget": "memory-blocks",
+      "category": "game",
+      "subtitle": "Remember which blocks lit up",
+      "description": "A few blocks in a grid light up briefly, then you tap the ones you remember. The level goes up when you get them all right. Nothing is saved or shared.",
+      "behaviour": [
+        "solo"
+      ],
+      "tags": [
+        "game:puzzle"
+      ],
+      "screenshots": "memory-blocks"
+    },
+    {
+      "xdcget": "jloima-mirkutin",
+      "category": "game",
+      "subtitle": "Keep butterflies in the air with a fan",
+      "description": "Drag a fan under the butterflies to keep them flying while a windmill and fairies stir up the wind. A one player game: survive 60 seconds to win.",
+      "behaviour": [
+        "solo"
+      ],
+      "tags": [
+        "game:arcade"
+      ],
+      "screenshots": "jloima-mirkutin"
+    },
+    {
+      "xdcget": "o-mu",
+      "category": "tool",
+      "subtitle": "Turn Toki Pona text into its symbols",
+      "description": "Type Toki Pona in Latin letters and see it drawn in sitelen pona symbols. English meanings of the last word are shown below. You can send the result to a chat as a picture with the text.",
+      "behaviour": [
+        "solo"
+      ],
+      "tags": [
+        "language",
+        "education",
+        "creative"
+      ],
+      "screenshots": "o-mu"
+    },
+    {
+      "xdcget": "arcanecircle-power-crisis",
+      "category": "game",
+      "subtitle": "Build power plants and keep the city running",
+      "description": "A single-player card and dice game. Build power plants, manage resources and pollution, and produce enough power to reach the next round.",
+      "behaviour": [
+        "solo"
+      ],
+      "tags": [
+        "game:card",
+        "game:strategy"
+      ],
+      "screenshots": "arcanecircle-power-crisis"
+    },
+    {
+      "xdcget": "durian-rain",
+      "category": "media",
+      "subtitle": "Listen to rain while you relax or work",
+      "description": "Plays a looping rain sound with a drawn rain animation. Tap to start the sound. Use it to relax, focus or fall asleep.",
+      "behaviour": [
+        "solo"
+      ],
+      "tags": [
+        "relax",
+        "wellbeing",
+        "focus"
+      ],
+      "screenshots": "durian-rain"
+    },
+    {
+      "xdcget": "realtime-chat",
+      "category": "tool",
+      "subtitle": "Chat live and transfer files directly",
+      "description": "A chat with live messages, stickers and fast file transfer. Messages and image previews also reach people who open the app later. To transfer whole files, sender and receiver must both have the app open.",
+      "behaviour": [
+        "collaborative",
+        "realtime"
+      ],
+      "tags": [
+        "chat",
+        "files"
+      ],
+      "screenshots": "realtime-chat"
+    },
+    {
+      "xdcget": "arcanecircle-spirit-dungeons",
+      "category": "game",
+      "subtitle": "Build an undead army in an idle game",
+      "description": "Play a necromancer who rebuilds an army after losing a war. Fight waves of enemies, pick skills and attributes, and collect trophies. A single-player idle game that keeps its progress on your device.",
+      "behaviour": [
+        "solo",
+        "this-device-only"
+      ],
+      "tags": [
+        "game:idle"
+      ],
+      "screenshots": "arcanecircle-spirit-dungeons"
+    },
+    {
+      "xdcget": "arcanecircle-terraformers",
+      "category": "game",
+      "subtitle": "Survive waves of hostile life forms",
+      "description": "Move around to survive waves of hostile life forms while your weapons attack automatically, and choose upgrades along the way. New personal bests are announced in the chat.",
+      "behaviour": [
+        "solo"
+      ],
+      "tags": [
+        "game:action",
+        "game:roguelike"
+      ],
+      "screenshots": "arcanecircle-terraformers"
+    },
+    {
+      "xdcget": "webxdc-test",
+      "category": "dev",
+      "subtitle": "Check which web features mini apps can use",
+      "description": "A test page for people who develop webxdc apps. It shows which HTML and JavaScript features work in your messenger, including updates, notifications, storage, file import and realtime.",
+      "behaviour": [
+        "realtime"
+      ],
+      "tags": [
+        "webxdc"
+      ],
+      "screenshots": "webxdc-test"
+    },
+    {
+      "xdcget": "mestermim-tic-tac-toe",
+      "category": "game",
+      "subtitle": "Play tic-tac-toe with someone in the chat",
+      "description": "Two people from the chat take turns as X and O, and the app counts rounds won. Restarting the match needs both sides to agree within 15 seconds.",
+      "behaviour": [
+        "multiplayer",
+        "game:turn-based"
+      ],
+      "tags": [
+        "game:board"
+      ],
+      "screenshots": "mestermim-tic-tac-toe"
+    },
+    {
+      "xdcget": "arcanecircle-justgostraight",
+      "category": "game",
+      "subtitle": "Follow the map to find the pirate treasure",
+      "description": "A small single-player pirate game. Follow your map through the jungle to find the treasure without getting lost. The chat gets a message the first time you find it.",
+      "behaviour": [
+        "solo"
+      ],
+      "tags": [
+        "game:adventure",
+        "game:puzzle"
+      ],
+      "screenshots": "arcanecircle-justgostraight"
+    },
+    {
+      "xdcget": "zerosum-table",
+      "category": "office",
+      "subtitle": "Keep a shared table where rows sum to zero",
+      "description": "A shared table for scores or balances, with one column per name and running totals. Empty cells in a new row are filled so that the row adds up to zero, and the table can be sent to a chat as a picture.",
+      "behaviour": [
+        "collaborative"
+      ],
+      "tags": [
+        "spreadsheet",
+        "finance",
+        "math"
+      ],
+      "screenshots": "zerosum-table"
+    },
+    {
+      "xdcget": "arcanecircle-amazingtrack",
+      "category": "game",
+      "subtitle": "Zigzag along the track without falling off",
+      "description": "Tap to change direction and stay on the zigzag track as long as you can. A single player endless game.",
+      "behaviour": [
+        "solo"
+      ],
+      "tags": [
+        "game:arcade"
+      ],
+      "screenshots": "arcanecircle-amazingtrack"
+    },
+    {
+      "xdcget": "guile-hoot-meta-repl",
+      "category": "dev",
+      "subtitle": "Try out Scheme code in a small console",
+      "description": "A small console for typing Scheme code and seeing the result. It demonstrates a Scheme interpreter that is itself written in Scheme with Guile Hoot. Nothing you type is saved or shared.",
+      "behaviour": [
+        "solo"
+      ],
+      "tags": [
+        "education"
+      ],
+      "screenshots": "guile-hoot-meta-repl"
+    },
+    {
+      "xdcget": "befrost-ignota",
+      "category": "game",
+      "subtitle": "Guess musical notes",
+      "description": "Choose which musical notes to practise, then identify them across all octaves. Adding more notes raises the difficulty.",
+      "behaviour": [
+        "solo"
+      ],
+      "tags": [
+        "music",
+        "education"
+      ],
+      "screenshots": "befrost-ignota"
+    },
+    {
+      "xdcget": "webxdc-pixel",
+      "category": "media",
+      "subtitle": "Draw black and white pixel art together",
+      "description": "A shared 30 by 30 grid where everyone in the chat draws in black and white. Tap or drag to fill pixels, and start on a filled pixel to erase.",
+      "behaviour": [
+        "collaborative",
+        "realtime"
+      ],
+      "tags": [
+        "creative",
+        "images"
+      ],
+      "screenshots": "webxdc-pixel"
+    },
+    {
+      "xdcget": "arcanecircle-whack-a-ninja",
+      "category": "game",
+      "subtitle": "Hit the ninjas as they pop up",
+      "description": "A whack-a-mole game: tap the ninjas when they appear to score points. Best scores are shared in a scoreboard for the chat.",
+      "behaviour": [
+        "highscore"
+      ],
+      "tags": [
+        "game:arcade",
+        "game:action"
+      ],
+      "screenshots": "arcanecircle-whack-a-ninja"
     }
   ]
 }
