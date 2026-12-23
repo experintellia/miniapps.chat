@@ -479,6 +479,25 @@ test("search field stays above the on-screen keyboard", async ({ page }) => {
   expect(after.y + after.height).toBeGreaterThan(vh - 100);
 });
 
+test("setup page offers to install the store as a web app, and stops offering once answered", async ({ browser }) => {
+  const ctx = await browser.newContext({ ...devices["Desktop Chrome"], serviceWorkers: "block" });
+  const page = await ctx.newPage();
+  await open(page);
+  await page.click("#setup-banner");
+  const box = page.locator("#install-box");
+  await expect(box).toBeHidden();
+  await page.evaluate(() => {
+    const e = new Event("beforeinstallprompt");
+    e.prompt = () => {};
+    e.userChoice = Promise.resolve({ outcome: "accepted" });
+    window.dispatchEvent(e);
+  });
+  await expect(box.getByRole("heading", { name: "Install the store as a web app" })).toBeVisible();
+  await box.getByRole("button", { name: "Install web app" }).click();
+  await expect(box).toBeHidden();
+  await ctx.close();
+});
+
 test.describe("Imprint", () => {
   test("without operator details there is no imprint link", async ({ page }) => {
     await open(page);

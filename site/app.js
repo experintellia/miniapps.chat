@@ -793,6 +793,7 @@ $("#install").addEventListener("click", async () => {
   note(`install prompt: ${outcome}`);
   deferredPrompt = null;
   $("#install").hidden = true;
+  $("#install-box").hidden = true;
 });
 window.addEventListener("appinstalled", () => note("installed as PWA"));
 if (env.isIOS && !env.standalone && !env.iosWebView) {
