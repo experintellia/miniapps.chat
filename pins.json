@@ -1,0 +1,1984 @@
+{
+ "acbnnick-scramble": {
+  "version": "v1.0.4",
+  "released_at": "2026-03-09T16:56:34Z",
+  "urls": [
+   "https://github.com/Acbn-Nick/webxdc-scramble/releases/download/v1.0.4/scramble.xdc",
+   "https://apps.testrun.org/acbnnick-scramble-v1.0.4.xdc"
+  ],
+  "name": "Scramble",
+  "description": "2-player game where you score points by forming words with tiles!",
+  "source_code_url": "https://github.com/Acbn-Nick/webxdc-scramble",
+  "sha256": "3a806c8731b301d05bcdafb6a5ffa44873b3a4ce3220046917c6089291630a09"
+ },
+ "alr8-meme-editor": {
+  "version": "v1.1",
+  "released_at": "2026-09-04T16:54:41Z",
+  "urls": [
+   "https://github.com/alr-rashidi/meme-editor-webxdc/releases/download/v1.1/meme-editor-1.1.xdc",
+   "https://apps.testrun.org/alr8-meme-editor-v1.1.xdc"
+  ],
+  "name": "Meme Editor",
+  "description": "Add text over images or GIFs, and share them easily.",
+  "source_code_url": "https://github.com/alr-rashidi/meme-editor-webxdc",
+  "sha256": "dab175f7cee55b5b81b5a6c736610b8fdb983fafa2deb80c3f7370db6278fd40"
+ },
+ "alr86-bakht": {
+  "version": "v1.2",
+  "released_at": "2026-11-26T20:50:41Z",
+  "urls": [
+   "https://github.com/alr-rashidi/Bakht-webxdc/releases/download/v1.2/bakht-1.2.xdc",
+   "https://apps.testrun.org/alr86-bakht-v1.2.xdc"
+  ],
+  "name": "Bakht",
+  "description": "Choose randomly with a spinning wheel or number picker.",
+  "source_code_url": "https://github.com/alr-rashidi/Bakht-webxdc/",
+  "sha256": "e16758d5f51c90e0476c393b16aacb3d89c141608a4a256bb8d894ddfbb9ae63"
+ },
+ "alr86-categories": {
+  "version": "v1.1",
+  "released_at": "2026-09-04T16:45:35Z",
+  "urls": [
+   "https://github.com/alr-rashidi/categories-webxdc/releases/download/v1.1/categories-1.1.xdc",
+   "https://apps.testrun.org/alr86-categories-v1.1.xdc"
+  ],
+  "name": "Categories",
+  "description": "Multiplayer lobby with judging and voting, inspired by Scattergories.",
+  "source_code_url": "https://github.com/alr-rashidi/categories-webxdc/",
+  "sha256": "8ac2c09f7ea6a57586891fcc57bb670eb05c4a10f5d7f37494b73c051fb30e2c"
+ },
+ "alr86-crab-fit": {
+  "version": "v1.1",
+  "released_at": "2026-12-16T10:50:10Z",
+  "urls": [
+   "https://github.com/alr-rashidi/crab-fit-webxdc/releases/download/v1.1/crab-fit-1.1.xdc",
+   "https://apps.testrun.org/alr86-crab-fit-v1.1.xdc"
+  ],
+  "name": "Crab.Fit",
+  "description": "Coordinate group availability through a shared heatmap to find the perfect meeting time.",
+  "source_code_url": "https://github.com/alr-rashidi/crab-fit-webxdc",
+  "sha256": "46cd43372ced33a466d507c0f5bc96ee91324a47518883023cdd5254e07a6241"
+ },
+ "alr86-dartic-phone": {
+  "version": "v1.1",
+  "released_at": "2026-09-04T16:49:12Z",
+  "urls": [
+   "https://github.com/alr-rashidi/dartic-webxdc/releases/download/v1.1/dartic-phone-1.1.xdc",
+   "https://apps.testrun.org/alr86-dartic-phone-v1.1.xdc"
+  ],
+  "name": "DarticPhone",
+  "description": "A drawing-and-guessing party game with writing and drawing modes and configurable rounds.\n(Similar to Gartic-Phone)",
+  "source_code_url": "https://github.com/alr-rashidi/dartic-webxdc",
+  "sha256": "257ec58ec88b0eb4a48b9ca5c62d75889794673adf28d2af7c97d431cca0a422"
+ },
+ "alr86-dont-miss-the-lyrics": {
+  "version": "v1.01",
+  "released_at": "2026-12-01T18:36:05Z",
+  "urls": [
+   "https://github.com/alr-rashidi/dont-miss-the-lyrics-webxdc/releases/download/v1.01/dont-miss-the-lyrics-1.01.xdc",
+   "https://apps.testrun.org/alr86-dont-miss-the-lyrics-v1.01.xdc"
+  ],
+  "name": "Don't Miss The Lyrics!",
+  "description": "Send music and sync lyrics to create jumbled-blank or multiple-choice puzzles sent as playable games.\n⚠️ At first, you should SEND APP TO SAVED MESSAGES ⚠️",
+  "source_code_url": "https://github.com/alr-rashidi/dont-miss-the-lyrics-webxdc",
+  "sha256": "8eead2768199db464a3675c7b87a5c368bc290962792595ab505160415b54c2c"
+ },
+ "alr86-image-compressor": {
+  "version": "v1.1",
+  "released_at": "2026-09-04T16:51:24Z",
+  "urls": [
+   "https://github.com/alr-rashidi/image-compressor-webxdc/releases/download/v1.1/image-compressor-1.1.xdc",
+   "https://apps.testrun.org/alr86-image-compressor-v1.1.xdc"
+  ],
+  "name": "Image compressor",
+  "description": "Compress images by over 90% and share them easily.",
+  "source_code_url": "https://github.com/alr-rashidi/image-compressor-webxdc",
+  "sha256": "f9c62f6255d4813981cd11116dbeabea4c7cc0a0c5a75d46685cda9243538159"
+ },
+ "alr86-md-xdc": {
+  "version": "v1.0",
+  "released_at": "2026-10-01T10:32:50Z",
+  "urls": [
+   "https://github.com/alr-rashidi/md-xdc-webxdc/releases/download/v1.0/md-xdc-1.0.xdc",
+   "https://apps.testrun.org/alr86-md-xdc-v1.0.xdc"
+  ],
+  "name": "MD-XDC",
+  "description": "Convert Markdown notes into self-contained, styled documents sent as .xdc files with media embedding.",
+  "source_code_url": "https://github.com/alr-rashidi/md-xdc-webxdc",
+  "sha256": "dde59b20a828ad7eb00d4526560c2bcd99f811b4fa0eaf08e1aa198b00893cab"
+ },
+ "alr86-nonograms": {
+  "version": "v1.1",
+  "released_at": "2026-11-28T18:52:35Z",
+  "urls": [
+   "https://github.com/alr-rashidi/nonograms-webxdc/releases/download/v1.1/nonograms-1.1.xdc",
+   "https://apps.testrun.org/alr86-nonograms-v1.1.xdc"
+  ],
+  "name": "Nonograms",
+  "description": "Monochrome and multicolor puzzles with multiple difficulty levels.",
+  "source_code_url": "https://github.com/alr-rashidi/nonograms-webxdc/",
+  "sha256": "68682ef9934c9e7a0bd101523f4e0841eebd1ea95866ff871d8513809367274d"
+ },
+ "alr86-share-list": {
+  "version": "v1.2",
+  "released_at": "2026-09-04T16:59:58Z",
+  "urls": [
+   "https://github.com/alr-rashidi/share-list-webxdc/releases/download/v1.2/share-list-1.2.xdc",
+   "https://apps.testrun.org/alr86-share-list-v1.2.xdc"
+  ],
+  "name": "ShareList",
+  "description": "Import from Telegram, view synced like counts, add cover and tags, pin items, set expiring links, and resend lists to new group members.",
+  "source_code_url": "https://github.com/alr-rashidi/share-list-webxdc",
+  "sha256": "79669d26d4b9d1716fe45d66667dfcb787af8127cb8f24ebecb94d1f2fbb29c8"
+ },
+ "alr86-sudoku": {
+  "version": "v1.1",
+  "released_at": "2026-09-04T17:01:56Z",
+  "urls": [
+   "https://github.com/alr-rashidi/delta-sudoku-webxdc/releases/download/v1.1/delta-sudoku-1.1.xdc",
+   "https://apps.testrun.org/alr86-sudoku-v1.1.xdc"
+  ],
+  "name": "Delta Sudoku",
+  "description": "Play classic Sudoku with several board sizes and difficulty levels.\nYou can also share the same puzzle with your friends.",
+  "source_code_url": "https://github.com/alr-rashidi/delta-sudoku-webxdc",
+  "sha256": "a65839dabe0365dddedbaf187b651a438e76d9dd590c2b927c5f636ceff1120e"
+ },
+ "alr86-where-are-you-all": {
+  "version": "v1.21",
+  "released_at": "2026-12-01T18:37:24Z",
+  "urls": [
+   "https://github.com/alr-rashidi/where-are-you-all-webxdc/releases/download/v1.21/where-are-you-all-1.21.xdc",
+   "https://apps.testrun.org/alr86-where-are-you-all-v1.21.xdc"
+  ],
+  "name": "Where Are You All?",
+  "description": "Clickable SVG maps with dynamic heat-map coloring.\n⚠️ At first, you should SEND APP TO SAVED MESSAGES ⚠️",
+  "source_code_url": "https://github.com/alr-rashidi/where-are-you-all-webxdc",
+  "sha256": "e2d6e6ae024d7e5cf0b939733c7a53531d152d6ca3b189da3ad4fecc1319d31c"
+ },
+ "amzd-radio-station": {
+  "version": "0.1.1",
+  "released_at": "2026-04-17T17:07:09Z",
+  "urls": [
+   "https://github.com/Amzd/radio-station-webxdc/releases/download/0.1.1/app.xdc",
+   "https://apps.testrun.org/amzd-radio-station-0.1.1.xdc"
+  ],
+  "name": "Radio Station",
+  "description": "A music playlist application that allows you to share mp3s and listen to them synced with each other, similar to a real life radio, all peer to peer.",
+  "source_code_url": "https://github.com/Amzd/radio-station-webxdc",
+  "sha256": "12744e6544758ba001e95d071af479630ce707143659c309a061a9e4e3d2bb40"
+ },
+ "anedroid-birthday-order": {
+  "version": "1.2.1",
+  "released_at": "2026-04-08T20:58:55+02:00",
+  "urls": [
+   "https://codeberg.org/anedroid/webxdc-birthday-order/releases/download/1.2.1/birthday-order-1.2.1.xdc",
+   "https://apps.testrun.org/anedroid-birthday-order-1.2.1.xdc"
+  ],
+  "name": "Birthday order",
+  "description": "You make a wishlist for your birthday, other checkmark the items beyond your sight.\nAn item marked by one person is disabled for the others, so you (hopefully) don't get the exact same thing twice.\nYou can attach a link to the item.",
+  "source_code_url": "https://codeberg.org/anedroid/webxdc-birthday-order",
+  "sha256": "678a65518c855d3dacd14abbb40ea553d506de8cdbf31e9751765d1a6716eaf4"
+ },
+ "arcanecircle-2048": {
+  "version": "v2.4.0",
+  "released_at": "2024-12-23T10:39:27Z",
+  "urls": [
+   "https://github.com/ArcaneCircle/2048/releases/download/v2.4.0/app.xdc",
+   "https://apps.testrun.org/arcanecircle-2048-v2.4.0.xdc"
+  ],
+  "name": "2048",
+  "description": "The classic 2048 puzzle game.\nMove tiles with the same number together and get a 2048 tile to win.\nHigh scores are shared with the chat members",
+  "source_code_url": "https://github.com/ArcaneCircle/2048",
+  "sha256": "1e8c227ad78e076a1b9f718b03b72a9f6ed78fb50eb5597ccaafa407238f04ff"
+ },
+ "arcanecircle-amazingtrack": {
+  "version": "v0.1.0",
+  "released_at": "2023-09-13T11:32:46Z",
+  "urls": [
+   "https://github.com/ArcaneCircle/AmazingTrack/releases/download/v0.1.0/AmazingTrack.xdc",
+   "https://apps.testrun.org/arcanecircle-amazingtrack-v0.1.0.xdc"
+  ],
+  "name": "AmazingTrack",
+  "description": "AmazingTrack is a single player ZigZag-like endless arcade game.\nTap the screen to change the movement direction and try to stay on the track\nas long as you can.",
+  "source_code_url": "https://github.com/ArcaneCircle/AmazingTrack",
+  "sha256": "cd61eebdd9463eb6f41e1c814e99e63c5a552e3218d8ebef4992639140ff7d9a"
+ },
+ "arcanecircle-arkanoid": {
+  "version": "v3.10.0",
+  "released_at": "2024-12-13T18:37:26Z",
+  "urls": [
+   "https://github.com/ArcaneCircle/arkanoid/releases/download/v3.10.0/app.xdc",
+   "https://apps.testrun.org/arcanecircle-arkanoid-v3.10.0.xdc"
+  ],
+  "name": "Arkanoid",
+  "description": "A brick-breaker game inspired on the classic Arkanoid game",
+  "source_code_url": "https://github.com/ArcaneCircle/arkanoid",
+  "sha256": "0d1f5a1382b81880adda41d84a9fa68b777fb3820da21ed8fe5aecb100f3ddf8"
+ },
+ "arcanecircle-audiodash": {
+  "version": "v1.1.0",
+  "released_at": "2024-12-13T18:39:29Z",
+  "urls": [
+   "https://github.com/ArcaneCircle/AudioDash/releases/download/v1.1.0/AudioDash.xdc",
+   "https://apps.testrun.org/arcanecircle-audiodash-v1.1.0.xdc"
+  ],
+  "name": "Audio Dash",
+  "description": "Ride the waveform of your music library while avoiding waves.\nPlay the provided song or upload your own.",
+  "source_code_url": "https://github.com/ArcaneCircle/AudioDash",
+  "sha256": "1408dc0213c71e2de7745d4effe2a0394c4a4273a134223db925bff1c61bd19e"
+ },
+ "arcanecircle-back-up": {
+  "version": "v1.2.0",
+  "released_at": "2024-12-13T18:42:06Z",
+  "urls": [
+   "https://github.com/ArcaneCircle/back-up/releases/download/v1.2.0/app.xdc",
+   "https://apps.testrun.org/arcanecircle-back-up-v1.2.0.xdc"
+  ],
+  "name": "Get Back Up",
+  "description": "Help the egg get back up the tree.\nTo charge up, tap the screen or hold any key, then release to jump",
+  "source_code_url": "https://github.com/ArcaneCircle/back-up",
+  "sha256": "f53598e66ae237f00ee24a79de43bedf5b58625425e09dd073393560920bc921"
+ },
+ "arcanecircle-backread": {
+  "version": "v2.2.0",
+  "released_at": "2024-12-13T18:41:26Z",
+  "urls": [
+   "https://github.com/ArcaneCircle/BackRead/releases/download/v2.2.0/app.xdc",
+   "https://apps.testrun.org/arcanecircle-backread-v2.2.0.xdc"
+  ],
+  "name": "Back Read",
+  "description": "Challenge your brain in this reverse-reading game!\nYour objective is to reach the highest score possible, by reading the reverse-texts\nand deciphering them, before the time is up.\nAnswering a question correctly gives you some extra time. On the other hand, wrong answers\npenalize you reducing your remaining time.\nCompete with friends in group chats with the in-game scoreboard!",
+  "source_code_url": "https://github.com/ArcaneCircle/BackRead",
+  "sha256": "28acc7cbc22c21d103cf75f91a2bd795f1444ac33e8cb6317db4623ee11a7fe1"
+ },
+ "arcanecircle-balance": {
+  "version": "v1.0.0",
+  "released_at": "2026-04-21T21:23:28Z",
+  "urls": [
+   "https://github.com/ArcaneCircle/balance/releases/download/v1.0.0/app.xdc",
+   "https://apps.testrun.org/arcanecircle-balance-v1.0.0.xdc"
+  ],
+  "name": "Work-Life Balance",
+  "description": "You juggle two jobs and a whirlwind of daily life tasks.\nEach day, you must tackle one work task and one life task simultaneously!\nFind your balance and complete all tasks across 4 demanding days to maximize\nyour score and prove you can handle it all",
+  "source_code_url": "https://github.com/ArcaneCircle/balance",
+  "sha256": "5699b8cdac38c88987a42b67c6831be703d8bbc775e6b9b04b571017ca0fefbb"
+ },
+ "arcanecircle-balancefish": {
+  "version": "v1.0.1",
+  "released_at": "2026-04-29T14:06:07Z",
+  "urls": [
+   "https://github.com/ArcaneCircle/balance-fish/releases/download/v1.0.1/balance-fish.xdc",
+   "https://apps.testrun.org/arcanecircle-balancefish-v1.0.1.xdc"
+  ],
+  "name": "Balance Fish",
+  "description": "As a deep-sea fish (with legs), restore balance to the power grid to bring your city back to life!\nPlug the cables into the substations to carry electricity further into the depths.\nWill the strange sea creatures help or hinder your quest to restore balance?\nThe original game was created by Joachim Ford, see https://joachimford.uk/balance-fish",
+  "source_code_url": "https://github.com/ArcaneCircle/balance-fish",
+  "sha256": "1b06747016afa23c22474b1bce6cb65055009833b12c6ba52b890d2290a53881"
+ },
+ "arcanecircle-bejeweled": {
+  "version": "v1.4.0",
+  "released_at": "2024-12-13T18:50:47Z",
+  "urls": [
+   "https://github.com/ArcaneCircle/bejeweled/releases/download/v1.4.0/app.xdc",
+   "https://apps.testrun.org/arcanecircle-bejeweled-v1.4.0.xdc"
+  ],
+  "name": "Dejeweled",
+  "description": "Inspired by the classic Bejeweled game.\nYou can compete with other chat members for the top of the scoreboard!",
+  "source_code_url": "https://github.com/ArcaneCircle/bejeweled",
+  "sha256": "c1ab4f3e0fecede43ce280abdcc26931f28dd1abcd72093d65cc89db323dca5c"
+ },
+ "arcanecircle-blackcat": {
+  "version": "v1.0.0",
+  "released_at": "2026-04-24T22:59:49Z",
+  "urls": [
+   "https://github.com/ArcaneCircle/blackcat/releases/download/v1.0.0/app.xdc",
+   "https://apps.testrun.org/arcanecircle-blackcat-v1.0.0.xdc"
+  ],
+  "name": "Black Cat on a Hot Tin Roof",
+  "description": "Black Bird and his gang captured Kitty. Black Cat has only one minute left to save her.\nThe roof is full of dangers and getting hot. Run till the end and catch Black Bird!",
+  "source_code_url": "https://github.com/ArcaneCircle/blackcat",
+  "sha256": "4f9a951d288ba89f754c5586d1b99a945908d4212f8325849214b3551585251e"
+ },
+ "arcanecircle-breakout71": {
+  "version": "v1.0.1",
+  "released_at": "2026-04-16T22:26:30Z",
+  "urls": [
+   "https://github.com/ArcaneCircle/breakout71/releases/download/v1.0.1/app.xdc",
+   "https://apps.testrun.org/arcanecircle-breakout71-v1.0.1.xdc"
+  ],
+  "name": "Breakout 71",
+  "description": "This is a roguelike twist on the original Breakout formula:\nThe goal is to catch as many coins as possible during 7 levels.\nCoins appear when you break bricks.\nThey fly around, bounce and roll, and you need to catch them with your paddle.\nAt the end of the level, you get to pick upgrades.\nThere are 50+ different upgrades that impact the gameplay in various ways",
+  "source_code_url": "https://github.com/ArcaneCircle/breakout71",
+  "sha256": "cd2a7c156bb3a9d116c68e54709639d29e8d7b470462e3de18d47b5f09aa86bf"
+ },
+ "arcanecircle-c4": {
+  "version": "v1.2.0",
+  "released_at": "2024-12-13T18:53:31Z",
+  "urls": [
+   "https://github.com/ArcaneCircle/c4/releases/download/v1.2.0/app.xdc",
+   "https://apps.testrun.org/arcanecircle-c4-v1.2.0.xdc"
+  ],
+  "name": "Connect4",
+  "description": "A clone of the classic Connect Four board game.\nA two players board game, the game can be observed by all chat members",
+  "source_code_url": "https://github.com/ArcaneCircle/c4",
+  "sha256": "a7da6e083d1832d84eb9e203da266cdc938ed4a6500064410ce6302e66347228"
+ },
+ "arcanecircle-chess": {
+  "version": "v2.4.0",
+  "released_at": "2024-12-13T19:00:23Z",
+  "urls": [
+   "https://github.com/ArcaneCircle/chess/releases/download/v2.4.0/app.xdc",
+   "https://apps.testrun.org/arcanecircle-chess-v2.4.0.xdc"
+  ],
+  "name": "Chess",
+  "description": "Classic chess board game for two players and many observers",
+  "source_code_url": "https://github.com/ArcaneCircle/chess",
+  "sha256": "ca5fe8467d0b9f6442622ca68bb48a4d43b92e76474c631035212804a86a1db0"
+ },
+ "arcanecircle-color-lines": {
+  "version": "v3.2.0",
+  "released_at": "2024-12-13T19:07:30Z",
+  "urls": [
+   "https://github.com/ArcaneCircle/color-lines/releases/download/v3.2.0/app.xdc",
+   "https://apps.testrun.org/arcanecircle-color-lines-v3.2.0.xdc"
+  ],
+  "name": "Color Lines",
+  "description": "Clone of the Color Lines (a.k.a. WinLines or WinLinez) game.\nYou can compete with other chat members for the top of the scoreboard!",
+  "source_code_url": "https://github.com/ArcaneCircle/color-lines",
+  "sha256": "042473dff83a4d44934cd4f34bfea613af1f59aaf095a74f9449adfbff025bbb"
+ },
+ "arcanecircle-coloron": {
+  "version": "v0.3.0",
+  "released_at": "2024-12-13T19:10:02Z",
+  "urls": [
+   "https://github.com/ArcaneCircle/coloron/releases/download/v0.3.0/app.xdc",
+   "https://apps.testrun.org/arcanecircle-coloron-v0.3.0.xdc"
+  ],
+  "name": "Coloron",
+  "description": "Make the bouncing ball land in the platforms of the same color",
+  "source_code_url": "https://github.com/ArcaneCircle/coloron",
+  "sha256": "c06983f64e4f1fc2cf77c5ad641421d6a7ab5371b4a206bb9b1c04587cd68e0c"
+ },
+ "arcanecircle-coupahoo": {
+  "version": "v0.3.0",
+  "released_at": "2024-12-13T19:26:31Z",
+  "urls": [
+   "https://github.com/ArcaneCircle/coup-ahoo/releases/download/v0.3.0/app.xdc",
+   "https://apps.testrun.org/arcanecircle-coupahoo-v0.3.0.xdc"
+  ],
+  "name": "Coup Ahoo",
+  "description": "You're finally fed up with your fleet and their incompetence. Take down all of them and claim your spot at the top. Along the way, you'll discover precious cargo dice that represent your ship's vitality and firepower. You may also encounter friendly merchants, carpenters, and potential crew members.\nBe careful not to let your cargo's total value reach the dreaded number: 13, as even rolling that in combat can have unfavorable consequences",
+  "source_code_url": "https://github.com/ArcaneCircle/coup-ahoo",
+  "sha256": "6d518f349df55dc51c6773fa3b261bea4db7ed32b36f4872c1c62222fc21bc25"
+ },
+ "arcanecircle-crappybird": {
+  "version": "v1.5.0",
+  "released_at": "2024-12-14T19:19:33Z",
+  "urls": [
+   "https://github.com/ArcaneCircle/CrappyBird/releases/download/v1.5.0/app.xdc",
+   "https://apps.testrun.org/arcanecircle-crappybird-v1.5.0.xdc"
+  ],
+  "name": "CrappyBird",
+  "description": "Help a little bird to fly avoiding the pipes",
+  "source_code_url": "https://github.com/ArcaneCircle/CrappyBird",
+  "sha256": "764d26b0db887ad71fc5528b8f6e11f6bf4c69d0c7ab14060298c6d3f3615243"
+ },
+ "arcanecircle-crashdown": {
+  "version": "v1.0.0",
+  "released_at": "2025-07-19T18:51:38Z",
+  "urls": [
+   "https://github.com/ArcaneCircle/crashdown/releases/download/v1.0.0/app.xdc",
+   "https://apps.testrun.org/arcanecircle-crashdown-v1.0.0.xdc"
+  ],
+  "name": "Crashdown",
+  "description": "A small logic puzzle game. Touch two or more adjacent blocks\nof the same color to make them disappear. If the blocks reach\nthe top of the screen and there is no more free space for a\nnew row of blocks to fall, you will lose",
+  "source_code_url": "https://github.com/ArcaneCircle/crashdown",
+  "sha256": "527cb5f2c2b7cd2121691539023a39c13265fe6dca69dca9d76f8686f9c6382b"
+ },
+ "arcanecircle-dogspinner": {
+  "version": "v0.1.0",
+  "released_at": "2025-10-19T17:43:57Z",
+  "urls": [
+   "https://github.com/ArcaneCircle/dogspinner/releases/download/v0.1.0/app.xdc",
+   "https://apps.testrun.org/arcanecircle-dogspinner-v0.1.0.xdc"
+  ],
+  "name": "DOG SPINNER",
+  "description": "In this simple game you just sping the handle to make\nthe dog spin. Can be fun for children!\nCredits: this is a port of https://www.pigenpalace.com/dogspinner/\nby Lu Wilson & Flora Caulton",
+  "source_code_url": "https://github.com/ArcaneCircle/dogspinner",
+  "sha256": "2fd20882e453b6f9346f728688337a199f89a92f53332461349c6a469093ce6c"
+ },
+ "arcanecircle-draw": {
+  "version": "v3.4.0",
+  "released_at": "2024-12-23T13:04:45Z",
+  "urls": [
+   "https://github.com/ArcaneCircle/draw/releases/download/v3.4.0/app.xdc",
+   "https://apps.testrun.org/arcanecircle-draw-v3.4.0.xdc"
+  ],
+  "name": "Draw",
+  "description": "A little drawing board, create draws and share them with friends,\n🎨 🖌️ unlock your creativity!",
+  "source_code_url": "https://github.com/ArcaneCircle/draw",
+  "sha256": "cee3ad7075c43573b529ce1853c837e41f2ee9b45f07d45738d4511257349594"
+ },
+ "arcanecircle-filesync": {
+  "version": "v0.1.0",
+  "released_at": "2025-05-28T19:04:30Z",
+  "urls": [
+   "https://github.com/ArcaneCircle/filesync/releases/download/v0.1.0/app.xdc",
+   "https://apps.testrun.org/arcanecircle-filesync-v0.1.0.xdc"
+  ],
+  "name": "File Sync",
+  "description": "Sync a list of files in chats with friends or with your other\ndevices. Files are synchronized using real-time Peer-to-Peer\nconnection with other online devices that have the app open",
+  "source_code_url": "https://github.com/ArcaneCircle/filesync",
+  "sha256": "a224d4cc46c669f4c7f3d474759075ced9d052d533fbeeaef8cb8f42561626aa"
+ },
+ "arcanecircle-fspider": {
+  "version": "v1.4.0",
+  "released_at": "2024-12-13T19:30:38Z",
+  "urls": [
+   "https://github.com/ArcaneCircle/fSpider/releases/download/v1.4.0/app.xdc",
+   "https://apps.testrun.org/arcanecircle-fspider-v1.4.0.xdc"
+  ],
+  "name": "fSpider",
+  "description": "Spider Solitaire clone, a captivating and addictive card game that brings the classic\nSpider Solitaire experience to your fingertips.",
+  "source_code_url": "https://github.com/ArcaneCircle/fSpider",
+  "sha256": "e26bfad2425f5f7eef292606c2ad3fc52ae9dbb8e665f4ad371b90f8722786c1"
+ },
+ "arcanecircle-idlenecromancer": {
+  "version": "v1.0.0",
+  "released_at": "2026-04-24T21:13:02Z",
+  "urls": [
+   "https://github.com/ArcaneCircle/IdleNecromancer/releases/download/v1.0.0/app.xdc",
+   "https://apps.testrun.org/arcanecircle-idlenecromancer-v1.0.0.xdc"
+  ],
+  "name": "Idle Necromancer",
+  "description": "Become a Necromancer and feed on death to increase your power.\nRemember that a true Necromancer doesn't need much time to reach the\npeak of his abilities, understand the nature of death and use it in the most perfect way",
+  "source_code_url": "https://github.com/ArcaneCircle/IdleNecromancer",
+  "sha256": "6feee8d92ca83d33cf5faeaa5769c700eceac686a0eaf7cbdfb404e969b14fa2"
+ },
+ "arcanecircle-justgostraight": {
+  "version": "v1.1.0",
+  "released_at": "2026-04-23T21:22:34Z",
+  "urls": [
+   "https://github.com/ArcaneCircle/just-go-straight/releases/download/v1.1.0/app.xdc",
+   "https://apps.testrun.org/arcanecircle-justgostraight-v1.1.0.xdc"
+  ],
+  "name": "Treasure Island",
+  "description": "The treasure is somewhere on this island. Luckily you have a map.\nStill, be careful not to get lost in the jungle",
+  "source_code_url": "https://github.com/ArcaneCircle/just-go-straight",
+  "sha256": "d952af4e7874d618dc237bf477be253759c859aed5cb5db4fe05bb5e103c1280"
+ },
+ "arcanecircle-kleptokitty": {
+  "version": "v1.4.0",
+  "released_at": "2026-05-04T20:23:36Z",
+  "urls": [
+   "https://github.com/ArcaneCircle/kleptokitty/releases/download/v1.4.0/app.xdc",
+   "https://apps.testrun.org/arcanecircle-kleptokitty-v1.4.0.xdc"
+  ],
+  "name": "KleptoKitty",
+  "description": "You are Kleptokitty - whisker-twitching, tail-flicking, diamond-snatching master of meow-heist mischief.\nThe mansion is full of riches, traps, and clueless guards… but none of them stand a chance against the purrfect crime",
+  "source_code_url": "https://github.com/ArcaneCircle/kleptokitty",
+  "sha256": "28a8e95301afe4db01b4c228b1bb82c45650378f4617736319b7a4cdc08e5fee"
+ },
+ "arcanecircle-knight-arena": {
+  "version": "v1.3.0",
+  "released_at": "2024-12-13T19:50:47Z",
+  "urls": [
+   "https://github.com/ArcaneCircle/knight-arena/releases/download/v1.3.0/app.xdc",
+   "https://apps.testrun.org/arcanecircle-knight-arena-v1.3.0.xdc"
+  ],
+  "name": "Knight Arena",
+  "description": "A simple random room generated rogue-like game where you combine different weapons\nwith unique attack patterns against enemies.\nProve yourself worthy of being called a knight and see how far you can go!",
+  "source_code_url": "https://github.com/ArcaneCircle/knight-arena",
+  "sha256": "b999d2dd8d6c83c88fa6df6401d532d43b3416b50cdc01ae997290485d6e140f"
+ },
+ "arcanecircle-livechat": {
+  "version": "v0.5.0",
+  "released_at": "2024-12-13T19:55:36Z",
+  "urls": [
+   "https://github.com/ArcaneCircle/live-chat/releases/download/v0.5.0/app.xdc",
+   "https://apps.testrun.org/arcanecircle-livechat-v0.5.0.xdc"
+  ],
+  "name": "Live Chat",
+  "description": "With this app you can have real-time ephemeral threads/discussions inside your\nchats, ideal for off-topic discussions without disturbing other members of the group.\nSee who is online, \"typing...\" indicators and real-time message delivery,\nideal for fast-paced IRC/Slack-like conversations.\nTips: type /nick command in the input field to change nick,\n/topic to change the thread topic",
+  "source_code_url": "https://github.com/ArcaneCircle/live-chat",
+  "sha256": "142bf74ab6c51716d6d8c7aab8d882717687ae8fc4e7a12d6b2213e36374da2a"
+ },
+ "arcanecircle-mah": {
+  "version": "v1.7.0",
+  "released_at": "2024-12-13T20:06:06Z",
+  "urls": [
+   "https://github.com/ArcaneCircle/mah/releases/download/v1.7.0/mah.xdc",
+   "https://apps.testrun.org/arcanecircle-mah-v1.7.0.xdc"
+  ],
+  "name": "Mahjong",
+  "description": "Enjoy several board types, random game generation, hints, undo movements, track your best times\nand more with this classic Mahjong Solitaire game",
+  "source_code_url": "https://github.com/ArcaneCircle/mah",
+  "sha256": "03357817725429595e077e41b83988eeda10da961369d59ac3b82bf450149d3e"
+ },
+ "arcanecircle-musasquest": {
+  "version": "v2.2.0",
+  "released_at": "2025-04-26T19:13:36Z",
+  "urls": [
+   "https://github.com/ArcaneCircle/MusasQuest/releases/download/v2.2.0/app.xdc",
+   "https://apps.testrun.org/arcanecircle-musasquest-v2.2.0.xdc"
+  ],
+  "name": "Musa's Quest",
+  "description": "Musa's Quest: A Gift From Faraway. A medieval adventure about the search for an exotic gift.\nWorks on desktop and mobile, too. Just keep the finger on the screen to explore a scene.",
+  "source_code_url": "https://github.com/ArcaneCircle/MusasQuest",
+  "sha256": "7ed0b9a8522d826e69d645e1b08af927dad91e89de1b5733b126c608e1fcfb18"
+ },
+ "arcanecircle-necroticcommander": {
+  "version": "v1.2.0",
+  "released_at": "2024-12-13T20:07:34Z",
+  "urls": [
+   "https://github.com/ArcaneCircle/NecroticCommander/releases/download/v1.2.0/app.xdc",
+   "https://apps.testrun.org/arcanecircle-necroticcommander-v1.2.0.xdc"
+  ],
+  "name": "Necrotic Commander",
+  "description": "You are the Necrotic Commander! An ancient master of death and decay,\nwith the power to reanimate the dead to do your bidding.\nDespite your warnings, the local peasantry seek to dethrone you. Using your dark arts,\ndestroy their pitiful uprising, and send them to their graves!",
+  "source_code_url": "https://github.com/ArcaneCircle/NecroticCommander",
+  "sha256": "306d9c6707ba57394d8912736adf4833108520f5584a0c89a64063a04b071653"
+ },
+ "arcanecircle-numberknight": {
+  "version": "v0.3.0",
+  "released_at": "2024-12-13T20:08:05Z",
+  "urls": [
+   "https://github.com/ArcaneCircle/NumberKnight/releases/download/v0.3.0/app.xdc",
+   "https://apps.testrun.org/arcanecircle-numberknight-v0.3.0.xdc"
+  ],
+  "name": "Number Knight",
+  "description": "Kill monsters and absorb their power to become more and more powerful!\nBut beware, you'll soon discover fire, water or plant monsters, and your attacks will have\nto be a little more tactical...",
+  "source_code_url": "https://github.com/ArcaneCircle/NumberKnight",
+  "sha256": "304e5bb52cc836a0b80d7617610a07da8f7e22f4b617a9c9f1c3387cb27848d7"
+ },
+ "arcanecircle-othello": {
+  "version": "v2.2.0",
+  "released_at": "2024-12-13T20:10:37Z",
+  "urls": [
+   "https://github.com/ArcaneCircle/Othello/releases/download/v2.2.0/app.xdc",
+   "https://apps.testrun.org/arcanecircle-othello-v2.2.0.xdc"
+  ],
+  "name": "Othello",
+  "description": "A clone of the classic Othello/Reversi board game for two players and many observers.\nCan be played in real-time",
+  "source_code_url": "https://github.com/ArcaneCircle/Othello",
+  "sha256": "8243c50b9c78359263c316db2158d7adf078ad7e7712403edb87a8f69c7b9e11"
+ },
+ "arcanecircle-pixel": {
+  "version": "v0.5.0",
+  "released_at": "2024-12-13T20:12:37Z",
+  "urls": [
+   "https://github.com/ArcaneCircle/pixel/releases/download/v0.5.0/app.xdc",
+   "https://apps.testrun.org/arcanecircle-pixel-v0.5.0.xdc"
+  ],
+  "name": "Color Pixel",
+  "description": "Similar to the existing Pixel app but every user will draw using their own color",
+  "source_code_url": "https://github.com/ArcaneCircle/pixel",
+  "sha256": "be09429e1217206b5ef3b76f54a7cd9c258c829dc8aee0e8ed20a10a15fedbe4"
+ },
+ "arcanecircle-pixel-dungeon": {
+  "version": "v1.5.0",
+  "released_at": "2025-07-30T06:51:35Z",
+  "urls": [
+   "https://github.com/ArcaneCircle/pixel-dungeon/releases/download/v1.5.0/app.xdc",
+   "https://apps.testrun.org/arcanecircle-pixel-dungeon-v1.5.0.xdc"
+  ],
+  "name": "Arcane Dungeon",
+  "description": "Traditional roguelike dungeon crawler RPG game with pixel-art\ngraphics and simple interface",
+  "source_code_url": "https://github.com/ArcaneCircle/pixel-dungeon",
+  "sha256": "5476d5920e7397c07c20b751501a8bdd81eda3cdba5d2e865a107b60db5748c8"
+ },
+ "arcanecircle-pixelsocial": {
+  "version": "v0.16.0",
+  "released_at": "2026-10-20T14:24:38Z",
+  "urls": [
+   "https://github.com/ArcaneCircle/pixelsocial/releases/download/v0.16.0/app.xdc",
+   "https://apps.testrun.org/arcanecircle-pixelsocial-v0.16.0.xdc"
+  ],
+  "name": "PixelSocial",
+  "description": "A server-less private social network,\nwithout dependency in any server, you own it!\nSend it in a group to have a private social network with\nthe group members",
+  "source_code_url": "https://github.com/ArcaneCircle/pixelsocial",
+  "sha256": "c01824e0af32a88ecb34747ae68df1362c6a2b30733a7651448aacf8be3de1d9"
+ },
+ "arcanecircle-po12": {
+  "version": "v1.0.0",
+  "released_at": "2026-04-21T21:42:29Z",
+  "urls": [
+   "https://github.com/ArcaneCircle/po-12/releases/download/v1.0.0/app.xdc",
+   "https://apps.testrun.org/arcanecircle-po12-v1.0.0.xdc"
+  ],
+  "name": "PO-12",
+  "description": "If you liked the PO-12 pocket operator by teenage engineering\nyou will love this lovely little PO-12 emulator",
+  "source_code_url": "https://github.com/ArcaneCircle/po-12",
+  "sha256": "dbb3c69393ec28c0bd48b7070a2181af76b014d37f01201f628b0e616d6c9c2f"
+ },
+ "arcanecircle-power-crisis": {
+  "version": "v0.4.0",
+  "released_at": "2024-12-14T19:43:59Z",
+  "urls": [
+   "https://github.com/ArcaneCircle/power-crisis/releases/download/v0.4.0/app.xdc",
+   "https://apps.testrun.org/arcanecircle-power-crisis-v0.4.0.xdc"
+  ],
+  "name": "Power Crisis",
+  "description": "Use cards to build power plants strategically and manage power, resources, and pollution wisely.\nCan you navigate the crisis and lead the city to survival?",
+  "source_code_url": "https://github.com/ArcaneCircle/power-crisis",
+  "sha256": "a6254125c3a5041b38a25c5703b72dbd05e7018b72d88c84750fd46122983f15"
+ },
+ "arcanecircle-rainbow": {
+  "version": "v1.3.0",
+  "released_at": "2024-12-13T20:16:27Z",
+  "urls": [
+   "https://github.com/ArcaneCircle/rainbow/releases/download/v1.3.0/app.xdc",
+   "https://apps.testrun.org/arcanecircle-rainbow-v1.3.0.xdc"
+  ],
+  "name": "Rainbow",
+  "description": "Test your brain abilities to think fast and select the correct color\nand compete with others for the top of the scoreboard",
+  "source_code_url": "https://github.com/ArcaneCircle/rainbow",
+  "sha256": "3a11b46cf90661c054a273bea84769c05c53646052bf0d26dc30fbdf8337e8ab"
+ },
+ "arcanecircle-ricochlime": {
+  "version": "v1.13.1",
+  "released_at": "2026-04-19T12:47:16Z",
+  "urls": [
+   "https://github.com/ArcaneCircle/ricochlime/releases/download/v1.13.1/app.xdc",
+   "https://apps.testrun.org/arcanecircle-ricochlime-v1.13.1.xdc"
+  ],
+  "name": "Ricochlime",
+  "description": "Ricochlime is a casual game where you defend yourself against waves\nof advancing monsters with your ricocheting projectiles\nThe game is made with the Flame game engine and Flutter",
+  "source_code_url": "https://github.com/ArcaneCircle/ricochlime",
+  "sha256": "9cac658cc21e7e185cc5b7f2f62cce35828a33a7aa7b6529c1dcfd5f4e113bcf"
+ },
+ "arcanecircle-ruffle": {
+  "version": "v1.0.0",
+  "released_at": "2025-06-04T17:52:07Z",
+  "urls": [
+   "https://github.com/ArcaneCircle/ruffle/releases/download/v1.0.0/app.xdc",
+   "https://apps.testrun.org/arcanecircle-ruffle-v1.0.0.xdc"
+  ],
+  "name": "Ruffle",
+  "description": "An open source Flash Player emulator.\nSelect a .swf file to play it",
+  "source_code_url": "https://github.com/ArcaneCircle/ruffle",
+  "sha256": "60844e9de8dbbaedf03430e0b3a8bfa9b05c3c2e63e368fdfdc0506c5c05d184"
+ },
+ "arcanecircle-runekeeper": {
+  "version": "v1.2.0",
+  "released_at": "2024-12-13T20:17:47Z",
+  "urls": [
+   "https://github.com/ArcaneCircle/runekeeper/releases/download/v1.2.0/app.xdc",
+   "https://apps.testrun.org/arcanecircle-runekeeper-v1.2.0.xdc"
+  ],
+  "name": "Runekeeper",
+  "description": "Runekeeper is a turn-based strategy game where you play as a mage defending your lil' tower.\nDraw (mouse or touch) symbols seen along the grid to command the Runestone to move.\nUse the left half of screen to move up and down.\nUse the right half of screen to move left and right.\nPassing through a power-up orb will cast a spell when landing.\nThe power-up color dictates spell type.\nThe power-up shape dictates the attack pattern.\nDefeat as many enemies as possible. Good luck!",
+  "source_code_url": "https://github.com/ArcaneCircle/runekeeper",
+  "sha256": "db3f6cb9df34d557b4f4c64401abcca650d4c42815b2cdd7f83470769e0a9287"
+ },
+ "arcanecircle-sector13": {
+  "version": "v0.3.0",
+  "released_at": "2024-12-13T20:22:16Z",
+  "urls": [
+   "https://github.com/ArcaneCircle/sector-13/releases/download/v0.3.0/app.xdc",
+   "https://apps.testrun.org/arcanecircle-sector13-v0.3.0.xdc"
+  ],
+  "name": "SECTOR 13",
+  "description": "Small hectic space shooter with retro graphics. Touch/Click and drag to move your ship",
+  "source_code_url": "https://github.com/ArcaneCircle/sector-13",
+  "sha256": "140e3944052e0f16c5f2625d077dfa6b163c60bc1b1aea35d3c0422a493513f6"
+ },
+ "arcanecircle-snake": {
+  "version": "v1.3.0",
+  "released_at": "2024-12-14T19:47:52Z",
+  "urls": [
+   "https://github.com/ArcaneCircle/snake/releases/download/v1.3.0/app.xdc",
+   "https://apps.testrun.org/arcanecircle-snake-v1.3.0.xdc"
+  ],
+  "name": "Snake",
+  "description": "Help the snake eat and grow, but be careful not to bite yourself!",
+  "source_code_url": "https://github.com/ArcaneCircle/snake",
+  "sha256": "ffcf2f14d4ae80f4940e3582a4542241a7d18fb24437fb9630f42676b7423135"
+ },
+ "arcanecircle-snakesandladders": {
+  "version": "v1.0.0",
+  "released_at": "2026-04-24T20:08:17Z",
+  "urls": [
+   "https://github.com/ArcaneCircle/snakes-and-ladders/releases/download/v1.0.0/snakes-and-ladders.xdc",
+   "https://apps.testrun.org/arcanecircle-snakesandladders-v1.0.0.xdc"
+  ],
+  "name": "Snakes And Ladders",
+  "description": "Help Drillo on his mission to destroy the X-Ray Orb by avoiding\nthe dangerous side effects and gaining power-ups and upgrades along the way",
+  "source_code_url": "https://github.com/ArcaneCircle/snakes-and-ladders",
+  "sha256": "27dbc60da642aaa5227ce96d40e593a549cd5cc6764e184cc54dad77a45f91ee"
+ },
+ "arcanecircle-spirit-dungeons": {
+  "version": "v1.2.0",
+  "released_at": "2024-12-13T20:32:17Z",
+  "urls": [
+   "https://github.com/ArcaneCircle/spirit-dungeons/releases/download/v1.2.0/app.xdc",
+   "https://apps.testrun.org/arcanecircle-spirit-dungeons-v1.2.0.xdc"
+  ],
+  "name": "Spirit Dungeons",
+  "description": "Incremental idle game with progress even when the game is closed!\nFollow the story of a necromancer who has just lost the great war and is ready to rebuild his\narmies and fight again. In the process, he finds his conscience and is changing his life\nto become a righteous necromancer.\nYou will build your willing dead army to attack ever-stronger waves of enemies!\nWisely choose skills and attributes to aid your progress to get all trophies",
+  "source_code_url": "https://github.com/ArcaneCircle/spirit-dungeons",
+  "sha256": "05f9af8a98bae00a5e6080b7561fb52b5cd62f3215cc89d992bb1b14c3cd4d54"
+ },
+ "arcanecircle-stackup": {
+  "version": "v1.3.1",
+  "released_at": "2025-01-24T14:10:26Z",
+  "urls": [
+   "https://github.com/ArcaneCircle/StackUp/releases/download/v1.3.1/app.xdc",
+   "https://apps.testrun.org/arcanecircle-stackup-v1.3.1.xdc"
+  ],
+  "name": "StackUp!",
+  "description": "Try to place the blocks on top of each other as precisely as possible to build the highest tower!",
+  "source_code_url": "https://github.com/ArcaneCircle/StackUp",
+  "sha256": "84cd4b7503ab488aa530757cf37951b26b5c5fe13033800792dad544dd2ff649"
+ },
+ "arcanecircle-stolen-sword": {
+  "version": "v1.3.0",
+  "released_at": "2024-12-14T19:10:21Z",
+  "urls": [
+   "https://github.com/ArcaneCircle/stolen-sword/releases/download/v1.3.0/stolen-sword.xdc",
+   "https://apps.testrun.org/arcanecircle-stolen-sword-v1.3.0.xdc"
+  ],
+  "name": "Stolen Sword",
+  "description": "A sword used to suppress the evil force was stolen, releasing a lot of demons. Find the theft and beat the demons!\nDrag to aim and release to jump and slash through enemies",
+  "source_code_url": "https://github.com/ArcaneCircle/stolen-sword",
+  "sha256": "c3756c4119fb8bb714ef93826cde6f90676a1bc47da67cea806b11fd8919a9aa"
+ },
+ "arcanecircle-sub13": {
+  "version": "v1.0.1",
+  "released_at": "2026-04-25T22:24:30Z",
+  "urls": [
+   "https://github.com/ArcaneCircle/sub13/releases/download/v1.0.1/app.xdc",
+   "https://apps.testrun.org/arcanecircle-sub13-v1.0.1.xdc"
+  ],
+  "name": "SUB13",
+  "description": "A lane-racer where you need to keep a high speed by picking up speed boost power-ups.\nKeep as high speed as possible, but do not go above 12. If you do, you will lose speed instead.\nBeat the 4 opponents and enjoy the psychedelic visuals and chill music!",
+  "source_code_url": "https://github.com/ArcaneCircle/sub13",
+  "sha256": "0906b2e1b8624e9153406bc81c68db03261701aa9249c6d54f25c2abbbb6fa95"
+ },
+ "arcanecircle-sudoku": {
+  "version": "v1.3.0",
+  "released_at": "2024-12-14T19:58:11Z",
+  "urls": [
+   "https://github.com/ArcaneCircle/sudoku/releases/download/v1.3.0/app.xdc",
+   "https://apps.testrun.org/arcanecircle-sudoku-v1.3.0.xdc"
+  ],
+  "name": "Sudoku",
+  "description": "Solve countless number of Sudoku puzzles and compete\nwith other chat members for the top of the scoreboard",
+  "source_code_url": "https://github.com/ArcaneCircle/sudoku",
+  "sha256": "f9cbb196235f6f586f10d76c049eeeccb7099806736730947d3fcc08446b15e9"
+ },
+ "arcanecircle-super-bunny": {
+  "version": "v0.12.0",
+  "released_at": "2024-12-13T20:36:58Z",
+  "urls": [
+   "https://github.com/ArcaneCircle/super-bunny/releases/download/v0.12.0/app.xdc",
+   "https://apps.testrun.org/arcanecircle-super-bunny-v0.12.0.xdc"
+  ],
+  "name": "Super Bunny",
+  "description": "Journey through dark forests and snowy meadows,\npass through a great waterfall to finally reach the steppes and confront the Lion King!\nClear the game to unlock Super Bunny and then hop with him at increased difficulty",
+  "source_code_url": "https://github.com/ArcaneCircle/super-bunny",
+  "sha256": "7903dd8f5331a3326d6016fb5d268dd0791203f18d65700420da2924dfe464e9"
+ },
+ "arcanecircle-super-castle": {
+  "version": "v1.3.0",
+  "released_at": "2024-12-13T20:49:30Z",
+  "urls": [
+   "https://github.com/ArcaneCircle/super-castle/releases/download/v1.3.0/app.xdc",
+   "https://apps.testrun.org/arcanecircle-super-castle-v1.3.0.xdc"
+  ],
+  "name": "Super Castle",
+  "description": "This is a game about building a castle. Magnificent and eternal,\nthe fortress of the mind will rise — and it begins with a single block.\nThe original game was written by Mark Vasilkov for js13kGames in 2023",
+  "source_code_url": "https://github.com/ArcaneCircle/super-castle",
+  "sha256": "088b07c147391d23fbc9a1eafe5e258fbe42c9b94e8d95767d699b6b0838e9f8"
+ },
+ "arcanecircle-takuzu": {
+  "version": "v2.2.0",
+  "released_at": "2024-12-13T20:50:06Z",
+  "urls": [
+   "https://github.com/ArcaneCircle/Takuzu/releases/download/v2.2.0/app.xdc",
+   "https://apps.testrun.org/arcanecircle-takuzu-v2.2.0.xdc"
+  ],
+  "name": "Takuzu",
+  "description": "Takuzu is a little logic game.\nThe game concept is also known as Binairo.",
+  "source_code_url": "https://github.com/ArcaneCircle/Takuzu",
+  "sha256": "77c074c86bd88e45874a0c8a35a44da7cb6bbeddf137aabb997816c3c926dcbd"
+ },
+ "arcanecircle-templarsfinalstand": {
+  "version": "v0.4.0",
+  "released_at": "2024-12-13T20:52:06Z",
+  "urls": [
+   "https://github.com/ArcaneCircle/Templar-s-Final-Stand/releases/download/v0.4.0/app.xdc",
+   "https://apps.testrun.org/arcanecircle-templarsfinalstand-v0.4.0.xdc"
+  ],
+  "name": "Templar's Final Stand",
+  "description": "Inspired by 2048!\nThe King has sent his forces to hunt you down. As one of the last Knights Templar, it's a battle for survival!\nMove across the battlefield, take down enemies, and gather powerful items. But beware - if your total weight reaches 13, every step will cause damage",
+  "source_code_url": "https://github.com/ArcaneCircle/Templar-s-Final-Stand",
+  "sha256": "fa5e54da68a19726fb6ed9a77e1dd2fca612c4cf448e6fa6bbc2e732e5e6f740"
+ },
+ "arcanecircle-terraformers": {
+  "version": "v2.2.0",
+  "released_at": "2024-12-13T20:53:29Z",
+  "urls": [
+   "https://github.com/ArcaneCircle/terraformers/releases/download/v2.2.0/app.xdc",
+   "https://apps.testrun.org/arcanecircle-terraformers-v2.2.0.xdc"
+  ],
+  "name": "Terraformers",
+  "description": "2133 AD: Artificial Intelligence finally took your job,\nworried about not being able to pay rent for your sleep capsule,\nyou decided to get your hands dirty as a cleaner in a terraforming company,\nclearing planets from hostile live forms for a low wage.\nHow to play: Attacking is automatic, WASD/arrows/touch & drag to move, click/touch/space to use menus & select items",
+  "source_code_url": "https://github.com/ArcaneCircle/terraformers",
+  "sha256": "d5dbd51388eed68992cf0f02ea6253676209e443f17ec72e3eda53457ea08d46"
+ },
+ "arcanecircle-tetris": {
+  "version": "v2.3.0",
+  "released_at": "2025-11-04T21:04:52Z",
+  "urls": [
+   "https://github.com/ArcaneCircle/tetris/releases/download/v2.3.0/app.xdc",
+   "https://apps.testrun.org/arcanecircle-tetris-v2.3.0.xdc"
+  ],
+  "name": "Tetris",
+  "description": "Clone of the classic Tetris game.\nFill horizontal lines to make them disappear and increase your score.\nYou can compete with other chat members for the top of the scoreboard!",
+  "source_code_url": "https://github.com/ArcaneCircle/tetris",
+  "sha256": "e62435b346a0483e8d7c7b128c713df98670b6ee89579fa8537a92a73b23877f"
+ },
+ "arcanecircle-textcards": {
+  "version": "v0.6.0",
+  "released_at": "2024-12-14T18:59:18Z",
+  "urls": [
+   "https://github.com/ArcaneCircle/TextCards/releases/download/v0.6.0/app.xdc",
+   "https://apps.testrun.org/arcanecircle-textcards-v0.6.0.xdc"
+  ],
+  "name": "Text Cards",
+  "description": "Create and share stylish text cards, send congratulations in a stunning way, make your message\nstandout in a noisy group, or any other situation where a boring plain text message is not enough",
+  "source_code_url": "https://github.com/ArcaneCircle/TextCards",
+  "sha256": "f9dc513cd5d85ddec06089faa28b6649cac25013f879dcca66857165a0462da6"
+ },
+ "arcanecircle-the-cube": {
+  "version": "v1.3.0",
+  "released_at": "2024-12-13T20:59:29Z",
+  "urls": [
+   "https://github.com/ArcaneCircle/the-cube/releases/download/v1.3.0/app.xdc",
+   "https://apps.testrun.org/arcanecircle-the-cube-v1.3.0.xdc"
+  ],
+  "name": "The Cube",
+  "description": "Rubik's Cube classic game. Swipe and drag to interact with the cube",
+  "source_code_url": "https://github.com/ArcaneCircle/the-cube",
+  "sha256": "ad71c39615b7eae661ca36b058463e5beaad4148032e2cbcea198d0032cd3eaa"
+ },
+ "arcanecircle-tic80": {
+  "version": "v1.2.0-beta",
+  "released_at": "2025-12-07T02:57:15Z",
+  "urls": [
+   "https://github.com/ArcaneCircle/TIC-80/releases/download/v1.2.0-beta/tic80.xdc",
+   "https://apps.testrun.org/arcanecircle-tic80-v1.2.0-beta.xdc"
+  ],
+  "name": "TIC-80",
+  "description": "TIC-80 is a fantasy computer for making, playing and sharing tiny games.\nThere are built-in tools for development: code, sprites, maps,\nsound editors and the command line, which is enough to create\na mini retro game. At the exit you will get a cartridge file,\nwhich can be stored, shared and played",
+  "source_code_url": "https://github.com/ArcaneCircle/TIC-80",
+  "sha256": "56b69b8b2eb7d3535bc9fae5aeda4a0d36c10c31e0750736103d5de242f7cd12"
+ },
+ "arcanecircle-tictactoe": {
+  "version": "v2.2.0",
+  "released_at": "2023-07-09T13:17:08Z",
+  "urls": [
+   "https://github.com/ArcaneCircle/tictactoe/releases/download/v2.2.0/tictactoe.xdc",
+   "https://apps.testrun.org/arcanecircle-tictactoe-v2.2.0.xdc"
+  ],
+  "name": "Tic Tac Toe",
+  "description": "Play the classic Tic Tac Toe game against other players and also watch their matches",
+  "source_code_url": "https://github.com/ArcaneCircle/tictactoe",
+  "sha256": "c5e328538a1b8be3975d9b94d3160d3796f51d649b7192fbcf738523756c043c"
+ },
+ "arcanecircle-tiny-yurts": {
+  "version": "v1.2.0",
+  "released_at": "2024-12-13T21:00:22Z",
+  "urls": [
+   "https://github.com/ArcaneCircle/tiny-yurts/releases/download/v1.2.0/app.xdc",
+   "https://apps.testrun.org/arcanecircle-tiny-yurts-v1.2.0.xdc"
+  ],
+  "name": "Tiny Yurts",
+  "description": "Connect the yurts to the farms!\nTap and drag to place paths and re-orient your yurts.\nPlaying in landscape mode is highly recommended on mobile.",
+  "source_code_url": "https://github.com/ArcaneCircle/tiny-yurts",
+  "sha256": "9e1ccb8cb33a63c4c625d412ea9f63927a126aa6e5f9e1ec99d840026e0f4323"
+ },
+ "arcanecircle-triska": {
+  "version": "v2.2.0",
+  "released_at": "2024-12-13T21:00:32Z",
+  "urls": [
+   "https://github.com/ArcaneCircle/Triska/releases/download/v2.2.0/app.xdc",
+   "https://apps.testrun.org/arcanecircle-triska-v2.2.0.xdc"
+  ],
+  "name": "Triska Reloaded",
+  "description": "Help Unlucky, the ninja cat, to climb as high as possible.\nJump by tapping the phone screen or use the space-bar on desktop.\nCompete with others for the top of the scoreboard!",
+  "source_code_url": "https://github.com/ArcaneCircle/Triska",
+  "sha256": "450e40b1ff899c20f19b85b584f826ad90d7a68d1576c0c0481999b52bf39fd0"
+ },
+ "arcanecircle-whack-a-ninja": {
+  "version": "v1.2.0",
+  "released_at": "2024-12-13T21:01:55Z",
+  "urls": [
+   "https://github.com/ArcaneCircle/whack-a-ninja/releases/download/v1.2.0/app.xdc",
+   "https://apps.testrun.org/arcanecircle-whack-a-ninja-v1.2.0.xdc"
+  ],
+  "name": "Whack-A-Ninja",
+  "description": "Action game, click on the ninja to get points",
+  "source_code_url": "https://github.com/ArcaneCircle/whack-a-ninja",
+  "sha256": "21e11685fcb3da31257fee532ad081f61a4eba4ba1b0c544cee5307882046913"
+ },
+ "arcanecircle-wonster": {
+  "version": "v3.3.0",
+  "released_at": "2024-12-13T21:03:39Z",
+  "urls": [
+   "https://github.com/ArcaneCircle/wonster/releases/download/v3.3.0/wonster.xdc",
+   "https://apps.testrun.org/arcanecircle-wonster-v3.3.0.xdc"
+  ],
+  "name": "Wonster",
+  "description": "Humans used to fight monsters, but it turned out befriending them is way more practical.\nTo befriend a monster you must guess its favorite word (or perhaps the only human word they know)",
+  "source_code_url": "https://github.com/ArcaneCircle/wonster",
+  "sha256": "948c258c051b885e46c3589ce03369b872e0906f7befcfabd409696be40cfdc4"
+ },
+ "baby-tracker": {
+  "version": "v0.1.1",
+  "released_at": "2026-11-17T20:48:09+01:00",
+  "urls": [
+   "https://codeberg.org/h4kor/baby-tracker/releases/download/v0.1.1/baby-tracker.xdc",
+   "https://apps.testrun.org/baby-tracker-v0.1.1.xdc"
+  ],
+  "name": "Baby Tracker",
+  "description": "Simple app to track how much and when your child last drank.\nAs you will not remember this as 3AM.",
+  "source_code_url": "https://codeberg.org/h4kor/baby-tracker",
+  "sha256": "b449089fa9cdb8a9d319e25466772df4d4ffaab417aef633cf3c4bd2abc83656"
+ },
+ "befrost-ignota": {
+  "version": "v1.0.1",
+  "released_at": "2026-09-01T00:16:18+02:00",
+  "urls": [
+   "https://codeberg.org/befrost/ignota/releases/download/v1.0.1/ignota.xdc",
+   "https://apps.testrun.org/befrost-ignota-v1.0.1.xdc"
+  ],
+  "name": "Ignota",
+  "description": "In this game you can choose which notes to identify across all octaves.\nThis way its possible to gradually adjust the difficulty.",
+  "source_code_url": "https://codeberg.org/befrost/ignota",
+  "sha256": "d1bcf00c3103446dcf944fe674ac59e809c95f8390a677dfcbf5248c375b959c"
+ },
+ "bespinas-conviu": {
+  "version": "v2.0.1",
+  "released_at": "2026-10-28T21:55:53+01:00",
+  "urls": [
+   "https://codeberg.org/bespinas/conviu/releases/download/v2.0.1/app.xdc",
+   "https://apps.testrun.org/bespinas-conviu-v2.0.1.xdc"
+  ],
+  "name": "Conviu",
+  "description": "Useful when sharing a flat, for example.",
+  "source_code_url": "https://codeberg.org/bespinas/conviu",
+  "sha256": "2744e1ed06d77c08e660733bab4dddcc7bb8e9fffe3e7afa72faeb73205f7109"
+ },
+ "bespinas-divvy-bill": {
+  "version": "v2.3.0",
+  "released_at": "2026-08-15T12:15:33+02:00",
+  "urls": [
+   "https://codeberg.org/bespinas/divvy-bill/releases/download/v2.3.0/app.xdc",
+   "https://apps.testrun.org/bespinas-divvy-bill-v2.3.0.xdc"
+  ],
+  "name": "Divvy Bill",
+  "description": "Great for trips, home expenses and dining out.",
+  "source_code_url": "https://codeberg.org/bespinas/divvy-bill",
+  "sha256": "1c418bd6f70e8e184aab27b7d13e01e511c891050687456f3dce87aa37245488"
+ },
+ "breisa-betterlist": {
+  "version": "v1.1.2",
+  "released_at": "2026-08-28T11:43:32Z",
+  "urls": [
+   "https://github.com/breisa/betterlist/releases/download/v1.1.2/betterlist.xdc",
+   "https://apps.testrun.org/breisa-betterlist-v1.1.2.xdc"
+  ],
+  "name": "BetterList",
+  "description": "A collaborative list app for tasks, groceries, and more.\nLocalized in many languages.",
+  "source_code_url": "https://github.com/breisa/betterlist",
+  "sha256": "5ee08ca2fa79cd0eec0bfac6e21d6d9cd247250afa2306b4ab61ec484b7a7d60"
+ },
+ "calendario": {
+  "version": "v0.1.3",
+  "released_at": "2026-11-21T19:34:41Z",
+  "urls": [
+   "https://github.com/freddi301/capibara-calendar/releases/download/v0.1.3/calendario.xdc",
+   "https://apps.testrun.org/calendario-v0.1.3.xdc"
+  ],
+  "name": "Calendario",
+  "description": "Create and edit events, invite your contacts, and accept invitations.\nWorks offline. View your events in several ways, and filter them\nwith advanced options.",
+  "source_code_url": "https://github.com/freddi301/capibara-calendar",
+  "sha256": "54a49063a3f92e97255cf93e97a8d81284326d2ddfa549e12fb632faaa7f164a"
+ },
+ "data-dealer-casual": {
+  "version": "v0.6.0",
+  "released_at": "2026-12-17T16:23:58Z",
+  "urls": [
+   "https://github.com/experintellia/data_dealer/releases/download/v0.6.0/data-dealer-casual.xdc"
+  ],
+  "description": "Become a data tycoon in this satirical educational idle game about trading personal data,\nand compete with everyone in the chat.\nA port of the award-winning browser game, playable offline in English and German.",
+  "source_code_url": "https://github.com/experintellia/data_dealer",
+  "sha256": "47a9ae2fc0b4df81ff65514d6c4bedfca1e901ee7947c90bb0251999df754874"
+ },
+ "data-dealer-hq": {
+  "version": "v0.6.0",
+  "released_at": "2026-12-17T16:23:58Z",
+  "urls": [
+   "https://github.com/experintellia/data_dealer/releases/download/v0.6.0/data-dealer-hq.xdc"
+  ],
+  "description": "Become a data tycoon in this satirical educational idle game about trading personal data,\nand compete with everyone in the chat.\nA port of the award-winning browser game, playable offline in English and German.",
+  "source_code_url": "https://github.com/experintellia/data_dealer",
+  "sha256": "d8d43c6d39447339f85d72a24958974663076797c84fc49648960a366d46a0aa"
+ },
+ "davidsm10-checkers": {
+  "version": "v1.0.0",
+  "released_at": "2026-03-20T20:15:44Z",
+  "urls": [
+   "https://github.com/davidsm10/checkers-webxdc/releases/download/v1.0.0/app.xdc",
+   "https://apps.testrun.org/davidsm10-checkers-v1.0.0.xdc"
+  ],
+  "name": "Checkers",
+  "description": "English Draughts/American Checkers game for two players and many observers",
+  "source_code_url": "https://github.com/davidsm10/checkers-webxdc",
+  "sha256": "b8af7dc30f6790ded7b68176f47dcd2a1a6bd9b58c08b681fef6a9a5a856e1ac"
+ },
+ "davidsm10-docs-browser": {
+  "version": "v1.0.0",
+  "released_at": "2026-08-21T21:04:17Z",
+  "urls": [
+   "https://github.com/davidsm10/docs-browser/releases/download/v1.0.0/app.xdc",
+   "https://apps.testrun.org/davidsm10-docs-browser-v1.0.0.xdc"
+  ],
+  "name": "Docs browser",
+  "description": "Browse Web and Webxdc documents fully offline",
+  "source_code_url": "https://github.com/davidsm10/docs-browser",
+  "sha256": "f7201629c9440aac88564920dd5ea6fd368b03c6013d3cec8d03bd8918b279e7"
+ },
+ "davidsm10-poll": {
+  "version": "v1.6.0",
+  "released_at": "2026-08-08T23:07:10Z",
+  "urls": [
+   "https://github.com/davidsm10/poll-webxdc/releases/download/v1.6.0/app.xdc",
+   "https://apps.testrun.org/davidsm10-poll-v1.6.0.xdc"
+  ],
+  "name": "Poll",
+  "description": "Let others vote on your questions!",
+  "source_code_url": "https://github.com/davidsm10/poll-webxdc",
+  "sha256": "ead769955bf3dc8564e278c6bf9fc3fc05c987a4a148bd60e7be14828d841426"
+ },
+ "davidsm10-sharer": {
+  "version": "v2.3.0",
+  "released_at": "2025-10-30T18:05:05Z",
+  "urls": [
+   "https://github.com/davidsm10/sharer/releases/download/v2.3.0/app.xdc",
+   "https://apps.testrun.org/davidsm10-sharer-v2.3.0.xdc"
+  ],
+  "name": "Sharer",
+  "description": "Experimental app that automatically splits files in parts and joins the parts when they are received.\nIt can be useful when you need to send big files or when there is a maximum file size limit.",
+  "source_code_url": "https://github.com/davidsm10/sharer",
+  "sha256": "c29ba0defdae153946a7882fe391dca47ba9d7b155b3116cdd2d46efe1b03764"
+ },
+ "davidsm10-webxdc-code-playground": {
+  "version": "v1.7.2",
+  "released_at": "2026-11-14T09:06:53Z",
+  "urls": [
+   "https://github.com/davidsm10/webxdc-code-playground/releases/download/v1.7.2/app.xdc",
+   "https://apps.testrun.org/davidsm10-webxdc-code-playground-v1.7.2.xdc"
+  ],
+  "name": "Webxdc Playground",
+  "description": "Code, preview and build a webxdc.",
+  "source_code_url": "https://github.com/davidsm10/webxdc-code-playground",
+  "sha256": "7061dd5e9cad2f557638ea1049b9ece05dcb35359f927da83359003365545729"
+ },
+ "dc09-dclogin": {
+  "version": "v1.1.0",
+  "released_at": "2026-02-18T20:42:08+01:00",
+  "urls": [
+   "https://codeberg.org/DarkCat09/dclogin/releases/download/v1.1.0/dclogin.xdc",
+   "https://apps.testrun.org/dc09-dclogin-v1.1.0.xdc"
+  ],
+  "name": "dclogin:// generator",
+  "description": "Log in to DeltaChat with an existing e-mail.\nIn official clients, it's possible only on the initial setup, but not when adding a relay.\nThis app generates a URL + QR code allowing to log in with a classical e-mail account.",
+  "source_code_url": "https://codeberg.org/DarkCat09/dclogin",
+  "sha256": "0c7c852ae37a590c403477846a38770dbe398673f09cf87b3f09602983e0ec07"
+ },
+ "durian-colors": {
+  "version": "0.1.19",
+  "released_at": "2026-03-12T19:40:24+01:00",
+  "urls": [
+   "https://codeberg.org/durian/colors/releases/download/0.1.19/colors.xdc",
+   "https://apps.testrun.org/durian-colors-0.1.19.xdc"
+  ],
+  "name": "So Many Colors!",
+  "description": "Find color combinations that you can use for your designs and artwork.",
+  "source_code_url": "https://codeberg.org/durian/colors",
+  "sha256": "81593b86fa684f8656db2a17e6f8eec10e4b6e8ce4c1844fbc05153ba79168d9"
+ },
+ "durian-moments": {
+  "version": "0.2.32",
+  "released_at": "2026-07-10T22:19:28+02:00",
+  "urls": [
+   "https://codeberg.org/durian/tiny-moments/releases/download/0.2.32/moments.xdc",
+   "https://apps.testrun.org/durian-moments-0.2.32.xdc"
+  ],
+  "name": "Tiny Moments",
+  "description": "Log your day, create a private blog for friends, or post occasional updates for everyone.",
+  "source_code_url": "https://codeberg.org/durian/tiny-moments",
+  "sha256": "52204fc3d0f28659d3639a7879c6e308d896c03e80ef8ae4b5d518eac2784c11"
+ },
+ "durian-rain": {
+  "version": "v1.15",
+  "released_at": "2025-05-08T15:53:09+02:00",
+  "urls": [
+   "https://codeberg.org/durian/rain-maker/releases/download/v1.15/rain.xdc",
+   "https://apps.testrun.org/durian-rain-v1.15.xdc"
+  ],
+  "name": "Rain Soundscape",
+  "description": "Relax, focus on a task, or go to sleep with this rain soundscape.",
+  "source_code_url": "https://codeberg.org/durian/rain-maker",
+  "sha256": "4f07000c04f5a9a5c2a16f666580c9a5b8419ed446e6899b85feffe949a2b9fa"
+ },
+ "durian-realtime-editor": {
+  "version": "v4.0.4",
+  "released_at": "2024-12-06T19:57:37+01:00",
+  "urls": [
+   "https://codeberg.org/durian/editor/releases/download/v4.0.4/editor.xdc",
+   "https://apps.testrun.org/durian-realtime-editor-v4.0.4.xdc"
+  ],
+  "name": "Realtime Editor",
+  "description": "Fork of webxdc-editor that can be used to work collaboratively on shared documents.\nIf users are online they will see cursor positions and realtime typing.",
+  "source_code_url": "https://codeberg.org/durian/editor",
+  "sha256": "22fc0b75e6913fb84a804dc99966e084d32d19b1c8692392f74dd5f7c0e975a8"
+ },
+ "durian-river": {
+  "version": "v1",
+  "released_at": "2025-05-09T16:49:58+02:00",
+  "urls": [
+   "https://codeberg.org/durian/river-soundscape/releases/download/v1/river.xdc",
+   "https://apps.testrun.org/durian-river-v1.xdc"
+  ],
+  "name": "River Soundscape",
+  "description": "Relax, focus on a task, or go to sleep with this river soundscape.",
+  "source_code_url": "https://codeberg.org/durian/river-soundscape",
+  "sha256": "cf7c3de7776dd39e5d6153a101869f93737c7284966c5294e9ab91d76346c5eb"
+ },
+ "durian-splitbill": {
+  "version": "1.2",
+  "released_at": "2025-12-11T16:14:37+01:00",
+  "urls": [
+   "https://codeberg.org/webxdc/split-bill/releases/download/1.2/app.xdc",
+   "https://apps.testrun.org/durian-splitbill-1.2.xdc"
+  ],
+  "name": "Split Bill",
+  "description": "Track the expenses with your friends and find out how much each person owes.\nGreat for trips, home expenses, and dining out.",
+  "source_code_url": "https://codeberg.org/durian/split-bill",
+  "sha256": "c783b7ba7f06de64bfb5284b1445ba44c55475c2e581d90a06f3a6ea99edc651"
+ },
+ "durian-time": {
+  "version": "0.2.12",
+  "released_at": "2026-03-12T19:47:51+01:00",
+  "urls": [
+   "https://codeberg.org/durian/what-time/releases/download/0.2.12/time.xdc",
+   "https://apps.testrun.org/durian-time-0.2.12.xdc"
+  ],
+  "name": "What Time?",
+  "description": "Share and compare time zones with people in your group chat.",
+  "source_code_url": "https://codeberg.org/durian/what-time",
+  "sha256": "e7c8a176eb8fed71c039e989aa9b81503a6c6ea3a70cf15b2e4b803b0a8163a4"
+ },
+ "durian-todolist": {
+  "version": "v0.0.9",
+  "released_at": "2024-12-06T20:00:06+01:00",
+  "urls": [
+   "https://codeberg.org/durian/checklist/releases/download/v0.0.9/to-do%20list.xdc",
+   "https://apps.testrun.org/durian-todolist-v0.0.9.xdc"
+  ],
+  "name": "To-do list",
+  "description": "Fork of webxdc checklist that adds visual improvements.\nAnyone may create named checklist items and mark them as resolved.\nGreat for planning a trip, party or shopping.\nLists can be exported and imported.",
+  "source_code_url": "https://codeberg.org/durian/checklist",
+  "sha256": "193706d2aa362fdc8e0dd1317f48c113c151594f825cb82d18040c6c59223c78"
+ },
+ "excalidraw": {
+  "version": "v1.2.0",
+  "released_at": "2026-08-15T21:55:52Z",
+  "urls": [
+   "https://github.com/omidz4t/excalidraw-webxdc/releases/download/v1.2.0/excalidraw-excalifont_v1-2-0.xdc",
+   "https://apps.testrun.org/excalidraw-v1.2.0.xdc"
+  ],
+  "name": "Excalidraw",
+  "description": "Hand-drawn whiteboard based on Excalidraw. Draw together with others:\nstrokes and cursors sync in realtime over peer-to-peer while the app is\nopen, and the full scene stays in sync for everyone who joins later.",
+  "source_code_url": "https://github.com/omidz4t/excalidraw-webxdc",
+  "sha256": "260ad4765c0e73b94ed73ac0442ca4057ec3203567bb5f88959db12d05281ebb"
+ },
+ "featherwiki": {
+  "version": "1.0",
+  "released_at": "2026-06-21T18:59:56+02:00",
+  "urls": [
+   "https://codeberg.org/canteen/featherwiki--webxdc/releases/download/1.0/FeatherWiki.xdc",
+   "https://apps.testrun.org/featherwiki-1.0.xdc"
+  ],
+  "name": "FeatherWiki",
+  "description": "A port of featherwiki to in-chat mini-app.\nAdd and edit pages and everyone in the chat will see them.\nIt will not merge changes made at the same time from different clients.",
+  "source_code_url": "https://codeberg.org/canteen/featherwiki--webxdc",
+  "sha256": "673d4ca31f8109a91f7af94e5a8b0dc3ae830325e6c75fdb72804ca6315566ea"
+ },
+ "freddi301-sondaggio": {
+  "version": "v0.8.0",
+  "released_at": "2026-10-21T15:34:41Z",
+  "urls": [
+   "https://github.com/freddi301/sondaggio-webxdc/releases/download/v0.8.0/sondaggio.xdc",
+   "https://apps.testrun.org/freddi301-sondaggio-v0.8.0.xdc"
+  ],
+  "name": "Sondaggio",
+  "description": "Everyone can edit the title, description and options live, and vote\nfor multiple options at once. Vote counts and percentages update\nlive per option.",
+  "source_code_url": "https://github.com/freddi301/sondaggio-webxdc",
+  "sha256": "8144fbcb4a975dc03320be1d515e8356a6272ab9d3783c883b64d4f2756caf41"
+ },
+ "grzgrz-fundit": {
+  "version": "v1.0.1",
+  "released_at": "2026-02-08T21:20:03+01:00",
+  "urls": [
+   "https://codeberg.org/Grzegorz/FundIt/releases/download/v1.0.1/fund-it_v1.0.1.xdc",
+   "https://apps.testrun.org/grzgrz-fundit-v1.0.1.xdc"
+  ],
+  "name": "Fund It!",
+  "description": "A competitive game for 2-4 players",
+  "source_code_url": "https://codeberg.org/Grzegorz/FundIt",
+  "sha256": "803029ce3248f52aaf4713b720f0e65639a51fa466dfd59b8ead365a86967ab1"
+ },
+ "guile-hoot-meta-repl": {
+  "version": "0.2.0",
+  "released_at": "2025-03-02T20:18:16+01:00",
+  "urls": [
+   "https://codeberg.org/breatheoutbreathein/guile-hoot-meta-repl/releases/download/0.2.0/guile-hoot-meta-repl.xdc",
+   "https://apps.testrun.org/guile-hoot-meta-repl-0.2.0.xdc"
+  ],
+  "name": "Guile Hoot Metacircular REPL",
+  "description": "A demo of a Scheme interpreter written in Scheme using Guile Hoot.",
+  "source_code_url": "https://codeberg.org/breatheoutbreathein/guile-hoot-meta-repl",
+  "sha256": "8efb34e08578ba1bb15de036e7c78c877fd140e081382f7d75308c7430d5a8b8"
+ },
+ "halvsies": {
+  "version": "v0.3.0",
+  "released_at": "2026-10-14T03:34:40Z",
+  "urls": [
+   "https://github.com/experintellia/Halvsies/releases/download/v0.3.0/halvsies.xdc"
+  ],
+  "description": "Keep track of shared expenses and settle up with your peers' preferred payment method.",
+  "license": "MIT",
+  "source_code_url": "https://github.com/experintellia/Halvsies",
+  "sha256": "3a1c7f72962dc2418287cd3adaccd54baaa620575f1388a705a92d4779ca319b"
+ },
+ "hupf-shopping-list": {
+  "version": "v1.4",
+  "released_at": "2025-02-05T00:23:51+01:00",
+  "urls": [
+   "https://codeberg.org/hupf/shoppinglist-xdc/releases/download/v1.4/shopping-list.xdc",
+   "https://apps.testrun.org/hupf-shopping-list-v1.4.xdc"
+  ],
+  "name": "Shopping List",
+  "description": "Anyone can add, edit and check shopping list items.\nItems can be conveniently sorted.",
+  "source_code_url": "https://codeberg.org/hupf/shoppinglist-xdc",
+  "sha256": "c60ed87f2cf54032eadc0ae227adf58060315007822d3ec9695a155b76163911"
+ },
+ "image-album": {
+  "version": "1.4",
+  "released_at": "2025-11-02T17:07:47+01:00",
+  "urls": [
+   "https://codeberg.org/quandang/ImageAlbum/releases/download/1.4/ImageAlbum.xdc",
+   "https://apps.testrun.org/image-album-1.4.xdc"
+  ],
+  "name": "Image Album",
+  "description": "Generate image albums to send to other people, instead of of having to send each image one by one.\nAlso supports compressing them to AVIF format, which is usually much smaller the a similar JPEG.",
+  "source_code_url": "https://codeberg.org/quandang/ImageAlbum",
+  "sha256": "c0953b7d2ae567737b0d3d3c3d644a8f20caab4da85790af24ae7ee2762264cc"
+ },
+ "jloima-mirkutin": {
+  "version": "v1.0.0",
+  "released_at": "2026-07-03T00:23:35+02:00",
+  "urls": [
+   "https://codeberg.org/jloima/mirkutin/releases/download/v1.0.0/mirkutin.xdc",
+   "https://apps.testrun.org/jloima-mirkutin-v1.0.0.xdc"
+  ],
+  "name": "Mirkutin",
+  "description": "Fan butterflies to keep them flying while a rotating lotus windmill and\nfairies stir up the wind. One player, survive 60 seconds to win.",
+  "source_code_url": "https://codeberg.org/jloima/mirkutin",
+  "sha256": "3443b5ab615bc68b6c28d1b19a0083a3cce2a124241f76cac1d1b667f791e758"
+ },
+ "jooray-d21poll": {
+  "version": "v1.0",
+  "released_at": "2025-08-21T21:04:42Z",
+  "urls": [
+   "https://github.com/jooray/d21poll/releases/download/v1.0/d21poll-xdc.xdc",
+   "https://apps.testrun.org/jooray-d21poll-v1.0.xdc"
+  ],
+  "name": "D21 Poll",
+  "description": "A poll app implementing D21-style plus/minus voting scheme by Karel Janecek for a single-winner choice.\nOne question, many options. Voters give a limited number of pluses and optionally one minus. Gives better\nresults than one person one vote.",
+  "source_code_url": "https://github.com/jooray/d21poll",
+  "sha256": "8b7aa8761dda930885aec4a7a248f219a24bed8bbda750b0adb048c30c0e5413"
+ },
+ "jooray-nowhere": {
+  "version": "v0.1.0",
+  "released_at": "2026-04-21T19:22:03Z",
+  "urls": [
+   "https://github.com/jooray/nowhere-webxdc/releases/download/v0.1.0/nowhere.xdc",
+   "https://apps.testrun.org/jooray-nowhere-v0.1.0.xdc"
+  ],
+  "name": "Nowhere",
+  "description": "Paste a nowhr.xyz/s#... link to reconstruct Messages, SVG Art,\nEvents and Drops locally — the whole page lives in the URL fragment.\nIncludes in-app Message and SVG Art composers.\nStore, Forum, Petition and Fundraiser links need a Nostr relay\nand show an offline fallback.",
+  "source_code_url": "https://github.com/jooray/nowhere-webxdc",
+  "sha256": "4fee3e5622cf533be447d4e6aa5ac7eef94f60bb02c6f27693e9cbad4cdadba0"
+ },
+ "lil5-myswap": {
+  "version": "1.0.7",
+  "released_at": "2026-03-17T18:05:39+01:00",
+  "urls": [
+   "https://codeberg.org/lil5/myswap/releases/download/1.0.7/myswap.xdc",
+   "https://apps.testrun.org/lil5-myswap-1.0.7.xdc"
+  ],
+  "name": "My Swap",
+  "description": "Create routes for a bag to travel from neighbour to neighbour, to collect and give clothes and other stuff to your community.",
+  "source_code_url": "https://codeberg.org/lil5/myswap",
+  "sha256": "45fcf7743bca3faf0b1a10b47500ab29a96f93ca4b582ab4d989721b3db8cd55"
+ },
+ "link2xt-skedz": {
+  "version": "v2",
+  "released_at": "2026-01-28T15:31:56+01:00",
+  "urls": [
+   "https://codeberg.org/link2xt/skedz/releases/download/v2/app.xdc",
+   "https://apps.testrun.org/link2xt-skedz-v2.xdc"
+  ],
+  "name": "Skedz",
+  "description": "View conference schedules in pentabarf/frab/pretalx schedule.json format.\nLiked sessions are shared with everyone in the chat.",
+  "source_code_url": "https://codeberg.org/link2xt/skedz",
+  "sha256": "ef290079d4571eb3a67d0ea4b2f88346c4412443a9ad3b80bfaccb77c56e44cd"
+ },
+ "maphouse-pomodoros": {
+  "version": "v1.5.3",
+  "released_at": "2026-10-29T17:44:10Z",
+  "urls": [
+   "https://github.com/maphouse/pomodoros/releases/download/v1.5.3/pomodoros.xdc",
+   "https://apps.testrun.org/maphouse-pomodoros-v1.5.3.xdc"
+  ],
+  "name": "Pomodoros",
+  "description": "Two-phase focus and break timer with pie chart, optional focus\nsound (tick-to-white-noise dial), and multilingual symbol UI.",
+  "source_code_url": "https://github.com/maphouse/pomodoros",
+  "sha256": "a6666410e8d29b18f2123069ca9c2d09db2e32a2c99c6417357c84b3f9e656fa"
+ },
+ "maplediss-quiet-bible-reader": {
+  "version": "v1.2",
+  "released_at": "2026-07-26T19:27:09Z",
+  "urls": [
+   "https://github.com/MapleDiss/quiet-bible-reader/releases/download/v1.2/Quiet_Bible_Reader_1.2_GitHub_Release.xdc",
+   "https://apps.testrun.org/maplediss-quiet-bible-reader-v1.2.xdc"
+  ],
+  "name": "Quiet Bible Reader",
+  "description": "Read the KJV, Darby Translation, and Berean Standard Bible offline with personal notes, highlights, translation notes, and an optional one-year reading plan.",
+  "source_code_url": "https://github.com/MapleDiss/quiet-bible-reader",
+  "sha256": "1801370b21a9881741e7e4c9aefa012e7b439bd54c8768bbfd2ac1e48e208698"
+ },
+ "maplediss-quiet-checklists": {
+  "version": "v1.18",
+  "released_at": "2026-08-29T17:14:22Z",
+  "urls": [
+   "https://github.com/MapleDiss/quiet-checklists/releases/download/v1.18/Quiet_Checklists_1.18.xdc",
+   "https://apps.testrun.org/maplediss-quiet-checklists-v1.18.xdc"
+  ],
+  "name": "Quiet Checklists",
+  "description": "Manage personal or shared checklists with sections, details, priorities, due dates, sorting and backup.\nIndividual checklists can remain private or be shared with the chat when wanted.",
+  "source_code_url": "https://github.com/MapleDiss/quiet-checklists",
+  "sha256": "00f94fe64168ced1c8fa684cf140a5fa3317c77e9bf09f91cd3840b8efd6cb1c"
+ },
+ "maplediss-quiet-journal": {
+  "version": "v2.11",
+  "released_at": "2026-08-29T18:31:36Z",
+  "urls": [
+   "https://github.com/MapleDiss/quiet-journal/releases/download/v2.11/Quiet_Journal_2.11.xdc",
+   "https://apps.testrun.org/maplediss-quiet-journal-v2.11.xdc"
+  ],
+  "name": "Quiet Journal",
+  "description": "Quiet Journal is a private, offline journal for notes, photos, memories, and optional shared journals.\nCreate text or photo entries, keep personal records, or maintain a journal with others.\nFull download and backup options help preserve your data.",
+  "source_code_url": "https://github.com/MapleDiss/quiet-Journal",
+  "sha256": "abb9fa676093f7eeb5c5548dc1487495346bfc7b8e8b3c373135966d3a92f1e8"
+ },
+ "md-docs": {
+  "version": "v0.6.0",
+  "released_at": "2026-12-22T12:29:45Z",
+  "urls": [
+   "https://github.com/experintellia/md-docs/releases/download/v0.6.0/md-docs.xdc"
+  ],
+  "description": "Collaborative text editor with basic markdown support. UX is inspired by the editor in Obsidian.\nYou can also explore the history and restore an old document version.\nIf users are online they will see each other typing and their cursors.",
+  "license": "MIT",
+  "source_code_url": "https://github.com/experintellia/md-docs",
+  "sha256": "e1b1dcab2fba30e7b9b27ad697c89fbb6203af802d4887ceab48c7d494f07a4e"
+ },
+ "memory-blocks": {
+  "version": "v0.0.1",
+  "released_at": "2025-07-18T16:10:43+02:00",
+  "urls": [
+   "https://codeberg.org/stackwatermelon/memory-blocks-webxdc/releases/download/v0.0.1/memory-blocks.xdc",
+   "https://apps.testrun.org/memory-blocks-v0.0.1.xdc"
+  ],
+  "name": "Memory Blocks",
+  "description": "Open source Memory Blocks game as seen in Memory Games and Lumosity.",
+  "source_code_url": "https://codeberg.org/stackwatermelon/memory-blocks-webxdc",
+  "sha256": "977ade732e123ffed990f13f877859e46bdd56185efef212cc31f84658ba67b3"
+ },
+ "mestermim-scientific-calculator": {
+  "version": "1.0.1",
+  "released_at": "2026-07-22T07:38:30Z",
+  "urls": [
+   "https://github.com/MesterMiM/Delta-Scientific-Calculator/releases/download/1.0.1/Scientific-Calculator.xdc",
+   "https://apps.testrun.org/mestermim-scientific-calculator-1.0.1.xdc"
+  ],
+  "name": "Scientific Calculator",
+  "description": "Advanced calculator with history and share features",
+  "source_code_url": "https://github.com/MesterMiM/Delta-Scientific-Calculator",
+  "sha256": "c58d36905c9e0de4ca08b512a5b11e9b842121f41090979f735dc94f252cee1e"
+ },
+ "mestermim-tic-tac-toe": {
+  "version": "1.0.1",
+  "released_at": "2026-07-26T09:26:39Z",
+  "urls": [
+   "https://github.com/MesterMiM/delta-tic-tac-toe/releases/download/1.0.1/xo-game.xdc",
+   "https://apps.testrun.org/mestermim-tic-tac-toe-1.0.1.xdc"
+  ],
+  "name": "Tic Tac Toe",
+  "description": "A fun and interactive X-O game. Includes two-step restart and turn locks",
+  "source_code_url": "https://github.com/MesterMiM/delta-tic-tac-toe",
+  "sha256": "9fb5b1a05277c8b592d8fbc9cef50f7cd25b25377cfee87d2107898b7d10d088"
+ },
+ "ms702-traero": {
+  "version": "v0.8.14",
+  "released_at": "2026-02-25T19:37:12Z",
+  "urls": [
+   "https://github.com/MS702/Traero-webxdc/releases/download/v0.8.14/Traero.xdc",
+   "https://apps.testrun.org/ms702-traero-v0.8.14.xdc"
+  ],
+  "name": "Traero",
+  "description": "A modern shopping list app, inspired by the Bring!-app.\nIt is a sleek, user-friendly tool that lets you manage your grocery list inside the chat you want.\nEvery member of your chat can add, check or uncheck with one finger and remove by clicking one second.",
+  "source_code_url": "https://github.com/MS702/Traero-webxdc",
+  "sha256": "91d12f2d6f714e4ff0331f7b651722925944f6f0b3cdb53789d685144377b672"
+ },
+ "ms702-v86emu": {
+  "version": "v0.8.1",
+  "released_at": "2025-11-29T19:58:25Z",
+  "urls": [
+   "https://github.com/MS702/v86Emu-webxdc/releases/download/v0.8.1/v86Emu.xdc",
+   "https://apps.testrun.org/ms702-v86emu-v0.8.1.xdc"
+  ],
+  "name": "v86Emu",
+  "description": "X86 emulator that can load 32-bit ISOs and supports TCP/UDP networking using realtime API.\nBased on Copy's v86 emulator.",
+  "source_code_url": "https://github.com/MS702/v86Emu-webxdc",
+  "sha256": "885ce43092da4df3d0a8e649a58ce807ebd6555c4446610cebaf8910830c6813"
+ },
+ "muslim-prayer-times": {
+  "version": "v0.8.0",
+  "released_at": "2025-09-08T06:10:08+02:00",
+  "urls": [
+   "https://codeberg.org/stackwatermelon/prayer-times-webxdc/releases/download/v0.8.0/muslim-prayer-times-v0.8.0.xdc",
+   "https://apps.testrun.org/muslim-prayer-times-v0.8.0.xdc"
+  ],
+  "name": "Muslim Prayer Times",
+  "description": "Check prayer times of desired location with desired calculation method based on selected time-zone.\nThe location can be set via predefined cities (country capitals) or set manually by longitue and latitude.\nAvailable times includes Fajr, Sunrise, Dhuhr (Zuhr), Asr, Sunset, Maghrib, Isha, Middle of night.\nThe settings are saved so you dont have to re-enter them every time (Tuned to work with DeltaChat).",
+  "source_code_url": "https://codeberg.org/stackwatermelon/prayer-times-webxdc",
+  "sha256": "a929188c4f98ec48cb8430faa6eb963d155e38af5250b497cdec164d71d90b9b"
+ },
+ "nelson9608-calculator-xdc": {
+  "version": "V1.0.0",
+  "released_at": "2023-08-26T05:20:39Z",
+  "urls": [
+   "https://github.com/nelson9608/Calculator-xdc/releases/download/V1.0.0/Calculator-2.xdc",
+   "https://apps.testrun.org/nelson9608-calculator-xdc-V1.0.0.xdc"
+  ],
+  "name": "Calculator",
+  "description": "Use this simple calculator app without needing to install extra apps on your phone.\nYou can save the app in the \"Saved Messages\" chat and create a shortcut in your home\nscreen to use it as any normal installed app.",
+  "source_code_url": "https://github.com/nelson9608/Calculator-xdc",
+  "sha256": "84e3566925f1ca5f2fc534ff0a6b43a5bb3354cb6842f130c16968d1de4fb7ba"
+ },
+ "o-mu": {
+  "version": "0.2",
+  "released_at": "2026-12-22T13:40:06+01:00",
+  "urls": [
+   "https://codeberg.org/pelle/o_mu/releases/download/0.2/o_mu.xdc",
+   "https://apps.testrun.org/o-mu-0.2.xdc"
+  ],
+  "name": "o mu",
+  "description": "If you'd like to write your toki pona with sitelen pona instead of sitelen Lasina, then this app is for you.",
+  "source_code_url": "https://codeberg.org/pelle/o_mu",
+  "sha256": "4894e7da7cbfac4224d9ac3db888997103f42fcf46e4c057a09940f1e55a01e4"
+ },
+ "omidz4t-planner": {
+  "version": "v2.5.1",
+  "released_at": "2026-08-15T21:33:14Z",
+  "urls": [
+   "https://github.com/omidz4t/vikunja-webxdc/releases/download/v2.5.1/planner-v2.5.1.xdc",
+   "https://apps.testrun.org/omidz4t-planner-v2.5.1.xdc"
+  ],
+  "name": "Planner",
+  "description": "Multi-peer task and project planner app, forked from Vikunja.",
+  "source_code_url": "https://github.com/omidz4t/vikunja-webxdc",
+  "sha256": "509d831b64fde8dc208a1dd3a02744c4dc18d6e0c8c03a820670325cbb85eb4b"
+ },
+ "ordered-shopping-list": {
+  "version": "v0.4.0",
+  "released_at": "2026-07-20T19:14:27Z",
+  "urls": [
+   "https://github.com/experintellia/ordered-shopping-list/releases/download/v0.4.0/app.xdc"
+  ],
+  "description": "Shopping list grouped by location in store, modeled on Apple Reminders' Groceries list.",
+  "source_code_url": "https://github.com/experintellia/ordered-shopping-list",
+  "sha256": "f648b16e07c3925e95830525a0bdce7674de3c9cabc2671b06aaa53b77eff825"
+ },
+ "pea-webxdcfishing": {
+  "version": "v1.3.4",
+  "released_at": "2026-06-16T20:27:11+02:00",
+  "urls": [
+   "https://codeberg.org/pea/webxdcfishing/releases/download/v1.3.4/webxdcfishing.xdc",
+   "https://apps.testrun.org/pea-webxdcfishing-v1.3.4.xdc"
+  ],
+  "name": "webxdcfishing",
+  "description": "Social hangout game with fishing, progression and character customization.\nStill in development, expect bugs.\nInspired by the game \"Webfishing\".",
+  "source_code_url": "https://codeberg.org/pea/webxdcfishing",
+  "sha256": "eb5fd9c20a3ac4a63ff0a4235aa30fa7cc31ea3a7fd8829072293f5023b1b37f"
+ },
+ "r10s-asc-to-vcard": {
+  "version": "1.0.1",
+  "released_at": "2025-04-10T12:10:11+02:00",
+  "urls": [
+   "https://codeberg.org/r10s/asc-to-vcard/releases/download/1.0.1/asc-to-vcard.xdc",
+   "https://apps.testrun.org/r10s-asc-to-vcard-1.0.1.xdc"
+  ],
+  "name": ".asc to VCard",
+  "description": "ASC, PGP, VCF? You have no idea what this is about?\nDon't worry, then you do not need this tool.\nJust connect to your friends as usual, eg. via QR code or invite link",
+  "source_code_url": "https://codeberg.org/r10s/asc-to-vcard",
+  "sha256": "f216e458a3ef0c1c7f1274bf4771bdf41c178db98d69b01698b71b10be3298d3"
+ },
+ "r10s-congrats": {
+  "version": "1.0.1",
+  "released_at": "2025-04-12T01:31:21+02:00",
+  "urls": [
+   "https://codeberg.org/r10s/congrats/releases/download/1.0.1/congrats.xdc",
+   "https://apps.testrun.org/r10s-congrats-1.0.1.xdc"
+  ],
+  "name": "Congrats!",
+  "description": "Send interactive, animated greeting cards to your friends.\nLet everyone throw confetti of predefined or custom flavours 🎉",
+  "source_code_url": "https://codeberg.org/r10s/congrats",
+  "sha256": "58f7bb962fd39f9182851d18209113931b9a486583fa522c14b49c4d09d539c1"
+ },
+ "r10s-hextris": {
+  "version": "1.4.0",
+  "released_at": "2025-01-02T23:32:34+01:00",
+  "urls": [
+   "https://codeberg.org/r10s/hextris/releases/download/1.4.0/hextris.xdc",
+   "https://apps.testrun.org/r10s-hextris-1.4.0.xdc"
+  ],
+  "name": "Hextris",
+  "description": "Fast paced puzzle game inspired by Tetris",
+  "source_code_url": "https://codeberg.org/r10s/hextris",
+  "sha256": "2dc49990488ec6ba0e2fadb6aea08afa089b0fd98c0f34df2c4491b1f2781484"
+ },
+ "r10s-pac-1d": {
+  "version": "1.1.0",
+  "released_at": "2025-01-03T14:37:11+01:00",
+  "urls": [
+   "https://codeberg.org/r10s/pac-1d/releases/download/1.1.0/pac-1d.xdc",
+   "https://apps.testrun.org/r10s-pac-1d-1.1.0.xdc"
+  ],
+  "name": "Pac-1D",
+  "description": "Eat all the dots and beware of the ghosts, you got it.\nCompete with other players for the only highscore place - it is 1D also there!",
+  "source_code_url": "https://codeberg.org/r10s/pac-1d",
+  "sha256": "56486353dd71fa2791ccd916ec31029e5a924093978d0f9aae4d14ffe6d40713"
+ },
+ "r10s-packabunchas": {
+  "version": "1.0.0",
+  "released_at": "2025-01-02T23:33:40+01:00",
+  "urls": [
+   "https://codeberg.org/r10s/packabunchas/releases/download/1.0.0/packabunchas.xdc",
+   "https://apps.testrun.org/r10s-packabunchas-1.0.0.xdc"
+  ],
+  "name": "Packabunchas",
+  "description": "Join the PACKABUNCHAS, a group of space rangers specialized in packing\nand rescuing creatures around the galaxy!\nSolve tons of Ubongo- or Pentomino-like puzzles, in five different game modes.\nYou do not compete with other chat members but work together with them 🚀",
+  "source_code_url": "https://codeberg.org/r10s/packabunchas",
+  "sha256": "1e232183ccc72806bbd07a420f81a501f3ec4e20a988b1de5cba96e1a4e449e8"
+ },
+ "r10s-tower-builder": {
+  "version": "1.1.1",
+  "released_at": "2025-01-02T23:28:58+01:00",
+  "urls": [
+   "https://codeberg.org/r10s/tower-builder/releases/download/1.1.1/tower-builder.xdc",
+   "https://apps.testrun.org/r10s-tower-builder-1.1.1.xdc"
+  ],
+  "name": "Tower Builder",
+  "description": "A little tower building game, you can compete with friends 💒🏢🏬🏦🏯🏰",
+  "source_code_url": "https://codeberg.org/r10s/tower-builder",
+  "sha256": "b60bec073ba36317a0b869d0ad1ee21af2a9d93498a10fb94e45029cc0526a69"
+ },
+ "realtime-chat": {
+  "version": "1.1",
+  "released_at": "2025-12-17T04:15:18+01:00",
+  "urls": [
+   "https://codeberg.org/quandang/RealtimeChat/releases/download/1.1/RealtimeChat.xdc",
+   "https://apps.testrun.org/realtime-chat-1.1.xdc"
+  ],
+  "name": "Realtime Chat",
+  "description": "High speed file transfer and low latency messaging.\nBoth sender and receiver need to open the app to transfer files.\nIf not, messages and image previews will be sent through the regular updates and files won't be sent.",
+  "source_code_url": "https://codeberg.org/quandang/RealtimeChat",
+  "sha256": "ded83887741b2478d9182a8e5af6959b37030b1f68cf30fd8289cb9411798822"
+ },
+ "rtn-decker": {
+  "version": "v1.5.0",
+  "released_at": "2025-03-12T22:49:01+01:00",
+  "urls": [
+   "https://codeberg.org/rtn/decker-xdc/releases/download/v1.5.0/decker.xdc",
+   "https://apps.testrun.org/rtn-decker-v1.5.0.xdc"
+  ],
+  "name": "Decker",
+  "description": "Decker is a multimedia platform for creating and sharing interactive\ndocuments, with sound, images, hypertext, and scripted behavior. Decker\nbuilds on the legacy of HyperCard and the visual aesthetic of classic MacOS.",
+  "source_code_url": "https://codeberg.org/rtn/decker-xdc",
+  "sha256": "dda8f1cec28edbbb313314f0277cdb963f40178dc362bd4e89a209bbebdb51cd"
+ },
+ "rtn-totp": {
+  "version": "v1.1.0",
+  "released_at": "2025-02-24T11:15:28+01:00",
+  "urls": [
+   "https://codeberg.org/rtn/totp/releases/download/v1.1.0/totp.xdc",
+   "https://apps.testrun.org/rtn-totp-v1.1.0.xdc"
+  ],
+  "name": "TOTP",
+  "description": "A tool for keeping track of Time-Based One-Time Passwords for Two Factor Authentication.\nUse it in your Saved Messages to sync your tokens between all your devices, or use\nit in a group for enabling shared access to accounts.",
+  "source_code_url": "https://codeberg.org/rtn/totp",
+  "sha256": "b66ae45f0cfd59ad59867c1566083a80410dc1eb0ab7f20a3a8d27e30a1f9c0f"
+ },
+ "s427-marl": {
+  "version": "v2.13",
+  "released_at": "2025-08-29T15:51:16Z",
+  "urls": [
+   "https://github.com/s427/MARL/releases/download/v2.13/marl.xdc",
+   "https://apps.testrun.org/s427-marl-v2.13.xdc"
+  ],
+  "name": "MARL",
+  "description": "With this tool you can explore the contents of a Mastodon\narchive file: account data, posts, attachments, etc.\nImported data stay on the device and is not shared among group members.",
+  "source_code_url": "https://github.com/s427/MARL",
+  "sha256": "72e44ed999cbce49250110bdb6b467b0eb6cc366db17ccbd0833233959900a97"
+ },
+ "sbkaf-dice-box": {
+  "version": "v2.0.1",
+  "released_at": "2025-06-10T19:56:55+02:00",
+  "urls": [
+   "https://codeberg.org/sbkaf/3dDiceBox/releases/download/v2.0.1/3dDiceBox.xdc",
+   "https://apps.testrun.org/sbkaf-dice-box-v2.0.1.xdc"
+  ],
+  "name": "3D Dice Box",
+  "description": "Shake or tap to roll d2, d4, d6, d8, d10, d12, d20, d100, fate,\npip, boost, setback, ability, difficulty, challenge or proficiency\n(be patient: roll only if the last roll was complete)",
+  "source_code_url": "https://codeberg.org/sbkaf/3dDiceBox",
+  "sha256": "d4226eec36cafae84c4af1826b2860afa4073a711cbfc31e22a8a090180819fa"
+ },
+ "sbkaf-the-wandering-wraith": {
+  "version": "v1.0.2",
+  "released_at": "2025-08-06T21:27:39+02:00",
+  "urls": [
+   "https://codeberg.org/sbkaf/the-wandering-wraith-webxdc/releases/download/v1.0.2/tww.xdc",
+   "https://apps.testrun.org/sbkaf-the-wandering-wraith-v1.0.2.xdc"
+  ],
+  "name": "The Wandering Wraith",
+  "description": "Lead the Wandering Wraith back to its grave by using various power ups.\nTry to collect to all red crystals to get the best highscore.\nMobile users steer by the buttons, keyboarders with arrow left, right and up.",
+  "source_code_url": "https://codeberg.org/sbkaf/the-wandering-wraith-webxdc",
+  "sha256": "c4704f9520e95e661d638eea8a453733ba13aa3f1cc2e73d53945f1b590b28ff"
+ },
+ "sbkaf-wishlist": {
+  "version": "v1.0",
+  "released_at": "2025-12-02T18:15:02+01:00",
+  "urls": [
+   "https://codeberg.org/sbkaf/wishlist/releases/download/v1.0/wishlist.xdc",
+   "https://apps.testrun.org/sbkaf-wishlist-v1.0.xdc"
+  ],
+  "name": "My Wishlist",
+  "description": "Users can note their wishes.\nOther users can claim a wish or add wishes for someone.\nThe wisher can not see the claims.\nThere is intentionally no export possible to leak no information.",
+  "source_code_url": "https://codeberg.org/sbkaf/wishlist",
+  "sha256": "3a01b65663fdb15309cc2f5d2dbb3e75a1cf402196cc2b63bda13cdfd523a9c1"
+ },
+ "simon-event-planner": {
+  "version": "v0.0.0",
+  "released_at": "2024-11-22T03:28:59Z",
+  "urls": [
+   "https://github.com/Simon-Laux/event-planner-webxdc/releases/download/v0.0.0/app.xdc",
+   "https://apps.testrun.org/simon-event-planner-v0.0.0.xdc"
+  ],
+  "name": "Event Planner",
+  "description": "A collaborative tool for planning events, allowing users to vote on dates and times.\nFun fact: This app was made mostly by AI 🤖.",
+  "source_code_url": "https://github.com/Simon-Laux/event-planner-webxdc",
+  "sha256": "0a1ce73769c8640e9c6d223ba7617409d40ae03d52e0369014e5f991ac15450d"
+ },
+ "simon-timetracking": {
+  "version": "v0.10.5",
+  "released_at": "2026-10-23T22:01:26Z",
+  "urls": [
+   "https://github.com/Simon-Laux/timetracking-webxdc/releases/download/v0.10.5/timetracking-webxdc_0.10.5.xdc",
+   "https://apps.testrun.org/simon-timetracking-v0.10.5.xdc"
+  ],
+  "name": "TimeTracking",
+  "description": "Track and analyze your project-/work-times easily across multiple devices, become productive 🎯",
+  "source_code_url": "https://github.com/Simon-Laux/timetracking-webxdc",
+  "sha256": "d516c886126e45935aa280f0f2d25b58316e6cbd0e431ab392e7a3a6e12a8f0e"
+ },
+ "stbaeumer-meet-up": {
+  "version": "0.0.12",
+  "released_at": "2026-03-28T18:32:54Z",
+  "urls": [
+   "https://github.com/stbaeumer/meet-up/releases/download/0.0.12/meet-up-0.0.12.xdc",
+   "https://apps.testrun.org/stbaeumer-meet-up-0.0.12.xdc"
+  ],
+  "name": "meet up",
+  "description": "Create `.ics` files for meetings with date, time, location or Jitsi link.\nRecipients can download the attached file and add the event to their personal calendar.",
+  "source_code_url": "https://github.com/stbaeumer/meet-up",
+  "sha256": "510065c742f37760f6521c4b8bd21484e316b21c762523a56edc8cb9d7f31740"
+ },
+ "strudel-webxdc": {
+  "version": "1.0.0",
+  "released_at": "2026-11-01T11:35:00Z",
+  "urls": [
+   "https://github.com/Amzd/strudel-webxdc/releases/download/1.0.0/app.xdc"
+  ],
+  "license": "AGPL-3.0",
+  "source_code_url": "https://github.com/Amzd/strudel-webxdc",
+  "sha256": "f625ef2117b8c20ae8f39781c9bc1d0fa9cf3b55c015d60fa9393f80f54d27cc"
+ },
+ "tamnguyen-workout-tracker": {
+  "version": "v1.0.0",
+  "released_at": "2026-11-26T06:50:03Z",
+  "urls": [
+   "https://github.com/tamnguyen-cse/webxdc-workout-tracker/releases/download/v1.0.0/workout-tracker.xdc",
+   "https://apps.testrun.org/tamnguyen-workout-tracker-v1.0.0.xdc"
+  ],
+  "name": "Workout Tracker",
+  "description": "Build workout plans, log sets per cycle with a timer, and see progress charts.\nData stays on the device; move it with a backup file.",
+  "source_code_url": "https://github.com/tamnguyen-cse/webxdc-workout-tracker",
+  "sha256": "1aa01a934f6f268e709bac7413c8e8086cb3dc00323848319ede0b337f040f00"
+ },
+ "useroqqq-spoilerapp": {
+  "version": "1.0.0",
+  "released_at": "2026-09-01T17:16:50Z",
+  "urls": [
+   "https://github.com/useroqqq/SpoilerApp/releases/download/1.0.0/dist.xdc",
+   "https://apps.testrun.org/useroqqq-spoilerapp-1.0.0.xdc"
+  ],
+  "name": "Spoiler App",
+  "description": "You can add one or more images with a description and then send the spoiler to the chat.",
+  "source_code_url": "https://github.com/useroqqq/SpoilerApp",
+  "sha256": "c57bc2b3ea89dd07a21e612250a4a96c1dddca695ab9028e812593a967e6b5e3"
+ },
+ "webratte-event-countdown": {
+  "version": "v1.1.1",
+  "released_at": "2023-10-29T15:05:54Z",
+  "urls": [
+   "https://github.com/webratte/Event-Countdown/releases/download/v1.1.1/Event-Countdown.xdc",
+   "https://apps.testrun.org/webratte-event-countdown-v1.1.1.xdc"
+  ],
+  "name": "Event Countdown",
+  "description": "With Event Countdown you count down the days until an important event.\nTrack up to 6 appointments. Share your enthusiasm with all group members\nwith just one click or simply make them jealous 😜",
+  "source_code_url": "https://github.com/webratte/Event-Countdown",
+  "sha256": "4f5042d771aea9155a044ffd2b59dd279a8dc19d0d075925b2f7b465f5fa4054"
+ },
+ "webratte-i-got-time": {
+  "version": "v1.0.1",
+  "released_at": "2023-11-17T14:37:11Z",
+  "urls": [
+   "https://github.com/webratte/I-got-time/releases/download/v1.0.1/I-got-time.xdc",
+   "https://apps.testrun.org/webratte-i-got-time-v1.0.1.xdc"
+  ],
+  "name": "I got time",
+  "description": "With this tool you can make an appointment query with just a few clicks.\nThis will help you find the most suitable date for your project.\nA simple rating makes it easy for you to select an appointment.",
+  "source_code_url": "https://github.com/webratte/I-got-time",
+  "sha256": "52fd8877c1bb4a585e19f7254e0856cdd780b943225f22d28df8971234fe7659"
+ },
+ "webratte-shared-memo": {
+  "version": "v2.1",
+  "released_at": "2023-11-14T13:10:15Z",
+  "urls": [
+   "https://github.com/webratte/Shared-Memo/releases/download/v2.1/Memo.xdc",
+   "https://apps.testrun.org/webratte-shared-memo-v2.1.xdc"
+  ],
+  "name": "Shared Memo",
+  "description": "Use this collaborative memo in groups, to keep all relevant data in a central\nplace without much scrolling. Or use it in \"saved messages\" to have your memos\navailable all over your devices.",
+  "source_code_url": "https://github.com/webratte/Shared-Memo",
+  "sha256": "2ca3b1901e28d3b3296732e6b15683e7b41c0b92859e7b25654bbbb83416a68b"
+ },
+ "webxdc-calc": {
+  "version": "v1.1.0",
+  "released_at": "2026-07-10T11:06:39Z",
+  "urls": [
+   "https://github.com/webxdc/calc/releases/download/v1.1.0/calc.xdc",
+   "https://apps.testrun.org/webxdc-calc-v1.1.0.xdc"
+  ],
+  "name": "Calc",
+  "description": "An experimental port of the spreadsheet editor IronCalc.\nBe aware that simultaneous editing is not reliable yet!.",
+  "source_code_url": "https://github.com/webxdc/calc",
+  "sha256": "d49376307ae0d581a5bfa1ad0acb2cbb9571b59e94439507eb5cded42c9b9130"
+ },
+ "webxdc-calendar": {
+  "version": "v2.0.0",
+  "released_at": "2026-03-30T13:30:02+02:00",
+  "urls": [
+   "https://codeberg.org/webxdc/calendar/releases/download/v2.0.0/app.xdc",
+   "https://apps.testrun.org/webxdc-calendar-v2.0.0.xdc"
+  ],
+  "name": "Calendar",
+  "description": "Manage events collaboratively with other chat members.\nYou can import/export events or invites",
+  "source_code_url": "https://codeberg.org/webxdc/calendar",
+  "sha256": "399bb0d2a0111843214483ae12966e653b553a3c9ce85536295dbcc5159107cd"
+ },
+ "webxdc-checklist": {
+  "version": "v0.0.3",
+  "released_at": "2023-09-15T16:38:17+02:00",
+  "urls": [
+   "https://codeberg.org/webxdc/checklist/releases/download/v0.0.3/checklist.xdc",
+   "https://apps.testrun.org/webxdc-checklist-v0.0.3.xdc"
+  ],
+  "name": "Checklist",
+  "description": "Anyone may create named checklist items and mark them as resolved.\nGreat for planning a trip, party or shopping.\nLists can be exported and imported.",
+  "source_code_url": "https://codeberg.org/webxdc/checklist",
+  "sha256": "16962bf29b725067bd4a9662fbe4eab624f34c6aea5a189dda07169d9d076616"
+ },
+ "webxdc-editor": {
+  "version": "v3.2.0",
+  "released_at": "2024-12-11T14:01:15+01:00",
+  "urls": [
+   "https://codeberg.org/webxdc/editor/releases/download/v3.2.0/editor.xdc",
+   "https://apps.testrun.org/webxdc-editor-v3.2.0.xdc"
+  ],
+  "name": "Editor",
+  "description": "An editor that can be used to work collaboratively on shared documents.\nThe editor offers headlines, lists, block quotes, bold, italics and more.\nTexts can be exported and send as .txt files.",
+  "source_code_url": "https://codeberg.org/webxdc/editor",
+  "sha256": "f011d2daabb3afff0a77f8b3d78d685bba1f2573a829e979dab7eab772d8dc74"
+ },
+ "webxdc-pixel": {
+  "version": "v2",
+  "released_at": "2024-11-20T17:56:45+01:00",
+  "urls": [
+   "https://codeberg.org/webxdc/pixel/releases/download/v2/pixel.xdc",
+   "https://apps.testrun.org/webxdc-pixel-v2.xdc"
+  ],
+  "name": "Pixel",
+  "description": "Collaborative editor for 1-bit pixel graphics.",
+  "source_code_url": "https://codeberg.org/webxdc/pixel",
+  "sha256": "f30659503ce4e80ccef16f775fe39a24a4064ea9ca4b463a6332714263f6d8bd"
+ },
+ "webxdc-poll": {
+  "version": "1.0.2",
+  "released_at": "2025-04-12T01:03:37+02:00",
+  "urls": [
+   "https://codeberg.org/webxdc/poll/releases/download/1.0.2/poll.xdc",
+   "https://apps.testrun.org/webxdc-poll-1.0.2.xdc"
+  ],
+  "name": "Poll",
+  "description": "One question, several predefined answers for people to vote on.",
+  "source_code_url": "https://codeberg.org/webxdc/poll",
+  "sha256": "8f6afbb34edabc8c187c220cf04aff91b0937d99d2f4f55bc390977a5984a164"
+ },
+ "webxdc-pong": {
+  "version": "v4",
+  "released_at": "2024-11-17T04:34:46+01:00",
+  "urls": [
+   "https://codeberg.org/webxdc/pong/releases/download/v4/pong.xdc",
+   "https://apps.testrun.org/webxdc-pong-v4.xdc"
+  ],
+  "name": "Pong",
+  "description": "Play realtime classic \"pong\" game with one other player.",
+  "source_code_url": "https://codeberg.org/webxdc/pong",
+  "sha256": "4d41bcc36323b9fc0d95eba8a867f63084cd4fd86a615d8746ec89096b32a030"
+ },
+ "webxdc-realtime-check": {
+  "version": "v1.0.6",
+  "released_at": "2024-12-03T14:24:33Z",
+  "urls": [
+   "https://github.com/webxdc/webxdc-realtime-check/releases/download/v1.0.6/app.xdc",
+   "https://apps.testrun.org/webxdc-realtime-check-v1.0.6.xdc"
+  ],
+  "name": "Realtime Check",
+  "description": "Demonstrate and debug the realtime-channels feature.\n🏓 Shows ping time of each connection between online peers in a graph view",
+  "source_code_url": "https://github.com/webxdc/webxdc-realtime-check",
+  "sha256": "81c834e0cf00e41b2d915acbe471c2122075edc49a5d2f3d383cb9e0a1780725"
+ },
+ "webxdc-test": {
+  "version": "1.7.0",
+  "released_at": "2026-12-13T11:36:35Z",
+  "urls": [
+   "https://github.com/webxdc/webxdc-test/releases/download/1.7.0/webxdc-test.xdc",
+   "https://apps.testrun.org/webxdc-test-1.7.0.xdc"
+  ],
+  "name": "Test Webxdc",
+  "description": "Developer tool. Run this tool to understand which HTML/JS features are available\nfor developing webxdc apps",
+  "source_code_url": "https://github.com/webxdc/webxdc-test",
+  "sha256": "fa0fa7f20f4c0a62c3f55671d5196b6b45003fe576d04e844eb598c5838ab3df"
+ },
+ "wginolas-deltatiddly": {
+  "version": "v0.0.4",
+  "released_at": "2026-11-20T17:58:49+01:00",
+  "urls": [
+   "https://codeberg.org/wginolas/deltatiddly/releases/download/v0.0.4/deltatiddly.xdc",
+   "https://apps.testrun.org/wginolas-deltatiddly-v0.0.4.xdc"
+  ],
+  "name": "DeltaTiddly",
+  "description": "A TiddlyWiki that syncs across devices.",
+  "source_code_url": "https://codeberg.org/wginolas/deltatiddly",
+  "sha256": "e99f1ad040cf9533b44f491766cbdb7f5049a69bb29c92e263e7f6b029834c47"
+ },
+ "wofwca-quake3": {
+  "version": "v5.1.0",
+  "released_at": "2026-11-09T14:32:41Z",
+  "urls": [
+   "https://github.com/WofWca/quake3.xdc/releases/download/v5.1.0/quake3.xdc",
+   "https://apps.testrun.org/wofwca-quake3-v5.1.0.xdc"
+  ],
+  "name": "Quake III Arena",
+  "description": "A classic multiplayer-focused fast-paced FPS.",
+  "source_code_url": "https://github.com/WofWca/quake3.xdc/",
+  "sha256": "32d19e570fbfff40d26793164b041b53b91d012717fc6b5fbeb4a6b06fcbfa89"
+ },
+ "yosvanyalain-creator-studio": {
+  "version": "v3.0.0",
+  "released_at": "2026-10-15T07:48:15Z",
+  "urls": [
+   "https://github.com/YosvanyAlain/creator-studio/releases/download/v3.0.0/creator-studio.xdc",
+   "https://apps.testrun.org/yosvanyalain-creator-studio-v3.0.0.xdc"
+  ],
+  "name": "Webxdc Creator Studio",
+  "description": "Offline studio with ready-made apps, visual blocks, a code editor and a\npreview that simulates several chat members, plus pixel art, sounds,\ntools and lessons.",
+  "source_code_url": "https://github.com/YosvanyAlain/creator-studio",
+  "sha256": "8d592d0377ba9e59abad8f5e5e55b5e8a0439584d49077a875a442eea224fa7c"
+ },
+ "zalexanninev15-ittools": {
+  "version": "v2024.10.22-7ca5933-r2",
+  "released_at": "2026-06-11T15:51:53+02:00",
+  "urls": [
+   "https://codeberg.org/Zalexanninev15/IT-Tools/releases/download/v2024.10.22-7ca5933-r2/IT-Tools.xdc",
+   "https://apps.testrun.org/zalexanninev15-ittools-v2024.10.22-7ca5933-r2.xdc"
+  ],
+  "name": "IT-Tools",
+  "description": "Collection of handy tools for developers with great UX.\nPorted from the original IT-Tools.\nOn desktop, enlarging the window may be required for best experience.",
+  "source_code_url": "https://codeberg.org/Zalexanninev15/IT-Tools",
+  "sha256": "8ae7ce7055c55a2c06cc27ea436b28f38a9d9f318f509e6d605dfc7c8e08ddef"
+ },
+ "zalexanninev15-nexttools": {
+  "version": "v1.9.6",
+  "released_at": "2026-06-11T17:17:30+02:00",
+  "urls": [
+   "https://codeberg.org/Zalexanninev15/Next-Tools/releases/download/v1.9.6/Next-Tools.xdc",
+   "https://apps.testrun.org/zalexanninev15-nexttools-v1.9.6.xdc"
+  ],
+  "name": "Next-Tools",
+  "description": "Collection of handy tools for developers with great UX.\nPorted from the original Next-Tools.\nThis application is a fork of the original IT-Tools.",
+  "source_code_url": "https://codeberg.org/Zalexanninev15/Next-Tools",
+  "sha256": "76966a7cf590810d2083b3309055a39b3eee4cfe34f73250e53658f7636c664d"
+ },
+ "zerosum-table": {
+  "version": "v1.0",
+  "released_at": "2025-08-29T05:03:13+02:00",
+  "urls": [
+   "https://codeberg.org/quandang/ZerosumTable/releases/download/v1.0/ZerosumTable.xdc",
+   "https://apps.testrun.org/zerosum-table-v1.0.xdc"
+  ],
+  "name": "Zero-sum Table",
+  "description": "A spreadsheet app that also calculate column sums and ensures that all rows sum to zero.\nThis is achieved by filling the empty cells in each rows evenly with the correct amount.\nAlso exports the table image to send to chat.",
+  "source_code_url": "https://codeberg.org/quandang/ZerosumTable",
+  "sha256": "b84336f160c7c509b5b6e40d0354507592f05ce1db52ecbc0b2b74eb2613a702"
+ }
+}
