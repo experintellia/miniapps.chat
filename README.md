@@ -58,8 +58,8 @@ Open http://localhost:8000. Service workers need `localhost` or HTTPS.
 ## GitHub Pages
 
 In the repo settings, set *Pages → Build and deployment → Source* to **GitHub Actions**.
-After that every push to `main` deploys to
-`https://experintellia.github.io/potential-octo-parakeet/`.
+After that every push to `main` deploys to GitHub Pages. This store's address is
+<https://miniapps.chat>.
 
 ## Tests
 

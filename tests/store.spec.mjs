@@ -31,6 +31,37 @@ test.describe("Discover", () => {
   });
 });
 
+test.describe("About pages", () => {
+  test("Discover says what the apps are and links the explanation", async ({ page }) => {
+    await open(page);
+    await expect(page.locator("#view-discover header")).toContainText("Webxdc mini apps");
+    await page.click("#open-webxdc");
+    await expect(page.getByRole("heading", { name: "What is webxdc?" })).toBeVisible();
+    await expect(page).toHaveURL(/#webxdc$/);
+    await page.click("#webxdc [data-close]");
+    await expect(page.locator("#discover-title")).toBeVisible();
+    await expect(page.locator("#webxdc")).toBeHidden();
+  });
+
+  test("Profile opens the about page, which leads on to webxdc and back", async ({ page }) => {
+    await open(page, "#profile");
+    await page.click("#p-about");
+    await expect(page.locator("#about")).toContainText("community-run store");
+    await expect(page.locator('#about a[href="https://webxdc.org/apps/"]')).toBeVisible();
+    await page.click("#about-webxdc");
+    await expect(page.locator("#webxdc")).toBeVisible();
+    await page.click("#webxdc [data-close]");
+    await expect(page.locator("#about")).toBeVisible();
+    await page.click("#about [data-close]");
+    await expect(page.locator("#view-profile")).toBeVisible();
+  });
+
+  test("the about page has its own address", async ({ page }) => {
+    await open(page, "#about");
+    await expect(page.getByRole("heading", { name: "About this store" })).toBeVisible();
+  });
+});
+
 test.describe("Detail and back navigation", () => {
   test("a new app always opens at the top", async ({ page }) => {
     await open(page);
