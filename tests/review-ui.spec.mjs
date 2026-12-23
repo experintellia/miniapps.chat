@@ -71,7 +71,7 @@ test.describe("reviewer UI", () => {
     await expect(page.locator("section.card .badge.ok")).toHaveText("checks passed");
 
     await page.click('button[data-key="test"]');
-    const alice = page.frameLocator('iframe[title="Member 1"]'), bob = page.frameLocator('iframe[title="Member 2"]');
+    const alice = page.frameLocator('iframe[title="Alice (member 1)"]'), bob = page.frameLocator('iframe[title="Bob (member 2)"]');
     await alice.locator("#item").fill("Milk");
     await alice.locator("#f button").click();
     await expect(bob.locator("li")).toHaveText("Milk (Alice)");
@@ -90,6 +90,21 @@ test.describe("reviewer UI", () => {
 
     await page.click('button[data-key="shots"]');
     await expect(page.locator(".shot.on")).toHaveCount(1);
+    // the tabs work with the arrow keys, and a screenshot's checkbox keeps the focus when the pictures are redrawn
+    await page.press('button[data-key="shots"]', "ArrowRight");
+    await expect(page.locator('button[data-key="code"]')).toBeFocused();
+    await page.press('button[data-key="code"]', "ArrowLeft");
+    await expect(page.locator('button[data-key="shots"]')).toHaveAttribute("aria-selected", "true");
+    for (let i = 0; i < 2; i++) await page.locator(".shot input").first().press("Space");
+    await expect(page.locator(".shot input").first()).toBeFocused();
+    await expect(page.locator(".shot.on")).toHaveCount(1);
+    // a required note keeps the dialog open; Escape never counts as the last answer
+    await page.click("text=Request changes");
+    await page.click("#dlg-ok");
+    await expect(page.locator("#dlg-error")).toHaveText("Please write a note.");
+    await page.evaluate(() => { document.querySelector("#dlg").returnValue = "ok"; });
+    await page.keyboard.press("Escape");
+    await expect(page.locator("#dlg")).toBeHidden();
     await page.click("text=Approve and merge");
     await page.click("#dlg-ok");
     await expect(page.locator(".toast")).toHaveText("Approved and merged.");

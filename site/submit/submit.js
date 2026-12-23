@@ -7,6 +7,7 @@ const form = $("#form");
 const REPO = document.querySelector('meta[name="xdcstore-repo"]').content;
 const BRANCH = document.querySelector('meta[name="xdcstore-branch"]').content;
 const SERVICE = (document.querySelector('meta[name="xdcstore-service"]')?.content || "").replace(/\/+$/, "");
+let sending = false; // an upload is on its way (or done)
 const DRAFT = "xdcstore-submit-draft";
 const PROFILE = "xdcstore-developer";
 
@@ -32,13 +33,25 @@ devForm.addEventListener("submit", (e) => {
   const donate = devForm.elements.namedItem("dev_donate").value.trim();
   const url = devForm.elements.namedItem("dev_url").value.trim();
   const bad = (u) => u && !/^https:\/\/\S+$/.test(u);
-  if (!name || bad(donate) || bad(url)) { devForm.reportValidity(); return; }
+  const says = (field, text) => devForm.elements.namedItem(field).setCustomValidity(text);
+  says("dev_name", name ? "" : "Enter your name, handle or team.");
+  says("dev_url", bad(url) ? "Use a link that starts with https://" : "");
+  says("dev_donate", bad(donate) ? "Use a link that starts with https://" : "");
+  if (!devForm.reportValidity()) return; // focuses the first field with a problem and says what's wrong
   profile = { name, ...(url ? { url } : {}), ...(donate ? { donate } : {}) };
   try { localStorage.setItem(PROFILE, JSON.stringify(profile)); } catch { /* private mode: kept for this visit */ }
   showProfile();
   update();
+  focusStep(form);
 });
-$("#dev-edit").addEventListener("click", () => { devForm.hidden = false; form.hidden = true; $("#dev-summary").hidden = true; });
+devForm.addEventListener("input", (e) => e.target.setCustomValidity(""));
+$("#dev-edit").addEventListener("click", () => { devForm.hidden = false; form.hidden = true; $("#dev-summary").hidden = true; focusStep(devForm); });
+// The button that was pressed disappears with its step, so the focus moves to the next step's title.
+function focusStep(step) {
+  const title = step.querySelector("legend");
+  title.tabIndex = -1;
+  title.focus();
+}
 if (SERVICE) $("#source-upload").hidden = false;
 
 function el(tag, attrs = {}, ...kids) {
@@ -74,8 +87,8 @@ function behaviourTile(id) {
 function drawBehaviours() {
   const kind = form.elements.namedItem("kind").value;
   const ticked = new Set([...form.querySelectorAll('input[name="behaviour"]:checked')].map((i) => i.value));
-  $("#behaviour").replaceChildren(...BEHAVIOUR_GROUPS[kind].map(([title, ids]) => el("div", { class: "bgroup" },
-    el("h3", {}, title), el("div", { class: "btiles" }, ...ids.map(behaviourTile)))));
+  $("#behaviour").replaceChildren(...BEHAVIOUR_GROUPS[kind].map(([title, ids], i) => el("div", { class: "bgroup", role: "group", "aria-labelledby": `bgroup-${i}` },
+    el("h3", { id: `bgroup-${i}` }, title), el("div", { class: "btiles" }, ...ids.map(behaviourTile)))));
   for (const i of form.querySelectorAll('input[name="behaviour"]')) i.checked = ticked.has(i.value);
 }
 // "Just for you" and the sharing behaviours exclude each other: ticking one unticks the others.
@@ -120,24 +133,83 @@ function collect() {
   return { id: get("app_id"), sub };
 }
 
+// ---------- problems: which field each one is about ----------
+// validate() (shared with CI) names the fields of the file; here people see the form's own labels.
+const FIELD = { name: "app_name", tags: "tags", behaviour: "behaviour" }; // the others have the same name in the form
+const inputFor = (key) => form.elements.namedItem(key === "source_code_url" && form.elements.namedItem("source").value === "upload" ? "upload_source_code_url" : FIELD[key] || key);
+const control = (key) => { const f = inputFor(key); return f instanceof RadioNodeList ? f[0] : f; };
+function labelOf(field) {
+  if (field.name === "tags") return "Topics";
+  if (field.name === "behaviour") return "How it works in the chat";
+  const label = field.closest("label").cloneNode(true);
+  for (const x of label.querySelectorAll("small, input, select, textarea, [hidden]")) x.remove();
+  return label.textContent.trim().replace(/\s+/g, " ");
+}
+/** { text, field } for a problem from validate(). */
+function explain(problem) {
+  if (problem.startsWith("The file name must be the app id")) return { text: problem, field: control("app_id") };
+  let field = null;
+  const text = problem.replace(/"(\w+)"/g, (all, key) => {
+    const f = control(key);
+    if (!f) return all;
+    field ||= key === "xdc_url" && problem.startsWith("With ") ? null : f;
+    return `"${labelOf(f)}"`;
+  });
+  return { text, field };
+}
+// The explanation in <small> belongs to the description of a field, not to its name.
+function describeFields() {
+  for (const label of document.querySelectorAll("form > fieldset label, form [data-source] label")) {
+    const field = label.querySelector("input:not([type=radio]):not([type=checkbox]), textarea, select"), hint = label.querySelector("small");
+    if (!field || !hint) continue;
+    hint.id ||= `hint-${field.name}`;
+    field.setAttribute("aria-label", labelOf(field));
+    field.setAttribute("aria-describedby", hint.id);
+  }
+}
+const visited = new Set(); // a field is only called wrong once someone has been there
+form.addEventListener("focusout", (e) => { if (e.target.name) { visited.add(e.target.name); update(); } });
+let problems = [], countTimer;
+function showProblems() {
+  $("#problems").replaceChildren(...problems.map(({ text }, i) => el("li", { id: `problem-${i}` }, text)));
+  describeFields();
+  for (const f of form.elements) f.removeAttribute("aria-invalid");
+  problems.forEach(({ field }, i) => {
+    if (!field || !visited.has(field.name)) return;
+    field.setAttribute("aria-invalid", "true");
+    field.setAttribute("aria-describedby", `problem-${i} ${field.getAttribute("aria-describedby") || ""}`.trim());
+  });
+  clearTimeout(countTimer); // said once typing pauses, not on every key
+  countTimer = setTimeout(() => {
+    const text = problems.length ? `${problems.length} thing${problems.length === 1 ? "" : "s"} still to fix` : "Ready to send";
+    if (visited.size && $("#problems-count").textContent !== text) $("#problems-count").textContent = text;
+  }, 1000);
+}
+function goToFirstProblem() {
+  for (const { field } of problems) if (field) visited.add(field.name);
+  showProblems();
+  problems.find((p) => p.field)?.field.focus();
+}
+
 function update() {
   const source = form.elements.namedItem("source").value;
   for (const d of form.querySelectorAll("[data-source]")) d.hidden = !d.dataset.source.split(" ").includes(source);
   const { id, sub } = collect();
-  const problems = validate(sub, id || undefined);
-  if (!id) problems.unshift("Choose an app id.");
+  problems = validate(sub, id || undefined).map(explain);
+  if (!id) problems.unshift({ text: "Choose an app id.", field: control("app_id") });
   const upload = source === "upload";
   if (upload) {
     const file = form.elements.namedItem("xdc_file").files[0];
-    if (!file) problems.push("Choose the .xdc file.");
-    else if (file.size > 20 * 1024 * 1024) problems.push("The .xdc is larger than 20 MB.");
+    if (!file) problems.push({ text: "Choose the .xdc file.", field: control("xdc_file") });
+    else if (file.size > 20 * 1024 * 1024) problems.push({ text: "The .xdc is larger than 20 MB.", field: control("xdc_file") });
+    if (!form.elements.namedItem("accept_public").checked) problems.push({ text: "Agree that the submission is public.", field: control("accept_public") });
   }
   $("#open-pr").hidden = upload;
   $("#upload").hidden = !upload;
   $("#accept-row").hidden = !upload;
   $("#github-hint").hidden = upload;
-  $("#upload").disabled = problems.length > 0 || !form.elements.namedItem("accept_public").checked;
-  $("#problems").replaceChildren(...problems.map((p) => el("li", {}, p)));
+  $("#upload").setAttribute("aria-disabled", String(problems.length > 0 || sending));
+  showProblems();
   const file = toFile(sub);
   $("#preview").textContent = `catalog/${id || "<app id>"}.json\n\n${file}`;
   const link = $("#open-pr");
@@ -175,6 +247,9 @@ function restore() {
   for (const i of form.querySelectorAll('input[name="behaviour"]')) i.checked = b.includes(i.value);
 }
 
+// not ready yet: the button stays reachable and leads to what is missing
+$("#open-pr").addEventListener("click", (e) => { if (problems.length) { e.preventDefault(); goToFirstProblem(); } });
+$("#open-pr").addEventListener("keydown", (e) => { if (e.key === "Enter" && problems.length) { e.preventDefault(); goToFirstProblem(); } });
 cat.addEventListener("change", drawTags);
 form.addEventListener("input", update);
 form.addEventListener("change", update);
@@ -186,6 +261,8 @@ $("#copy").addEventListener("click", async () => {
 });
 // Upload: the service checks the basics and opens the pull request itself (server/src/submit.rs).
 $("#upload").addEventListener("click", async () => {
+  if (sending) return;
+  if (problems.length) return goToFirstProblem();
   const { id, sub } = collect();
   delete sub.upload;
   const body = new FormData();
@@ -194,14 +271,15 @@ $("#upload").addEventListener("click", async () => {
   body.set("accept_public", "1");
   body.set("xdc", form.elements.namedItem("xdc_file").files[0]);
   const status = $("#upload-status");
-  $("#upload").disabled = true;
+  const busy = (on) => { sending = on; $("#upload").setAttribute("aria-disabled", String(on)); };
+  busy(true); // not disabled, which would drop the keyboard focus
   status.textContent = "Sending…";
   try {
     const res = await fetch(`${SERVICE}/api/submit`, { method: "POST", body });
     const out = await res.json().catch(() => ({}));
     if (!res.ok) {
       status.textContent = [out.error || `The store answered ${res.status}.`, ...(out.problems || [])].join(" ");
-      $("#upload").disabled = false;
+      busy(false);
       return;
     }
     status.replaceChildren("Sent. Your pull request is ", el("a", { href: out.url, target: "_blank", rel: "noopener" }, `#${out.number}`),
@@ -209,7 +287,7 @@ $("#upload").addEventListener("click", async () => {
     try { localStorage.removeItem(DRAFT); } catch { /* private mode */ }
   } catch {
     status.textContent = "Couldn't reach the store's service. Try again later.";
-    $("#upload").disabled = false;
+    busy(false);
   }
 });
 drawTags();
