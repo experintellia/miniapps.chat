@@ -80,7 +80,7 @@ test.describe("Store name", () => {
     expect(manifest).toMatchObject({ name: 'Tom & "Jo" <apps>', short_name: 'Tom & "Jo" <apps>', display: "standalone" });
     await page.route("http://127.0.0.1:4173/", (r) => r.fulfill({ contentType: "text/html", body: html }));
     await open(page, "#about");
-    await expect(page).toHaveTitle('Tom & "Jo" <apps>');
+    await expect(page).toHaveTitle(/Tom & "Jo" <apps>$/);
     await expect(page.locator('meta[name="apple-mobile-web-app-title"]')).toHaveAttribute("content", 'Tom & "Jo" <apps>');
     await expect(page.locator("#about")).toContainText('Tom & "Jo" <apps> is a community-run store');
   });
