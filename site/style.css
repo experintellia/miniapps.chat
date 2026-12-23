@@ -340,6 +340,11 @@ body { padding-bottom: calc(env(safe-area-inset-bottom) + 96px); }
 .about { margin: 0 var(--pad); }
 .about > p { margin: 0 0 12px; color: var(--muted); font-size: 15px; }
 .about > p b { color: var(--fg); }
+.about > ul:not(.menu), .about > ol { margin: 0 0 12px; padding-left: 22px; color: var(--muted); font-size: 15px; }
+.about > :is(ul:not(.menu), ol) li + li { margin-top: 4px; }
+.about > ol b { color: var(--fg); }
+.intro { margin: 4px 0 0; font-size: 15px; }
+.intro .linklike { color: var(--accent); }
 .about .menu { margin: 14px 0 0; }
 .setup-banner.end { margin-top: 26px; }
 

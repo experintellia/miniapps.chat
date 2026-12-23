@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>xdc store</title>
-  <meta name="description" content="Hand-picked webxdc mini apps for Delta Chat.">
+  <meta name="description" content="A community-run store for webxdc mini apps: small apps you share in a chat and use together.">
   <meta name="theme-color" content="#f5f5f7" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
   <link rel="manifest" href="manifest.webmanifest">
@@ -20,6 +20,8 @@
    <div id="view-discover" class="view">
     <header class="top">
       <h1 id="discover-title">Discover</h1>
+      <p class="intro muted">Webxdc mini apps: small apps you send into a chat and use together.
+        <button class="linklike" id="open-webxdc">What is webxdc?</button></p>
     </header>
 
     <main>
@@ -113,25 +115,12 @@
         </ul>
       </section>
 
-      <section class="block" id="about">
+      <section class="block">
         <div class="block-head"><h2>About</h2></div>
-        <div class="about">
-          <p><b>xdc store</b> is a prototype app store for <b>webxdc</b> mini apps: small apps you share
-            in a chat and use together, like editors, games, lists or polls. They run inside Delta Chat
-            and other webxdc messengers, with no server and no account.</p>
-          <p>The store highlights apps that work well and shows which chat features each one uses.
-            Ratings, reviews and app submissions are planned. Everything here is an early prototype
-            and may change.</p>
-          <p><b>About the apps listed:</b> they are a handpicked, semi-random selection for testing the
-            store, not a ranking or a recommendation. Apps missing here are not worse, just not added yet.
-            For the full collection see <a href="https://webxdc.org/apps/">webxdc.org</a>.</p>
-          <ul class="menu links">
-            <li><button id="p-webxdc"><span class="mi">?</span><span><b>More about webxdc</b><span class="muted">What it is and which messengers run it</span></span><span class="chev">›</span></button></li>
-          </ul>
-          <ul class="menu links">
-            <li><a href="https://github.com/experintellia/potential-octo-parakeet"><span class="mi">‹›</span><span><b>Source code &amp; plan</b><span class="muted">Made by experintellia</span></span><span class="chev">›</span></a></li>
-          </ul>
-        </div>
+        <ul class="menu links">
+          <li><button id="p-about"><span class="mi" aria-hidden="true">i</span><span><b>About this store</b><span class="muted">What it is for and how to give feedback</span></span><span class="chev" aria-hidden="true">›</span></button></li>
+          <li><button id="p-webxdc"><span class="mi" aria-hidden="true">?</span><span><b>What is webxdc?</b><span class="muted">How the apps work and which messengers run them</span></span><span class="chev" aria-hidden="true">›</span></button></li>
+        </ul>
       </section>
 
       <button id="p-setup-end" class="setup-banner end">
@@ -143,8 +132,9 @@
    </div>
 
     <footer id="footer">
-      <p>A prototype app store for <a href="https://webxdc.org">webxdc</a> mini apps.
-        <a href="https://github.com/experintellia/potential-octo-parakeet">Source</a> ·
+      <p>A community-run store for webxdc mini apps.
+        <button class="linklike" id="open-about">About</button> ·
+        <a href="https://github.com/experintellia/miniapps.chat">Source</a> ·
         <button class="linklike" id="open-setup">Add to Delta Chat</button> ·
         <button class="linklike" id="open-test">Platform test</button><span id="footer-imprint" hidden> ·
         <a class="imprint-link" href="#imprint">Impressum</a></span></p>
@@ -186,7 +176,6 @@
     <div class="sheet-body" id="author-body"></div>
   </div>
 
-  <!-- More about webxdc -->
   <!-- All apps -->
   <div id="allapps" class="sheet" role="dialog" aria-modal="true" aria-labelledby="allapps-title" hidden>
     <div class="sheet-bar"><button class="back glass" data-close aria-label="Back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4.5 7.5 12l7.5 7.5"/></svg></button></div>
@@ -197,13 +186,52 @@
     </div>
   </div>
 
+  <!-- About this store -->
+  <div id="about" class="sheet" role="dialog" aria-modal="true" aria-labelledby="about-title" hidden>
+    <div class="sheet-bar"><button class="back glass" data-close aria-label="Back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4.5 7.5 12l7.5 7.5"/></svg></button></div>
+    <div class="sheet-body pad about">
+      <h2 id="about-title" class="big">About this store</h2>
+      <p><b><span class="store-name">xdc store</span> is a community-run store for webxdc mini apps</b>, the small apps you share in a chat
+        and use together. It is independent of webxdc.org and Delta Chat.</p>
+      <p>The goal is a better experience than the “official” store page on
+        <a href="https://webxdc.org/apps/">webxdc.org</a>: easier to find a good app, and to see what it does before you get it.</p>
+      <h3 class="about-sub">What you find here</h3>
+      <ul>
+        <li>Screenshots, descriptions and categories for browsing</li>
+        <li>Which chat features each app uses, for example shared editing or high scores</li>
+        <li>One address that puts the store inside Delta Chat's app picker</li>
+      </ul>
+      <p>Ratings, reviews and app submissions are planned.</p>
+      <h3 class="about-sub">Still a prototype</h3>
+      <p>Things may change or break. The apps listed are a handpicked selection for testing the store, not a
+        ranking. An app that is missing isn't worse, just not added yet.</p>
+      <ul class="menu links">
+        <li><button id="about-webxdc"><span class="mi" aria-hidden="true">?</span><span><b>What is webxdc?</b><span class="muted">How the apps work and which messengers run them</span></span><span class="chev" aria-hidden="true">›</span></button></li>
+        <li><a href="https://github.com/experintellia/miniapps.chat"><span class="mi" aria-hidden="true">‹›</span><span><b>Source code &amp; plan</b><span class="muted">Made by experintellia, on GitHub</span></span><span class="chev" aria-hidden="true">›</span></a></li>
+        <li><a href="https://github.com/experintellia/miniapps.chat/issues"><span class="mi" aria-hidden="true">!</span><span><b>Ideas and problems</b><span class="muted">Tell us on GitHub</span></span><span class="chev" aria-hidden="true">›</span></a></li>
+      </ul>
+    </div>
+  </div>
+
+  <!-- What is webxdc? -->
   <div id="webxdc" class="sheet" role="dialog" aria-modal="true" aria-labelledby="webxdc-title" hidden>
     <div class="sheet-bar"><button class="back glass" data-close aria-label="Back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4.5 7.5 12l7.5 7.5"/></svg></button></div>
     <div class="sheet-body pad about">
-      <h2 id="webxdc-title" class="big">More about webxdc</h2>
-      <p class="muted">webxdc apps are small web apps packed into one <code>.xdc</code> file. You send one into a chat
-        like any other file, and everyone in the chat can open it and use it together. The apps can't reach the
-        internet: data only travels as messages in that chat, so nothing needs a server or an account.</p>
+      <h2 id="webxdc-title" class="big">What is webxdc?</h2>
+      <p><b>Webxdc apps are mini apps that run inside a chat.</b> Games, polls, shared lists, editors:
+        you send one to a friend or a group, and everyone there can open it and use it together.</p>
+      <h3 class="about-sub">How it works</h3>
+      <ol>
+        <li><b>Get an app</b> here. It is a single file ending in <code>.xdc</code>.</li>
+        <li><b>Send it into a chat</b>, like a photo or any other file.</li>
+        <li><b>Tap it to start.</b> What you do in it, such as a move in a game or a new item on a list, reaches
+          the others in the chat.</li>
+      </ol>
+      <h3 class="about-sub">Private by design</h3>
+      <p>The apps have no access to the internet. What you enter goes only to the people in the chat, delivered by
+        your messenger. There is no extra account to create, and no app company's server that collects your data.</p>
+      <h3 class="about-sub">What you need</h3>
+      <p>A messenger that supports webxdc. This store is made with Delta Chat in mind.</p>
       <ul class="menu links">
         <li><a href="https://webxdc.org"><span class="mi logo"><img src="messengers/webxdc.png" alt="" loading="lazy"></span><span><b>webxdc.org</b><span class="muted">Docs, spec and the official app collection</span></span><span class="chev">›</span></a></li>
         <li><a href="https://delta.chat"><span class="mi logo"><img src="messengers/deltachat.png" alt="" loading="lazy"></span><span><b>Get Delta Chat</b><span class="muted">Android, iOS and desktop · delta.chat</span></span><span class="chev">›</span></a></li>

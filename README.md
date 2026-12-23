@@ -65,6 +65,13 @@ A fork is served at `https://<owner>.github.io/<repo>/` unless you set your own 
 *Pages → Custom domain*. After changing the domain or renaming the repo, re-run the Pages workflow:
 the app list for Delta Chat Desktop contains full download addresses, which are written at deploy time.
 
+### Store name
+
+Set the repository variable `STORE_NAME` (*Settings → Secrets and variables → Actions → Variables*)
+to your store's name. The deploy puts it into the page title, the installed web app and the about
+page. Forks don't copy variables, so each one chooses its own name; without one the store is called
+"xdc store". Re-run the Pages workflow after changing it.
+
 ### Imprint (Impressum)
 
 The store shows an imprint link (footer and Profile → More), but no name or address is in the code:
