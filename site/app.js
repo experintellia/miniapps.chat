@@ -373,11 +373,11 @@ function renderSearch() {
 // ---------- Polished badge ----------
 // app.polished is only there when the app has earned the badge (scripts/polished.py). Apps without it
 // show nothing: they are normal apps, not worse ones. The criteria come from polished.json.
-const SEAL = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m23 12-2.44-2.79.34-3.69-3.61-.82-1.89-3.2L12 2.96 8.6 1.5 6.71 4.69 3.1 5.5l.34 3.7L1 12l2.44 2.79-.34 3.7 3.61.82L8.6 22.5l3.4-1.47 3.4 1.46 1.89-3.19 3.61-.82-.34-3.69L23 12Zm-12.91 4.72-3.8-3.81 1.48-1.48 2.32 2.33 5.85-5.87 1.48 1.48-7.33 7.35Z"/></svg>';
+const GEM = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.6 3h3.2L7.6 8.6H2.2L6.6 3Zm5.1 0h.6l2.4 5.6H9.3L11.7 3Zm2.5 0h3.2l4.4 5.6h-5.4L14.2 3ZM2.2 10.2h5.3l2.9 9.4-8.2-9.4Zm6.9 0h5.8L12 20.6 9.1 10.2Zm7.4 0h5.3l-8.2 9.4 2.9-9.4Z"/></svg>';
 function polishedMark(app) {
   if (!app.polished) return null;
   const mark = el("span", { class: "polished-mark", role: "img", "aria-label": "Polished" });
-  mark.innerHTML = SEAL;
+  mark.innerHTML = GEM;
   return mark;
 }
 function polishedBadge(app) {
