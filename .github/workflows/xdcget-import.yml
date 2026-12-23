@@ -2,9 +2,10 @@ name: xdcget import
 
 # Brings the apps of the official webxdc collection (webxdc.org/apps, built with xdcget) into the store
 # one by one, each as its own pull request through the submission checks and the review, with a store page
-# that the reviewer rewrites before approving. Only a few are open at a time: when one is merged or closed,
-# the next one opens. Closing one without merging leaves that app out. See scripts/review/import-xdcget.mjs.
+# that the reviewer rewrites before approving. Only a few are open at a time. Closing one without merging leaves that app out. See scripts/review/import-xdcget.mjs.
 # Needs Settings → Actions → General → "Allow GitHub Actions to create and approve pull requests".
+# Only started by hand for now: the daily run, and opening the next app when an import pull request is merged
+# or closed, come back once the app data has its own repository.
 on:
   workflow_dispatch:
     inputs:
@@ -14,12 +15,6 @@ on:
       apps:
         description: "Import exactly these xdcget app ids (comma-separated), also ones skipped before"
         default: ""
-  schedule:
-    - cron: "41 5 * * *"   # picks up new apps in the collection
-  # the next app when an import pull request is merged or closed. pull_request_target runs this
-  # workflow from the base branch and nothing here reads the pull request's files.
-  pull_request_target:
-    types: [closed]
 
 permissions:
   contents: write       # the import branch
@@ -32,7 +27,6 @@ concurrency:
 
 jobs:
   import:
-    if: github.event_name != 'pull_request_target' || startsWith(github.event.pull_request.head.ref, 'import/xdcget/')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:

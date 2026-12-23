@@ -166,8 +166,9 @@ one-line description, the release on GitHub or Codeberg, the developer from the 
 the README) and from our earlier hand-picked entry in `catalog.json`, and marked `"imported": "xdcget"`.
 The pull request lists what still needs a human.
 
-- Only a few are open at a time (input `max_open`, or the variable `XDCGET_MAX_OPEN`, default 2). When one is
-  merged or closed, the next one opens; a daily run picks up new apps in the collection.
+- Only a few are open at a time (input `max_open`, or the variable `XDCGET_MAX_OPEN`, default 2). The
+  workflow is only started by hand for now. Once the app data has its own repository, a daily run and every merged
+  or closed import open the next ones by themselves.
 - In the review UI an imported app opens on the **Store page** tab with a checklist: subtitle, description,
   category, behaviours, screenshots, tried in the Test tab. A field counts once edited or marked *Looks good*.
   Approving with open items asks first.
