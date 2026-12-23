@@ -79,12 +79,14 @@ async function openApp(browser, url, colorScheme, wait) {
       await page.waitForTimeout(wait * 2);
       pixels = await look(page, browser);
     }
-    const layout = await page.evaluate(() => {
+    const measure = () => page.evaluate(() => {
       window.scrollTo(10000, 0);
       const sideways = Math.round(window.scrollX);
       window.scrollTo(0, 0);
       return { sideways, viewport: document.querySelector('meta[name="viewport" i]')?.content || "" };
     });
+    // some apps reload themselves while starting, which interrupts the first try
+    const layout = await measure().catch(() => page.waitForTimeout(wait).then(measure));
     return { outside: [...outside], errors, ...pixels, ...layout };
   } finally {
     await ctx.close();
