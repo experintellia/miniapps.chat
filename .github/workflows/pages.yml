@@ -33,6 +33,10 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           STORE_BASE_URL: ${{ steps.pages.outputs.base_url }}
+      - name: Store name (from a repository variable, so forks choose their own)
+        run: python3 scripts/set_store_name.py
+        env:
+          STORE_NAME: ${{ vars.STORE_NAME }}
       - name: Imprint details (from repository variables, never from the repo)
         run: python3 scripts/write_operator.py
         env:

@@ -1,5 +1,8 @@
 // End-to-end tests for the store page. They run against site/ with tests/fixtures/apps.json.
 import { test, expect, devices } from "@playwright/test";
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
 
 const errors = [];
 test.beforeEach(async ({ page }) => {
@@ -28,6 +31,66 @@ test.describe("Discover", () => {
     await page.click("#show-all");
     await expect(page.locator("#allapps")).toBeVisible();
     await expect(page.locator("#allapps .tile")).toHaveCount(13); // 14 apps, two are editions of one
+  });
+});
+
+test.describe("About pages", () => {
+  test("Discover says what the apps are and links the explanation", async ({ page }) => {
+    await open(page);
+    await expect(page.locator("#view-discover header")).toContainText("Webxdc mini apps");
+    await page.click("#open-webxdc");
+    await expect(page.getByRole("heading", { name: "What is webxdc?" })).toBeVisible();
+    await expect(page).toHaveURL(/#webxdc$/);
+    await page.click("#webxdc [data-close]");
+    await expect(page.locator("#discover-title")).toBeVisible();
+    await expect(page.locator("#webxdc")).toBeHidden();
+  });
+
+  test("Profile opens the about page, which leads on to webxdc and back", async ({ page }) => {
+    await open(page, "#profile");
+    await page.click("#p-about");
+    await expect(page.locator("#about")).toContainText("community-run store");
+    await expect(page.locator('#about a[href="https://webxdc.org/apps/"]')).toBeVisible();
+    await page.click("#about-webxdc");
+    await expect(page.locator("#webxdc")).toBeVisible();
+    await page.click("#webxdc [data-close]");
+    await expect(page.locator("#about")).toBeVisible();
+    await page.click("#about [data-close]");
+    await expect(page.locator("#view-profile")).toBeVisible();
+  });
+
+  test("the about page has its own address", async ({ page }) => {
+    await open(page, "#about");
+    await expect(page.getByRole("heading", { name: "About this store" })).toBeVisible();
+  });
+});
+
+test.describe("Store name", () => {
+  // runs the deploy step on a copy of the page
+  function deploy(dir, name) {
+    for (const f of ["index.html", "manifest.webmanifest"]) fs.copyFileSync(path.join("site", f), path.join(dir, f));
+    execFileSync("python3", ["scripts/set_store_name.py", dir], { env: { ...process.env, STORE_NAME: name } });
+    return { html: fs.readFileSync(path.join(dir, "index.html"), "utf8"),
+      manifest: JSON.parse(fs.readFileSync(path.join(dir, "manifest.webmanifest"), "utf8")) };
+  }
+
+  test("STORE_NAME names the page, the installed app and the about page", async ({ page }, info) => {
+    fs.mkdirSync(info.outputDir, { recursive: true });
+    const { html, manifest } = deploy(info.outputDir, 'Tom & "Jo" <apps>');
+    expect(manifest).toMatchObject({ name: 'Tom & "Jo" <apps>', short_name: 'Tom & "Jo" <apps>', display: "standalone" });
+    await page.route("http://127.0.0.1:4173/", (r) => r.fulfill({ contentType: "text/html", body: html }));
+    await open(page, "#about");
+    await expect(page).toHaveTitle(/Tom & "Jo" <apps>$/);
+    await expect(page.locator('meta[name="apple-mobile-web-app-title"]')).toHaveAttribute("content", 'Tom & "Jo" <apps>');
+    await expect(page.locator("#about")).toContainText('Tom & "Jo" <apps> is a community-run store');
+  });
+
+  test("without STORE_NAME a fork shows the neutral name, not someone else's", async ({}, info) => {
+    fs.mkdirSync(info.outputDir, { recursive: true });
+    const { html, manifest } = deploy(info.outputDir, "");
+    expect(manifest.name).toBe("xdc store");
+    expect(html).toContain("<title>xdc store</title>");
+    expect(html.replace(/<[^>]*>/g, "")).not.toContain("miniapps.chat"); // the text; links to the source code may
   });
 });
 
@@ -414,6 +477,25 @@ test("search field stays above the on-screen keyboard", async ({ page }) => {
   await page.evaluate(() => window.__keyboard(0));
   const after = await page.locator("#dock").boundingBox();
   expect(after.y + after.height).toBeGreaterThan(vh - 100);
+});
+
+test("setup page offers to install the store as a web app, and stops offering once answered", async ({ browser }) => {
+  const ctx = await browser.newContext({ ...devices["Desktop Chrome"], serviceWorkers: "block" });
+  const page = await ctx.newPage();
+  await open(page);
+  await page.click("#setup-banner");
+  const box = page.locator("#install-box");
+  await expect(box).toBeHidden();
+  await page.evaluate(() => {
+    const e = new Event("beforeinstallprompt");
+    e.prompt = () => {};
+    e.userChoice = Promise.resolve({ outcome: "accepted" });
+    window.dispatchEvent(e);
+  });
+  await expect(box.getByRole("heading", { name: "Install the store as a web app" })).toBeVisible();
+  await box.getByRole("button", { name: "Install web app" }).click();
+  await expect(box).toBeHidden();
+  await ctx.close();
 });
 
 test.describe("Imprint", () => {

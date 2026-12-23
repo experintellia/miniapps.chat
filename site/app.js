@@ -584,7 +584,7 @@ for (const sh of document.querySelectorAll(".sheet")) {
   sh.append(scroll);
 }
 const scrollBox = (id) => $(`#${id} .sheet-scroll`);
-const SHEET_HASH = { setup: "#setup", test: "#test", allapps: "#all", webxdc: "#webxdc", imprint: "#imprint", copyright: "#copyright" };
+const SHEET_HASH = { setup: "#setup", test: "#test", allapps: "#all", webxdc: "#webxdc", about: "#about", imprint: "#imprint", copyright: "#copyright" };
 let nav = { tab: "discover", cat: null, sheet: null, d: 0 };
 let openSheet = null;
 function hashOf(s) {
@@ -634,7 +634,7 @@ function back() {
   if (nav.sheet) go({ tab: nav.tab, cat: nav.cat }, { replace: true });
   else if (nav.cat) go({ tab: "categories" }, { replace: true });
 }
-// kept for the buttons that open the plain sheets (setup, test, all apps, more about webxdc)
+// kept for the buttons that open the plain sheets (setup, test, all apps, about, what is webxdc)
 function showSheet(id) { go({ tab: nav.tab, cat: nav.cat, sheet: id }); }
 const closeSheet = back;
 window.addEventListener("popstate", (e) => {
@@ -793,6 +793,7 @@ $("#install").addEventListener("click", async () => {
   note(`install prompt: ${outcome}`);
   deferredPrompt = null;
   $("#install").hidden = true;
+  $("#install-box").hidden = true;
 });
 window.addEventListener("appinstalled", () => note("installed as PWA"));
 if (env.isIOS && !env.standalone && !env.iosWebView) {
@@ -814,7 +815,8 @@ function setupSetup() {
   $("#p-setup-end").addEventListener("click", open);
   $("#p-test").addEventListener("click", () => showSheet("test", { sheet: "test", hash: "#test" }));
   $("#show-all").addEventListener("click", () => showSheet("allapps"));
-  $("#p-webxdc").addEventListener("click", () => showSheet("webxdc", { sheet: "webxdc", hash: "#webxdc" }));
+  for (const id of ["#open-webxdc", "#p-webxdc", "#about-webxdc"]) $(id).addEventListener("click", () => showSheet("webxdc"));
+  for (const id of ["#open-about", "#p-about"]) $(id).addEventListener("click", () => showSheet("about"));
   if (env.probablyDeltaChatPicker) {
     $("#p-setup-end").hidden = true;
   }
