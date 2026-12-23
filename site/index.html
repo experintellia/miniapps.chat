@@ -35,6 +35,12 @@
           <span class="chev">›</span>
         </button>
 
+        <div id="load-error" class="load-error" role="alert" hidden>
+          <b>The apps couldn't be loaded</b>
+          <span class="muted">Check your connection, then try again.</span>
+          <button id="load-retry" class="pill-btn">Try again</button>
+        </div>
+
         <div id="new-row"></div>
         <div id="rows"></div>
 
@@ -42,7 +48,7 @@
       </div>
 
       <section id="results" class="block" hidden>
-        <div class="block-head"><h2 id="results-title">Results</h2></div>
+        <div class="block-head"><h2 id="results-title" aria-live="polite">Results</h2></div>
         <ol id="results-list" class="chart plain"></ol>
       </section>
     </main>
@@ -115,7 +121,7 @@
             and may change.</p>
           <p><b>About the apps listed:</b> they are a handpicked, semi-random selection for testing the
             store, not a ranking or a recommendation. Apps missing here are not worse, just not added yet.
-            For the full collection see webxdc.org.</p>
+            For the full collection see <a href="https://webxdc.org/apps/">webxdc.org</a>.</p>
           <ul class="menu links">
             <li><button id="p-webxdc"><span class="mi">?</span><span><b>More about webxdc</b><span class="muted">What it is and which messengers run it</span></span><span class="chev">›</span></button></li>
           </ul>
