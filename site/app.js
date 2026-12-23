@@ -64,6 +64,14 @@ function renderReport() {
   $("#report").textContent = lines.join("\n");
 }
 
+// Tells screen readers about something that only changed visually (a copied address, search results).
+let sayTimer;
+function say(text, delay = 50) {
+  clearTimeout(sayTimer);
+  $("#status").textContent = ""; // the same text twice in a row is announced twice
+  sayTimer = setTimeout(() => { $("#status").textContent = text; }, delay);
+}
+
 // ---------- apps ----------
 // navigator.share() needs a fresh user gesture. Safari in particular rejects it if we
 // await a network fetch first, so the .xdc files are fetched ahead of time.
@@ -194,20 +202,24 @@ function icon(app, size) {
 // same-page link, which the picker needs to attach the file.
 const IOS_PWA = env.isIOS && env.standalone;
 async function getInIosApp(app, btn) {
-  const label = btn.textContent;
+  const show = (label, spoken = label) => {
+    btn.textContent = label;
+    btn.setAttribute("aria-label", `${spoken} ${app.name}`);
+    if (label !== "Get") say(`${spoken} ${app.name}`);
+  };
   if (!preloaded.has(app.id)) {
-    btn.textContent = "…";
+    show("…", "Loading");
     await preload(app);
   }
   const file = preloaded.get(app.id);
-  if (!file) { btn.textContent = "Retry"; return; }
+  if (!file) { show("Retry"); return; }
   try {
     await navigator.share({ files: [file] });
-    btn.textContent = label;
+    show("Get");
   } catch (e) {
     // iOS only opens the share sheet straight from a tap; after loading a bigger file it may refuse,
     // so the next tap shares the file that is now ready
-    btn.textContent = e.name === "AbortError" ? label : "Save";
+    show(e.name === "AbortError" ? "Get" : "Save");
     note(`get ${app.id} (iOS app): ${e.name}: ${e.message}`);
   }
 }
@@ -226,16 +238,14 @@ function getButton(app, extraClass = "") {
 let allApps = [];
 let developers = {}; // name -> { donate }
 
-// Tiles and cards act as buttons, so Enter and Space open them. Keys pressed on a button inside
-// (Get, category) belong to that button.
-function openOnKey(e, app) {
-  if (e.target !== e.currentTarget || (e.key !== "Enter" && e.key !== " ")) return;
-  e.preventDefault(); // Space would also scroll the page
-  openDetail(app.id);
+// Tiles and cards open the app wherever they are tapped: the name is a button that covers the whole
+// card (see .open-app in style.css), and Get and the category lie on top of it. The card itself is no
+// button, because screen readers don't see links and buttons inside a button.
+function openButton(app) {
+  return el("button", { class: "open-app", onclick: () => openDetail(app.id) }, el("b", {}, app.name));
 }
 function heroCard(app) {
-  const card = el("div", { class: "hero-card", role: "button", tabindex: "0", "aria-label": app.name,
-    onclick: () => openDetail(app.id), onkeydown: (e) => openOnKey(e, app) });
+  const card = el("div", { class: "hero-card" });
   const bg = el("div", { class: "hero-bg" });
   bg.style.backgroundImage = `url("${iconOf(app)}")`;
   if (!app.screenshots[0]) card.classList.add("no-shot");
@@ -245,7 +255,7 @@ function heroCard(app) {
     el("div", { class: "hero-title" }, subtitleOf(app)),
     app.screenshots[0] ? el("img", { class: "hero-shot", src: app.screenshots[0], alt: "",
       onerror: (e) => { e.currentTarget.remove(); card.classList.add("no-shot"); } }) : null,
-    el("div", { class: "hero-foot" }, icon(app, 52), el("div", { class: "meta" }, el("b", {}, app.name), catLink(app.category, CATEGORY_LABEL[app.category] || capitalize(app.category))), getButton(app)),
+    el("div", { class: "hero-foot" }, icon(app, 52), el("div", { class: "meta" }, openButton(app), catLink(app.category, CATEGORY_LABEL[app.category] || capitalize(app.category))), getButton(app)),
   ].filter(Boolean)); // append() would print a missing screenshot as "null"
   card.querySelector(".hero-foot .icon").style.cssText = "width:52px;height:52px";
   return card;
@@ -281,11 +291,10 @@ function findApp(id) {
 }
 
 function tile(app, rank) {
-  return el("li", { class: "tile", role: "button", tabindex: "0", onclick: () => openDetail(app.id),
-    onkeydown: (e) => openOnKey(e, app) },
+  return el("li", { class: "tile" },
     icon(app, 64),
     rank ? el("span", { class: "rank" }, String(rank)) : null,
-    el("div", { class: "tile-text" }, el("b", {}, app.name), el("span", {}, subtitleOf(app))),
+    el("div", { class: "tile-text" }, openButton(app), el("span", {}, subtitleOf(app))),
     el("div", { class: "get-wrap" }, getButton(app),
       el("span", { class: "get-note" }, app.editions ? `${app.editions.length} editions` : formatSize(app.size))),
   );
@@ -304,11 +313,13 @@ function updateHero() {
   const track = $("#hero");
   const i = Math.round(track.scrollLeft / heroStep());
   [...$("#hero-dots").children].forEach((d, j) => d.classList.toggle("on", j === i));
-  $("#hero-prev").disabled = track.scrollLeft < 2;
-  $("#hero-next").disabled = track.scrollLeft + track.clientWidth > track.scrollWidth - 2;
+  // aria-disabled, not disabled: a disabled button would drop the keyboard focus
+  $("#hero-prev").setAttribute("aria-disabled", String(track.scrollLeft < 2));
+  $("#hero-next").setAttribute("aria-disabled", String(track.scrollLeft + track.clientWidth > track.scrollWidth - 2));
 }
 // the arrows move by as many cards as fit
 function moveHero(dir) {
+  if ($(dir < 0 ? "#hero-prev" : "#hero-next").getAttribute("aria-disabled") === "true") return;
   const track = $("#hero"), step = heroStep();
   const visible = Math.max(1, Math.floor(track.clientWidth / step));
   track.scrollTo({ left: (Math.round(track.scrollLeft / step) + dir * visible) * step, behavior: scrollBehavior() });
@@ -316,6 +327,10 @@ function moveHero(dir) {
 $("#hero-prev").addEventListener("click", () => moveHero(-1));
 $("#hero-next").addEventListener("click", () => moveHero(1));
 window.addEventListener("resize", updateHero);
+// a card that is half off the screen comes into view when it gets the keyboard focus
+document.addEventListener("focusin", (e) => {
+  if (e.target.matches(":focus-visible")) e.target.closest(".hero-card, .row-track .tile")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+});
 const scrollBehavior = () => (matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth");
 
 const DESKTOP_ROW_MAX = 6; // wide screens show this many apps per category, see .row-track.capped in style.css
@@ -328,7 +343,7 @@ function renderHome() {
   updateHero();
 
   const newest = [...allApps].sort((a, b) => (b.released_at || "").localeCompare(a.released_at || ""));
-  const newTrack = el("ul", { class: "row-track" }, ...newest.slice(0, 10).map((a) => tile(a)));
+  const newTrack = el("ul", { class: "row-track", role: "list" }, ...newest.slice(0, 10).map((a) => tile(a)));
   newTrack.style.setProperty("--rows", Math.min(3, newest.length));
   $("#new-row").replaceChildren(el("section", { class: "block" },
     el("div", { class: "block-head" }, el("h2", {}, "New"), el("span", { class: "sub" }, "Latest releases")), newTrack));
@@ -337,14 +352,14 @@ function renderHome() {
   for (const a of allApps) byCat.set(a.category, [...(byCat.get(a.category) || []), a]);
   // biggest categories first; tiny ones only appear in the Categories tab
   $("#rows").replaceChildren(...[...byCat].filter(([, apps]) => apps.length >= 3).sort((a, b) => b[1].length - a[1].length).map(([cat, apps]) => {
-    const track = el("ul", { class: "row-track" }, ...apps.map((a) => tile(a)));
+    const track = el("ul", { class: "row-track", role: "list" }, ...apps.map((a) => tile(a)));
     track.style.setProperty("--rows", Math.min(3, apps.length));
     const capped = apps.length > DESKTOP_ROW_MAX;
     track.classList.toggle("capped", capped);
     return el("section", { class: "block" },
       el("div", { class: "block-head" }, el("h2", {}, catLink(cat, catIcon(cat, 30), CATEGORY_LABEL[cat] || capitalize(cat))), el("span", { class: `sub${capped ? " narrow-only" : ""}` }, `${apps.length} app${apps.length === 1 ? "" : "s"}`),
         // the category page also lists apps that have this as a second category, so count those here
-        capped ? el("span", { class: "see-all" }, catLink(cat, `See all ${allApps.filter((a) => inCategory(a, cat)).length}`, el("span", { class: "chev", "aria-hidden": "true" }, "›"))) : null),
+        capped ? el("span", { class: "see-all" }, catLink(cat, `See all ${allApps.filter((a) => inCategory(a, cat)).length}`, el("span", { class: "visually-hidden" }, ` ${CATEGORY_LABEL[cat] || capitalize(cat)} apps`), el("span", { class: "chev", "aria-hidden": "true" }, "›"))) : null),
       track);
   }));
 
@@ -366,6 +381,7 @@ function renderSearch() {
     return words.every((w) => hay.includes(w));
   });
   $("#results-title").textContent = `${hits.length} result${hits.length === 1 ? "" : "s"}`;
+  say($("#results-title").textContent, 600); // once typing pauses
   $("#results-list").replaceChildren(...(hits.length ? hits.map((a) => tile(a)) : [el("li", { class: "empty" }, "No apps match your search.")]));
 }
 
@@ -374,8 +390,8 @@ function editionPicker(app) {
   if (!app.editions) return null;
   const cur = app.editions.find((e) => e.id === app.edition);
   return el("section", { class: "editions" },
-    el("div", { class: "seg", role: "tablist", "aria-label": "Edition" },
-      ...app.editions.map((e) => el("button", { role: "tab", "aria-selected": String(e.id === app.edition),
+    el("div", { class: "seg", role: "group", "aria-label": "Edition" },
+      ...app.editions.map((e) => el("button", { "aria-pressed": String(e.id === app.edition),
         onclick: () => renderDetail(withEdition(app, e.id)) }, e.label))),
     cur.note ? el("p", { class: "ed-note" }, el("b", {}, `${cur.label}: `), cur.note) : null);
 }
@@ -386,7 +402,7 @@ function detailView(app) {
     el("div", {}, el("small", {}, "Version"), el("b", {}, app.version || "–"), el("span", {}, app.released || "")),
   );
   const shots = app.screenshots.length
-    ? el("div", {}, el("div", { class: "shots" }, ...app.screenshots.map((src, i) => el("img", { src, alt: `${app.name} screenshot ${i + 1}`, loading: "lazy",
+    ? el("div", {}, el("div", { class: "shots", role: "group", "aria-label": "Screenshots", tabindex: "0" }, ...app.screenshots.map((src, i) => el("img", { src, alt: `${app.name} screenshot ${i + 1}`, loading: "lazy",
       onerror: (e) => e.currentTarget.remove() }))),
       app.auto_screenshots ? el("p", { class: "fineprint" }, "Screenshot taken automatically when the app was added. It shows the first screen only.") : null)
     : null;
@@ -441,7 +457,7 @@ function openCategory(cat) {
   go({ tab: "categories", cat });
 }
 function catLink(cat, ...children) {
-  return el("button", { class: "cat-link", "aria-label": `Show all ${CATEGORY_LABEL[cat] || capitalize(cat)} apps`,
+  return el("button", { class: "cat-link",
     onclick: (e) => { e.stopPropagation(); openCategory(cat); } }, ...children);
 }
 
@@ -477,7 +493,7 @@ function authorView(name) {
           profile ? el("a", { class: "pill-btn ghost", href: profile }, new URL(profile).hostname.replace(/^www\./, "")) : null))),
     ...cats.map((cat) => el("section", { class: "block" },
       el("div", { class: "block-head" }, el("h2", {}, catLink(cat, catIcon(cat, 30), CATEGORY_LABEL[cat] || capitalize(cat)))),
-      el("ol", { class: "chart plain" }, ...apps.filter((a) => a.category === cat).map((a) => tile(a))))),
+      el("ol", { class: "chart plain", role: "list" }, ...apps.filter((a) => a.category === cat).map((a) => tile(a))))),
   ];
 }
 function fillAuthor(name) {
@@ -500,13 +516,9 @@ function setFavs(ids) {
 }
 const HEART = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.5s-7.5-4.6-9.2-9.1C1.6 8 3.6 4.5 7.1 4.5c2 0 3.5 1.1 4.9 2.8 1.4-1.7 2.9-2.8 4.9-2.8 3.5 0 5.5 3.5 4.3 6.9-1.7 4.5-9.2 9.1-9.2 9.1Z"/></svg>';
 function favButton(app) {
-  const b = el("button", { class: "fav-btn" });
+  const b = el("button", { class: "fav-btn", "aria-label": `Favourite ${app.name}` });
   b.innerHTML = HEART;
-  const sync = () => {
-    const on = getFavs().includes(app.id);
-    b.setAttribute("aria-pressed", String(on));
-    b.setAttribute("aria-label", on ? `Remove ${app.name} from favourites` : `Add ${app.name} to favourites`);
-  };
+  const sync = () => b.setAttribute("aria-pressed", String(getFavs().includes(app.id)));
   b.addEventListener("click", () => {
     const favs = getFavs();
     setFavs(favs.includes(app.id) ? favs.filter((id) => id !== app.id) : [...favs, app.id]);
@@ -572,7 +584,7 @@ function renderProfile() {
 }
 
 // ---------- navigation ----------
-// Every screen is one history entry: { tab, cat, sheet, app | author, d (depth), y (scroll) }.
+// Every screen is one history entry: { tab, cat, sheet, app | author, d (depth), y (scroll), f (focus) }.
 // pushState only, no page loads, so it is safe in Delta Chat's picker. Back (the Back buttons,
 // Escape, the system back gesture) always returns to exactly the previous screen and its scroll
 // position. Sheets (app, developer, all apps, setup, ...) stack on top of the current tab; a
@@ -604,8 +616,46 @@ function stateFromHash() {
   for (const [id, hh] of Object.entries(SHEET_HASH)) if (h === hh) return { tab: "discover", sheet: id };
   return { tab: "discover" };
 }
+// ---------- keyboard focus ----------
+// Opening a screen moves the focus to its heading, and going back returns it to what opened the
+// screen. Lists and app pages are drawn anew in between, so the focus is remembered as a place
+// ("the button named X in #rows"), not as an element.
+const FOCUSABLE = "a[href], button, input, select, textarea, summary, [tabindex]";
+const nameOf = (e) => e.getAttribute("aria-label") || e.textContent;
+const isShown = (e) => e.isConnected && e.getClientRects().length > 0 && !e.closest("[inert]");
+let lastClicked = null; // Safari doesn't focus a button that is tapped
+document.addEventListener("click", (e) => { lastClicked = e.target.closest(FOCUSABLE); }, true);
+function focusPlace() {
+  const e = document.activeElement !== document.body ? document.activeElement : lastClicked;
+  if (!e || !isShown(e)) return null;
+  if (e.id) return { id: e.id };
+  const box = e.closest("[id]");
+  return box && { id: box.id, i: [...box.querySelectorAll(FOCUSABLE)].indexOf(e), name: nameOf(e) };
+}
+function findPlace(f) {
+  const box = f && document.getElementById(f.id);
+  if (!box || f.i === undefined) return box;
+  const all = [...box.querySelectorAll(FOCUSABLE)];
+  // the same name closest to where it was; if that is gone, whatever took its place
+  const same = all.filter((e) => nameOf(e) === f.name).sort((a, b) => Math.abs(all.indexOf(a) - f.i) - Math.abs(all.indexOf(b) - f.i));
+  return same[0] || all[Math.min(f.i, all.length - 1)];
+}
+function focusOn(e) {
+  if (!e || !isShown(e)) return false;
+  if (!e.matches(FOCUSABLE)) e.tabIndex = -1; // headings
+  e.focus({ preventScroll: true });
+  return true;
+}
+const headingOf = (s) => (s.sheet ? document.getElementById($(`#${s.sheet}`).getAttribute("aria-labelledby")) : $(`#view-${s.tab} h1`));
+// Redraw a part of the page without losing the focus inside it.
+function keepFocus(box, draw) {
+  const f = box.contains(document.activeElement) ? focusPlace() : null;
+  draw();
+  if (f) focusOn(findPlace(f));
+}
+
 const scrollerOf = (s) => (s.sheet ? scrollBox(s.sheet) : document.scrollingElement);
-function render(s, y = 0) {
+function render(s, y = 0, first = false) {
   const full = { tab: "discover", cat: null, sheet: null, d: 0, ...s };
   if (full.sheet === "detail" && !fillDetail(full.app)) full.sheet = null;
   if (full.sheet === "author" && !fillAuthor(full.author)) full.sheet = null;
@@ -615,15 +665,23 @@ function render(s, y = 0) {
   showCategory(full.tab === "categories" ? full.cat : null);
   for (const sh of document.querySelectorAll(".sheet")) sh.hidden = sh.id !== full.sheet;
   document.body.classList.toggle("locked", !!full.sheet);
+  // the page behind an open sheet can't be reached, by keyboard or screen reader
+  for (const e of [$("#home"), $("#dock")]) e.inert = !!full.sheet;
   openSheet = full.sheet;
+  const heading = headingOf(full);
+  document.title = full.sheet || full.cat || full.tab !== "discover" ? `${heading.textContent} · xdc store` : "xdc store";
   // set the scroll position after the target is visible, otherwise browsers ignore it
   scrollerOf(full).scrollTop = y;
   updateCatBar();
   if (full.sheet === "detail") showDetailBar(y > 140);
+  if (first && !full.sheet) return;
+  if (focusOn(findPlace(full.f))) return;
+  // a tab button that was just used keeps the focus
+  if (full.sheet || document.activeElement === document.body || !isShown(document.activeElement)) focusOn(heading);
 }
 function go(next, { replace = false } = {}) {
   const s = { tab: "discover", cat: null, sheet: null, ...next, d: replace ? nav.d : nav.d + 1 };
-  if (!replace) history.replaceState({ ...nav, y: scrollerOf(nav).scrollTop }, "", hashOf(nav));
+  if (!replace) history.replaceState({ ...nav, y: scrollerOf(nav).scrollTop, f: focusPlace() }, "", hashOf(nav));
   if (replace) history.replaceState(s, "", hashOf(s));
   else history.pushState(s, "", hashOf(s));
   render(s, 0);
@@ -660,7 +718,7 @@ function setMiniGet(app) {
 }
 function renderDetail(app) {
   const y = scrollBox("detail").scrollTop;
-  $("#detail-body").replaceChildren(...detailView(app).filter(Boolean));
+  keepFocus($("#detail-body"), () => $("#detail-body").replaceChildren(...detailView(app).filter(Boolean)));
   setMiniGet(app);
   scrollBox("detail").scrollTop = y;
 }
@@ -707,7 +765,7 @@ async function loadApps() {
     setupShareLab(data.apps);
     // the first screen comes from the address (deep links like #app/md-docs or #category/game)
     const start = history.state && history.state.tab ? history.state : { ...stateFromHash(), d: 0 };
-    render(start, start.y || 0);
+    render(start, start.y || 0, true);
     history.replaceState(nav, "", hashOf(nav)); // nav, not start: an unknown app id falls back to its tab
   } catch (e) {
     showLoadError(true);
@@ -720,7 +778,11 @@ function showLoadError(failed) {
   $(".hero").hidden = failed;
   $("#show-all").hidden = failed;
 }
-$("#load-retry").addEventListener("click", () => loadApps());
+$("#load-retry").addEventListener("click", async () => {
+  await loadApps();
+  if ($("#load-error").hidden) focusOn($("#discover-title"));
+  else say("The apps still couldn't be loaded");
+});
 
 // ---------- share lab: find out which share payload makes Delta Chat show up ----------
 const SHARE_VARIANTS = [
@@ -776,6 +838,7 @@ async function copy(text, btn) {
     getSelection().addRange(r);
     btn.textContent = "Selected, copy manually";
   }
+  say(btn.textContent);
 }
 
 // ---------- install ----------
@@ -843,8 +906,8 @@ function closeSearch() {
   $("#search").value = "";
   $("#search").tabIndex = -1;
   $("#search-close").tabIndex = -1;
-  $("#search").blur();
   renderSearch();
+  focusOn($("#search-open"));
 }
 $("#search-open").addEventListener("click", openSearch);
 $("#search-close").addEventListener("click", closeSearch);

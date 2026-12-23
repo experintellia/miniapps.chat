@@ -33,9 +33,9 @@
         </section>
 
         <button id="setup-banner" class="setup-banner" hidden>
-          <span class="setup-icon">⚡</span>
+          <span class="setup-icon" aria-hidden="true">⚡</span>
           <span><b>Get these apps right inside Delta Chat</b><br><span class="muted">One address, set once. Works on phone and desktop.</span></span>
-          <span class="chev">›</span>
+          <span class="chev" aria-hidden="true">›</span>
         </button>
 
         <div id="load-error" class="load-error" role="alert" hidden>
@@ -51,8 +51,8 @@
       </div>
 
       <section id="results" class="block" hidden>
-        <div class="block-head"><h2 id="results-title" aria-live="polite">Results</h2></div>
-        <ol id="results-list" class="chart plain"></ol>
+        <div class="block-head"><h2 id="results-title">Results</h2></div>
+        <ol id="results-list" class="chart plain" role="list"></ol>
       </section>
     </main>
    </div>
@@ -68,7 +68,7 @@
     </header>
     <main>
       <div id="cat-grid" class="cat-grid"></div>
-      <ol id="cat-list" class="chart plain" hidden></ol>
+      <ol id="cat-list" class="chart plain" role="list" hidden></ol>
     </main>
    </div>
 
@@ -92,23 +92,23 @@
 
       <section class="block">
         <div class="block-head"><h2>Favourites</h2><span class="sub">Saved on this device</span></div>
-        <ol id="fav-list" class="chart plain"></ol>
+        <ol id="fav-list" class="chart plain" role="list"></ol>
       </section>
 
       <section class="block">
         <div class="block-head"><h2>Coming soon</h2></div>
         <ul class="menu">
-          <li><span class="mi">★</span><span><b>Your ratings</b><span class="muted">Rate apps you've used.</span></span><span class="soon">Soon</span></li>
-          <li><span class="mi">💬</span><span><b>Your reviews</b><span class="muted">Write reviews, see replies and moderation status.</span></span><span class="soon">Soon</span></li>
-          <li><span class="mi">☰</span><span><b>Your lists</b><span class="muted">Collections you can share, synced across devices.</span></span><span class="soon">Soon</span></li>
-          <li><span class="mi">⬆</span><span><b>Submit an app</b><span class="muted">Send your own mini app for review.</span></span><span class="soon">Soon</span></li>
+          <li><span class="mi" aria-hidden="true">★</span><span><b>Your ratings</b><span class="muted">Rate apps you've used.</span></span><span class="soon">Soon</span></li>
+          <li><span class="mi" aria-hidden="true">💬</span><span><b>Your reviews</b><span class="muted">Write reviews, see replies and moderation status.</span></span><span class="soon">Soon</span></li>
+          <li><span class="mi" aria-hidden="true">☰</span><span><b>Your lists</b><span class="muted">Collections you can share, synced across devices.</span></span><span class="soon">Soon</span></li>
+          <li><span class="mi" aria-hidden="true">⬆</span><span><b>Submit an app</b><span class="muted">Send your own mini app for review.</span></span><span class="soon">Soon</span></li>
         </ul>
       </section>
 
       <section class="block">
         <div class="block-head"><h2>More</h2></div>
         <ul class="menu links">
-          <li><button id="p-test"><span class="mi">🧪</span><span><b>Platform test</b></span><span class="chev">›</span></button></li>
+          <li><button id="p-test"><span class="mi" aria-hidden="true">🧪</span><span><b>Platform test</b></span><span class="chev" aria-hidden="true">›</span></button></li>
         </ul>
       </section>
 
@@ -125,18 +125,18 @@
             store, not a ranking or a recommendation. Apps missing here are not worse, just not added yet.
             For the full collection see <a href="https://webxdc.org/apps/">webxdc.org</a>.</p>
           <ul class="menu links">
-            <li><button id="p-webxdc"><span class="mi">?</span><span><b>More about webxdc</b><span class="muted">What it is and which messengers run it</span></span><span class="chev">›</span></button></li>
+            <li><button id="p-webxdc"><span class="mi" aria-hidden="true">?</span><span><b>More about webxdc</b><span class="muted">What it is and which messengers run it</span></span><span class="chev" aria-hidden="true">›</span></button></li>
           </ul>
           <ul class="menu links">
-            <li><a href="https://github.com/experintellia/potential-octo-parakeet"><span class="mi">‹›</span><span><b>Source code &amp; plan</b><span class="muted">Made by experintellia</span></span><span class="chev">›</span></a></li>
+            <li><a href="https://github.com/experintellia/potential-octo-parakeet"><span class="mi" aria-hidden="true">‹›</span><span><b>Source code &amp; plan</b><span class="muted">Made by experintellia</span></span><span class="chev" aria-hidden="true">›</span></a></li>
           </ul>
         </div>
       </section>
 
       <button id="p-setup-end" class="setup-banner end">
-        <span class="setup-icon">⚡</span>
+        <span class="setup-icon" aria-hidden="true">⚡</span>
         <span><b>How to set up this store in Delta Chat</b><br><span class="muted">Step-by-step for phone and desktop.</span></span>
-        <span class="chev">›</span>
+        <span class="chev" aria-hidden="true">›</span>
       </button>
     </main>
    </div>
@@ -153,13 +153,13 @@
     <nav class="tabbar glass" aria-label="Sections">
       <button data-tab="discover" aria-current="page">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a10 10 0 1 1 0 20 10 10 0 0 1 0-20Zm0 2a8 8 0 1 0 0 16 8 8 0 0 0 0-16Zm4.2 3.8-2.6 5.8-5.8 2.6 2.6-5.8 5.8-2.6ZM12 11a1 1 0 1 0 0 2 1 1 0 0 0 0-2Z"/></svg>
-        Discover</button>
+        <span>Discover</span></button>
       <button data-tab="categories">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h7v7H4V4Zm9 0h7v7h-7V4ZM4 13h7v7H4v-7Zm9 0h7v7h-7v-7Z"/></svg>
-        Categories</button>
+        <span>Categories</span></button>
       <button data-tab="profile">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9Zm0 2c-4.4 0-8 2.2-8 5v2h16v-2c0-2.8-3.6-5-8-5Z"/></svg>
-        Profile</button>
+        <span>Profile</span></button>
     </nav>
     <div class="searchbox glass" id="searchbox">
       <button id="search-open" class="search-icon" aria-label="Search"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.5 3a7.5 7.5 0 0 1 5.96 12.06l4.24 4.24-1.4 1.4-4.24-4.24A7.5 7.5 0 1 1 10.5 3Zm0 2a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11Z"/></svg></button>
@@ -191,7 +191,7 @@
     <div class="sheet-body">
       <div style="padding: 0 var(--pad)"><h2 id="allapps-title" class="big">All apps</h2>
         <p class="muted">Newest first. A handpicked test selection, not a ranking.</p></div>
-      <ul id="chart" class="chart plain"></ul>
+      <ul id="chart" class="chart plain" role="list"></ul>
     </div>
   </div>
 
@@ -203,18 +203,18 @@
         like any other file, and everyone in the chat can open it and use it together. The apps can't reach the
         internet: data only travels as messages in that chat, so nothing needs a server or an account.</p>
       <ul class="menu links">
-        <li><a href="https://webxdc.org"><span class="mi logo"><img src="messengers/webxdc.png" alt="" loading="lazy"></span><span><b>webxdc.org</b><span class="muted">Docs, spec and the official app collection</span></span><span class="chev">›</span></a></li>
-        <li><a href="https://delta.chat"><span class="mi logo"><img src="messengers/deltachat.png" alt="" loading="lazy"></span><span><b>Get Delta Chat</b><span class="muted">Android, iOS and desktop · delta.chat</span></span><span class="chev">›</span></a></li>
+        <li><a href="https://webxdc.org"><span class="mi logo"><img src="messengers/webxdc.png" alt="" loading="lazy"></span><span><b>webxdc.org</b><span class="muted">Docs, spec and the official app collection</span></span><span class="chev" aria-hidden="true">›</span></a></li>
+        <li><a href="https://delta.chat"><span class="mi logo"><img src="messengers/deltachat.png" alt="" loading="lazy"></span><span><b>Get Delta Chat</b><span class="muted">Android, iOS and desktop · delta.chat</span></span><span class="chev" aria-hidden="true">›</span></a></li>
       </ul>
       <h3 class="about-sub">Other messengers with webxdc</h3>
       <p class="muted small">Listed on <a href="https://webxdc.org">webxdc.org</a> as supporting webxdc apps. Get an app here, then send the file into a chat. The store address in settings is a Delta Chat feature and may not exist in them.</p>
       <ul class="menu links">
-        <li><a href="https://github.com/ArcaneChat/android"><span class="mi logo"><img src="messengers/arcanechat.png" alt="" loading="lazy"></span><span><b>ArcaneChat</b><span class="muted">Android, based on Delta Chat</span></span><span class="chev">›</span></a></li>
-        <li><a href="https://f-droid.org/packages/com.cheogram.android/"><span class="mi logo"><img src="messengers/cheogram.png" alt="" loading="lazy"></span><span><b>Cheogram</b><span class="muted">Android, XMPP messenger</span></span><span class="chev">›</span></a></li>
-        <li><a href="https://nlnet.nl/project/DeltaTouch/"><span class="mi"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 2H4a2 2 0 0 0-2 2v18l4-4h14a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2Z"/></svg></span><span><b>Delta Touch</b><span class="muted">Ubuntu Touch, based on Delta Chat</span></span><span class="chev">›</span></a></li>
-        <li><a href="https://alternativeto.net/software/vector-privacy/about"><span class="mi logo"><img src="messengers/vector.png" alt="" loading="lazy"></span><span><b>Vector</b><span class="muted">Private messenger</span></span><span class="chev">›</span></a></li>
-        <li><a href="https://webxdc.org"><span class="mi logo"><img src="messengers/ditto.png" alt="" loading="lazy"></span><span><b>Ditto</b><span class="muted">Listed on webxdc.org</span></span><span class="chev">›</span></a></li>
-        <li><a href="https://webxdc.org"><span class="mi"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2Zm0 2v9h16V8H4Zm4 12h8v1.5H8V20ZM8.3 2.3l3.7 3 3.7-3 1 1.2L13.6 6h-3.2L7.3 3.5l1-1.2Z"/></svg></span><span><b>Watch2Gether</b><span class="muted">Built-in apps only, no adding your own yet</span></span><span class="chev">›</span></a></li>
+        <li><a href="https://github.com/ArcaneChat/android"><span class="mi logo"><img src="messengers/arcanechat.png" alt="" loading="lazy"></span><span><b>ArcaneChat</b><span class="muted">Android, based on Delta Chat</span></span><span class="chev" aria-hidden="true">›</span></a></li>
+        <li><a href="https://f-droid.org/packages/com.cheogram.android/"><span class="mi logo"><img src="messengers/cheogram.png" alt="" loading="lazy"></span><span><b>Cheogram</b><span class="muted">Android, XMPP messenger</span></span><span class="chev" aria-hidden="true">›</span></a></li>
+        <li><a href="https://nlnet.nl/project/DeltaTouch/"><span class="mi" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 2H4a2 2 0 0 0-2 2v18l4-4h14a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2Z"/></svg></span><span><b>Delta Touch</b><span class="muted">Ubuntu Touch, based on Delta Chat</span></span><span class="chev" aria-hidden="true">›</span></a></li>
+        <li><a href="https://alternativeto.net/software/vector-privacy/about"><span class="mi logo"><img src="messengers/vector.png" alt="" loading="lazy"></span><span><b>Vector</b><span class="muted">Private messenger</span></span><span class="chev" aria-hidden="true">›</span></a></li>
+        <li><a href="https://webxdc.org"><span class="mi logo"><img src="messengers/ditto.png" alt="" loading="lazy"></span><span><b>Ditto</b><span class="muted">Listed on webxdc.org</span></span><span class="chev" aria-hidden="true">›</span></a></li>
+        <li><a href="https://webxdc.org"><span class="mi" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2Zm0 2v9h16V8H4Zm4 12h8v1.5H8V20ZM8.3 2.3l3.7 3 3.7-3 1 1.2L13.6 6h-3.2L7.3 3.5l1-1.2Z"/></svg></span><span><b>Watch2Gether</b><span class="muted">Built-in apps only, no adding your own yet</span></span><span class="chev" aria-hidden="true">›</span></a></li>
       </ul>
     </div>
   </div>
@@ -265,6 +265,9 @@
       <button id="copy-report" class="pill-btn">Copy report</button>
     </div>
   </div>
+
+  <!-- announcements for screen readers, see say() in app.js -->
+  <div id="status" class="visually-hidden" role="status"></div>
 
   <script src="app.js"></script>
 </body>

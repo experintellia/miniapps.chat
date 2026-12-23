@@ -68,6 +68,7 @@ Back navigation and scroll positions, Escape, tabs, categories, search, favourit
 developer pages and how the Get link behaves in the browser, the installed iOS app and Delta
 Chat's picker. They run against `site/` with a fixed catalog (`tests/fixtures/apps.json`), so
 no build or network is needed.
+`tests/a11y.spec.mjs` checks accessibility: axe-core on every screen, and where the keyboard focus goes.
 
 ```sh
 npm ci

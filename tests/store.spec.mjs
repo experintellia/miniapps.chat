@@ -292,7 +292,7 @@ test.describe("Rough edges", () => {
     await first.locator("a.get").press("Enter");
     await expect(page.locator("#detail")).toBeHidden();
     for (const key of ["Enter", "Space"]) {
-      await first.press(key);
+      await first.locator(".open-app").press(key);
       await expect(page.locator("#detail")).toBeVisible();
       await page.click("#detail-back");
       await expect(page.locator("#detail")).toBeHidden();
