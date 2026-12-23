@@ -299,16 +299,33 @@ function dailyShuffle(list) {
   for (let i = out.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [out[i], out[j]] = [out[j], out[i]]; }
   return out;
 }
+const heroStep = () => $("#hero").firstElementChild?.offsetWidth + 14 || 1; // a card and the gap after it
+function updateHero() {
+  const track = $("#hero");
+  const i = Math.round(track.scrollLeft / heroStep());
+  [...$("#hero-dots").children].forEach((d, j) => d.classList.toggle("on", j === i));
+  $("#hero-prev").disabled = track.scrollLeft < 2;
+  $("#hero-next").disabled = track.scrollLeft + track.clientWidth > track.scrollWidth - 2;
+}
+// the arrows move by as many cards as fit
+function moveHero(dir) {
+  const track = $("#hero"), step = heroStep();
+  const visible = Math.max(1, Math.floor(track.clientWidth / step));
+  track.scrollTo({ left: (Math.round(track.scrollLeft / step) + dir * visible) * step, behavior: scrollBehavior() });
+}
+$("#hero-prev").addEventListener("click", () => moveHero(-1));
+$("#hero-next").addEventListener("click", () => moveHero(1));
+window.addEventListener("resize", updateHero);
+const scrollBehavior = () => (matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth");
+
+const DESKTOP_ROW_MAX = 6; // wide screens show this many apps per category, see .row-track.capped in style.css
 function renderHome() {
   const picks = dailyShuffle(allApps.filter((a) => a.featured));
   const heroApps = picks.length ? picks : allApps.slice(0, 3);
   $("#hero").replaceChildren(...heroApps.map(heroCard));
   $("#hero-dots").replaceChildren(...heroApps.map((_, i) => el("span", { class: i === 0 ? "on" : "" })));
-  $("#hero").onscroll = () => {
-    const track = $("#hero");
-    const i = Math.round(track.scrollLeft / (track.firstElementChild?.offsetWidth + 14 || 1));
-    [...$("#hero-dots").children].forEach((d, j) => d.classList.toggle("on", j === i));
-  };
+  $("#hero").onscroll = updateHero;
+  updateHero();
 
   const newest = [...allApps].sort((a, b) => (b.released_at || "").localeCompare(a.released_at || ""));
   const newTrack = el("ul", { class: "row-track" }, ...newest.slice(0, 10).map((a) => tile(a)));
@@ -322,8 +339,12 @@ function renderHome() {
   $("#rows").replaceChildren(...[...byCat].filter(([, apps]) => apps.length >= 3).sort((a, b) => b[1].length - a[1].length).map(([cat, apps]) => {
     const track = el("ul", { class: "row-track" }, ...apps.map((a) => tile(a)));
     track.style.setProperty("--rows", Math.min(3, apps.length));
+    const capped = apps.length > DESKTOP_ROW_MAX;
+    track.classList.toggle("capped", capped);
     return el("section", { class: "block" },
-      el("div", { class: "block-head" }, el("h2", {}, catLink(cat, catIcon(cat, 30), CATEGORY_LABEL[cat] || capitalize(cat))), el("span", { class: "sub" }, `${apps.length} app${apps.length === 1 ? "" : "s"}`)),
+      el("div", { class: "block-head" }, el("h2", {}, catLink(cat, catIcon(cat, 30), CATEGORY_LABEL[cat] || capitalize(cat))), el("span", { class: `sub${capped ? " narrow-only" : ""}` }, `${apps.length} app${apps.length === 1 ? "" : "s"}`),
+        // the category page also lists apps that have this as a second category, so count those here
+        capped ? el("span", { class: "see-all" }, catLink(cat, `See all ${allApps.filter((a) => inCategory(a, cat)).length}`, el("span", { class: "chev", "aria-hidden": "true" }, "›"))) : null),
       track);
   }));
 
@@ -508,7 +529,7 @@ for (const b of document.querySelectorAll(".tabbar button")) {
   b.addEventListener("click", () => {
     const t = b.dataset.tab;
     // tapping the tab you're on, at its top level, just scrolls up; otherwise it goes to that tab's start
-    if (t === nav.tab && !nav.sheet && !nav.cat) window.scrollTo({ top: 0, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+    if (t === nav.tab && !nav.sheet && !nav.cat) window.scrollTo({ top: 0, behavior: scrollBehavior() });
     else go({ tab: t });
   });
 }
@@ -790,13 +811,11 @@ function setupSetup() {
   $("#setup-banner").addEventListener("click", open);
   $("#open-setup").addEventListener("click", open);
   $("#open-test").addEventListener("click", () => showSheet("test", { sheet: "test", hash: "#test" }));
-  $("#p-setup").addEventListener("click", open);
   $("#p-setup-end").addEventListener("click", open);
   $("#p-test").addEventListener("click", () => showSheet("test", { sheet: "test", hash: "#test" }));
   $("#show-all").addEventListener("click", () => showSheet("allapps"));
   $("#p-webxdc").addEventListener("click", () => showSheet("webxdc", { sheet: "webxdc", hash: "#webxdc" }));
   if (env.probablyDeltaChatPicker) {
-    $("#p-setup").closest("li").hidden = true;
     $("#p-setup-end").hidden = true;
   }
   if (env.probablyDeltaChatPicker) $("#open-setup").hidden = true;
