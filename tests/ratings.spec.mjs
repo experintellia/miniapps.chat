@@ -65,7 +65,8 @@ test.describe("ratings", () => {
     await expect(page.locator(".d-stats .stat-link b")).toHaveText("3.0");
     await page.click("#detail-back");
     await page.click(".tabbar [data-tab=profile]");
-    await expect(page.locator("#p-ratings")).toBeVisible();
+    await expect(page.locator("#p-ratings-sum")).toHaveText("1 app rated");
+    await page.click("#p-ratings-row");
     await expect(page.locator("#p-ratings-list .my-stars")).toHaveAttribute("aria-label", "You gave 2 stars");
     await expect(page.locator("#p-soon-ratings")).toBeHidden();
   });
@@ -89,6 +90,8 @@ test.describe("ratings", () => {
     expect((await request.put(`${svc.base}/api/ratings/..%2Fx`, { headers: h, data: { stars: 3 } })).status()).toBe(400);
     // only apps of the store's apps.json can be rated
     expect((await request.put(`${svc.base}/api/ratings/made-up-app`, { headers: h, data: { stars: 3 } })).status()).toBe(404);
+    // a review saves a rating too, so the same goes for it
+    expect((await request.put(`${svc.base}/api/reviews/made-up-app`, { headers: h, data: { stars: 3, body: "Great app" } })).status()).toBe(404);
     expect((await request.delete(`${svc.base}/api/ratings/..%2Fx`, { headers: h })).status()).toBe(400);
     expect((await request.delete(`${svc.base}/api/ratings/halvsies`, { headers: h })).status()).toBe(204);
     expect(await exported()).not.toHaveProperty("made-up-app");

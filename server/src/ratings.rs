@@ -43,15 +43,8 @@ pub async fn put(
     if !(1..=5).contains(&r.stars) {
         return err(StatusCode::UNPROCESSABLE_ENTITY, "stars must be 1 to 5");
     }
-    match st.catalog.knows(&app).await {
-        Known::Yes | Known::NoList => {}
-        Known::No => return err(StatusCode::NOT_FOUND, "unknown app"),
-        Known::Unavailable => {
-            return err(
-                StatusCode::SERVICE_UNAVAILABLE,
-                "Rating is not available right now. Try again in a while.",
-            );
-        }
+    if let Some(r) = not_in_store(&st, &app).await {
+        return r;
     }
     if let Some(r) = too_many(&st, u.id) {
         return r;
@@ -86,6 +79,19 @@ pub async fn delete(
             StatusCode::NO_CONTENT.into_response()
         }
         Err(e) => err(StatusCode::INTERNAL_SERVER_ERROR, e),
+    }
+}
+
+/// The error response when `app` isn't in the store. Everything that saves a rating asks this first, or
+/// made-up apps would end up in the public ratings.
+pub async fn not_in_store(st: &AppState, app: &str) -> Option<Response> {
+    match st.catalog.knows(app).await {
+        Known::Yes | Known::NoList => None,
+        Known::No => Some(err(StatusCode::NOT_FOUND, "unknown app")),
+        Known::Unavailable => Some(err(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Rating is not available right now. Try again in a while.",
+        )),
     }
 }
 
