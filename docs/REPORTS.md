@@ -12,6 +12,7 @@ whether a free, non-commercial store falls under all of these rules isn't settle
 2. **Hide first if it looks serious**: remove the app from `catalog.json` and `pins.json` (and
    `pinned/<app id>.xdc`, if there is one), then deploy. Keep a private copy of what was there. Don't put
    names or accusations into the commit or pull request; "Remove <app>" is enough.
+   The old files stay in the public git history. If they contain personal data or malware, that needs cleaning up too.
 3. **Look into it yourself.** Tools can help find things, but a person decides. Remove only what the
    problem needs: a picture or a name can often be changed without removing the app.
 4. **Tell the person who reported it** what you decided and why, and what they can do if they disagree.
@@ -19,10 +20,16 @@ whether a free, non-commercial store falls under all of these rules isn't settle
    have an electronic address for them. Use the statement of reasons below. Leave out who reported it unless
    that is strictly necessary.
 6. **Threat to someone's life or safety?** Tell the police without waiting for the rest (DSA article 18).
-7. **Delete the emails** once the case is closed, unless you have to keep them.
+7. **Delete the emails** once the case is closed and there has been fair time to object (six months, for example),
+   unless you have to keep them longer.
 
 A report doesn't need a name, a signature or the US (DMCA) wording. It needs enough detail to find the
 problem and understand it; ask if something is missing.
+
+## When you change the terms
+
+Update the date in the terms. If the change matters to people who use the store or whose apps are listed, also put a
+short note on the Discover page for a while, because the terms promise it. There is no ready-made banner for this yet.
 
 ## Reply templates
 

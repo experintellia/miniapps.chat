@@ -20,7 +20,7 @@ for (const colorScheme of ["light", "dark"]) {
     for (const hash of ["", "#categories", "#category/game", "#profile", "#app/md-docs", "#app/data-dealer", "#developer/carol", "#all", "#setup", "#webxdc", "#about", "#imprint", "#report", "#report/md-docs", "#terms", "#privacy", "#test"]) {
       test(hash || "Discover", async ({ page }) => {
         await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
-        // the deploy writes this file; with it the imprint and copyright links and pages are filled in
+        // the deploy writes this file; with it the imprint and report links and pages are filled in
         await page.route("**/operator.json", (r) => r.fulfill({ json: { name: "Example Org", address: "Example Street 1\n12345 Example Town",
           email: "hello@store.example", phone: "+49 30 1234567", dmca_email: "copyright@store.example" } }));
         await open(page, hash);

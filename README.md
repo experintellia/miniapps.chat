@@ -108,7 +108,8 @@ one, or the operator fields:
 | `STORE_DMCA_URL` | Link to a copyright policy elsewhere (https); the report page links to it |
 
 They end up on the public site, so they are variables, not secrets. Forks don't copy them: with none
-set, the store shows no imprint link and no way to report a problem. Re-run the Pages workflow after changing them.
+set, the store shows no imprint link and no way to report a problem. `STORE_IMPRINT_URL` alone doesn't give people a way
+to report: that needs one of the email addresses. Re-run the Pages workflow after changing them.
 
 ### Reports and terms of use
 

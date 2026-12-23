@@ -603,6 +603,34 @@ test.describe("Problem reports and terms", () => {
     await expect(page.locator("#report-email")).toHaveText("copyright@store.example");
     await page.selectOption("#report-topic", "harmful");
     await expect(page.locator("#report-us")).toBeHidden();
+    await page.click("#problem .terms-link");
+    await page.click("#terms [data-close]");
+    await expect(page.locator("#report-topic")).toHaveValue("harmful"); // coming back keeps the choice
+  });
+
+  test("text about one app doesn't end up in a report about another", async ({ page }) => {
+    await operator(page, { report_email: "report@store.example" });
+    await open(page, "#report/md-docs");
+    await page.fill("#report-where", "MD-Docs, the icon");
+    await page.fill("#report-what", "about MD-Docs");
+    await page.click("#report-copy");
+    await page.click("#problem .terms-link");
+    await page.locator("#terms .report-link").first().click();
+    await expect(page.locator("#report-where")).toHaveValue("MD-Docs, the icon"); // same report, nothing lost
+    await expect(page.locator("#report-what")).toHaveValue("about MD-Docs");
+    await page.evaluate(() => { history.pushState(null, "", "#report/data-dealer"); dispatchEvent(new PopStateEvent("popstate", { state: null })); });
+    await expect(page.locator("#report-where")).toHaveValue(/^Data Dealer/);
+    await expect(page.locator("#report-what")).toHaveValue("");
+    await expect(page.locator("#report-text")).toBeHidden();
+  });
+
+  test("links to a removed app or with a broken address still open the page", async ({ page }) => {
+    await operator(page, { report_email: "report@store.example" });
+    await open(page, "#report/removed-app");
+    await expect(page.locator("#report-where")).toHaveValue("removed-app");
+    await page.goto("/?2#report/%E0%A4%A");
+    await expect(page.locator("#problem")).toBeVisible();
+    await expect(page.locator("#load-error")).toBeHidden();
   });
 
   test("the imprint's email is the last fallback; the terms show contact and languages", async ({ page }) => {

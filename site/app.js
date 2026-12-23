@@ -450,7 +450,7 @@ function detailView(app) {
         donateLink(app.author))
       : null,
     el("p", { class: "report-app", ...(canReport() ? {} : { hidden: "" }) },
-      el("button", { class: "linklike", onclick: () => go({ tab: nav.tab, cat: nav.cat, sheet: "problem", app: app.id }) }, "Report a problem with this app")),
+      el("button", { class: "linklike", onclick: () => go({ tab: nav.tab, cat: nav.cat, sheet: "problem", app: app.edition || app.id }) }, "Report a problem with this app")),
   ];
 }
 
@@ -609,13 +609,15 @@ function hashOf(s) {
   if (s.cat) return `#category/${encodeURIComponent(s.cat)}`;
   return s.tab === "discover" ? location.pathname + location.search : `#${s.tab}`;
 }
+// a broken %-escape in a link must not stop the store from loading
+function decodeHash(s) { try { return decodeURIComponent(s); } catch { return s; } }
 function stateFromHash() {
   const h = location.hash;
   let m;
-  if ((m = h.match(/^#app\/(.+)$/))) return { tab: "discover", sheet: "detail", app: decodeURIComponent(m[1]) };
-  if ((m = h.match(/^#developer\/(.+)$/))) return { tab: "discover", sheet: "author", author: decodeURIComponent(m[1]) };
-  if ((m = h.match(/^#category\/(.+)$/))) return { tab: "categories", cat: decodeURIComponent(m[1]) };
-  if ((m = h.match(/^#report\/(.+)$/))) return { tab: "discover", sheet: "problem", app: decodeURIComponent(m[1]) };
+  if ((m = h.match(/^#app\/(.+)$/))) return { tab: "discover", sheet: "detail", app: decodeHash(m[1]) };
+  if ((m = h.match(/^#developer\/(.+)$/))) return { tab: "discover", sheet: "author", author: decodeHash(m[1]) };
+  if ((m = h.match(/^#category\/(.+)$/))) return { tab: "categories", cat: decodeHash(m[1]) };
+  if ((m = h.match(/^#report\/(.+)$/))) return { tab: "discover", sheet: "problem", app: decodeHash(m[1]) };
   if (h === "#copyright") return { tab: "discover", sheet: "problem", topic: "copyright" }; // the old copyright page
   if (h === "#categories" || h === "#profile") return { tab: h.slice(1) };
   for (const [id, hh] of Object.entries(SHEET_HASH)) if (h === hh) return { tab: "discover", sheet: id };
@@ -663,9 +665,13 @@ const STORE_NAME = document.title; // as index.html has it, so a fork only names
 const scrollerOf = (s) => (s.sheet ? scrollBox(s.sheet) : document.scrollingElement);
 function render(s, y = 0, first = false) {
   const full = { tab: "discover", cat: null, sheet: null, d: 0, ...s };
+  if (full.sheet === "copyright") Object.assign(full, { sheet: "problem", topic: "copyright" }); // history from before that page was replaced
   if (full.sheet === "detail" && !fillDetail(full.app)) full.sheet = null;
   if (full.sheet === "author" && !fillAuthor(full.author)) full.sheet = null;
-  if (full.sheet === "problem") fillReport(full.app, full.topic);
+  if (full.sheet === "problem") {
+    fillReport(full.app, full.topic);
+    delete full.topic; // only the first time, so a topic chosen since then stays
+  }
   if (full.cat && !allApps.some((a) => inCategory(a, full.cat))) full.cat = null;
   nav = full;
   showTab(full.tab);
@@ -947,7 +953,7 @@ const REPORT_TOPICS = {
   objection: ["Object to a decision", "Say which decision you mean and what we got wrong."],
   other: ["Something else", "If an app has a bug, its developer can help better: see “Source code” on the app's page."],
 };
-const validEmail = (v) => (typeof v === "string" && /^[^\s@<>]+@[^\s@<>]+$/.test(v) ? v : null);
+const validEmail = (v) => (typeof v === "string" && /^[^\s@<>?&#%]+@[^\s@<>?&#%]+$/.test(v) ? v : null);
 let reportEmail = null;
 let reportApp = null; // the app the "Which app or page?" field was filled in for
 $("#report-topic").replaceChildren(el("option", { value: "" }, "Please choose"),
@@ -956,7 +962,7 @@ function reportText() {
   const topic = REPORT_TOPICS[$("#report-topic").value];
   const name = $("#report-name").value.trim();
   return [
-    `About: ${topic ? topic[0] : "not chosen"}`,
+    ...(topic ? [`About: ${topic[0]}`] : []),
     `App or page: ${$("#report-where").value.trim()}`,
     "", "What is wrong, and why:", $("#report-what").value.trim(), "",
     "I believe in good faith that this report is accurate and complete.",
@@ -989,7 +995,6 @@ $("#report-form").addEventListener("input", (e) => {
     $(`#${e.target.id}-error`).textContent = "";
   }
 });
-$("#report-form").addEventListener("submit", (e) => { e.preventDefault(); $("#report-send").click(); }); // Enter in a field
 $("#report-send").addEventListener("click", (e) => { updateReport(); if (!checkReport()) e.preventDefault(); });
 $("#report-copy").addEventListener("click", (e) => {
   if (!checkReport()) return;
@@ -998,14 +1003,19 @@ $("#report-copy").addEventListener("click", (e) => {
   $("#report-text").hidden = false;
   copy(reportText(), e.target, $("#report-text"));
 });
-// Opened from an app's page the report is about that app. What someone typed stays when they come back.
+// Opened from an app's page the report is about that app. What someone typed stays when they come back,
+// except when they start a report about another app: the text about the first one doesn't belong there.
 function fillReport(appId, topic) {
-  const app = appId ? findApp(appId) : null;
-  if ((app ? app.id : null) !== reportApp) {
-    reportApp = app ? app.id : null;
-    $("#report-where").value = app ? `${app.name}${app.version ? ` ${app.version}` : ""}, ${pickerUrl}#app/${encodeURIComponent(app.id)}` : "";
+  if (appId && appId !== reportApp) {
+    const app = findApp(appId);
+    const edition = app && app.editions && app.editions.find((e) => e.id === app.edition);
+    if (reportApp) $("#report-what").value = "";
+    reportApp = appId;
+    // an app that isn't listed (any more) keeps its id, for example to object to its removal
+    $("#report-where").value = app ? `${app.name}${edition ? ` (${edition.label})` : ""}${app.version ? ` ${app.version}` : ""}, ${pickerUrl}#app/${encodeURIComponent(appId)}` : appId;
   }
   if (topic) $("#report-topic").value = topic;
+  $("#report-text").hidden = true;
   updateReport();
 }
 const canReport = () => !!(reportEmail || operator.dmca_url);
@@ -1018,6 +1028,7 @@ function setupReports() {
   $("#report-dmca-url").hidden = !url;
   $("#report-form").hidden = !reportEmail;
   $("#report-none").hidden = canReport();
+  $("#report-intro").hidden = $("#report-next").hidden = !canReport();
   if (reportEmail) {
     $("#report-email").textContent = reportEmail;
     $("#report-email").href = `mailto:${reportEmail}`;

@@ -368,7 +368,7 @@
       <h3>When you contact us</h3>
       <p>If you write to us, for example with a question or a report, we use your message and contact details only
         to deal with it (Art. 6(1)(f) GDPR, or Art. 6(1)(c) where the law requires us to act on it), and delete them once
-        it's handled and no legal duty requires us to keep them. The “Report a problem” form only prepares an email on your
+        it's handled, including any objection, and no legal duty requires us to keep them. The “Report a problem” form only prepares an email on your
         device; the store doesn't receive anything until you send it. We tell a developer what a report about their app says,
         but not who sent it unless that is necessary.</p>
 
@@ -389,9 +389,9 @@
     <div class="sheet-bar"><button class="back glass" data-close aria-label="Back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4.5 7.5 12l7.5 7.5"/></svg></button></div>
     <div class="sheet-body pad policy">
       <h2 id="problem-title" class="big">Report a problem</h2>
-      <p class="muted">Is something in this store wrong, harmful or illegal, or does it use your work, name or data without
+      <p id="report-intro" class="muted">Is something in this store wrong, harmful or illegal, or does it use your work, name or data without
         permission? Tell us and a person will look at it.</p>
-      <p id="report-dmca-url" hidden>For copyright notices, please follow the
+      <p id="report-dmca-url" hidden>For copyright notices, see the
         <a rel="noopener">copyright policy of this store</a>.</p>
       <p id="report-none" class="muted" hidden>This copy of the store hasn't set an address for reports.</p>
 
@@ -443,9 +443,11 @@
           report is accurate and complete.</p>
       </form>
 
+      <div id="report-next">
       <h3>What happens then</h3>
-      <p>We confirm that we got your report, look into it, and tell you what we decided and why. While we check, we may take
+      <p>We look into your report. If we can reach you, we confirm that we got it and tell you what we decided and why. While we check, we may take
         the app out of the store. More in the <button class="linklike terms-link">terms of use</button>.</p>
+      </div>
       <p>If someone is in immediate danger, call the police or emergency services first (112 in the EU).</p>
     </div>
   </div>
@@ -468,8 +470,8 @@
 
       <h3>What this store does</h3>
       <p>We choose webxdc mini apps, list them and offer their files for download. If an app comes from a
-        git repository, we pick up its new versions automatically. Every update is reviewed before it appears here. That lowers the risk of a bad update, but we can't promise that every app is free
-        of faults or always available. Statutory rights and liability that the law doesn't let us limit stay as they are.</p>
+        git repository, we pick up its new versions automatically. Every update is reviewed before it appears here. That
+        lowers the risk of a bad update, but we can't promise that every app is free of faults or always available. Statutory rights and liability that the law doesn't let us limit stay as they are.</p>
 
       <h3>Using the apps</h3>
       <p>Each app has its own licence from its developer. An app page shows the licence if we know it, and links to the
@@ -492,8 +494,9 @@
         of everyone involved, including freedom of expression, and do no more than the problem needs.</p>
 
       <h3>Reporting a problem</h3>
-      <p>Anyone can <button class="linklike report-link">report a problem</button>, without an account. We confirm that we got
-        the report, deal with it as soon as we can, and tell you what we decided, why, and what you can do if you disagree.
+      <p>Anyone can <button class="linklike report-link">report a problem</button>, without an account. We deal
+        with it as soon as we can. If we can reach you, we confirm that we got the report and tell you what we decided, why, and
+        what you can do if you disagree.
         If a report points to a crime that threatens someone's life or safety, we pass it on to the authorities.</p>
 
       <h3>If we remove your app</h3>
