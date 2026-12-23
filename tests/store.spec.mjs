@@ -236,6 +236,17 @@ test.describe("Features", () => {
     await expect(get).not.toHaveAttribute("href", before);
   });
 
+  test("a curated behaviour list counts as it is, a missing one is guessed from the code", async ({ page }) => {
+    // test-game-2 calls the realtime API, but its curated list says that nothing fits
+    await open(page, "#app/test-game-2");
+    await expect(page.locator("#detail")).toContainText("Information");
+    await expect(page.locator("#detail")).not.toContainText("Live");
+    // test-tool-5 has no curated list
+    await open(page, "#app/test-tool-5");
+    await expect(page.locator("#detail")).toContainText("Shared with everyone");
+    await expect(page.locator("#detail")).toContainText("Live");
+  });
+
   test("developer page lists all their apps", async ({ page }) => {
     await open(page, "#developer/carol");
     await expect(page.locator("#author .tile")).toHaveCount(3);
