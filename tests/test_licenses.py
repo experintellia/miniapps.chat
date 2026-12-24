@@ -1,4 +1,6 @@
 """Licence detection for pinned apps. No network."""
+import hashlib
+import http.client
 import io
 import json
 import pathlib
@@ -37,10 +39,12 @@ def xdc(**files) -> bytes:
 
 
 class Licenses(unittest.TestCase):
-    def web(self, files, code=404):
+    def web(self, files, code=404, tag=True):
         def get(url, accept=""):
             if url in files:
                 return files[url].encode()
+            if code == 404 and url == "https://github.com/ada/one.git/info/refs?service=git-upload-pack":
+                return b"003f1234 refs/tags/v1+2\n" if tag else b"003f1234 refs/tags/v1+22\n"
             raise urllib.error.HTTPError(url, code, "no", {}, None)
         p = mock.patch.object(build, "http_get", get)
         p.start()
@@ -49,43 +53,92 @@ class Licenses(unittest.TestCase):
     def test_identifies_common_licences_only(self):
         self.assertEqual(licenses.identify(MIT), "MIT")
         self.assertEqual(licenses.identify(GPL), "GPL-3.0")
-        self.assertIsNone(licenses.identify("All rights reserved."))
+        for other in ("All rights reserved.", "Proprietary. Bundled parts: " + MIT, "Commons Clause applies.\n" + MIT,
+                      "You may not use this app commercially. Fonts: Attribution 4.0 International",
+                      "Redistribution and use in source and binary forms\nAll advertising materials must\nNeither the name"):
+            self.assertIsNone(licenses.identify(other), other)
+
+    def test_the_licence_of_a_part_is_not_the_apps_licence(self):
+        self.web({"https://raw.githubusercontent.com/ada/one/refs/tags/v1%2B2/LICENSE": GPL})
+        spdx, text = licenses.find(PIN, xdc(**{"LICENSE-jquery.txt": MIT, "license.js": MIT}))
+        self.assertEqual(spdx, "GPL-3.0")
+        self.assertIn("===== LICENSE-jquery.txt =====", text)
+        self.assertEqual(licenses.find(PIN, xdc(**{"LICENSE": "All rights reserved.", "LICENSE-react": MIT}))[0], None)
 
     def test_the_file_in_the_xdc_comes_first_with_its_extra_files(self):
         self.web({})
         spdx, text = licenses.find(PIN, xdc(**{"LICENSE-ASSETS.txt": "Art by Bo", "LICENSE.txt": MIT, "lib/LICENSE": GPL}))
         self.assertEqual(spdx, "MIT")
-        self.assertTrue(text.startswith("MIT License") and text.endswith("===== LICENSE-ASSETS.txt =====\n\nArt by Bo\n"))
+        self.assertTrue(text.startswith("MIT License") and text.endswith("\n\n\n===== LICENSE-ASSETS.txt =====\n\nArt by Bo\n"))
         self.assertNotIn("GNU", text)
 
     def test_reads_the_repository_at_the_pinned_version(self):
         self.web({"https://raw.githubusercontent.com/ada/one/refs/tags/v1%2B2/COPYING": GPL})
         self.assertEqual(licenses.find(PIN, xdc(a="b"))[0], "GPL-3.0")
         self.assertEqual(build.source_at_version(PIN), "https://github.com/ada/one/tree/v1%2B2")
+        self.assertIsNone(build.source_at_version({**PIN, "source_code_url": "https://github.com/bo/one"}))
 
-    def test_no_file_is_not_a_licence_and_an_unreachable_host_is_an_error(self):
+    def test_no_file_is_not_a_licence_and_not_being_able_to_look_is_an_error(self):
         self.web({})
         self.assertEqual(licenses.find(PIN, xdc(a="b")), (None, None))
-        self.web({}, code=503)
-        with self.assertRaises(OSError):
+        for unreadable in ({"code": 503}, {"tag": False}):  # the host is down; the repository or tag is gone
+            self.web({}, **unreadable)
+            with self.assertRaises(licenses.NotChecked):
+                licenses.find(PIN, xdc(a="b"))
+        with self.assertRaises(licenses.NotChecked):
+            licenses.find({**PIN, "urls": ["https://a.example/app.xdc"]}, xdc(a="b"))
+        with mock.patch.object(build, "http_get", side_effect=http.client.IncompleteRead(b"")), \
+                self.assertRaises(licenses.NotChecked):
             licenses.find(PIN, xdc(a="b"))
 
-    def test_records_changes_and_keeps_the_old_licence_when_it_cannot_look(self):
-        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(build, "LICENSES", pathlib.Path(tmp)), \
-                mock.patch("builtins.print") as out:
+    def record(self, item, pin, data, old):
+        with mock.patch("builtins.print") as out:
+            pin_apps.record_license("one", item, pin, data, old)
+        return " ".join(str(c) for c in out.call_args_list)
+
+    def test_records_the_licence_and_says_when_it_changed(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(build, "LICENSES", pathlib.Path(tmp)):
             file = pathlib.Path(tmp) / "one.txt"
-            file.write_text(MIT)
             pin = dict(PIN)
-            self.web({}, code=503)
-            pin_apps.record_license("one", {}, pin, xdc(a="b"), {"license": "MIT"})
-            self.assertEqual((pin["license"], file.read_text()), ("MIT", MIT))
-            pin_apps.record_license("one", {}, pin, xdc(LICENSE=GPL), {"license": "MIT"})
-            self.assertEqual(pin["license"], "GPL-3.0")
-            self.assertIn("LICENCE CHANGED", str(out.call_args_list[-1]))
             self.web({})
-            pin_apps.record_license("one", {}, pin, xdc(a="b"), {"license": "GPL-3.0"})
+            self.assertEqual(self.record({}, pin, xdc(LICENSE=MIT), {}), "")
+            self.assertEqual((pin["license"], file.read_text()), ("MIT", MIT))
+            self.web({}, code=503)  # nothing changes if it can't look
+            with self.assertRaises(licenses.NotChecked):
+                self.record({}, pin, xdc(a="b"), dict(pin))
+            self.assertEqual((pin["license"], file.read_text()), ("MIT", MIT))
+            self.assertIn("LICENCE CHANGED", self.record({}, pin, xdc(LICENSE=GPL), dict(pin)))
+            self.assertEqual(pin["license"], "GPL-3.0")
+            self.web({})
+            self.assertIn("LICENCE CHANGED", self.record({}, pin, xdc(a="b"), dict(pin)))
             self.assertNotIn("license", pin)
             self.assertFalse(file.exists())
+            # only catalog.json named a licence so far
+            self.assertIn("catalog.json says MIT", self.record({"license": "MIT"}, pin, xdc(LICENSE=GPL), dict(PIN)))
+
+    def test_pins_stay_when_the_licence_cannot_be_read(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            (root / "catalog.json").write_text(json.dumps({"apps": [{"xdcget": "one"}]}))
+            (root / "licenses").mkdir()
+            (root / "licenses" / "one.txt").write_text(MIT)
+            (root / "licenses" / "gone.txt").write_text(MIT)  # of an app that was removed
+            data = xdc(a="b")
+            pins = {"one": {**PIN, "license": "MIT", "sha256": hashlib.sha256(data).hexdigest()}}
+            (root / "pins.json").write_text(json.dumps(pins))
+            files = {PIN["urls"][0]: data}
+
+            def get(url, accept=""):
+                if url in files:
+                    return files[url]
+                raise urllib.error.HTTPError(url, 503, "down", {}, None)
+            with mock.patch.multiple(build, ROOT=root, PINS=root / "pins.json", LICENSES=root / "licenses", http_get=get), \
+                    mock.patch.object(pin_apps, "newest", lambda item: {**PIN, "version": "2"}), \
+                    mock.patch("sys.stderr", io.StringIO()):
+                self.assertEqual(pin_apps.main(["--licenses"]), 1)
+                self.assertEqual(pin_apps.main(["one"]), 1)
+            self.assertEqual(json.loads((root / "pins.json").read_text()), pins)
+            self.assertEqual([f.name for f in (root / "licenses").iterdir()], ["one.txt"])
 
     def test_every_recorded_text_belongs_to_a_listed_app(self):
         pins = json.loads((ROOT / "pins.json").read_text())

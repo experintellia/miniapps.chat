@@ -20,6 +20,7 @@ def xdc(text: str) -> bytes:
     with zipfile.ZipFile(buf, "w") as z:
         z.writestr("index.html", text)
         z.writestr("manifest.toml", 'name = "App"')
+        z.writestr("LICENSE", "Example licence")  # so nothing has to be looked up
     return buf.getvalue()
 
 

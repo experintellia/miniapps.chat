@@ -1,11 +1,13 @@
 """Find an app's licence at the pinned version: its licence file from the .xdc or the source repository.
 
 pin_apps.py uses it. The text is stored in licenses/<app id>.txt and the SPDX id, if the text is a known
-licence, in pins.json. Nothing is guessed: with no licence file there is no text and no id.
+licence, in pins.json. Nothing is guessed: with no licence file there is no text and no id, and a file that
+adds terms of its own to a known licence gets no id.
 
 A licence file alone can't say "only" or "or later", so GPL-type ids have neither (GPL-3.0), as on GitHub.
 Stdlib only.
 """
+import http.client
 import io
 import re
 import urllib.error
@@ -16,7 +18,20 @@ import build_apps as build
 
 NAMES = [f"{stem}{ext}" for stem in ("LICENSE", "LICENCE", "COPYING", "UNLICENSE", "license", "License")
          for ext in ("", ".md", ".txt")]
-LICENSE_FILE = re.compile(r"^(un)?licen[cs]e([-._][\w.-]*)?$|^copying([-._][\w.-]*)?$", re.I)
+# the app's own licence, and files like LICENSE-ASSETS.txt that cover only a part of it
+MAIN_FILE = re.compile(r"^((un)?licen[cs]e|copying)(\.md|\.txt)?$", re.I)
+PART_FILE = re.compile(r"^(licen[cs]e|copying)[-_][\w.-]*$", re.I)
+NOT_TEXT = re.compile(r"\.(js|css|json|html?|png|jpe?g|svg|gif|webp)$", re.I)
+
+# Words in front of a licence text, or a clause inside it, that make it something else than that licence.
+OTHER_TERMS = re.compile(r"commons clause|non-?commercial|commercially|proprietary|third[- ]party|bundled|may not"
+                         r"|no redistribution|not permitted|without (written )?permission", re.I)
+OTHER_CLAUSE = re.compile(r"commons clause|all advertising materials", re.I)
+
+
+class NotChecked(OSError):
+    """The licence couldn't be looked up, which is not the same as "the app has none"."""
+
 
 # The first match wins, so texts that quote another licence come before it.
 KNOWN = [
@@ -45,30 +60,31 @@ KNOWN = [
 
 
 def identify(text: str) -> str | None:
-    """The SPDX id of a licence text, or None if it isn't one of the common ones."""
+    """The SPDX id of a licence text, or None if it isn't one of the common ones, or has other terms too."""
     flat = re.sub(r"[\s>*#]+", " ", text)
     hits = [(m.start(), i, spdx) for i, (pat, spdx) in enumerate(KNOWN)
             if (m := re.search(pat.replace(r"\s+", " "), flat, re.I))]
-    # by position: the GPL's own text mentions the AGPL near its end, and the MPL lists the GPL family
-    return min(hits)[2] if hits else None
-
-
-def in_xdc(data: bytes) -> str | None:
-    """The licence files at the top of the .xdc, the main one (LICENSE before LICENSE-ASSETS) first."""
-    with zipfile.ZipFile(io.BytesIO(data)) as z:
-        names = sorted((n for n in z.namelist() if LICENSE_FILE.match(n)), key=lambda n: (len(n.rsplit(".", 1)[0]), n))
-        texts = [z.read(n).decode("utf-8", errors="replace") for n in names]
-    if not texts:
+    if not hits or OTHER_CLAUSE.search(flat):
         return None
-    return "\n".join([texts[0], *(f"\n===== {n} =====\n\n{t}" for n, t in zip(names[1:], texts[1:]))])
+    # by position: the GPL's own text mentions the AGPL near its end, and the MPL lists the GPL family
+    start, _, spdx = min(hits)
+    return None if OTHER_TERMS.search(flat[:start]) else spdx
+
+
+def in_xdc(data: bytes) -> tuple[str | None, dict[str, str]]:
+    """The app's licence file at the top of the .xdc, and the files there that cover parts of it, by name."""
+    with zipfile.ZipFile(io.BytesIO(data)) as z:
+        names = sorted(n for n in z.namelist() if not NOT_TEXT.search(n))
+        main = [n for n in names if MAIN_FILE.match(n)]
+        texts = {n: z.read(n).decode("utf-8", errors="replace") for n in main[:1] + [n for n in names if PART_FILE.match(n)]}
+    return (texts.pop(main[0]) if main else None), texts
 
 
 def in_repo(pin: dict) -> str | None:
-    """The licence file at the top of the repository, at the pinned version. Raises OSError if the host can't be
-    read, so "none" and "couldn't look" stay apart."""
-    src = build.release_source(pin)
+    """The licence file at the top of the repository the app was released from, at the pinned version."""
+    src = build.release_repo(pin)
     if not src:
-        return None
+        raise NotChecked("no release on GitHub or Codeberg to look at")
     host, repo, tag = src
     ref = urllib.parse.quote(tag)
     base = f"https://raw.githubusercontent.com/{repo}/refs/tags/{ref}/" if host == "github.com" \
@@ -79,12 +95,24 @@ def in_repo(pin: dict) -> str | None:
         except urllib.error.HTTPError as e:
             if e.code != 404:
                 raise
+    # nothing found: only "none" if the repository and the tag still exist
+    refs = build.http_get(f"https://{host}/{repo}.git/info/refs?service=git-upload-pack", accept="*/*")
+    if not re.search(rb" refs/tags/" + re.escape(tag.encode()) + rb"[\n^]", refs):
+        raise NotChecked(f"{host}/{repo} has no tag {tag} any more")
     return None
 
 
 def find(pin: dict, data: bytes) -> tuple[str | None, str | None]:
-    """(SPDX id, licence text) of a pinned app; either can be None."""
-    text = in_xdc(data) or in_repo(pin)
-    if not text or not text.strip():
+    """(SPDX id, licence text) of a pinned app; either can be None. Raises NotChecked if it couldn't look."""
+    text, parts = in_xdc(data)
+    if not (text or "").strip():
+        try:
+            text = in_repo(pin)
+        except (OSError, http.client.HTTPException) as e:
+            raise NotChecked(str(e) or repr(e)) from e
+    blocks = [text] if (text or "").strip() else []
+    blocks += [f"===== {name} =====\n\n{part}" for name, part in parts.items()]
+    if not blocks:
         return None, None
-    return identify(text), "\n".join(line.rstrip() for line in text.replace("\r\n", "\n").strip("\n").split("\n")) + "\n"
+    lines = "\n\n\n".join(b.replace("\r\n", "\n").strip("\n") for b in blocks).split("\n")
+    return identify(text or ""), "\n".join(line.rstrip() for line in lines) + "\n"

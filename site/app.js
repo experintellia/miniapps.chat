@@ -494,7 +494,7 @@ function detailView(app) {
   // Only what the rest of the page doesn't show already.
   const info = el("dl", { class: "info" },
     app.source_code_url ? el("div", {}, el("dt", {}, "Source code"), el("dd", {}, el("a", { href: app.source_version_url || app.source_code_url, class: "info-link" },
-      new URL(app.source_code_url).hostname.replace(/^www\./, ""), el("span", { class: "chev", "aria-hidden": "true" }, "›")))) : null,
+      new URL(app.source_version_url || app.source_code_url).hostname.replace(/^www\./, ""), el("span", { class: "chev", "aria-hidden": "true" }, "›")))) : null,
     // no licence recorded doesn't mean there is none, so this only says where to look
     app.license || app.license_text || app.source_code_url ? el("div", {}, el("dt", {}, "License"), el("dd", {}, app.license_text
       ? el("button", { class: "info-link", onclick: () => go({ tab: nav.tab, cat: nav.cat, sheet: "license", app: app.edition || app.id }) },

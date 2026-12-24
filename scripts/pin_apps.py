@@ -10,7 +10,8 @@ has looked at it and moved the pin.
   python3 scripts/pin_apps.py --licenses [md-docs ...]  read the licences of the pinned versions again
 
 A pin also records the app's licence (scripts/licenses.py): the id in pins.json, the text in licenses/.
-A changed licence is printed, because it can change what the store may do with the app.
+A changed licence is printed, because it can change what the store may do with the app. If the licence can't
+be looked up, the pin doesn't move.
 
 Try the new version before committing the changed pin. Set GITHUB_TOKEN to avoid API rate limits.
 """
@@ -74,26 +75,21 @@ def write_pins(pins: dict) -> None:
 
 
 def record_license(app_id: str, item: dict, pin: dict, data: bytes, old: dict) -> None:
-    """Put the licence of the pinned version in the pin and in licenses/<app id>.txt."""
+    """Put the licence of the pinned version in the pin and in licenses/<app id>.txt.
+
+    Raises licenses.NotChecked, and changes nothing, if the licence couldn't be looked up."""
+    spdx, text = licenses.find(pin, data)
     file = build.LICENSES / f"{app_id}.txt"
     old_text = file.read_text(encoding="utf-8") if file.exists() else None
-    try:
-        spdx, text = licenses.find(pin, data)
-    except OSError as e:
-        print(f"{app_id}: licence not checked, kept what was recorded: {e}", file=sys.stderr)
-        if old.get("license"):
-            pin["license"] = old["license"]
-        return
+    pin.pop("license", None)  # the file of this version counts, not what GitHub says about the newest code
+    if spdx:
+        pin["license"] = spdx
     if text:
-        pin.pop("license", None)  # the file of this version, not what GitHub says about the newest code
-        if spdx:
-            pin["license"] = spdx
         file.parent.mkdir(exist_ok=True)
         file.write_text(text, encoding="utf-8")
     else:
         file.unlink(missing_ok=True)
-        pin.pop("license", None)
-    if old and text != old_text and (old_text or old.get("license")):
+    if old and text != old_text and (old_text or old.get("license") or item.get("license")):
         print(f"{app_id}: LICENCE CHANGED, compare licenses/{app_id}.txt: {old.get('license')} -> {pin.get('license')}")
         if item.get("license"):
             print(f"{app_id}: catalog.json says {item['license']}, which wins; check that it still fits")
@@ -144,7 +140,7 @@ def read_licenses(items: dict, pins: dict, args: list[str]) -> int:
             pin = dict(old)
             record_license(app_id, items[app_id], pin, build.pinned_file(app_id, pin), old)
             pins[app_id] = pin
-        except (KeyError, ValueError) as e:
+        except (KeyError, ValueError, OSError) as e:  # NotChecked too: what was recorded for this version stays
             print(f"{app_id}: {e!r}", file=sys.stderr)
             failed = True
     write_pins(pins)

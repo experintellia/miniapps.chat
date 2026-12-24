@@ -229,22 +229,22 @@ def app_id_of(item: dict) -> str:
     return item["asset"].removesuffix(".xdc") if item.get("asset") else item["repo"].split("/")[1].lower()
 
 
-def release_source(pin: dict) -> tuple[str, str, str] | None:
-    """(host, owner/repo, tag) the pinned file was released from, if that is the app's own repository."""
+def release_repo(pin: dict) -> tuple[str, str, str] | None:
+    """(host, owner/repo, tag) the pinned file was released from."""
     for url in pin.get("urls", []):
         m = re.match(r"https://(github\.com|codeberg\.org)/([^/]+/[^/]+)/releases/download/([^/]+)/", url)
-        if m and (pin.get("source_code_url") or "").rstrip("/").lower() == f"https://{m[1]}/{m[2]}".lower():
+        if m:
             return m[1], m[2], urllib.parse.unquote(m[3])
     return None
 
 
 def source_at_version(pin: dict) -> str | None:
-    """Address of the source code of exactly the pinned version."""
-    src = release_source(pin)
-    if not src:
-        return None
-    host, repo, tag = src
-    return f"https://{host}/{repo}/{'tree' if host == 'github.com' else 'src/tag'}/{urllib.parse.quote(tag)}"
+    """Address of the source code of exactly the pinned version, if it was released from the app's own repository."""
+    src = release_repo(pin)
+    if src and (pin.get("source_code_url") or "").rstrip("/").lower() == f"https://{src[0]}/{src[1]}".lower():
+        host, repo, tag = src
+        return f"https://{host}/{repo}/{'tree' if host == 'github.com' else 'src/tag'}/{urllib.parse.quote(tag)}"
+    return None
 
 
 def pinned_file(app_id: str, pin: dict) -> bytes:
