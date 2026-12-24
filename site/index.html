@@ -262,15 +262,35 @@
       <h3 class="about-sub">Other messengers with webxdc</h3>
       <p class="muted small">Listed on <a href="https://webxdc.org">webxdc.org</a> as supporting webxdc apps. Get an app here, then send the file into a chat. The store address in settings is a Delta Chat feature and may not exist in them.</p>
       <ul class="menu links">
-        <li><a href="https://github.com/ArcaneChat/android"><span class="mi logo"><img src="messengers/arcanechat.png" alt="" loading="lazy"></span><span><b>ArcaneChat</b><span class="muted">Android, based on Delta Chat</span></span><span class="chev" aria-hidden="true">›</span></a></li>
+        <li><a href="https://arcanechat.me/"><span class="mi logo"><img src="messengers/arcanechat.png" alt="" loading="lazy"></span><span><b>ArcaneChat</b><span class="muted">Android, based on Delta Chat</span></span><span class="chev" aria-hidden="true">›</span></a></li>
         <li><a href="https://f-droid.org/packages/com.cheogram.android/"><span class="mi logo"><img src="messengers/cheogram.png" alt="" loading="lazy"></span><span><b>Cheogram</b><span class="muted">Android, XMPP messenger</span></span><span class="chev" aria-hidden="true">›</span></a></li>
         <li><a href="https://nlnet.nl/project/DeltaTouch/"><span class="mi" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 2H4a2 2 0 0 0-2 2v18l4-4h14a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2Z"/></svg></span><span><b>Delta Touch</b><span class="muted">Ubuntu Touch, based on Delta Chat</span></span><span class="chev" aria-hidden="true">›</span></a></li>
         <li><a href="https://alternativeto.net/software/vector-privacy/about"><span class="mi logo"><img src="messengers/vector.png" alt="" loading="lazy"></span><span><b>Vector</b><span class="muted">Private messenger</span></span><span class="chev" aria-hidden="true">›</span></a></li>
         <li><a href="https://webxdc.org"><span class="mi logo"><img src="messengers/ditto.png" alt="" loading="lazy"></span><span><b>Ditto</b><span class="muted">Listed on webxdc.org</span></span><span class="chev" aria-hidden="true">›</span></a></li>
-        <li><a href="https://webxdc.org"><span class="mi" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2Zm0 2v9h16V8H4Zm4 12h8v1.5H8V20ZM8.3 2.3l3.7 3 3.7-3 1 1.2L13.6 6h-3.2L7.3 3.5l1-1.2Z"/></svg></span><span><b>Watch2Gether</b><span class="muted">Built-in apps only, no adding your own yet</span></span><span class="chev" aria-hidden="true">›</span></a></li>
+        <li><button id="open-w2g" aria-haspopup="dialog"><span class="mi logo"><img src="messengers/watch2gether.svg" alt="" loading="lazy"></span><span><b>Watch2Gether</b><span class="muted">Build and import apps yourself</span></span><span class="chev" aria-hidden="true">›</span></button></li>
       </ul>
     </div>
   </div>
+
+  <!-- Watch2Gether: how to get apps in there; opened from "What is webxdc?" -->
+  <dialog id="w2g" class="popup" aria-labelledby="w2g-title">
+    <img class="popup-icon" src="messengers/watch2gether.svg" alt="" width="64" height="64" loading="lazy">
+    <h2 id="w2g-title" tabindex="-1" autofocus>Webxdc apps in Watch2Gether</h2>
+    <p>With the W2G Builder you can build your own mini apps for Watch2Gether, and import ones that already
+      exist, such as the apps in this store.</p>
+    <ol>
+      <li><b>Get an app</b> here, so you have its <code>.xdc</code> file.</li>
+      <li><b>Import it</b> in the builder with “Import .xdc package…”.</li>
+      <li><b>Publish it on Watch2Gether</b> to get a link, and paste that into the search bar of your room.
+        This needs a Watch2Gether account.</li>
+    </ol>
+    <p class="popup-note"><b>Only put your own apps in the Watch2Gether store.</b> If someone else made the app,
+      leave “Include this app in the future Watch2Gether store” unticked when you publish.</p>
+    <div class="popup-buttons">
+      <button id="w2g-close" class="get">Close</button>
+      <a class="get solid" href="https://builder.w2g.tv/">Open W2G Builder</a>
+    </div>
+  </dialog>
 
   <!-- What the Polished badge stands for; what is tested is filled in from polished.json -->
   <div id="polished" class="sheet" role="dialog" aria-modal="true" aria-labelledby="polished-title" hidden>
