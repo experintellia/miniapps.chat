@@ -136,16 +136,12 @@
     </main>
    </div>
 
+    <!-- only the links people look for here; everything else is in Profile and About -->
     <footer id="footer">
-      <p>A community-run store for webxdc mini apps.
-        <button class="linklike" id="open-about">About</button> ·
-        <a href="https://github.com/experintellia/miniapps.chat">Source</a> ·
-        <button class="linklike" id="open-setup">Add to Delta Chat</button> ·
-        <button class="linklike" id="open-test">Platform test</button> ·
-        <button class="linklike" id="open-privacy">Privacy</button> ·
-        <button class="linklike terms-link" id="open-terms">Terms</button><span id="footer-report" hidden> ·
-        <button class="linklike report-link">Report a problem</button></span><span id="footer-imprint" hidden> ·
-        <a class="imprint-link" href="#imprint">Impressum</a></span></p>
+      <button class="linklike" id="open-about">About</button>
+      <button class="linklike" id="open-privacy">Privacy</button>
+      <span id="footer-imprint" hidden><a class="linklike imprint-link" href="#imprint">Impressum</a></span>
+      <span id="footer-report" hidden><button class="linklike report-link" aria-label="Report a problem">Report</button></span>
     </footer>
   </div>
 
@@ -217,6 +213,7 @@
         <li><button id="about-webxdc"><span class="mi" aria-hidden="true">?</span><span><b>What is webxdc?</b><span class="muted">How the apps work and which messengers run them</span></span><span class="chev" aria-hidden="true">›</span></button></li>
         <li><a href="https://github.com/experintellia/miniapps.chat"><span class="mi" aria-hidden="true">‹›</span><span><b>Source code &amp; plan</b><span class="muted">Made by experintellia, on GitHub</span></span><span class="chev" aria-hidden="true">›</span></a></li>
         <li><a href="https://github.com/experintellia/miniapps.chat/issues"><span class="mi" aria-hidden="true">!</span><span><b>Ideas and problems</b><span class="muted">Tell us on GitHub</span></span><span class="chev" aria-hidden="true">›</span></a></li>
+        <li><button id="about-terms" class="terms-link"><span class="mi" aria-hidden="true">¶</span><span><b>Terms of use</b><span class="muted">What we list, and how we decide</span></span><span class="chev" aria-hidden="true">›</span></button></li>
       </ul>
     </div>
   </div>
