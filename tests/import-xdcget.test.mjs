@@ -1,7 +1,7 @@
 // Unit tests of the xdcget import (scripts/review/import-xdcget.mjs): node --test tests/import-xdcget.test.mjs
 import test from "node:test";
 import assert from "node:assert/strict";
-import { sourceOf, splitDescription, draft, candidates, readmeImages, prBody, importPulls, existing } from "../scripts/review/import-xdcget.mjs";
+import { sourceOf, splitDescription, draft, candidates, readmeImages, prBody, importPulls, existing, parseSkip, todoMarkdown, licenseOf } from "../scripts/review/import-xdcget.mjs";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -70,6 +70,29 @@ test("candidates: newest first, minus what the store has or imported before", ()
   const ids = (l) => l.map((e) => e.app_id);
   assert.deepEqual(ids(candidates(lock, have, new Set(["import/xdcget/skipped"]))), ["new-one", "old"]);
   assert.deepEqual(ids(candidates(lock, have, new Set(["import/xdcget/skipped"]), ["skipped"])), ["skipped"]);
+});
+
+test("apps the editors left out are never imported, not even when named", () => {
+  const lock = [entry({ app_id: "left-out" }), entry({ app_id: "fine-app" })];
+  const skip = parseSkip(" left-out,\nOther ");
+  assert.deepEqual([...skip], ["left-out", "other"]);
+  const have = { ids: new Set(), repos: new Set() };
+  assert.deepEqual(candidates(lock, have, new Set(), [], skip).map((e) => e.app_id), ["fine-app"]);
+  assert.deepEqual(candidates(lock, have, new Set(), ["left-out"], skip), []);
+});
+
+test("licence to-do list: hand-picked apps in the store first", () => {
+  const md = todoMarkdown([{ ...entry({ app_id: "in-store", name: "In Store" }), why: "no licence file" },
+    { ...entry({ app_id: "new-app", name: "New" }), why: "no licence file" }], new Map([["in-store", {}]]));
+  assert.ok(md.indexOf("In Store") < md.indexOf("## Not in the store"));
+  assert.match(md, /- \[ \] \*\*New\*\* \(`new-app`\): no licence file/);
+});
+
+test("a licence checked at pinning time needs no forge lookup", async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "lic-"));
+  fs.mkdirSync(path.join(root, "licenses"));
+  fs.writeFileSync(path.join(root, "licenses", "dev-app.txt"), "MIT License");
+  assert.deepEqual(await licenseOf({ repo: "dev/app", forge: "codeberg.org" }, "MIT", root, "dev-app"), { license: "MIT", files: ["licenses/dev-app.txt"] });
 });
 
 test("README screenshots: relative paths, GitHub blob links, no badges or logos", () => {

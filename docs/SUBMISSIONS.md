@@ -225,8 +225,13 @@ The pull request lists what still needs a human.
   Approving with open items asks first.
 - **Licences.** An import has no `rights_confirmed` (the developer didn't send it), but it needs a licence like
   any submission. Apps without a licence file at the top of their source repository, or whose licence the forge
-  doesn't recognise, are not imported; the run's summary lists them, to ask their developers. The `apps` input
-  imports one anyway. The licence id comes from the forge (or our pin) and is on the Store page, to check
+  doesn't recognise, are not imported; the `apps` input imports one anyway. They are a to-do list for asking
+  their developers, but this repository and its logs are public, so a run only counts them:
+  `node scripts/review/import-xdcget.mjs --licence-todo licence-todo.md` writes the list on your own computer.
+  Hand-picked apps already in the store stay listed meanwhile. A licence checked when an app was pinned
+  (`pins.json` + `licenses/<id>.txt`) counts without asking the forge.
+- Apps the editors left out are never imported, not even with `apps`: their ids go into the repository variable
+  `XDCGET_SKIP` (Settings → Secrets and variables → Actions → Variables), comma-separated. The licence id comes from the forge (or our pin) and is on the Store page, to check
   against the licence file.
 - **Close without merging** to leave an app out; the import then skips it. Run the workflow with
   `apps: <id>` to import it again.

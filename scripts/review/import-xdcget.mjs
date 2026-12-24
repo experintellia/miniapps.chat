@@ -6,12 +6,17 @@
 // catalog.json, and the reviewer rewrites the store page in the review UI before approving it.
 //
 //   node scripts/review/import-xdcget.mjs --repo owner/name [--max-open 2] [--apps id,id] [--lock file|url] [--dry-run]
+//   node scripts/review/import-xdcget.mjs --licence-todo todo.md [--lock file|url]     (locally, see below)
 //
 // Only a few import pull requests are open at a time (--max-open), so the next one opens when one is
 // merged or closed. Closing an import pull request without merging skips that app for good; name it in
 // --apps to import it again. Apps without a licence file at the top of their source repository, or whose
 // licence the forge doesn't recognise, are not imported: the store may only pass on what its developer
-// licensed, and the checks would fail. They are listed in the run's summary; --apps imports them anyway. Needs GITHUB_TOKEN with contents, pull-requests and actions write.
+// licensed, and the checks would fail; --apps imports them anyway. They are a to-do list (ask the developers
+// for a licence), but this repository is public, so CI only counts them. --licence-todo writes the list to a
+// file, run it on your own computer. Apps the store's editors left out are never imported, not even with
+// --apps: their ids go into the repository variable XDCGET_SKIP (comma-separated, kept out of the code and
+// out of the logs on purpose). Needs GITHUB_TOKEN with contents, pull-requests and actions write.
 import fs from "node:fs";
 import path from "node:path";
 import { CATEGORIES, TOPICS, BEHAVIOURS, LIMITS, ID_RE, LICENSE_RE, validate, toFile } from "../../site/submit/schema.js";
@@ -142,7 +147,9 @@ async function readmeScreenshots(src) {
 }
 
 /** The licence of a GitHub or Forgejo/Gitea repository: {license (SPDX id or null), files (licence files at the top)}. */
-export async function licenseOf(src, pinned = null) {
+export async function licenseOf(src, pinned = null, root = ROOT, id = null) {
+  // already checked when the app was pinned (scripts/pin_apps.py --licenses): licence id and its text
+  if (pinned && LICENSE_RE.test(pinned) && id && fs.existsSync(path.join(root, "licenses", `${id}.txt`))) return { license: pinned, files: [`licenses/${id}.txt`] };
   const forge = src.forge || "github.com";
   const files = await licenseFilesInRepo({ forge, repo: src.repo });
   let license = pinned && LICENSE_RE.test(pinned) ? pinned : null;
@@ -186,11 +193,11 @@ export function existing(root = ROOT) {
  * Which entries to import next, newest first: not in the store yet and never imported before (an open,
  * merged or closed import pull request), except those named in `force`.
  */
-export function candidates(lock, { ids, repos }, branches = new Set(), force = []) {
+export function candidates(lock, { ids, repos }, branches = new Set(), force = [], skip = new Set()) {
   const out = [];
   for (const e of [...lock].sort((a, b) => String(b.date || "").localeCompare(String(a.date || "")))) {
     const id = String(e.app_id || "").toLowerCase();
-    if (!ID_RE.test(id)) continue;
+    if (!ID_RE.test(id) || skip.has(id)) continue;
     if (force.length) { if (force.includes(id)) out.push(e); continue; }
     const src = sourceOf(e.source_code_url);
     if (ids.has(id) || branches.has(BRANCH + id)) continue;
@@ -204,6 +211,19 @@ export function candidates(lock, { ids, repos }, branches = new Set(), force = [
 export function importPulls(pulls, repo) {
   const own = String(repo || "").toLowerCase();
   return pulls.filter((p) => p.head?.ref?.startsWith(BRANCH) && String(p.head.repo?.full_name || "").toLowerCase() === own);
+}
+
+/** The ids in XDCGET_SKIP: apps the store's editors left out. */
+export const parseSkip = (text) => new Set(String(text || "").split(/[\s,]+/).map((s) => s.trim().toLowerCase()).filter(Boolean));
+
+/** The licence to-do list as Markdown, for asking developers. Not for the public repository or its logs. */
+export function todoMarkdown(unlicensed, picks) {
+  const inStore = unlicensed.filter((e) => picks.has(String(e.app_id).toLowerCase()));
+  const line = (e) => `- [ ] **${e.name}** (\`${e.app_id}\`): ${e.why}. ${e.source_code_url}`;
+  return ["# Apps without a licence the store can rely on", "",
+    `${unlicensed.length} apps of the official collection. Ask their developers to add a licence file; then the import picks them up.`, "",
+    `## Already in the store (${inStore.length}), hand-picked earlier`, "", ...inStore.map(line), "",
+    `## Not in the store (${unlicensed.length - inStore.length})`, "", ...unlicensed.filter((e) => !inStore.includes(e)).map(line), ""].join("\n");
 }
 
 export function prBody(entry, d) {
@@ -249,10 +269,30 @@ async function main() {
 
   const lock = await readLock(arg("--lock", process.env.XDCGET_LOCK || LOCK));
   const have = existing();
+  const skip = parseSkip(process.env.XDCGET_SKIP);
+  const todoFile = arg("--licence-todo", null);
+  if (todoFile) {
+    // every app of the collection the store could import, checked for a licence; written to a local file only
+    const unlicensed = [];
+    for (const entry of candidates(lock, { ids: new Set(), repos: new Set() }, new Set(), [], skip)) {
+      const src = sourceOf(entry.source_code_url);
+      if (!src) continue;
+      try {
+        const lic = await licenseOf(src, have.pins[entry.app_id]?.license, ROOT, entry.app_id);
+        const why = !lic.files.length ? "no licence file at the top of the repository" : !lic.license ? `the forge doesn't recognise the licence in ${lic.files.join(", ")}` : null;
+        if (why) unlicensed.push({ ...entry, why });
+      } catch (e) {
+        unlicensed.push({ ...entry, why: `couldn't be checked (${e.message})` });
+      }
+    }
+    fs.writeFileSync(todoFile, todoMarkdown(unlicensed, have.picks));
+    console.log(`${unlicensed.length} apps without a usable licence, written to ${todoFile}`);
+    return;
+  }
   const pulls = dry || !token ? [] : await allPulls("all");
   const imports = importPulls(pulls, repo);
   const open = imports.filter((p) => p.state === "open");
-  const todo = candidates(lock, have, new Set(imports.map((p) => p.head.ref)), force);
+  const todo = candidates(lock, have, new Set(imports.map((p) => p.head.ref)), force, skip);
   const room = force.length ? force.length : Math.max(0, maxOpen - open.length);
   console.log(`${lock.length} apps in the collection, ${todo.length} to import, ${open.length} import(s) open, opening up to ${room}`);
   if (!room) return;
@@ -267,7 +307,7 @@ async function main() {
     let lic = { license: null, files: [] };
     if (src) {
       try {
-        lic = await licenseOf(src, have.pins[entry.app_id]?.license);
+        lic = await licenseOf(src, have.pins[entry.app_id]?.license, ROOT, entry.app_id);
       } catch (e) {
         console.warn(`${entry.app_id}: the repository couldn't be read (${e.message}); the checks will look again`);
         lic.files = ["?"];
@@ -276,8 +316,7 @@ async function main() {
     const why = !lic.files.length ? "no licence file at the top of the repository"
       : !lic.license && lic.files[0] !== "?" ? `the licence in ${lic.files.join(", ")} isn't recognised by the forge` : null;
     if (why && !force.includes(String(entry.app_id).toLowerCase())) {
-      unlicensed.push({ ...entry, why });
-      console.log(`${entry.app_id}: skipped, ${why} (${entry.source_code_url})`);
+      unlicensed.push({ ...entry, why }); // not logged by name: the logs of a public repository are public
       continue;
     }
     opened++;
@@ -302,11 +341,11 @@ async function main() {
     await gh("POST", "actions/workflows/submission.yml/dispatches", { ref: base, inputs: { pr: String(pr.number) } });
     console.log(`${d.id}: opened #${pr.number}`);
   }
-  if (unlicensed.length && process.env.GITHUB_STEP_SUMMARY) {
-    // for asking the developers to add one; the import tries them again on every run
-    fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, ["### Not imported: no licence the store can rely on", "",
-      ...unlicensed.map((e) => `- ${e.name} (\`${e.app_id}\`): ${e.why}, ${e.source_code_url}`), "",
-      "Import one anyway with the workflow's `apps` input; then set its licence on the Store page.", ""].join("\n"));
+  if (unlicensed.length) {
+    const msg = `${unlicensed.length} app(s) skipped this run: no licence file or no recognised licence. `
+      + "For the list, run locally: node scripts/review/import-xdcget.mjs --licence-todo licence-todo.md";
+    console.log(msg);
+    if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${msg}\n`);
   }
 }
 

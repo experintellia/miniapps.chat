@@ -41,4 +41,6 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           MAX_OPEN: ${{ inputs.max_open || vars.XDCGET_MAX_OPEN || '2' }}
           APPS: ${{ inputs.apps }}
+          # apps the editors left out, never imported; a repository variable so the ids stay out of the code
+          XDCGET_SKIP: ${{ vars.XDCGET_SKIP }}
         run: node scripts/review/import-xdcget.mjs --repo "$GITHUB_REPOSITORY" --max-open "$MAX_OPEN" --apps "$APPS"
