@@ -16,6 +16,8 @@
     "realtime",
     "shared-state"
    ],
+   "license_text": "apps/md-docs.license.txt",
+   "source_version_url": "https://github.com/experintellia/md-docs/tree/v0.5.0",
    "source_code_url": "https://github.com/experintellia/md-docs",
    "featured": true,
    "version": "v0.5.0",

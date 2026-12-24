@@ -12,6 +12,11 @@ The goal is a better experience than the "official" store page,
 an app uses webxdc (is the editor collaborative? does the game have a shared scoreboard or
 multiplayer?).
 
+| Find good apps | See what you get | Know how it works in a chat |
+| --- | --- | --- |
+| <img src="docs/screenshots/discover.webp" width="260" alt="Discover page with an editor's pick, a poll app, and its screenshot"> | <img src="docs/screenshots/app-page.webp" width="260" alt="App page of MD-Docs with category, size, version and two screenshots of a shared document"> | <img src="docs/screenshots/in-the-chat.webp" width="260" alt="In the chat section of MD-Docs: shared with everyone, and live"> |
+| Editor's picks, categories and search. | Screenshots of the app in use, a short tagline, version and size. | App pages say whether an app is shared, live or multiplayer. |
+
 Still planned: user ratings and moderated reviews, a submission pipeline, and an
 admin/moderation interface, all self-hostable. See [docs/PLAN.md](docs/PLAN.md) for the rough plan.
 
@@ -82,6 +87,14 @@ Try the new version, then commit the changed `pins.json` in a pull request. If a
 matches its checksum, the build tries the other links and the store's own previous copy. If none
 matches, it leaves the app out and prints a warning. `pinned/<app id>.xdc` holds files that have no
 lasting download address. Set `GITHUB_TOKEN` to avoid API rate limits.
+
+A pin also records the app's licence at that version, from the licence file in the `.xdc` or the source
+repository: the [SPDX](https://spdx.org/licenses/) id in `pins.json` and the text in `licenses/<app id>.txt`.
+App pages show both and link to the source code of the listed version, if the release is in the app's own
+repository. If a move changes the licence, the script says so; read the new text before you merge. If the
+licence can't be looked up, the pin doesn't move. `license` in `catalog.json` wins over the detected id, for
+apps whose README names more than one licence. To read the licences of the pinned versions again, for example
+when a host couldn't be reached: `python3 scripts/pin_apps.py --licenses [app id ...]`.
 
 ## GitHub Pages
 

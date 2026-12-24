@@ -101,6 +101,10 @@ def write_app(app_id: str, data: bytes, meta: dict) -> dict:
         ext, blob = info["icon"]
         icon_path = f"apps/{app_id}.{ext}"
         (OUT / f"{app_id}.{ext}").write_bytes(blob)
+    license_path = None
+    if (LICENSES / f"{app_id}.txt").exists():
+        license_path = f"apps/{app_id}.license.txt"
+        (OUT / f"{app_id}.license.txt").write_bytes((LICENSES / f"{app_id}.txt").read_bytes())
     entry = {
         "id": app_id,
         "name": meta.get("name") or info["manifest"].get("name") or app_id,
@@ -110,8 +114,10 @@ def write_app(app_id: str, data: bytes, meta: dict) -> dict:
         "tags": meta.get("tags", []),
         "behaviour": meta.get("behaviour"),  # None: not curated, the store guesses from detected_tags
         "license": meta.get("license") or None,
+        "license_text": license_path,
         "detected_tags": info["detected_tags"],
         "source_code_url": source,
+        "source_version_url": https_url(meta.get("source_version_url")),  # the code of exactly this version
         "featured": bool(meta.get("featured")),
         "version": meta.get("version"),
         "released": meta.get("released"),
@@ -231,6 +237,7 @@ def readme_screenshots(app_id: str, source_code_url: str, limit: int = 3) -> str
 
 
 PINS = ROOT / "pins.json"
+LICENSES = ROOT / "licenses"  # <app id>.txt: licence text of the pinned version, see licenses.py
 
 
 def app_id_of(item: dict) -> str:
@@ -238,6 +245,24 @@ def app_id_of(item: dict) -> str:
     if item.get("xdcget"):
         return item["xdcget"]
     return item["asset"].removesuffix(".xdc") if item.get("asset") else item["repo"].split("/")[1].lower()
+
+
+def release_repo(pin: dict) -> tuple[str, str, str] | None:
+    """(host, owner/repo, tag) the pinned file was released from."""
+    for url in pin.get("urls", []):
+        m = re.match(r"https://(github\.com|codeberg\.org)/([^/]+/[^/]+)/releases/download/([^/]+)/", url)
+        if m:
+            return m[1], m[2], urllib.parse.unquote(m[3])
+    return None
+
+
+def source_at_version(pin: dict) -> str | None:
+    """Address of the source code of exactly the pinned version, if it was released from the app's own repository."""
+    src = release_repo(pin)
+    if src and (pin.get("source_code_url") or "").rstrip("/").lower() == f"https://{src[0]}/{src[1]}".lower():
+        host, repo, tag = src
+        return f"https://{host}/{repo}/{'tree' if host == 'github.com' else 'src/tag'}/{urllib.parse.quote(tag)}"
+    return None
 
 
 def pinned_file(app_id: str, pin: dict) -> bytes:
@@ -372,6 +397,7 @@ def build_catalog_apps() -> list[dict]:
                 # texts written in catalog.json win over the ones recorded with the pin
                 **{k: item.get(k) or pin.get(k) for k in ("name", "description", "license")},
                 "source_code_url": pin.get("source_code_url"),
+                "source_version_url": source_at_version(pin),
                 "version": pin["version"],
                 "released": (pin.get("released_at") or "")[:10] or None,
                 "released_at": pin.get("released_at"),

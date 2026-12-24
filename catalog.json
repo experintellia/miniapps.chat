@@ -65,7 +65,8 @@
         "game:simulation",
         "game:strategy",
         "education"
-      ]
+      ],
+      "license": "Artistic-2.0 AND CC-BY-SA-3.0-AT"
     },
     {
       "repo": "experintellia/data_dealer",
@@ -85,7 +86,8 @@
         "game:simulation",
         "game:strategy",
         "education"
-      ]
+      ],
+      "license": "Artistic-2.0 AND CC-BY-SA-3.0-AT"
     },
     {
       "xdcget": "alr86-bakht",
@@ -528,7 +530,8 @@
       "behaviour": [
         "realtime"
       ],
-      "screenshots": "ms702-v86emu"
+      "screenshots": "ms702-v86emu",
+      "license": "MIT AND BSD-2-Clause AND LGPL-3.0"
     },
     {
       "xdcget": "arcanecircle-ruffle",
@@ -846,7 +849,8 @@
         "game:idle",
         "relax"
       ],
-      "screenshots": "arcanecircle-dogspinner"
+      "screenshots": "arcanecircle-dogspinner",
+      "license": "AGPL-3.0 AND LicenseRef-CC-BY-SA"
     },
     {
       "xdcget": "arcanecircle-musasquest",
@@ -960,7 +964,8 @@
         "game:arcade",
         "game:action"
       ],
-      "screenshots": "arcanecircle-arkanoid"
+      "screenshots": "arcanecircle-arkanoid",
+      "license": "Unlicense AND CC-BY-SA-3.0"
     },
     {
       "xdcget": "arcanecircle-chess",
@@ -975,7 +980,8 @@
         "game:strategy"
       ],
       "featured": true,
-      "screenshots": "arcanecircle-chess"
+      "screenshots": "arcanecircle-chess",
+      "license": "GPL-3.0 AND CC-BY-SA-3.0"
     },
     {
       "xdcget": "arcanecircle-mah",
@@ -988,7 +994,8 @@
       "tags": [
         "game:puzzle"
       ],
-      "screenshots": "arcanecircle-mah"
+      "screenshots": "arcanecircle-mah",
+      "license": "MIT AND CC-BY-3.0 AND CC-BY-4.0 AND CC-BY-SA-4.0"
     },
     {
       "xdcget": "arcanecircle-othello",
@@ -1624,7 +1631,8 @@
       "tags": [
         "game:puzzle"
       ],
-      "screenshots": "arcanecircle-super-castle"
+      "screenshots": "arcanecircle-super-castle",
+      "license": "GPL-3.0 AND CC-BY-4.0"
     },
     {
       "xdcget": "arcanecircle-takuzu",
@@ -1763,7 +1771,8 @@
         "game:word",
         "game:puzzle"
       ],
-      "screenshots": "arcanecircle-wonster"
+      "screenshots": "arcanecircle-wonster",
+      "license": "MIT AND CC-BY-SA-3.0"
     },
     {
       "xdcget": "tamnguyen-workout-tracker",
@@ -1895,7 +1904,8 @@
         "game:card",
         "game:puzzle"
       ],
-      "screenshots": "arcanecircle-fspider"
+      "screenshots": "arcanecircle-fspider",
+      "license": "MIT AND LGPL-3.0"
     },
     {
       "xdcget": "image-album",
@@ -2066,7 +2076,8 @@
       "tags": [
         "game:idle"
       ],
-      "screenshots": "arcanecircle-spirit-dungeons"
+      "screenshots": "arcanecircle-spirit-dungeons",
+      "license": "MIT AND CC-BY-3.0"
     },
     {
       "xdcget": "arcanecircle-terraformers",
@@ -2080,7 +2091,8 @@
         "game:action",
         "game:roguelike"
       ],
-      "screenshots": "arcanecircle-terraformers"
+      "screenshots": "arcanecircle-terraformers",
+      "license": "GPL-3.0 AND CC-BY-4.0"
     },
     {
       "xdcget": "webxdc-test",
