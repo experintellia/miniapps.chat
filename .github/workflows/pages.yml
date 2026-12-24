@@ -4,9 +4,6 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
-  # pick up new app releases once a day
-  schedule:
-    - cron: "17 4 * * *"
 
 permissions:
   contents: read
@@ -28,11 +25,27 @@ jobs:
           python-version: "3.12"
       - id: pages
         uses: actions/configure-pages@v6
-      - name: Fetch app releases, build apps.json and xdcget-lock.json
+      - name: Fetch the pinned app versions, build apps.json and xdcget-lock.json
         run: python3 scripts/build_apps.py
         env:
           GITHUB_TOKEN: ${{ github.token }}
           STORE_BASE_URL: ${{ steps.pages.outputs.base_url }}
+      - name: Store name (from a repository variable, so forks choose their own)
+        run: python3 scripts/set_store_name.py
+        env:
+          STORE_NAME: ${{ vars.STORE_NAME }}
+      - name: Imprint details (from repository variables, never from the repo)
+        run: python3 scripts/write_operator.py
+        env:
+          STORE_IMPRINT_URL: ${{ vars.STORE_IMPRINT_URL }}
+          STORE_OPERATOR_NAME: ${{ vars.STORE_OPERATOR_NAME }}
+          STORE_OPERATOR_ADDRESS: ${{ vars.STORE_OPERATOR_ADDRESS }}
+          STORE_OPERATOR_EMAIL: ${{ vars.STORE_OPERATOR_EMAIL }}
+          STORE_OPERATOR_PHONE: ${{ vars.STORE_OPERATOR_PHONE }}
+          STORE_REPORT_EMAIL: ${{ vars.STORE_REPORT_EMAIL }}
+          STORE_CONTACT_LANGUAGES: ${{ vars.STORE_CONTACT_LANGUAGES }}
+          STORE_DMCA_URL: ${{ vars.STORE_DMCA_URL }}
+          STORE_DMCA_EMAIL: ${{ vars.STORE_DMCA_EMAIL }}
       - name: Let Chromium use its sandbox (Ubuntu blocks the user namespaces it needs)
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: Screenshots for apps that have none (headless Chromium, no network)

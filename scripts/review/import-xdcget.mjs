@@ -9,11 +9,13 @@
 //
 // Only a few import pull requests are open at a time (--max-open), so the next one opens when one is
 // merged or closed. Closing an import pull request without merging skips that app for good; name it in
-// --apps to import it again. Needs GITHUB_TOKEN with contents, pull-requests and actions write.
+// --apps to import it again. Apps without a licence file at the top of their source repository, or whose
+// licence the forge doesn't recognise, are not imported: the store may only pass on what its developer
+// licensed, and the checks would fail. They are listed in the run's summary; --apps imports them anyway. Needs GITHUB_TOKEN with contents, pull-requests and actions write.
 import fs from "node:fs";
 import path from "node:path";
-import { CATEGORIES, TOPICS, BEHAVIOURS, LIMITS, ID_RE, validate, toFile } from "../../site/submit/schema.js";
-import { IMPORT_BRANCH } from "./check.mjs";
+import { CATEGORIES, TOPICS, BEHAVIOURS, LIMITS, ID_RE, LICENSE_RE, validate, toFile } from "../../site/submit/schema.js";
+import { IMPORT_BRANCH, licenseFilesInRepo } from "./check.mjs";
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../..");
 export const LOCK = "https://apps.testrun.org/xdcget-lock.json";
@@ -57,7 +59,7 @@ function clip(s, max) {
  * catalog.json (subtitle, category, tags, behaviour), if there is one. Returns {id, sub, notes}: notes
  * say what still needs a human, for the pull request description.
  */
-export function draft(entry, pick = null, screenshots = []) {
+export function draft(entry, pick = null, screenshots = [], license = null) {
   const id = String(entry.app_id || "").toLowerCase();
   const { short, long } = splitDescription(entry.description);
   const src = sourceOf(entry.source_code_url);
@@ -86,6 +88,8 @@ export function draft(entry, pick = null, screenshots = []) {
   if (tags.length) sub.tags = [...new Set(tags)].slice(0, LIMITS.tags);
   const behaviour = (pick?.behaviour || []).filter((b) => b in BEHAVIOURS);
   if (behaviour.length) sub.behaviour = behaviour;
+  // the licence as the forge or our pin recorded it; the reviewer checks it against the licence file
+  if (license && license !== "NOASSERTION" && LICENSE_RE.test(license)) sub.license = license;
   if (screenshots.length) sub.screenshot_urls = screenshots.slice(0, LIMITS.screenshots);
   sub.imported = "xdcget";
 
@@ -96,6 +100,8 @@ export function draft(entry, pick = null, screenshots = []) {
   if (!behaviour.length) notes.push("No chat behaviours yet: check them in the Test tab and pick them on the Store page.");
   if (!screenshots.length) notes.push("No README screenshots found: pick from the automatic ones.");
   if (!src) notes.push("Not on GitHub or Codeberg, so it is imported by direct link and won't update by itself.");
+  if (!sub.license) notes.push("The licence couldn't be read from the repository: set its SPDX id on the Store page.");
+  else notes.push(`The licence "${sub.license}" comes from the repository: check it against its licence file.`);
   const errs = validate(sub, id);
   if (!ID_RE.test(id)) throw new Error(`"${id}" is not a valid app id`);
   return { id, sub, notes, errs };
@@ -135,6 +141,25 @@ async function readmeScreenshots(src) {
   return [];
 }
 
+/** The licence of a GitHub or Forgejo/Gitea repository: {license (SPDX id or null), files (licence files at the top)}. */
+export async function licenseOf(src, pinned = null) {
+  const forge = src.forge || "github.com";
+  const files = await licenseFilesInRepo({ forge, repo: src.repo });
+  let license = pinned && LICENSE_RE.test(pinned) ? pinned : null;
+  if (!license) {
+    const api = forge === "github.com" ? `https://api.github.com/repos/${src.repo}` : `https://${forge}/api/v1/repos/${src.repo}`;
+    try {
+      const res = await fetch(api, { headers: { ...UA, accept: "application/json",
+        ...(forge === "github.com" && process.env.GITHUB_TOKEN ? { authorization: `Bearer ${process.env.GITHUB_TOKEN}` } : {}) } });
+      const info = res.ok ? await res.json() : {};
+      // GitHub: license.spdx_id ("NOASSERTION" when it can't tell); Forgejo: a list of SPDX ids
+      const ids = [info.license?.spdx_id, ...(Array.isArray(info.licenses) ? info.licenses : [])].filter((x) => x && x !== "NOASSERTION");
+      if (ids.length === 1 && LICENSE_RE.test(ids[0])) license = ids[0];
+    } catch { /* the reviewer sets it */ }
+  }
+  return { license, files };
+}
+
 /** What the store already has: ids in catalog/, and source repos of reviewed apps and hand-picked ones. */
 export function existing(root = ROOT) {
   const ids = new Set(), repos = new Set();
@@ -147,12 +172,14 @@ export function existing(root = ROOT) {
     } catch { /* a broken file is the checks' business */ }
   }
   const picks = new Map();
+  let pins = {};
+  try { pins = JSON.parse(fs.readFileSync(path.join(root, "pins.json"), "utf8")); } catch { /* no pins yet */ }
   const old = JSON.parse(fs.readFileSync(path.join(root, "catalog.json"), "utf8")).apps || [];
   for (const a of old) {
     if (a.xdcget) picks.set(String(a.xdcget).toLowerCase(), a); // hand-picked from the collection: imported again, prefilled from the pick
     else if (a.repo) repos.add(`${a.forge || "github.com"}/${a.repo}`.toLowerCase());
   }
-  return { ids, repos, picks };
+  return { ids, repos, picks, pins };
 }
 
 /**
@@ -232,9 +259,29 @@ async function main() {
   const base = dry ? "main" : (await gh("GET", "")).default_branch;
   if (!dry) await gh("POST", "labels", { name: LABEL, color: "5319e7", description: "An app from the official webxdc collection, imported for review" }).catch(() => {});
 
-  for (const entry of todo.slice(0, room)) {
+  const unlicensed = [];
+  let opened = 0;
+  for (const entry of todo) {
+    if (opened >= room) break;
     const src = sourceOf(entry.source_code_url);
-    const d = draft(entry, have.picks.get(String(entry.app_id || "").toLowerCase()), await readmeScreenshots(src));
+    let lic = { license: null, files: [] };
+    if (src) {
+      try {
+        lic = await licenseOf(src, have.pins[entry.app_id]?.license);
+      } catch (e) {
+        console.warn(`${entry.app_id}: the repository couldn't be read (${e.message}); the checks will look again`);
+        lic.files = ["?"];
+      }
+    }
+    const why = !lic.files.length ? "no licence file at the top of the repository"
+      : !lic.license && lic.files[0] !== "?" ? `the licence in ${lic.files.join(", ")} isn't recognised by the forge` : null;
+    if (why && !force.includes(String(entry.app_id).toLowerCase())) {
+      unlicensed.push({ ...entry, why });
+      console.log(`${entry.app_id}: skipped, ${why} (${entry.source_code_url})`);
+      continue;
+    }
+    opened++;
+    const d = draft(entry, have.picks.get(String(entry.app_id || "").toLowerCase()), await readmeScreenshots(src), lic.license);
     if (d.errs.length) console.warn(`${d.id}: the prefilled file has problems the reviewer must fix: ${d.errs.join(" ")}`);
     const title = `Import ${d.sub.name} from the webxdc collection`;
     if (dry) { console.log(`${d.id}: would open "${title}"\n${toFile(d.sub)}`); continue; }
@@ -254,6 +301,12 @@ async function main() {
     // pull requests opened with the workflow token don't start workflows by themselves
     await gh("POST", "actions/workflows/submission.yml/dispatches", { ref: base, inputs: { pr: String(pr.number) } });
     console.log(`${d.id}: opened #${pr.number}`);
+  }
+  if (unlicensed.length && process.env.GITHUB_STEP_SUMMARY) {
+    // for asking the developers to add one; the import tries them again on every run
+    fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, ["### Not imported: no licence the store can rely on", "",
+      ...unlicensed.map((e) => `- ${e.name} (\`${e.app_id}\`): ${e.why}, ${e.source_code_url}`), "",
+      "Import one anyway with the workflow's `apps` input; then set its licence on the Store page.", ""].join("\n"));
   }
 }
 

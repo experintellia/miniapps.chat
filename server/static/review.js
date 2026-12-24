@@ -257,7 +257,7 @@ function aiView(ai, sub) {
 // Submitters write their own store page; apps from the xdcget import come with a one-line description,
 // so the reviewer writes it here (with the AI's draft at hand). Edits go with Approve and land in the
 // merged catalog file. Only these fields can be edited; the server checks them again.
-const LISTING = ["name", "subtitle", "description", "category", "tags", "behaviour"];
+const LISTING = ["name", "subtitle", "description", "category", "tags", "behaviour", "license"];
 
 function newPage(app) {
   const sub = app.report.submission || {};
@@ -296,6 +296,7 @@ function pageTodo(page, picks) {
     { key: "category", text: "category checked", done: done("category") },
     { key: "behaviour", text: "chat behaviours picked", done: page.values.behaviour.length > 0 && done("behaviour") },
     { key: "shots", text: "screenshots picked", done: (picks.get(page.app.id) || []).length > 0 },
+    { key: "license", text: "licence checked", done: done("license") && !!page.values.license.trim() },
     { key: "test", text: "tried in the Test tab", done: page.tested },
   ];
 }
@@ -362,6 +363,9 @@ function storeView(n, app, page, picks) {
       el("div", { class: "row between" }, el("label", many ? { id: `${id}-label` } : { for: id }, label), el("div", { class: "row" }, ...extra, okButton(k, label))), input);
   };
 
+  const license = el("input", { id: `f-${app.id}-license`, value: v.license, placeholder: "SPDX id, for example MIT", spellcheck: "false",
+    oninput: (e) => set("license", e.target.value) });
+  const licenseFiles = (r.findings || []).filter((f) => f.code === "license-file").map((f) => el("p", { class: f.level === "error" ? "warn" : "muted" }, f.text));
   const name = el("input", { id: `f-${app.id}-name`, value: v.name, maxlength: String(LIMITS.name + 20), oninput: (e) => set("name", e.target.value) });
   const [subCount, subUpd] = counter("subtitle", LIMITS.subtitle);
   const subtitle = el("input", { id: `f-${app.id}-subtitle`, value: v.subtitle, oninput: (e) => { set("subtitle", e.target.value); subUpd(); } });
@@ -412,6 +416,8 @@ function storeView(n, app, page, picks) {
         detected,
         suggestion("behaviour", "behaviours", (x) => x.map((b) => BEHAVIOURS[b]?.[0] || b).join(", "), (x) => { v.behaviour = x.filter((b) => b in BEHAVIOURS).slice(0, 6); }),
         field("tags", "Tags", tags),
+        field("license", "Licence", license),
+        licenseFiles,
         errBox),
       el("div", {}, el("h3", {}, "Preview"), preview)));
   refresh();

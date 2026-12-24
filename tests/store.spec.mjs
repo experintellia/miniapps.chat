@@ -1,6 +1,8 @@
 // End-to-end tests for the store page. They run against site/ with tests/fixtures/apps.json.
-import fs from "node:fs";
 import { test, expect, devices } from "@playwright/test";
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
 
 const errors = [];
 test.beforeEach(async ({ page }) => {
@@ -59,6 +61,66 @@ test("a donation link that came with one app shows on that app only", async ({ p
   await page.locator("#detail .author-link").first().click();
   await expect(page.locator("#a-name")).toBeVisible();
   await expect(page.locator("#author-body .donate-btn")).toHaveCount(0);
+});
+
+test.describe("About pages", () => {
+  test("Discover says what the apps are and links the explanation", async ({ page }) => {
+    await open(page);
+    await expect(page.locator("#view-discover header")).toContainText("Webxdc mini apps");
+    await page.click("#open-webxdc");
+    await expect(page.getByRole("heading", { name: "What is webxdc?" })).toBeVisible();
+    await expect(page).toHaveURL(/#webxdc$/);
+    await page.click("#webxdc [data-close]");
+    await expect(page.locator("#discover-title")).toBeVisible();
+    await expect(page.locator("#webxdc")).toBeHidden();
+  });
+
+  test("Profile opens the about page, which leads on to webxdc and back", async ({ page }) => {
+    await open(page, "#profile");
+    await page.click("#p-about");
+    await expect(page.locator("#about")).toContainText("community-run store");
+    await expect(page.locator('#about a[href="https://webxdc.org/apps/"]')).toBeVisible();
+    await page.click("#about-webxdc");
+    await expect(page.locator("#webxdc")).toBeVisible();
+    await page.click("#webxdc [data-close]");
+    await expect(page.locator("#about")).toBeVisible();
+    await page.click("#about [data-close]");
+    await expect(page.locator("#view-profile")).toBeVisible();
+  });
+
+  test("the about page has its own address", async ({ page }) => {
+    await open(page, "#about");
+    await expect(page.getByRole("heading", { name: "About this store" })).toBeVisible();
+  });
+});
+
+test.describe("Store name", () => {
+  // runs the deploy step on a copy of the page
+  function deploy(dir, name) {
+    for (const f of ["index.html", "manifest.webmanifest"]) fs.copyFileSync(path.join("site", f), path.join(dir, f));
+    execFileSync("python3", ["scripts/set_store_name.py", dir], { env: { ...process.env, STORE_NAME: name } });
+    return { html: fs.readFileSync(path.join(dir, "index.html"), "utf8"),
+      manifest: JSON.parse(fs.readFileSync(path.join(dir, "manifest.webmanifest"), "utf8")) };
+  }
+
+  test("STORE_NAME names the page, the installed app and the about page", async ({ page }, info) => {
+    fs.mkdirSync(info.outputDir, { recursive: true });
+    const { html, manifest } = deploy(info.outputDir, 'Tom & "Jo" <apps>');
+    expect(manifest).toMatchObject({ name: 'Tom & "Jo" <apps>', short_name: 'Tom & "Jo" <apps>', display: "standalone" });
+    await page.route("http://127.0.0.1:4173/", (r) => r.fulfill({ contentType: "text/html", body: html }));
+    await open(page, "#about");
+    await expect(page).toHaveTitle(/Tom & "Jo" <apps>$/);
+    await expect(page.locator('meta[name="apple-mobile-web-app-title"]')).toHaveAttribute("content", 'Tom & "Jo" <apps>');
+    await expect(page.locator("#about")).toContainText('Tom & "Jo" <apps> is a community-run store');
+  });
+
+  test("without STORE_NAME a fork shows the neutral name, not someone else's", async ({}, info) => {
+    fs.mkdirSync(info.outputDir, { recursive: true });
+    const { html, manifest } = deploy(info.outputDir, "");
+    expect(manifest.name).toBe("xdc store");
+    expect(html).toContain("<title>xdc store</title>");
+    expect(html.replace(/<[^>]*>/g, "")).not.toContain("miniapps.chat"); // the text; links to the source code may
+  });
 });
 
 test.describe("Detail and back navigation", () => {
@@ -277,6 +339,23 @@ test.describe("Features", () => {
     await expect(page.locator("#detail")).toContainText("Live");
   });
 
+  test("licence row opens the text, and Back returns to the app", async ({ page }) => {
+    await open(page, "#app/md-docs");
+    await expect(page.locator("#detail .info a")).toHaveAttribute("href", "https://github.com/experintellia/md-docs/tree/v0.5.0");
+    await page.locator("#detail .info button", { hasText: "MIT" }).click();
+    await expect(page.locator("#license-title")).toHaveText("License of MD-Docs");
+    await expect(page.locator("#license pre")).toContainText("Permission is hereby granted");
+    await page.locator("#license .back").click();
+    await expect(detailName(page)).toHaveText("MD-Docs");
+  });
+
+  test("an app without a recorded licence claims nothing", async ({ page }) => {
+    await open(page, "#app/ordered-shopping-list");
+    await expect(page.locator("#detail .info")).toContainText("LicenseSee the source code");
+    await open(page, "#license/ordered-shopping-list"); // no text: falls back to the store
+    await expect(page.locator("#license")).toBeHidden();
+  });
+
   test("developer page lists all their apps", async ({ page }) => {
     await open(page, "#developer/carol");
     await expect(page.locator("#author .tile")).toHaveCount(3);
@@ -322,7 +401,7 @@ test.describe("Rough edges", () => {
     await first.locator("a.get").press("Enter");
     await expect(page.locator("#detail")).toBeHidden();
     for (const key of ["Enter", "Space"]) {
-      await first.press(key);
+      await first.locator(".open-app").press(key);
       await expect(page.locator("#detail")).toBeVisible();
       await page.click("#detail-back");
       await expect(page.locator("#detail")).toBeHidden();
@@ -444,4 +523,211 @@ test("search field stays above the on-screen keyboard", async ({ page }) => {
   await page.evaluate(() => window.__keyboard(0));
   const after = await page.locator("#dock").boundingBox();
   expect(after.y + after.height).toBeGreaterThan(vh - 100);
+});
+
+test("setup page offers to install the store as a web app, and stops offering once answered", async ({ browser }) => {
+  const ctx = await browser.newContext({ ...devices["Desktop Chrome"], serviceWorkers: "block" });
+  const page = await ctx.newPage();
+  await open(page);
+  await page.click("#setup-banner");
+  const box = page.locator("#install-box");
+  await expect(box).toBeHidden();
+  await page.evaluate(() => {
+    const e = new Event("beforeinstallprompt");
+    e.prompt = () => {};
+    e.userChoice = Promise.resolve({ outcome: "accepted" });
+    window.dispatchEvent(e);
+  });
+  await expect(box.getByRole("heading", { name: "Install the store as a web app" })).toBeVisible();
+  await box.getByRole("button", { name: "Install web app" }).click();
+  await expect(box).toBeHidden();
+  await ctx.close();
+});
+
+test.describe("Imprint", () => {
+  test("without operator details there is no imprint link", async ({ page }) => {
+    await open(page);
+    await expect(page.locator("#footer-imprint")).toBeHidden();
+    await expect(page.locator("#p-imprint")).toBeHidden();
+  });
+
+  test("operator details from operator.json show on the imprint page", async ({ page }) => {
+    await page.route("**/operator.json", (r) => r.fulfill({ json: {
+      name: "Jane Example", address: "Example Street 1\n12345 Example City", email: "jane@example.org", phone: "+49 123 456789" } }));
+    await open(page);
+    await page.click("#footer-imprint a");
+    await expect(page.locator("#imprint")).toBeVisible();
+    await expect(page).toHaveURL(/#imprint$/);
+    await expect(page.locator("#imprint-body b")).toHaveText("Jane Example");
+    await expect(page.locator("#imprint-body .address")).toContainText("12345 Example City");
+    await expect(page.locator('#imprint-body a[href="mailto:jane@example.org"]')).toBeVisible();
+    await expect(page.locator('#imprint-body a[href="tel:+49123456789"]')).toBeVisible();
+    await page.keyboard.press("Escape");
+    await page.click('.tabbar [data-tab="profile"]');
+    await page.click("#p-imprint");
+    await expect(page.locator("#imprint")).toBeVisible();
+  });
+
+  test("an imprint URL makes both links point there", async ({ page }) => {
+    await page.route("**/operator.json", (r) => r.fulfill({ json: { imprint_url: "https://example.org/impressum" } }));
+    await open(page);
+    await expect(page.locator("#footer-imprint a")).toHaveAttribute("href", "https://example.org/impressum");
+    await expect(page.locator("#p-imprint")).toHaveAttribute("href", "https://example.org/impressum");
+  });
+
+  test("a non-https imprint URL is ignored", async ({ page }) => {
+    await page.route("**/operator.json", (r) => r.fulfill({ json: { imprint_url: "javascript:alert(1)" } }));
+    await open(page);
+    await expect(page.locator("#footer-imprint")).toBeHidden();
+  });
+});
+
+test.describe("Problem reports and terms", () => {
+  const operator = (page, json) => page.route("**/operator.json", (r) => r.fulfill({ json }));
+  const mail = async (page) => {
+    const url = new URL(await page.locator("#report-send").getAttribute("href"));
+    return { to: url.pathname, subject: url.searchParams.get("subject"), body: url.searchParams.get("body") };
+  };
+
+  test("without any contact there is no report link, and the terms say so", async ({ page }) => {
+    await open(page);
+    await expect(page.locator("#footer-report")).toBeHidden();
+    await expect(page.locator("#p-report")).toBeHidden();
+    await page.click("#open-terms");
+    await expect(page).toHaveURL(/#terms$/);
+    await expect(page.locator("#terms-contact")).toContainText("hasn't set a contact address");
+    await page.locator("#terms .report-link").first().click();
+    await expect(page.locator("#report-none")).toBeVisible();
+    await expect(page.locator("#report-form")).toBeHidden();
+    await open(page, "#app/md-docs");
+    await expect(page.locator("#detail .report-app")).toBeHidden();
+  });
+
+  test("a report becomes an email with everything filled in", async ({ page }) => {
+    await operator(page, { report_email: "report@store.example", dmca_email: "copyright@store.example" });
+    await open(page);
+    await page.click("#footer-report button");
+    await expect(page).toHaveURL(/#report$/);
+    await page.click("#report-send"); // nothing filled in yet: says what is missing
+    await expect(page.locator("#report-where-error")).toHaveText("Please say which app or page you mean.");
+    await expect(page.locator("#report-what-error")).toHaveText("Please say what is wrong.");
+    await expect(page.locator("#report-where")).toBeFocused();
+    await page.selectOption("#report-topic", "privacy");
+    await page.fill("#report-where", "Example app");
+    await page.fill("#report-what", "Shows my address & phone\nin a screenshot");
+    await expect(page.locator("#report-where-error")).toBeHidden();
+    const { to, subject, body } = await mail(page);
+    expect(to).toBe("report@store.example");
+    expect(subject).toBe("Report: Privacy or personal data");
+    expect(body).toContain("App or page: Example app\r\n");
+    expect(body).toContain("Shows my address & phone\r\nin a screenshot");
+    expect(body).toContain("I believe in good faith");
+    await page.click("#report-copy");
+    await expect(page.locator("#report-text")).toContainText("Shows my address & phone");
+  });
+
+  test("an app page starts a report about that app, also from its link", async ({ page }) => {
+    await operator(page, { report_email: "report@store.example" });
+    await open(page, "#app/md-docs");
+    await page.click("#detail .report-app button");
+    await expect(page).toHaveURL(/#report\/md-docs$/);
+    await expect(page.locator("#report-where")).toHaveValue(/^MD-Docs.*#app\/md-docs$/);
+    await page.fill("#report-what", "typed text");
+    await page.click("#problem [data-close]");
+    await expect(detailName(page)).toHaveText("MD-Docs");
+    await page.goForward();
+    await expect(page.locator("#report-what")).toHaveValue("typed text"); // going back doesn't lose it
+    await page.reload();
+    await expect(page.locator("#report-where")).toHaveValue(/#app\/md-docs$/);
+  });
+
+  test("the old copyright link opens the page with that topic and the US details", async ({ page }) => {
+    await operator(page, { dmca_email: "copyright@store.example" }); // used when there is no report address
+    await open(page, "#copyright");
+    await expect(page.locator("#report-topic")).toHaveValue("copyright");
+    await expect(page.locator("#report-us")).toBeVisible();
+    await expect(page.locator("#report-email")).toHaveText("copyright@store.example");
+    await page.selectOption("#report-topic", "harmful");
+    await expect(page.locator("#report-us")).toBeHidden();
+    await page.click("#problem .terms-link");
+    await page.click("#terms [data-close]");
+    await expect(page.locator("#report-topic")).toHaveValue("harmful"); // coming back keeps the choice
+  });
+
+  test("text about one app doesn't end up in a report about another", async ({ page }) => {
+    await operator(page, { report_email: "report@store.example" });
+    await open(page, "#report/md-docs");
+    await page.fill("#report-where", "MD-Docs, the icon");
+    await page.fill("#report-what", "about MD-Docs");
+    await page.click("#report-copy");
+    await page.click("#problem .terms-link");
+    await page.locator("#terms .report-link").first().click();
+    await expect(page.locator("#report-where")).toHaveValue("MD-Docs, the icon"); // same report, nothing lost
+    await expect(page.locator("#report-what")).toHaveValue("about MD-Docs");
+    await page.evaluate(() => { history.pushState(null, "", "#report/data-dealer"); dispatchEvent(new PopStateEvent("popstate", { state: null })); });
+    await expect(page.locator("#report-where")).toHaveValue(/^Data Dealer/);
+    await expect(page.locator("#report-what")).toHaveValue("");
+    await expect(page.locator("#report-text")).toBeHidden();
+  });
+
+  test("links to a removed app or with a broken address still open the page", async ({ page }) => {
+    await operator(page, { report_email: "report@store.example" });
+    await open(page, "#report/removed-app");
+    await expect(page.locator("#report-where")).toHaveValue("removed-app");
+    await page.goto("/?2#report/%E0%A4%A");
+    await expect(page.locator("#problem")).toBeVisible();
+    await expect(page.locator("#load-error")).toBeHidden();
+  });
+
+  test("the imprint's email is the last fallback; the terms show contact and languages", async ({ page }) => {
+    await operator(page, { name: "Jane Example", email: "jane@store.example", languages: "English or German" });
+    await open(page, "#profile");
+    await page.click("#p-terms");
+    await expect(page.locator("#terms-contact")).toContainText("jane@store.example. You can write in English or German.");
+    await page.locator("#terms .report-link").first().click();
+    await expect(page.locator("#report-email")).toHaveText("jane@store.example");
+  });
+
+  test("with only a copyright policy URL the page links to it; a non-https one is ignored", async ({ page }) => {
+    await operator(page, { dmca_url: "https://store.example/dmca" });
+    await open(page, "#profile");
+    await page.click("#p-report");
+    await expect(page.locator("#report-dmca-url a")).toHaveAttribute("href", "https://store.example/dmca");
+    await expect(page.locator("#report-form")).toBeHidden();
+    await page.unroute("**/operator.json");
+    await operator(page, { dmca_url: "http://store.example/dmca" });
+    await page.reload();
+    await expect(page.locator("#report-none")).toBeVisible();
+    await expect(page.locator("#report-dmca-url")).toBeHidden();
+  });
+});
+
+test.describe("Privacy policy", () => {
+  test("opens from the footer and Profile, and names no one without operator details", async ({ page }) => {
+    await open(page);
+    await page.click("#open-privacy");
+    await expect(page.locator("#privacy")).toBeVisible();
+    await expect(page).toHaveURL(/#privacy$/);
+    await expect(page.locator("#operator")).toContainText("hasn't named who runs it");
+    await page.keyboard.press("Escape");
+    await page.click('.tabbar [data-tab="profile"]');
+    await page.click("#p-privacy");
+    await expect(page.locator("#privacy")).toBeVisible();
+  });
+
+  test("uses the imprint's operator details", async ({ page }) => {
+    await page.route("**/operator.json", (r) => r.fulfill({ json: {
+      name: "Jane Example", address: "Example Street 1\n12345 Example City", email: "jane@example.org", repository: "someone/store" } }));
+    await open(page, "#privacy");
+    await expect(page.locator("#operator b")).toHaveText("Jane Example");
+    await expect(page.locator("#operator .address")).toContainText("12345 Example City");
+    await expect(page.locator('#operator a[href="mailto:jane@example.org"]')).toBeVisible();
+    await expect(page.locator("#privacy .policy-history")).toHaveAttribute("href", /github\.com\/someone\/store\//);
+  });
+
+  test("with only an imprint URL it points there", async ({ page }) => {
+    await page.route("**/operator.json", (r) => r.fulfill({ json: { imprint_url: "https://example.org/impressum" } }));
+    await open(page, "#privacy");
+    await expect(page.locator('#operator a[href="https://example.org/impressum"]')).toBeVisible();
+  });
 });

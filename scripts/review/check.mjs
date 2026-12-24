@@ -157,6 +157,46 @@ const REPLACED = "webxdc.js";
 // Files that can't run or that are read as documents. Everything else that is text is searched like code,
 // whatever it is called: <script src="data.txt"> works too.
 const NOT_CODE = /\.(css|toml|md|markdown|json|map|csv|po|glsl|vert|frag|wgsl)$|(^|\/)(license|licence|copying|notice|readme|changelog)[^/]*$/i;
+/** Licence files, as forges and licence tools name them: LICENSE, LICENCE.md, COPYING, UNLICENSE, LICENSE-MIT … */
+export const LICENSE_FILE = /^(un)?licen[cs]e([-._][\w.-]*)?$|^copying([-._][\w.-]*)?$/i;
+/** The licence files at the top of the unpacked .xdc. */
+export const licenseFilesIn = (files) => files.map((f) => f.name).filter((n) => !n.includes("/") && LICENSE_FILE.test(n));
+
+/** The repository a submission's source lives in, as {forge, repo}, or null: `repo`, else a GitHub or Forgejo link in `source_code_url`. */
+export function sourceRepo(sub) {
+  if (sub.repo) return { forge: forgeOf(sub), repo: sub.repo };
+  try {
+    const u = new URL(sub.source_code_url);
+    const [owner, name] = u.pathname.split("/").filter(Boolean);
+    if (u.protocol === "https:" && owner && name) return { forge: u.hostname.toLowerCase(), repo: `${owner}/${name.replace(/\.git$/, "")}` };
+  } catch { /* no link */ }
+  return null;
+}
+
+/** The licence files at the top of the source repository's default branch (GitHub or Forgejo/Gitea). */
+export async function licenseFilesInRepo({ forge, repo }) {
+  const url = forge === "github.com" ? `https://api.github.com/repos/${repo}/contents/` : `https://${forge}/api/v1/repos/${repo}/contents`;
+  const list = await (await get(url, "application/json")).json();
+  if (!Array.isArray(list)) throw new Error(`${url}: not a directory listing`);
+  return list.filter((e) => e.type === "file" && LICENSE_FILE.test(e.name)).map((e) => e.name);
+}
+
+/** Error, warning or nothing about the licence file: it must be in the .xdc or at the top of the source repository. */
+async function checkLicenseFile(sub, files) {
+  const inXdc = licenseFilesIn(files);
+  if (inXdc.length) return { level: "info", code: "license-file", text: `Licence file in the .xdc: ${inXdc.join(", ")}. Check that it matches "${sub.license}".` };
+  const src = sourceRepo(sub);
+  if (src) {
+    try {
+      const inRepo = await licenseFilesInRepo(src);
+      if (inRepo.length) return { level: "info", code: "license-file", text: `Licence file in ${src.forge}/${src.repo}: ${inRepo.join(", ")}. Check that it matches "${sub.license}".` };
+    } catch (e) {
+      return { level: "warn", code: "license-file", text: `There is no licence file in the .xdc, and the source repository couldn't be read (${e.message}). Check by hand that it has one.` };
+    }
+  }
+  return { level: "error", code: "license-file", text: `There is no licence file (LICENSE, LICENCE or COPYING) in the .xdc${src ? ` or at the top of ${src.forge}/${src.repo}` : ", and no source repository to look in"}. Add the full text of the "${sub.license}" licence, with your copyright line.` };
+}
+
 const isText = (data) => !data.includes(0);
 
 /** Inspect unpacked files against the submission. Returns {findings, apis, detected, manifest, files}. */
@@ -366,6 +406,7 @@ export async function checkSubmission(id, sub, outDir, { isUpdate = false, other
       }
       const r = inspect(files, sub, { size: got.data.length, isUpdate });
       report.findings.push(...r.findings);
+      if (sub.license) report.findings.push(await checkLicenseFile(sub, files));
       Object.assign(report, { apis: r.apis, detected: r.detected, claimed: r.claimed, manifest: r.manifest, icon: r.icon, files: r.files });
       if (previous) {
         const c = await compareWithApproved(dir, previous, files, report);

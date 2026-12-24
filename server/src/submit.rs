@@ -46,6 +46,7 @@ pub const FIELD_ORDER: &[&str] = &[
     "tags",
     "behaviour",
     "license",
+    "rights_confirmed",
     "screenshot_urls",
     "donate",
     "contact_note",
@@ -103,6 +104,7 @@ pub const LISTING: &[&str] = &[
     "category",
     "tags",
     "behaviour",
+    "license",
 ];
 
 /// A catalog file as text: fields in FIELD_ORDER (unknown ones after), two-space indent, newline.
@@ -180,7 +182,18 @@ pub fn validate(id: &str, sub: &Map<String, Value>) -> Vec<String> {
     text("author", 60, true, &mut errs);
     text("subtitle", 60, true, &mut errs);
     text("description", 1500, true, &mut errs);
-    text("license", 40, false, &mut errs);
+    match sub.get("license").and_then(Value::as_str) {
+        Some(l) if l.len() <= 60 && spdx_like(l) => {}
+        _ => errs.push(
+            "\"license\" must be the SPDX id of the app's licence, for example MIT or GPL-3.0-or-later.".into(),
+        ),
+    }
+    if sub.get("rights_confirmed") != Some(&Value::Bool(true)) {
+        errs.push(
+            "\"rights_confirmed\" must be true: you confirm that you may publish everything in the app under its licence."
+                .into(),
+        );
+    }
     text("contact_note", 300, false, &mut errs);
     if !sub
         .get("category")
@@ -225,6 +238,16 @@ pub fn validate_listing(sub: &Map<String, Value>) -> Vec<String> {
             Some(Value::String(s)) if !s.trim().is_empty() && s.chars().count() <= max => {}
             Some(_) => errs.push(format!("\"{k}\" must be a text of up to {max} characters.")),
         }
+    }
+    if !sub
+        .get("license")
+        .and_then(Value::as_str)
+        .is_some_and(|l| l.len() <= 60 && spdx_like(l))
+    {
+        errs.push(
+            "\"license\" must be an SPDX licence id or expression, for example MIT or GPL-3.0-or-later."
+                .into(),
+        );
     }
     let category = sub.get("category").and_then(Value::as_str).unwrap_or("");
     if !CATEGORIES.contains(&category) {
@@ -277,6 +300,24 @@ pub fn validate_listing(sub: &Map<String, Value>) -> Vec<String> {
         );
     }
     errs
+}
+
+/// An SPDX licence id or expression such as `MIT` or `MIT OR Apache-2.0`; LICENSE_RE in schema.js.
+fn spdx_like(l: &str) -> bool {
+    let id = |w: &str| {
+        let w = w.trim_start_matches('(').trim_end_matches(')');
+        w.chars().next().is_some_and(|c| c.is_ascii_alphanumeric())
+            && w.chars()
+                .all(|c| c.is_ascii_alphanumeric() || ".+-".contains(c))
+    };
+    let words: Vec<&str> = l.split(' ').collect();
+    words.iter().enumerate().all(|(i, w)| {
+        if i % 2 == 1 {
+            matches!(*w, "AND" | "OR" | "WITH")
+        } else {
+            id(w)
+        }
+    }) && words.len() % 2 == 1
 }
 
 /// The .xdc must be a zip with index.html at the top.
@@ -501,7 +542,8 @@ mod tests {
     use super::*;
 
     fn sub() -> Map<String, Value> {
-        json!({ "name": "List", "author": "Ada", "subtitle": "A list", "description": "Shared list.", "category": "organisation" })
+        json!({ "name": "List", "author": "Ada", "subtitle": "A list", "description": "Shared list.", "category": "organisation",
+            "license": "MIT", "rights_confirmed": true })
             .as_object()
             .unwrap()
             .clone()
@@ -515,6 +557,25 @@ mod tests {
         s.insert("repo".into(), "a/b".into());
         s.insert("category".into(), "nope".into());
         assert_eq!(validate("my-list", &s).len(), 2);
+    }
+
+    #[test]
+    fn needs_licence_and_permission() {
+        let mut s = sub();
+        s.remove("license");
+        s.insert("rights_confirmed".into(), false.into());
+        assert_eq!(validate("my-list", &s).len(), 2);
+        for ok in [
+            "MIT",
+            "GPL-3.0-or-later",
+            "MIT OR Apache-2.0",
+            "(MIT AND BSD-3-Clause)",
+        ] {
+            assert!(spdx_like(ok), "{ok}");
+        }
+        for bad in ["", "MIT OR", "my own licence", "MIT  OR Apache-2.0", "<b>"] {
+            assert!(!spdx_like(bad), "{bad}");
+        }
     }
 
     #[test]

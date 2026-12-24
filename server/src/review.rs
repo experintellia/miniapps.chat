@@ -592,7 +592,7 @@ mod tests {
             "version": "v2.0",
             "submission": {
                 "repo": "dev/app", "version": "v2.0", "name": "App", "subtitle": "Old one",
-                "description": "Short.", "category": "tool", "imported": "xdcget"
+                "description": "Short.", "category": "tool", "license": "MIT", "imported": "xdcget"
             }
         })
     }

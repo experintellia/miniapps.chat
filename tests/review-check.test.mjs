@@ -36,7 +36,7 @@ function zipOf(entries) {
 
 test("reads a real .xdc", () => {
   const files = readZip(fs.readFileSync(FIXTURE));
-  assert.deepEqual(files.map((f) => f.name).sort(), ["icon.png", "index.html", "manifest.toml"]);
+  assert.deepEqual(files.map((f) => f.name).sort(), ["LICENSE", "icon.png", "index.html", "manifest.toml"]);
 });
 
 test("refuses paths that leave the folder", () => {
@@ -102,7 +102,7 @@ test("a renamed or deleted app in a pull request is reported", () => {
   // run.mjs against a stand-in for the GitHub API
   const out = fs.mkdtempSync(path.join(os.tmpdir(), "rr-"));
   const mock = path.join(out, "mock.mjs");
-  const head = "a".repeat(40), sub = { upload: true, subtitle: "A list", description: "Lists.", category: "organisation" };
+  const head = "a".repeat(40), sub = { upload: true, subtitle: "A list", description: "Lists.", category: "organisation", license: "MIT", rights_confirmed: true };
   fs.writeFileSync(mock, `import fs from "node:fs";
     globalThis.fetch = async (url) => {
       const u = String(url);
@@ -158,7 +158,7 @@ test("flags network, eval and obfuscation, but not in dev shims", () => {
 test("a whole submission: valid, unpacked, reported", async () => {
   const out = fs.mkdtempSync(path.join(os.tmpdir(), "rv-"));
   const sub = { xdc_url: "https://example.org/a.xdc", source_code_url: "https://github.com/experintellia/potential-octo-parakeet",
-    subtitle: "Shared list", description: "Add items.", category: "organisation", behaviour: ["collaborative", "realtime"] };
+    subtitle: "Shared list", description: "Add items.", category: "organisation", license: "MIT", rights_confirmed: true, behaviour: ["collaborative", "realtime"] };
   const r = await checkSubmission("shared-list", sub, out, { xdc: { data: fs.readFileSync(FIXTURE), url: "x" } });
   assert.equal(r.ok, true, JSON.stringify(r.findings));
   assert.deepEqual(r.detected, ["shared-state", "realtime"]);
@@ -167,8 +167,30 @@ test("a whole submission: valid, unpacked, reported", async () => {
   assert.equal(bad.ok, false);
 });
 
+test("a licence file is needed in the .xdc or at the top of the source repository", async () => {
+  const { LICENSE_FILE, sourceRepo } = await import("../scripts/review/check.mjs");
+  for (const n of ["LICENSE", "LICENCE.md", "license.txt", "COPYING", "UNLICENSE", "LICENSE-MIT"]) assert.ok(LICENSE_FILE.test(n), n);
+  for (const n of ["licenses.js", "README.md", "unlicensed.txt"]) assert.ok(!LICENSE_FILE.test(n), n);
+  assert.deepEqual(sourceRepo({ xdc_url: "x", source_code_url: "https://codeberg.org/ada/app.git" }), { forge: "codeberg.org", repo: "ada/app" });
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), "rl-"));
+  const sub = { upload: true, subtitle: "s", description: "d", category: "office", license: "MIT", rights_confirmed: true };
+  const bare = zipOf([["index.html", "<p>hi"]]);
+  const none = await checkSubmission("no-licence", sub, out, { xdc: { data: bare, url: "upload" } });
+  assert.ok(none.findings.some((f) => f.level === "error" && f.code === "license-file"), JSON.stringify(none.findings));
+  const real = globalThis.fetch, seen = [];
+  globalThis.fetch = async (url) => { seen.push(url); return new Response(JSON.stringify([{ type: "file", name: "COPYING" }, { type: "dir", name: "LICENSES" }]), { status: 200 }); };
+  try {
+    const inRepo = await checkSubmission("no-licence", { ...sub, source_code_url: "https://github.com/ada/app" }, out, { xdc: { data: bare, url: "upload" } });
+    assert.equal(seen[0], "https://api.github.com/repos/ada/app/contents/");
+    assert.ok(inRepo.ok, JSON.stringify(inRepo.findings));
+    assert.match(inRepo.findings.find((f) => f.code === "license-file").text, /COPYING/);
+  } finally { globalThis.fetch = real; }
+  assert.match(validate({ ...sub, license: "my own" }, "abc").join(), /SPDX/);
+  assert.match(validate({ ...sub, rights_confirmed: undefined }, "abc").join(), /rights_confirmed/);
+});
+
 test("schema rules", () => {
-  const ok = { repo: "a/b", subtitle: "s", description: "d", category: "game" };
+  const ok = { repo: "a/b", subtitle: "s", description: "d", category: "game", license: "MIT", rights_confirmed: true };
   assert.deepEqual(validate(ok, "abc"), []);
   assert.match(validate({ ...ok, xdc_url: "https://x" }, "abc").join(), /exactly one/);
   assert.match(validate({ ...ok, tags: ["game"] }, "abc").join(), /not allowed/);
@@ -185,7 +207,7 @@ test("AI config and replies", () => {
 
 test("a pinned sha256 that doesn't match is an error; uploads need the file", async () => {
   const out = fs.mkdtempSync(path.join(os.tmpdir(), "rc-"));
-  const sub = { upload: true, subtitle: "A list", description: "Lists.", category: "organisation" };
+  const sub = { upload: true, subtitle: "A list", description: "Lists.", category: "organisation", license: "MIT", rights_confirmed: true };
   const data = fs.readFileSync(FIXTURE);
   const ok = await checkSubmission("shared-list", sub, out, { xdc: { data, url: "upload" } });
   assert.equal(ok.sha256.length, 64);
@@ -198,7 +220,7 @@ test("a pinned sha256 that doesn't match is an error; uploads need the file", as
 });
 
 test("schema: exactly one source; upload, sha256 and author", () => {
-  const base = { subtitle: "A list", description: "Lists.", category: "organisation" };
+  const base = { subtitle: "A list", description: "Lists.", category: "organisation", license: "MIT", rights_confirmed: true };
   assert.deepEqual(validate({ ...base, upload: true, author: "Ada", sha256: "a".repeat(64) }, "my-list"), []);
   assert.ok(validate({ ...base, upload: true, repo: "a/b" }, "my-list").length);
   assert.ok(validate(base, "my-list").length);
@@ -225,12 +247,12 @@ test("the app's driver process gets no secrets", () => {
 test("updates: diff against the approved version; keeping the old pin is fine", async () => {
   const out = fs.mkdtempSync(path.join(os.tmpdir(), "ru-"));
   const v1 = fs.readFileSync(FIXTURE), v2 = fs.readFileSync(new URL("fixtures/shared-list-v2.xdc", import.meta.url).pathname);
-  const base = { upload: true, subtitle: "A list", description: "Lists.", category: "organisation" };
+  const base = { upload: true, subtitle: "A list", description: "Lists.", category: "organisation", license: "MIT", rights_confirmed: true };
   const oldPin = crypto.createHash("sha256").update(v1).digest("hex");
   const r = await checkSubmission("shared-list", { ...base, sha256: oldPin }, out, { isUpdate: true, xdc: { data: v2, url: "upload" },
     previous: { sub: { ...base, sha256: oldPin }, xdc: { data: v1, url: "approved" } } });
   assert.equal(r.ok, true, JSON.stringify(r.findings));
-  assert.deepEqual([r.update.changed, r.update.added, r.update.removed, r.update.unchanged], [1, 1, 0, 2]);
+  assert.deepEqual([r.update.changed, r.update.added, r.update.removed, r.update.unchanged], [1, 1, 0, 3]);
   const changes = JSON.parse(fs.readFileSync(path.join(out, "shared-list", "changes.json"), "utf8"));
   assert.equal(changes.changed[0].name, "index.html");
   assert.ok(fs.existsSync(path.join(out, "shared-list", "previous", "index.html")));
@@ -279,7 +301,7 @@ test("Codeberg releases are read through the Forgejo API", async () => {
 });
 
 test("schema: forge and author_url", () => {
-  const base = { subtitle: "A list", description: "Lists.", category: "organisation" };
+  const base = { subtitle: "A list", description: "Lists.", category: "organisation", license: "MIT", rights_confirmed: true };
   assert.deepEqual(validate({ ...base, repo: "ada/app", forge: "codeberg.org", author: "Ada", author_url: "https://codeberg.org/ada" }, "my-app"), []);
   assert.ok(validate({ ...base, xdc_url: "https://x.org/a.xdc", source_code_url: "https://x.org", forge: "codeberg.org" }, "my-app").length);
   assert.ok(validate({ ...base, repo: "ada/app", forge: "not a host" }, "my-app").length);

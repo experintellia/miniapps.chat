@@ -11,6 +11,55 @@ developer ──▶ submit page ──▶ pull request ──▶ CI: checks, AI 
 store build ◀── pin + screenshots commit, merge ◀── reviewer approves in the review UI ◀┘
 ```
 
+## Rights and licence
+
+Every submission needs two things, on the submit page and in the file:
+
+- **Permission.** The developer confirms that they made the app, or have permission to publish everything in
+  it under the app's licence: code and libraries, artwork and icons, sounds and music, fonts, and names and
+  logos. Other people's game graphics, brands or sound samples are only allowed with their permission. On
+  the submit page that is a required checkbox; in the file it is `"rights_confirmed": true`.
+- **A licence and its file.** `license` is the app's licence as an [SPDX](https://spdx.org/licenses/) id or
+  expression (`MIT`, `GPL-3.0-or-later`, `MIT OR Apache-2.0`). The full licence text, with the copyright
+  line, has to be in a file named `LICENSE`, `LICENCE` or `COPYING` (any extension) at the top of the `.xdc`
+  or at the top of the source repository (`repo`, or a GitHub or Forgejo link in `source_code_url`).
+  Libraries and assets from others keep their own licence notices.
+
+The checks in CI look for that file, in the `.xdc` first and then in the repository; without it the
+pull request fails. The reviewer checks that the file matches `license` and that nothing in the app
+looks borrowed without permission.
+
+## Rules of this store
+
+The rules above apply to every store built from this code. Each store can add its own; someone who runs
+their own instance replaces this section with theirs. If you'd like other rules, you're welcome to fork the
+store and run your own. For the store at miniapps.chat:
+
+**What it's for.** This store's main purpose is to spread webxdc and the technology around it, and to show
+what's possible with it. The rules below come on top of the store's terms of use.
+
+- **No apps for adults only.** The store has no age checks yet, so it only accepts apps that wouldn't need
+  an 18+ age rating: no explicit sexual content, no graphic violence, no gambling. Reviewers turn down a
+  submission that would. This may change once the store can handle age ratings.
+- **No political apps.** This store stays out of politics: it doesn't take apps whose purpose is political
+  campaigning or activism. The one exception is advocacy for free and open source software and for the
+  right to repair, which is close to what this store is about. That isn't a judgement on anyone's views;
+  such apps can still be shared in chats or through other sources.
+- **No extremist content.**
+- **Personal opinions.** Apps may contain their authors' personal opinions. Those are the authors' own, not
+  the store's, and we treat them the same whichever side they take, as long as they don't call for violence
+  or hatred. We may choose not to feature apps that show off-topic opinions, for example in the editor's
+  picks.
+- **AI-made apps are welcome.** Code, artwork or text made with AI is fine, as long as you, the author,
+  take full responsibility for it: you guarantee that it doesn't copy anyone else's work without permission
+  and that it follows these rules. That's easier than it sounds: your AI agent can help you look for
+  borrowed code, art or sounds and go through these rules with you. The responsibility stays with you.
+- Not every app has to be in this store. Reviewers may turn down an app that doesn't fit, and say why.
+
+**Code of conduct.** Be kind and respectful to each other, in submissions, reviews, pull requests and
+reports, whatever someone's background or views. Discuss the app, not the person. Insults, harassment
+and pile-ons aren't welcome; reviewers may hide such comments or reviews.
+
 ## 1. Submit page (`site/submit/`)
 
 A static page in the store. Profile → Submit an app says "Soon" and doesn't link to it until the app data has
@@ -57,12 +106,14 @@ that for local runs). Two jobs:
 
 `node scripts/review/run.mjs` does, per app:
 
-- **validate** the file (`schema.js`);
+- **validate** the file (`schema.js`), including `license` and `rights_confirmed` (see
+  [Rights and licence](#rights-and-licence));
 - **fetch** the `.xdc` (the GitHub release named by `version`, else the newest; or the `xdc_url`; or the
   uploaded `catalog/<id>.xdc`), at most 50 MB, and record its sha256. A `sha256` in the file that doesn't
   match is an error;
 - **unpack** it with a strict zip reader (`zip.mjs`: no `..` or absolute paths, size and file count limits);
-- **check** it (`check.mjs`): `index.html`, `manifest.toml`, icon, size; which webxdc APIs the code calls;
+- **check** it (`check.mjs`): the licence file (in the `.xdc`, else at the top of the source repository;
+  missing is an error); `index.html`, `manifest.toml`, icon, size; which webxdc APIs the code calls;
   claimed behaviours vs. the code (claims "Live" but never joins a realtime channel, and so on);
   review-only flags: network attempts, `eval`, obfuscation, external URLs, `sendToChat`, `importFiles`,
   notifications;
@@ -170,13 +221,18 @@ The pull request lists what still needs a human.
   workflow is only started by hand for now. Once the app data has its own repository, a daily run and every merged
   or closed import open the next ones by themselves.
 - In the review UI an imported app opens on the **Store page** tab with a checklist: subtitle, description,
-  category, behaviours, screenshots, tried in the Test tab. A field counts once edited or marked *Looks good*.
+  category, behaviours, screenshots, licence, tried in the Test tab. A field counts once edited or marked *Looks good*.
   Approving with open items asks first.
+- **Licences.** An import has no `rights_confirmed` (the developer didn't send it), but it needs a licence like
+  any submission. Apps without a licence file at the top of their source repository, or whose licence the forge
+  doesn't recognise, are not imported; the run's summary lists them, to ask their developers. The `apps` input
+  imports one anyway. The licence id comes from the forge (or our pin) and is on the Store page, to check
+  against the licence file.
 - **Close without merging** to leave an app out; the import then skips it. Run the workflow with
   `apps: <id>` to import it again.
 - Once merged, the reviewed `catalog/<id>.json` replaces the app's `xdcget` entry in `catalog.json`
   (which keeps only `featured` and `edition`), but only if it has `"imported": "xdcget"` and the same source
-  repo (or direct link) as the collection's entry; otherwise the build keeps the hand-picked listing and
+  repo (or direct link) as the app's pin in `pins.json`, and from then on the pin for it is no longer used; otherwise the build keeps the hand-picked listing and
   skips the file.
 - The checks trust `"imported": "xdcget"` only on an `import/xdcget/<id>` branch of this repository (or in an
   update of a file that was imported before) and report it as an error anywhere else. A submission whose id
@@ -192,5 +248,6 @@ screenshot links, or the commit the review UI adds when approving, doesn't rerun
 `fresh` redoes them.
 
 Updates of an app: the store build only ships the pinned file
-(`scripts/build_apps.py` skips an app whose `.xdc` no longer matches `sha256`), so a new release reaches the
+(`scripts/build_apps.py` skips an app whose `.xdc` no longer matches `sha256`, and one with no pin yet), the
+same way the hand-picked apps in `catalog.json` are pinned in `pins.json`. So a new release reaches the
 store only through a pull request that changes `version`/`sha256`.

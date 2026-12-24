@@ -6,7 +6,7 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; connect-src 'self' https: http://127.0.0.1:* http://localhost:*; object-src 'none'; base-uri 'none'; form-action 'self'">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>xdc store</title>
-  <meta name="description" content="Hand-picked webxdc mini apps for Delta Chat.">
+  <meta name="description" content="A community-run store for webxdc mini apps: small apps you share in a chat and use together.">
   <meta name="theme-color" content="#f5f5f7" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
   <link rel="manifest" href="manifest.webmanifest">
@@ -22,6 +22,8 @@
    <div id="view-discover" class="view">
     <header class="top">
       <h1 id="discover-title">Discover</h1>
+      <p class="intro muted">Webxdc mini apps: small apps you send into a chat and use together.
+        <button class="linklike" id="open-webxdc">What is webxdc?</button></p>
     </header>
 
     <main>
@@ -35,9 +37,9 @@
         </section>
 
         <button id="setup-banner" class="setup-banner" hidden>
-          <span class="setup-icon">⚡</span>
+          <span class="setup-icon" aria-hidden="true">⚡</span>
           <span><b>Get these apps right inside Delta Chat</b><br><span class="muted">One address, set once. Works on phone and desktop.</span></span>
-          <span class="chev">›</span>
+          <span class="chev" aria-hidden="true">›</span>
         </button>
 
         <div id="load-error" class="load-error" role="alert" hidden>
@@ -53,8 +55,8 @@
       </div>
 
       <section id="results" class="block" hidden>
-        <div class="block-head"><h2 id="results-title" aria-live="polite">Results</h2></div>
-        <ol id="results-list" class="chart plain"></ol>
+        <div class="block-head"><h2 id="results-title">Results</h2></div>
+        <ol id="results-list" class="chart plain" role="list"></ol>
       </section>
     </main>
    </div>
@@ -69,8 +71,9 @@
       <h1 id="cat-title">Categories</h1>
     </header>
     <main>
+      <button id="cat-polished" class="polished-card none" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.6 3h3.2L7.6 8.6H2.2L6.6 3Zm5.1 0h.6l2.4 5.6H9.3L11.7 3Zm2.5 0h3.2l4.4 5.6h-5.4L14.2 3ZM2.2 10.2h5.3l2.9 9.4-8.2-9.4Zm6.9 0h5.8L12 20.6 9.1 10.2Zm7.4 0h5.3l-8.2 9.4 2.9-9.4Z"/></svg><span><b>Polished apps</b><span id="cat-polished-count" class="muted"></span></span><span class="chev" aria-hidden="true">›</span></button>
       <div id="cat-grid" class="cat-grid"></div>
-      <ol id="cat-list" class="chart plain" hidden></ol>
+      <ol id="cat-list" class="chart plain" role="list" hidden></ol>
     </main>
    </div>
 
@@ -94,60 +97,57 @@
 
       <section class="block">
         <div class="block-head"><h2>Favourites</h2><span class="sub">Saved on this device</span></div>
-        <ol id="fav-list" class="chart plain"></ol>
+        <ol id="fav-list" class="chart plain" role="list"></ol>
       </section>
 
       <section class="block">
         <div class="block-head"><h2>Coming soon</h2></div>
         <ul class="menu">
-          <li><span class="mi">★</span><span><b>Your ratings</b><span class="muted">Rate apps you've used.</span></span><span class="soon">Soon</span></li>
-          <li><span class="mi">💬</span><span><b>Your reviews</b><span class="muted">Write reviews, see replies and moderation status.</span></span><span class="soon">Soon</span></li>
-          <li><span class="mi">☰</span><span><b>Your lists</b><span class="muted">Collections you can share, synced across devices.</span></span><span class="soon">Soon</span></li>
+          <li><span class="mi" aria-hidden="true">★</span><span><b>Your ratings</b><span class="muted">Rate apps you've used.</span></span><span class="soon">Soon</span></li>
+          <li><span class="mi" aria-hidden="true">💬</span><span><b>Your reviews</b><span class="muted">Write reviews, see replies and moderation status.</span></span><span class="soon">Soon</span></li>
+          <li><span class="mi" aria-hidden="true">☰</span><span><b>Your lists</b><span class="muted">Collections you can share, synced across devices.</span></span><span class="soon">Soon</span></li>
+          <li><span class="mi" aria-hidden="true">⬆</span><span><b>Submit an app</b><span class="muted">Send your own mini app for review.</span></span><span class="soon">Soon</span></li>
         </ul>
       </section>
 
       <section class="block">
         <div class="block-head"><h2>More</h2></div>
         <ul class="menu links">
-          <li><span><span class="mi" aria-hidden="true">⬆</span><span><b>Submit an app</b><span class="muted">Send your own mini app for review.</span></span><span class="soon">Soon</span></span></li>
-          <li><button id="p-test"><span class="mi">🧪</span><span><b>Platform test</b></span><span class="chev">›</span></button></li>
+          <li><button id="p-test"><span class="mi" aria-hidden="true">🧪</span><span><b>Platform test</b></span><span class="chev" aria-hidden="true">›</span></button></li>
+          <li><button id="p-privacy"><span class="mi" aria-hidden="true">🔒</span><span><b>Privacy policy</b><span class="muted">What this store processes about you</span></span><span class="chev" aria-hidden="true">›</span></button></li>
+          <li hidden><a id="p-imprint" class="imprint-link" href="#imprint"><span class="mi" aria-hidden="true">§</span><span><b>Impressum / Imprint</b><span class="muted">Who runs this store</span></span><span class="chev" aria-hidden="true">›</span></a></li>
+          <li><button id="p-terms" class="terms-link"><span class="mi" aria-hidden="true">¶</span><span><b>Terms of use</b><span class="muted">What we list, and how we decide</span></span><span class="chev" aria-hidden="true">›</span></button></li>
+          <li hidden><button id="p-report" class="report-link"><span class="mi" aria-hidden="true">⚑</span><span><b>Report a problem</b><span class="muted">Copyright, trademarks, privacy, harmful apps</span></span><span class="chev" aria-hidden="true">›</span></button></li>
         </ul>
       </section>
 
-      <section class="block" id="about">
+      <section class="block">
         <div class="block-head"><h2>About</h2></div>
-        <div class="about">
-          <p><b>xdc store</b> is a prototype app store for <b>webxdc</b> mini apps: small apps you share
-            in a chat and use together, like editors, games, lists or polls. They run inside Delta Chat
-            and other webxdc messengers, with no server and no account.</p>
-          <p>The store highlights apps that work well and shows which chat features each one uses.
-            Ratings, reviews and app submissions are planned. Everything here is an early prototype
-            and may change.</p>
-          <p><b>About the apps listed:</b> they are a handpicked, semi-random selection for testing the
-            store, not a ranking or a recommendation. Apps missing here are not worse, just not added yet.
-            For the full collection see <a href="https://webxdc.org/apps/">webxdc.org</a>.</p>
-          <ul class="menu links">
-            <li><button id="p-webxdc"><span class="mi">?</span><span><b>More about webxdc</b><span class="muted">What it is and which messengers run it</span></span><span class="chev">›</span></button></li>
-          </ul>
-          <ul class="menu links">
-            <li><a href="https://github.com/experintellia/potential-octo-parakeet"><span class="mi">‹›</span><span><b>Source code &amp; plan</b><span class="muted">Made by experintellia</span></span><span class="chev">›</span></a></li>
-          </ul>
-        </div>
+        <ul class="menu links">
+          <li><button id="p-about"><span class="mi" aria-hidden="true">i</span><span><b>About this store</b><span class="muted">What it is for and how to give feedback</span></span><span class="chev" aria-hidden="true">›</span></button></li>
+          <li><button id="p-webxdc"><span class="mi" aria-hidden="true">?</span><span><b>What is webxdc?</b><span class="muted">How the apps work and which messengers run them</span></span><span class="chev" aria-hidden="true">›</span></button></li>
+          <li><button id="p-polished"><span class="mi"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.6 3h3.2L7.6 8.6H2.2L6.6 3Zm5.1 0h.6l2.4 5.6H9.3L11.7 3Zm2.5 0h3.2l4.4 5.6h-5.4L14.2 3ZM2.2 10.2h5.3l2.9 9.4-8.2-9.4Zm6.9 0h5.8L12 20.6 9.1 10.2Zm7.4 0h5.3l-8.2 9.4 2.9-9.4Z"/></svg></span><span><b>The Polished badge</b><span class="muted">What an app needs to get it</span></span><span class="chev" aria-hidden="true">›</span></button></li>
+        </ul>
       </section>
 
       <button id="p-setup-end" class="setup-banner end">
-        <span class="setup-icon">⚡</span>
+        <span class="setup-icon" aria-hidden="true">⚡</span>
         <span><b>How to set up this store in Delta Chat</b><br><span class="muted">Step-by-step for phone and desktop.</span></span>
-        <span class="chev">›</span>
+        <span class="chev" aria-hidden="true">›</span>
       </button>
     </main>
    </div>
 
     <footer id="footer">
-      <p>A prototype app store for <a href="https://webxdc.org">webxdc</a> mini apps.
-        <a href="https://github.com/experintellia/potential-octo-parakeet">Source</a> ·
+      <p>A community-run store for webxdc mini apps.
+        <button class="linklike" id="open-about">About</button> ·
+        <a href="https://github.com/experintellia/miniapps.chat">Source</a> ·
         <button class="linklike" id="open-setup">Add to Delta Chat</button> ·
-        <button class="linklike" id="open-test">Platform test</button></p>
+        <button class="linklike" id="open-test">Platform test</button> ·
+        <button class="linklike" id="open-privacy">Privacy</button> ·
+        <button class="linklike terms-link" id="open-terms">Terms</button><span id="footer-report" hidden> ·
+        <button class="linklike report-link">Report a problem</button></span><span id="footer-imprint" hidden> ·
+        <a class="imprint-link" href="#imprint">Impressum</a></span></p>
     </footer>
   </div>
 
@@ -155,13 +155,13 @@
     <nav class="tabbar glass" aria-label="Sections">
       <button data-tab="discover" aria-current="page">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a10 10 0 1 1 0 20 10 10 0 0 1 0-20Zm0 2a8 8 0 1 0 0 16 8 8 0 0 0 0-16Zm4.2 3.8-2.6 5.8-5.8 2.6 2.6-5.8 5.8-2.6ZM12 11a1 1 0 1 0 0 2 1 1 0 0 0 0-2Z"/></svg>
-        Discover</button>
+        <span>Discover</span></button>
       <button data-tab="categories">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h7v7H4V4Zm9 0h7v7h-7V4ZM4 13h7v7H4v-7Zm9 0h7v7h-7v-7Z"/></svg>
-        Categories</button>
+        <span>Categories</span></button>
       <button data-tab="profile">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9Zm0 2c-4.4 0-8 2.2-8 5v2h16v-2c0-2.8-3.6-5-8-5Z"/></svg>
-        Profile</button>
+        <span>Profile</span></button>
     </nav>
     <div class="searchbox glass" id="searchbox">
       <button id="search-open" class="search-icon" aria-label="Search"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.5 3a7.5 7.5 0 0 1 5.96 12.06l4.24 4.24-1.4 1.4-4.24-4.24A7.5 7.5 0 1 1 10.5 3Zm0 2a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11Z"/></svg></button>
@@ -186,38 +186,115 @@
     <div class="sheet-body" id="author-body"></div>
   </div>
 
-  <!-- More about webxdc -->
+  <!-- Licence text of one app -->
+  <div id="license" class="sheet" role="dialog" aria-modal="true" aria-labelledby="license-title" hidden>
+    <div class="sheet-bar"><button class="back glass" data-close aria-label="Back"></button></div>
+    <div class="sheet-body pad" id="license-body"></div>
+  </div>
+
   <!-- All apps -->
   <div id="allapps" class="sheet" role="dialog" aria-modal="true" aria-labelledby="allapps-title" hidden>
     <div class="sheet-bar"><button class="back glass" data-close aria-label="Back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4.5 7.5 12l7.5 7.5"/></svg></button></div>
     <div class="sheet-body">
       <div style="padding: 0 var(--pad)"><h2 id="allapps-title" class="big">All apps</h2>
         <p class="muted">Newest first. A handpicked test selection, not a ranking.</p></div>
-      <ul id="chart" class="chart plain"></ul>
+      <ul id="chart" class="chart plain" role="list"></ul>
     </div>
   </div>
 
+  <!-- About this store -->
+  <div id="about" class="sheet" role="dialog" aria-modal="true" aria-labelledby="about-title" hidden>
+    <div class="sheet-bar"><button class="back glass" data-close aria-label="Back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4.5 7.5 12l7.5 7.5"/></svg></button></div>
+    <div class="sheet-body pad about">
+      <h2 id="about-title" class="big">About this store</h2>
+      <p><b><span class="store-name">xdc store</span> is a community-run store for webxdc mini apps</b>, the small apps you share in a chat
+        and use together. It is independent of webxdc.org and Delta Chat.</p>
+      <p>The goal is a better experience than the “official” store page on
+        <a href="https://webxdc.org/apps/">webxdc.org</a>: easier to find a good app, and to see what it does before you get it.</p>
+      <h3 class="about-sub">What you find here</h3>
+      <ul>
+        <li>Screenshots, descriptions and categories for browsing</li>
+        <li>Which chat features each app uses, for example shared editing or high scores</li>
+        <li>One address that puts the store inside Delta Chat's app picker</li>
+      </ul>
+      <p>Ratings, reviews and app submissions are planned.</p>
+      <h3 class="about-sub">Still a prototype</h3>
+      <p>Things may change or break. The apps listed are a handpicked selection for testing the store, not a
+        ranking. An app that is missing isn't worse, just not added yet.</p>
+      <ul class="menu links">
+        <li><button id="about-webxdc"><span class="mi" aria-hidden="true">?</span><span><b>What is webxdc?</b><span class="muted">How the apps work and which messengers run them</span></span><span class="chev" aria-hidden="true">›</span></button></li>
+        <li><a href="https://github.com/experintellia/miniapps.chat"><span class="mi" aria-hidden="true">‹›</span><span><b>Source code &amp; plan</b><span class="muted">Made by experintellia, on GitHub</span></span><span class="chev" aria-hidden="true">›</span></a></li>
+        <li><a href="https://github.com/experintellia/miniapps.chat/issues"><span class="mi" aria-hidden="true">!</span><span><b>Ideas and problems</b><span class="muted">Tell us on GitHub</span></span><span class="chev" aria-hidden="true">›</span></a></li>
+      </ul>
+    </div>
+  </div>
+
+  <!-- What is webxdc? -->
   <div id="webxdc" class="sheet" role="dialog" aria-modal="true" aria-labelledby="webxdc-title" hidden>
     <div class="sheet-bar"><button class="back glass" data-close aria-label="Back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4.5 7.5 12l7.5 7.5"/></svg></button></div>
     <div class="sheet-body pad about">
-      <h2 id="webxdc-title" class="big">More about webxdc</h2>
-      <p class="muted">webxdc apps are small web apps packed into one <code>.xdc</code> file. You send one into a chat
-        like any other file, and everyone in the chat can open it and use it together. The apps can't reach the
-        internet: data only travels as messages in that chat, so nothing needs a server or an account.</p>
+      <h2 id="webxdc-title" class="big">What is webxdc?</h2>
+      <p><b>Webxdc apps are mini apps that run inside a chat.</b> Games, polls, shared lists, editors:
+        you send one to a friend or a group, and everyone there can open it and use it together.</p>
+      <h3 class="about-sub">How it works</h3>
+      <ol>
+        <li><b>Get an app</b> here. It is a single file ending in <code>.xdc</code>.</li>
+        <li><b>Send it into a chat</b>, like a photo or any other file.</li>
+        <li><b>Tap it to start.</b> What you do in it, such as a move in a game or a new item on a list, reaches
+          the others in the chat.</li>
+      </ol>
+      <h3 class="about-sub">Private by design</h3>
+      <p>The apps have no access to the internet. What you enter goes only to the people in the chat, delivered by
+        your messenger. There is no extra account to create, and no app company's server that collects your data.</p>
+      <h3 class="about-sub">What you need</h3>
+      <p>A messenger that supports webxdc. This store is made with Delta Chat in mind.</p>
       <ul class="menu links">
-        <li><a href="https://webxdc.org"><span class="mi logo"><img src="messengers/webxdc.png" alt="" loading="lazy"></span><span><b>webxdc.org</b><span class="muted">Docs, spec and the official app collection</span></span><span class="chev">›</span></a></li>
-        <li><a href="https://delta.chat"><span class="mi logo"><img src="messengers/deltachat.png" alt="" loading="lazy"></span><span><b>Get Delta Chat</b><span class="muted">Android, iOS and desktop · delta.chat</span></span><span class="chev">›</span></a></li>
+        <li><a href="https://webxdc.org"><span class="mi logo"><img src="messengers/webxdc.png" alt="" loading="lazy"></span><span><b>webxdc.org</b><span class="muted">Docs, spec and the official app collection</span></span><span class="chev" aria-hidden="true">›</span></a></li>
+        <li><a href="https://delta.chat"><span class="mi logo"><img src="messengers/deltachat.png" alt="" loading="lazy"></span><span><b>Get Delta Chat</b><span class="muted">Android, iOS and desktop · delta.chat</span></span><span class="chev" aria-hidden="true">›</span></a></li>
       </ul>
       <h3 class="about-sub">Other messengers with webxdc</h3>
       <p class="muted small">Listed on <a href="https://webxdc.org">webxdc.org</a> as supporting webxdc apps. Get an app here, then send the file into a chat. The store address in settings is a Delta Chat feature and may not exist in them.</p>
       <ul class="menu links">
-        <li><a href="https://github.com/ArcaneChat/android"><span class="mi logo"><img src="messengers/arcanechat.png" alt="" loading="lazy"></span><span><b>ArcaneChat</b><span class="muted">Android, based on Delta Chat</span></span><span class="chev">›</span></a></li>
-        <li><a href="https://f-droid.org/packages/com.cheogram.android/"><span class="mi logo"><img src="messengers/cheogram.png" alt="" loading="lazy"></span><span><b>Cheogram</b><span class="muted">Android, XMPP messenger</span></span><span class="chev">›</span></a></li>
-        <li><a href="https://nlnet.nl/project/DeltaTouch/"><span class="mi"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 2H4a2 2 0 0 0-2 2v18l4-4h14a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2Z"/></svg></span><span><b>Delta Touch</b><span class="muted">Ubuntu Touch, based on Delta Chat</span></span><span class="chev">›</span></a></li>
-        <li><a href="https://alternativeto.net/software/vector-privacy/about"><span class="mi logo"><img src="messengers/vector.png" alt="" loading="lazy"></span><span><b>Vector</b><span class="muted">Private messenger</span></span><span class="chev">›</span></a></li>
-        <li><a href="https://webxdc.org"><span class="mi logo"><img src="messengers/ditto.png" alt="" loading="lazy"></span><span><b>Ditto</b><span class="muted">Listed on webxdc.org</span></span><span class="chev">›</span></a></li>
-        <li><a href="https://webxdc.org"><span class="mi"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2Zm0 2v9h16V8H4Zm4 12h8v1.5H8V20ZM8.3 2.3l3.7 3 3.7-3 1 1.2L13.6 6h-3.2L7.3 3.5l1-1.2Z"/></svg></span><span><b>Watch2Gether</b><span class="muted">Built-in apps only, no adding your own yet</span></span><span class="chev">›</span></a></li>
+        <li><a href="https://github.com/ArcaneChat/android"><span class="mi logo"><img src="messengers/arcanechat.png" alt="" loading="lazy"></span><span><b>ArcaneChat</b><span class="muted">Android, based on Delta Chat</span></span><span class="chev" aria-hidden="true">›</span></a></li>
+        <li><a href="https://f-droid.org/packages/com.cheogram.android/"><span class="mi logo"><img src="messengers/cheogram.png" alt="" loading="lazy"></span><span><b>Cheogram</b><span class="muted">Android, XMPP messenger</span></span><span class="chev" aria-hidden="true">›</span></a></li>
+        <li><a href="https://nlnet.nl/project/DeltaTouch/"><span class="mi" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 2H4a2 2 0 0 0-2 2v18l4-4h14a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2Z"/></svg></span><span><b>Delta Touch</b><span class="muted">Ubuntu Touch, based on Delta Chat</span></span><span class="chev" aria-hidden="true">›</span></a></li>
+        <li><a href="https://alternativeto.net/software/vector-privacy/about"><span class="mi logo"><img src="messengers/vector.png" alt="" loading="lazy"></span><span><b>Vector</b><span class="muted">Private messenger</span></span><span class="chev" aria-hidden="true">›</span></a></li>
+        <li><a href="https://webxdc.org"><span class="mi logo"><img src="messengers/ditto.png" alt="" loading="lazy"></span><span><b>Ditto</b><span class="muted">Listed on webxdc.org</span></span><span class="chev" aria-hidden="true">›</span></a></li>
+        <li><a href="https://webxdc.org"><span class="mi" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2Zm0 2v9h16V8H4Zm4 12h8v1.5H8V20ZM8.3 2.3l3.7 3 3.7-3 1 1.2L13.6 6h-3.2L7.3 3.5l1-1.2Z"/></svg></span><span><b>Watch2Gether</b><span class="muted">Built-in apps only, no adding your own yet</span></span><span class="chev" aria-hidden="true">›</span></a></li>
       </ul>
+    </div>
+  </div>
+
+  <!-- What the Polished badge stands for; what is tested is filled in from polished.json -->
+  <div id="polished" class="sheet" role="dialog" aria-modal="true" aria-labelledby="polished-title" hidden>
+    <div class="sheet-bar"><button class="back glass" data-close aria-label="Back"></button></div>
+    <div class="sheet-body pad about">
+      <h2 id="polished-title" class="big with-gem"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.6 3h3.2L7.6 8.6H2.2L6.6 3Zm5.1 0h.6l2.4 5.6H9.3L11.7 3Zm2.5 0h3.2l4.4 5.6h-5.4L14.2 3ZM2.2 10.2h5.3l2.9 9.4-8.2-9.4Zm6.9 0h5.8L12 20.6 9.1 10.2Zm7.4 0h5.3l-8.2 9.4 2.9-9.4Z"/></svg>The Polished badge</h2>
+      <p>Polished marks apps that look good and work well in chats, so you can pick one and expect it to just work.
+        A reviewer has tried the app, with several people where that matters, before it gets the badge.</p>
+      <p class="muted">Apps without it are simply normal apps. Many are good too, or haven't been reviewed yet.</p>
+      <ul class="menu links">
+        <li><button id="polished-all"><span class="mi"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.6 3h3.2L7.6 8.6H2.2L6.6 3Zm5.1 0h.6l2.4 5.6H9.3L11.7 3Zm2.5 0h3.2l4.4 5.6h-5.4L14.2 3ZM2.2 10.2h5.3l2.9 9.4-8.2-9.4Zm6.9 0h5.8L12 20.6 9.1 10.2Zm7.4 0h5.3l-8.2 9.4 2.9-9.4Z"/></svg></span><span><b>All polished apps</b><span id="polished-all-count" class="muted"></span></span><span class="chev" aria-hidden="true">›</span></button></li>
+      </ul>
+      <div id="polished-tested">
+        <h3 class="about-sub">What is tested</h3>
+        <ul id="polished-summary" class="menu" role="list"></ul>
+        <details class="polished-more">
+          <summary><span>Show all details</span><span class="chev" aria-hidden="true">›</span></summary>
+          <p class="muted">An app needs every point below that applies to it. Updates keep the badge.</p>
+          <div id="polished-criteria"></div>
+        </details>
+      </div>
+    </div>
+  </div>
+
+  <!-- All apps with the Polished badge -->
+  <div id="polishedapps" class="sheet" role="dialog" aria-modal="true" aria-labelledby="polishedapps-title" hidden>
+    <div class="sheet-bar"><button class="back glass" data-close aria-label="Back"></button></div>
+    <div class="sheet-body">
+      <div style="padding: 0 var(--pad)"><h2 id="polishedapps-title" class="big with-gem"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.6 3h3.2L7.6 8.6H2.2L6.6 3Zm5.1 0h.6l2.4 5.6H9.3L11.7 3Zm2.5 0h3.2l4.4 5.6h-5.4L14.2 3ZM2.2 10.2h5.3l2.9 9.4-8.2-9.4Zm6.9 0h5.8L12 20.6 9.1 10.2Zm7.4 0h5.3l-8.2 9.4 2.9-9.4Z"/></svg>Polished apps</h2>
+        <p class="muted"><span id="polishedapps-count"></span> <button class="linklike" id="polishedapps-about">What the badge means</button></p></div>
+      <ul id="polishedapps-list" class="chart plain" role="list"></ul>
     </div>
   </div>
 
@@ -244,9 +321,11 @@
         </div>
       </div>
       <div id="install-box" hidden>
-        <h3>Install the store</h3>
-        <button id="install" class="get" hidden>Install as app</button>
-        <p id="ios-install" class="muted" hidden>On iPhone: tap Share, then “Add to Home Screen”.</p>
+        <h2>Install the store as a web app</h2>
+        <p class="muted">Get the store on your home screen or in your start menu, so you can open it like any other app.
+          This installs the website as a web app (PWA). It is separate from Delta Chat and changes nothing there.</p>
+        <button id="install" class="get" hidden>Install web app</button>
+        <p id="ios-install" class="muted" hidden>On iPhone and iPad: tap Share, then “Add to Home Screen”.</p>
       </div>
     </div>
   </div>
@@ -267,6 +346,229 @@
       <button id="copy-report" class="pill-btn">Copy report</button>
     </div>
   </div>
+
+  <!-- Imprint: filled from operator.json, which the deploy writes from repository variables -->
+  <div id="imprint" class="sheet" role="dialog" aria-modal="true" aria-labelledby="imprint-title" hidden>
+    <div class="sheet-bar"><button class="back" data-close aria-label="Back">‹ Back</button></div>
+    <div class="sheet-body pad imprint">
+      <h2 id="imprint-title" class="big" lang="de">Impressum</h2>
+      <p class="muted">Imprint · <span lang="de">Angaben gemäß § 5 DDG</span></p>
+      <div id="imprint-body"></div>
+    </div>
+  </div>
+
+  <!-- Privacy policy. Operator details come from operator.json (same variables as the imprint). -->
+  <div id="privacy" class="sheet" role="dialog" aria-modal="true" aria-labelledby="privacy-title" hidden>
+    <div class="sheet-bar"><button class="back" data-close aria-label="Back">‹ Back</button></div>
+    <div class="sheet-body pad policy">
+      <h2 id="privacy-title" class="big">Privacy policy</h2>
+      <p class="muted small">Last updated 23 December 2026.</p>
+
+      <div class="notice">
+        <b>In short</b>
+        <ul>
+          <li>No accounts, no cookies, no analytics, no ads, no trackers.</li>
+          <li>Your favourites stay on your device.</li>
+          <li>The store is hosted on GitHub Pages, so GitHub (in the US) processes your IP address when you open it.</li>
+        </ul>
+      </div>
+
+      <h3>Who is responsible</h3>
+      <div id="operator" class="notice operator">
+        <span>This copy of the store hasn't named who runs it yet. If it was set up from someone else's code,
+          they are not responsible for it.</span>
+      </div>
+
+      <h3>Hosting on GitHub Pages</h3>
+      <p>The store's pages and the app files are served by GitHub Pages, a service of GitHub, Inc., 88 Colin P. Kelly Jr. Street,
+        San Francisco, CA 94107, USA. When your browser or Delta Chat loads the store, GitHub receives your IP address and
+        technical details such as the time, the requested file and your browser type, and may log them for security and to run
+        the service. The store operator has no access to these logs.</p>
+      <p>The legal basis is our legitimate interest in providing the store reliably and securely (Art. 6(1)(f) GDPR).
+        Because GitHub is based in the US, data may be processed there. GitHub relies on the EU–U.S. Data Privacy Framework and
+        standard contractual clauses for such transfers. Details, including how long GitHub keeps logs, are in
+        <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">GitHub's privacy statement</a>.</p>
+
+      <h3>Nothing from other servers</h3>
+      <p>The store loads no fonts, scripts, trackers or images from other servers. Links to other websites only open when you
+        tap them; those sites have their own privacy policies.</p>
+
+      <h3>On your device</h3>
+      <p>Favourites are saved in your browser's local storage. In a browser, a service worker keeps a copy of the store's pages
+        and catalog so the store also works offline. This is needed for features you use and is never sent anywhere
+        (§ 25(2) TDDDG). Clearing this site's data in your browser removes it. The Platform test report stays on your device
+        unless you copy it yourself.</p>
+
+      <h3>Delta Chat's app picker</h3>
+      <p>If you put the store address into Delta Chat, Delta Chat loads the same pages and files from GitHub Pages, as above.
+        The address is the same for everyone, so it doesn't identify you. Downloads are not counted.</p>
+
+      <h3>Developers shown in the store</h3>
+      <p>App listings show the developer's name, links to the app's source code and, where set, a donation link. They come
+        from the apps' public releases and source pages, and help you see who made an app and support them (Art. 6(1)(f) GDPR).
+        Developers can ask for a correction or for their name to be removed at the contact above.</p>
+
+      <h3>When you contact us</h3>
+      <p>If you write to us, for example with a question or a report, we use your message and contact details only
+        to deal with it (Art. 6(1)(f) GDPR, or Art. 6(1)(c) where the law requires us to act on it), and delete them once
+        it's handled, including any objection, and no legal duty requires us to keep them. The “Report a problem” form only prepares an email on your
+        device; the store doesn't receive anything until you send it. We tell a developer what a report about their app says,
+        but not who sent it unless that is necessary.</p>
+
+      <h3>Your rights</h3>
+      <p>You can ask for access to your data, correction, deletion or restriction of processing, data portability, and you can
+        object to processing based on legitimate interest (Art. 15–21 GDPR). Write to the contact above. You can also complain
+        to a data protection authority, for example the one where you live.</p>
+
+      <h3>Changes</h3>
+      <p>Features such as sign-in, ratings or app submissions don't exist yet. This policy will be updated before any of them
+        goes live. Its history is public in the
+        <a class="policy-history" href="https://github.com/experintellia/miniapps.chat/commits/main/site/index.html">repository</a>.</p>
+    </div>
+  </div>
+
+  <!-- Problem reports: the form only prepares an email. The address comes from operator.json. -->
+  <div id="problem" class="sheet" role="dialog" aria-modal="true" aria-labelledby="problem-title" hidden>
+    <div class="sheet-bar"><button class="back glass" data-close aria-label="Back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4.5 7.5 12l7.5 7.5"/></svg></button></div>
+    <div class="sheet-body pad policy">
+      <h2 id="problem-title" class="big">Report a problem</h2>
+      <p id="report-intro" class="muted">Is something in this store wrong, harmful or illegal, or does it use your work, name or data without
+        permission? Tell us and a person will look at it.</p>
+      <p id="report-dmca-url" hidden>For copyright notices, see the
+        <a rel="noopener">copyright policy of this store</a>.</p>
+      <p id="report-none" class="muted" hidden>This copy of the store hasn't set an address for reports.</p>
+
+      <form id="report-form" novalidate hidden>
+        <div class="field">
+          <label for="report-topic">What is it about?</label>
+          <select id="report-topic"></select>
+        </div>
+        <div class="field">
+          <label for="report-where">Which app or page?</label>
+          <small id="report-where-hint">Its name, or better its link.</small>
+          <input id="report-where" required autocomplete="off" aria-describedby="report-where-hint report-where-error">
+          <span class="field-error" id="report-where-error"></span>
+        </div>
+        <div class="field">
+          <label for="report-what">What is wrong, and why?</label>
+          <small id="report-hint"></small>
+          <textarea id="report-what" rows="6" required aria-describedby="report-hint report-what-error"></textarea>
+          <span class="field-error" id="report-what-error"></span>
+        </div>
+        <div class="field">
+          <label for="report-name">Your name (optional)</label>
+          <small id="report-name-hint">Helps with claims about your rights. We don't give it to the developer unless that's
+            needed to deal with your report.</small>
+          <input id="report-name" autocomplete="name" aria-describedby="report-name-hint">
+        </div>
+
+        <details id="report-us" hidden>
+          <summary>Extra details for a formal US (DMCA) notice</summary>
+          <p>You don't need these to report something here. If you want to send a formal notice under US law, add to the email:</p>
+          <ul>
+            <li>Your postal address and phone number.</li>
+            <li>A statement that you believe in good faith that this use isn't authorised by you, your agent or the law.</li>
+            <li>A statement that the information is accurate and, under penalty of perjury, that you are the rights holder or
+              allowed to act for them.</li>
+            <li>Your physical or electronic signature (typing your full name is enough).</li>
+          </ul>
+          <p>If your app was removed after such a notice and you think that was a mistake, you can send a counter-notice to the
+            same address.</p>
+        </details>
+
+        <div class="report-actions">
+          <a id="report-send" class="pill-btn" href="#report">Write the email</a>
+          <button id="report-copy" type="button" class="pill-btn ghost">Copy the text</button>
+        </div>
+        <pre id="report-text" hidden></pre>
+        <p class="muted small">This opens your email app with the report filled in. Nothing is sent until you send it there.
+          If nothing opens, copy the text and send it to <a id="report-email"></a>. The email says that you believe your
+          report is accurate and complete.</p>
+      </form>
+
+      <div id="report-next">
+      <h3>What happens then</h3>
+      <p>We look into your report. If we can reach you, we confirm that we got it and tell you what we decided and why. While we check, we may take
+        the app out of the store. More in the <button class="linklike terms-link">terms of use</button>.</p>
+      </div>
+      <p>If someone is in immediate danger, call the police or emergency services first (112 in the EU).</p>
+    </div>
+  </div>
+
+  <!-- Terms of use. Contact and languages come from operator.json. -->
+  <div id="terms" class="sheet" role="dialog" aria-modal="true" aria-labelledby="terms-title" hidden>
+    <div class="sheet-bar"><button class="back glass" data-close aria-label="Back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4.5 7.5 12l7.5 7.5"/></svg></button></div>
+    <div class="sheet-body pad policy">
+      <h2 id="terms-title" class="big">Terms of use</h2>
+      <p class="muted small">Last updated 23 December 2026.</p>
+
+      <div class="notice">
+        <b>In short</b>
+        <ul>
+          <li>The store is free, and you don't need an account.</li>
+          <li>The apps are made by their developers and keep their own licences.</li>
+          <li>Anyone can report a problem. A person decides, and we explain the decision.</li>
+        </ul>
+      </div>
+
+      <h3>What this store does</h3>
+      <p>We choose webxdc mini apps, list them and offer their files for download. If an app comes from a
+        git repository, we pick up its new versions automatically. Every update is reviewed before it appears here. That
+        lowers the risk of a bad update, but we can't promise that every app is free of faults or always available. Statutory rights and liability that the law doesn't let us limit stay as they are.</p>
+
+      <h3>Using the apps</h3>
+      <p>Each app has its own licence from its developer. An app page shows the licence if we know it, and links to the
+        source code where there is one. What you share inside an app goes to the people in your chat, not to this store.</p>
+
+      <h3>What we don't list</h3>
+      <p>We don't list, or take out again, apps, texts and pictures that:</p>
+      <ul>
+        <li>break the law, or help others break it;</li>
+        <li>use someone's work, name or trademark without the permission they need;</li>
+        <li>reveal personal data about people who haven't agreed to it;</li>
+        <li>harm the people who use them, for example by spying on them, deceiving them or damaging their data;</li>
+        <li>threaten, harass or incite hatred against people.</li>
+      </ul>
+      <p>We may also leave out or remove an app for other reasons, for example because it no longer works or doesn't fit the store.</p>
+
+      <h3>How we decide</h3>
+      <p>We look at apps when we add or update them, and whenever someone reports a problem. Automated checks, including AI
+        tools, may help us find problems, but a person makes the decision. We look at each case on its own, weigh the interests
+        of everyone involved, including freedom of expression, and do no more than the problem needs.</p>
+
+      <h3>Reporting a problem</h3>
+      <p>Anyone can <button class="linklike report-link">report a problem</button>, without an account. We deal
+        with it as soon as we can. If we can reach you, we confirm that we got the report and tell you what we decided, why, and
+        what you can do if you disagree.
+        If a report points to a crime that threatens someone's life or safety, we pass it on to the authorities.</p>
+
+      <h3>If we remove your app</h3>
+      <p>If we have a way to reach you, we tell you at the latest when we remove or hide it:</p>
+      <ul>
+        <li>what we removed, and for how long;</li>
+        <li>the facts behind it, and whether it started with a report;</li>
+        <li>which law or which of these terms it is about, and why;</li>
+        <li>whether automated tools were involved;</li>
+        <li>how you can object.</li>
+      </ul>
+      <p>We only say who reported it if that is really necessary.</p>
+
+      <h3>If you disagree</h3>
+      <p>Reply to our message or <button class="linklike report-link">write to us</button> and say what we got wrong. A person
+        looks at it again. You can also go to court at any time.</p>
+
+      <h3>Contact</h3>
+      <p id="terms-contact">This copy of the store hasn't set a contact address.</p>
+
+      <h3>Changes</h3>
+      <p>If these terms change, the new version and its date appear here, and we point out important changes in the store.
+        Older versions are public in the
+        <a class="policy-history" href="https://github.com/experintellia/miniapps.chat/commits/main/site/index.html">repository</a>.</p>
+    </div>
+  </div>
+
+  <!-- announcements for screen readers, see say() in app.js -->
+  <div id="status" class="visually-hidden" role="status"></div>
 
   <script src="app.js"></script>
 </body>

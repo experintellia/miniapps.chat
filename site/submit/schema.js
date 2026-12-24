@@ -61,6 +61,9 @@ const HOST_RE = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)
 /** Forges whose releases the store reads (`forge` next to `repo`); any other Forgejo/Gitea host works too. */
 export const FORGES = { "github.com": "GitHub", "codeberg.org": "Codeberg" };
 
+/** An SPDX licence id or expression: MIT, GPL-3.0-or-later, "MIT OR Apache-2.0", "GPL-2.0-only WITH Classpath-exception-2.0". */
+export const LICENSE_RE = /^\(?[A-Za-z0-9][A-Za-z0-9.+-]*\)?( (AND|OR|WITH) \(?[A-Za-z0-9][A-Za-z0-9.+-]*\)?)*$/;
+
 const https = (u) => { try { return new URL(u).protocol === "https:"; } catch { return false; } };
 
 /** Check a submission. Returns a list of problems (empty = valid). `id` is the file name without .json. */
@@ -98,7 +101,13 @@ export function validate(sub, id) {
   str("name", LIMITS.name, false);
   str("subtitle", LIMITS.subtitle, true);
   str("description", LIMITS.description, true);
-  str("license", 40, false);
+  // A licence that lets the store pass the app on, and a promise that the developer may grant it.
+  if (sub.license === undefined) errs.push('"license" is required: the SPDX id of the app\'s licence, for example MIT or GPL-3.0-or-later. The app or its source must include that licence\'s file.');
+  else if (typeof sub.license !== "string" || sub.license.length > 60 || !LICENSE_RE.test(sub.license))
+    errs.push('"license" must be an SPDX licence id or expression, for example MIT, GPL-3.0-or-later or "MIT OR Apache-2.0".');
+  // an xdcget import wasn't sent by its developer, so nobody can confirm for them; the licence file still counts
+  if (sub.rights_confirmed !== true && sub.imported !== "xdcget")
+    errs.push('"rights_confirmed" must be true: you confirm that you may publish everything in the app (code, artwork, sounds, fonts, names) under its licence.');
   str("contact_note", 300, false);
 
   if (!CATEGORIES[sub.category]) errs.push(`"category" must be one of: ${Object.keys(CATEGORIES).join(", ")}.`);
@@ -125,7 +134,7 @@ export function validate(sub, id) {
 
 /** Field order for the file the submit page writes, so diffs stay readable. */
 export const FIELD_ORDER = ["repo", "forge", "asset", "xdc_url", "upload", "source_code_url", "version", "sha256", "name", "author", "author_url",
-  "subtitle", "description", "category", "tags", "behaviour", "license", "screenshot_urls", "donate", "contact_note", "imported"];
+  "subtitle", "description", "category", "tags", "behaviour", "license", "rights_confirmed", "screenshot_urls", "donate", "contact_note", "imported"];
 
 export function toFile(sub) {
   const out = {};

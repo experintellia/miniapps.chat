@@ -16,7 +16,7 @@ test("sources: GitHub and Codeberg become repo (+forge), other hosts a direct li
   assert.deepEqual(sourceOf("https://github.com/dev/app/"), { repo: "dev/app", owner: "dev", host: "github.com" });
   assert.deepEqual(sourceOf("https://codeberg.org/dev/app.git"), { repo: "dev/app", forge: "codeberg.org", owner: "dev", host: "codeberg.org" });
   assert.equal(sourceOf("https://git.example/dev/app"), null);
-  const d = draft(entry({ source_code_url: "https://git.example/dev/app" }));
+  const d = draft(entry({ source_code_url: "https://git.example/dev/app" }), null, [], "MIT");
   assert.equal(d.sub.xdc_url, "https://apps.example/dev-shared-list.xdc");
   assert.equal(d.sub.repo, undefined);
   assert.deepEqual(d.errs, []);
@@ -24,18 +24,18 @@ test("sources: GitHub and Codeberg become repo (+forge), other hosts a direct li
 
 test("xdcget's first line is the subtitle, the rest the description", () => {
   assert.deepEqual(splitDescription("Short\nLong one\nmore"), { short: "Short", long: "Long one\nmore" });
-  const d = draft(entry());
+  const d = draft(entry(), null, [], "GPL-3.0-or-later");
   assert.equal(d.id, "dev-shared-list");
   assert.deepEqual(d.sub, { repo: "dev/shared-list", forge: "codeberg.org", source_code_url: "https://codeberg.org/dev/shared-list",
     version: "v1.2", name: "Shared List", author: "dev", author_url: "https://codeberg.org/dev", subtitle: "Shopping list",
-    description: "Add items together.", category: "tool", imported: "xdcget" });
+    description: "Add items together.", category: "tool", license: "GPL-3.0-or-later", imported: "xdcget" });
   assert.deepEqual(validate(d.sub, d.id), []);
   assert.ok(d.notes.some((n) => n.includes("behaviours")));
 });
 
 test("an earlier pick in catalog.json prefills the page; topic categories become tags", () => {
   const d = draft(entry({ description: "Split bills" }), { xdcget: "dev-shared-list", subtitle: "Split bills with your group",
-    category: "finance", tags: ["organisation"], behaviour: ["collaborative", "nope"] });
+    category: "finance", tags: ["organisation"], behaviour: ["collaborative", "nope"] }, [], "MIT");
   assert.equal(d.sub.subtitle, "Split bills with your group");
   assert.equal(d.sub.category, "tool");
   assert.deepEqual(d.sub.tags, ["finance", "organisation"]);
@@ -46,10 +46,20 @@ test("an earlier pick in catalog.json prefills the page; topic categories become
 });
 
 test("too long texts are cut so the prefilled file passes the checks", () => {
-  const d = draft(entry({ name: "A very long name for a tiny app that goes on and on", description: "word ".repeat(30) }));
+  const d = draft(entry({ name: "A very long name for a tiny app that goes on and on", description: "word ".repeat(30) }), null, [], "MIT");
   assert.ok(d.sub.name.length <= 40 && d.sub.name.endsWith("…"));
   assert.ok(d.sub.subtitle.length <= 60);
   assert.deepEqual(d.errs, []);
+});
+
+test("licences: an import needs no rights confirmation, but a licence; an unknown one is left to the reviewer", () => {
+  const d = draft(entry(), null, [], "NOASSERTION");
+  assert.equal(d.sub.license, undefined);
+  assert.ok(d.errs.some((e) => e.includes('"license" is required')));
+  assert.ok(!d.errs.some((e) => e.includes("rights_confirmed")));
+  assert.ok(d.notes.some((n) => n.includes("set its SPDX id")));
+  const { imported, ...bySomeoneElse } = draft(entry(), null, [], "MIT").sub;
+  assert.ok(validate(bySomeoneElse, "dev-shared-list").some((e) => e.includes("rights_confirmed")));
 });
 
 test("candidates: newest first, minus what the store has or imported before", () => {
@@ -91,12 +101,12 @@ test("earlier picks are found whatever the case of their xdcget id", () => {
   assert.ok(have.repos.has("github.com/me/mine"));
 });
 
-test("build: only the matching xdcget import replaces a hand-picked official listing", () => {
+test("build: only the matching xdcget import replaces a hand-picked official app (by its pin)", () => {
   const script = `
 import json, sys
 sys.path.insert(0, "scripts")
 import build_apps as b
-entry = {"app_id": "dev-shared-list", "source_code_url": "https://codeberg.org/Dev/shared-list.git", "url": "https://apps.example/x.xdc"}
+entry = {"app_id": "dev-shared-list", "source_code_url": "https://codeberg.org/Dev/shared-list.git", "urls": ["https://apps.example/x.xdc"]}
 imp = {"repo": "dev/shared-list", "forge": "codeberg.org", "imported": "xdcget"}
 print(json.dumps([
   b.replaces_pick(imp, entry),
