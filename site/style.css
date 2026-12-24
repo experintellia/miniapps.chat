@@ -263,8 +263,9 @@ h2.big { font-size: 28px; font-weight: 800; margin: 8px 0 8px; }
 pre { white-space: pre-wrap; word-break: break-word; font-size: 12px; background: var(--surface); padding: 12px;
   border-radius: 12px; max-height: 50vh; overflow: auto; overscroll-behavior: contain; }
 
-footer { padding: 36px var(--pad) calc(env(safe-area-inset-bottom) + 30px); color: var(--muted); font-size: 13px; text-align: center; }
-footer a { color: var(--muted); }
+footer { display: flex; flex-wrap: wrap; justify-content: center; column-gap: clamp(2px, 2vw, 16px); padding: 28px var(--pad) calc(env(safe-area-inset-bottom) + 24px); font-size: 15px; }
+footer .linklike { display: inline-flex; align-items: center; min-height: 44px; padding: 0 5px; text-decoration: none; }
+footer .linklike:hover { text-decoration: underline; }
 .linklike { border: 0; background: none; color: var(--muted); text-decoration: underline; cursor: pointer; padding: 0; font-size: inherit; }
 
 @media (min-width: 760px) {

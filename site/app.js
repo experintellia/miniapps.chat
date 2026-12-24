@@ -1190,8 +1190,6 @@ function setupSetup() {
   $("#setup-banner").hidden = env.probablyDeltaChatPicker || env.standalone;
   const open = () => showSheet("setup", { sheet: "setup", hash: "#setup" });
   $("#setup-banner").addEventListener("click", open);
-  $("#open-setup").addEventListener("click", open);
-  $("#open-test").addEventListener("click", () => showSheet("test", { sheet: "test", hash: "#test" }));
   $("#p-setup-end").addEventListener("click", open);
   $("#p-test").addEventListener("click", () => showSheet("test", { sheet: "test", hash: "#test" }));
   $("#show-all").addEventListener("click", () => showSheet("allapps"));
@@ -1203,7 +1201,6 @@ function setupSetup() {
   if (env.probablyDeltaChatPicker) {
     $("#p-setup-end").hidden = true;
   }
-  if (env.probablyDeltaChatPicker) $("#open-setup").hidden = true;
 }
 
 // ---------- imprint ----------

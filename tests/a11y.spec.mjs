@@ -139,7 +139,7 @@ test("the page title uses the store's name from index.html", async ({ page }) =>
   await expect(page).toHaveTitle("Example store");
 });
 
-for (const [link, sheet] of [["#open-about", "about"], ["#footer-imprint a", "imprint"], ["#footer-report button", "problem"], ["#open-terms", "terms"], ["#open-privacy", "privacy"]]) {
+for (const [link, sheet] of [["#open-about", "about"], ["#footer-imprint a", "imprint"], ["#footer-report button", "problem"], ["#open-privacy", "privacy"]]) {
   test(`the footer's ${sheet} page takes the focus and gives it back`, async ({ page }) => {
     await page.route("**/operator.json", (r) => r.fulfill({ json: { name: "Example Org", dmca_email: "copyright@store.example" } }));
     await open(page);

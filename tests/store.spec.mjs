@@ -564,7 +564,8 @@ test.describe("Problem reports and terms", () => {
     await open(page);
     await expect(page.locator("#footer-report")).toBeHidden();
     await expect(page.locator("#p-report")).toBeHidden();
-    await page.click("#open-terms");
+    await page.click("#open-about");
+    await page.click("#about-terms");
     await expect(page).toHaveURL(/#terms$/);
     await expect(page.locator("#terms-contact")).toContainText("hasn't set a contact address");
     await page.locator("#terms .report-link").first().click();
