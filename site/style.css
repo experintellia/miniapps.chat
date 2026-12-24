@@ -116,7 +116,8 @@ a.get.small { min-width: 64px; padding: 4px 14px; font-size: 13px; }
   margin: 18px var(--pad) 0; padding: 14px 16px; border-radius: 16px; border: 0; cursor: pointer;
   background: var(--surface); text-align: left; font-size: 14px; box-shadow: inset 0 0 0 1px var(--line); }
 .setup-icon { width: 40px; height: 40px; border-radius: 10px; display: grid; place-items: center; flex: none;
-  background: var(--solid); color: #fff; font-size: 20px; }
+  background: var(--solid); color: #fff; }
+.setup-icon svg { width: 26px; height: 26px; fill: currentColor; }
 .chev { margin-left: auto; color: var(--muted); font-size: 26px; }
 
 /* ---------- blocks / rows ---------- */
@@ -377,8 +378,16 @@ body { padding-bottom: calc(env(safe-area-inset-bottom) + 96px); }
 .menu.links li { padding: 0; }
 .menu.links li > * { width: 100%; border: 0; background: none; text-align: left; cursor: pointer; color: inherit; text-decoration: none; font: inherit; }
 .menu li + li { border-top: 1px solid var(--line); }
-.menu .mi { width: 32px; height: 32px; border-radius: 8px; background: var(--get-bg); color: var(--accent);
-  display: grid; place-items: center; flex: none; font-size: 16px; font-weight: 700; }
+/* white symbol on a coloured tile, like the category icons and the settings lists on phones */
+.menu .mi { width: 40px; height: 40px; border-radius: 10px; background: var(--c, var(--solid)); color: #fff;
+  display: grid; place-items: center; flex: none; font-size: 20px; font-weight: 700; }
+.mi.blue { --c: #2563eb; } .mi.green { --c: #15803d; } .mi.teal { --c: #0d9488; } .mi.violet { --c: #7c3aed; }
+.mi.amber { --c: #d97706; } .mi.red { --c: #dc2626; } .mi.grey { --c: #64748b; } .mi.polished { --c: #0a7d60; }
+/* rows with an icon: same height with and without a second line, and the divider starts at the text */
+.menu li:has(.mi) { position: relative; min-height: 68px; }
+.menu.links li:has(.mi) > * { min-height: 68px; }
+.menu li:has(.mi) + li { border-top: 0; }
+.menu li:has(.mi) + li::before { content: ""; position: absolute; top: 0; left: 66px; right: 0; border-top: 1px solid var(--line); }
 .menu li > span:nth-child(2), .menu.links li > * > span:nth-child(2) { flex: 1; min-width: 0; }
 .menu b { display: block; font-weight: 600; }
 .menu .muted { display: block; font-size: 13px; }
@@ -459,7 +468,7 @@ button.info-link { border: 0; background: none; padding: 0; font: inherit; color
 @media (max-width: 640px) { .license-text { white-space: pre-line; } }
 .info-link { text-decoration: none; display: inline-flex; align-items: center; gap: 4px; } .info-link .chev { font-size: 1.2em; line-height: 1; }
 
-.menu .mi svg { width: 18px; height: 18px; fill: currentColor; }
+.menu .mi svg { width: 26px; height: 26px; fill: currentColor; }
 .about-sub { margin: 18px 0 4px; font-size: 17px; }
 .about .small { font-size: 13px; margin: 0 0 8px; }
 .about .menu + .menu { margin-top: 12px; }

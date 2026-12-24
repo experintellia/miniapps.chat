@@ -1193,7 +1193,7 @@ function setupSetup() {
   const open = () => showSheet("setup", { sheet: "setup", hash: "#setup" });
   $("#setup-banner").addEventListener("click", open);
   $("#p-setup-end").addEventListener("click", open);
-  $("#p-test").addEventListener("click", () => showSheet("test", { sheet: "test", hash: "#test" }));
+  $("#about-test").addEventListener("click", () => showSheet("test", { sheet: "test", hash: "#test" }));
   $("#show-all").addEventListener("click", () => showSheet("allapps"));
   for (const id of ["#open-webxdc", "#p-webxdc", "#about-webxdc"]) $(id).addEventListener("click", () => showSheet("webxdc"));
   $("#open-w2g").addEventListener("click", () => $("#w2g").showModal());

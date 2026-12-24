@@ -727,3 +727,13 @@ test.describe("Privacy policy", () => {
     await expect(page.locator('#operator a[href="https://example.org/impressum"]')).toBeVisible();
   });
 });
+
+test("the platform test opens from the About page, and Back returns there", async ({ page }) => {
+  await page.goto("/#about");
+  await page.click("#about-test");
+  await expect(page).toHaveURL(/#test$/);
+  await expect(page.locator("#test-title")).toBeVisible();
+  await page.goBack();
+  await expect(page.locator("#about-title")).toBeVisible();
+  await expect(page.locator("#test")).toBeHidden();
+});
