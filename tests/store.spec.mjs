@@ -310,6 +310,23 @@ test.describe("Features", () => {
     await expect(page.locator("#detail")).toContainText("Live");
   });
 
+  test("licence row opens the text, and Back returns to the app", async ({ page }) => {
+    await open(page, "#app/md-docs");
+    await expect(page.locator("#detail .info a")).toHaveAttribute("href", "https://github.com/experintellia/md-docs/tree/v0.5.0");
+    await page.locator("#detail .info button", { hasText: "MIT" }).click();
+    await expect(page.locator("#license-title")).toHaveText("License of MD-Docs");
+    await expect(page.locator("#license pre")).toContainText("Permission is hereby granted");
+    await page.locator("#license .back").click();
+    await expect(detailName(page)).toHaveText("MD-Docs");
+  });
+
+  test("an app without a recorded licence claims nothing", async ({ page }) => {
+    await open(page, "#app/ordered-shopping-list");
+    await expect(page.locator("#detail .info")).toContainText("LicenseSee the source code");
+    await open(page, "#license/ordered-shopping-list"); // no text: falls back to the store
+    await expect(page.locator("#license")).toBeHidden();
+  });
+
   test("developer page lists all their apps", async ({ page }) => {
     await open(page, "#developer/carol");
     await expect(page.locator("#author .tile")).toHaveCount(3);

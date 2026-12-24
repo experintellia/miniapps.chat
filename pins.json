@@ -153,7 +153,8 @@
   "name": "Radio Station",
   "description": "A music playlist application that allows you to share mp3s and listen to them synced with each other, similar to a real life radio, all peer to peer.",
   "source_code_url": "https://github.com/Amzd/radio-station-webxdc",
-  "sha256": "12744e6544758ba001e95d071af479630ce707143659c309a061a9e4e3d2bb40"
+  "sha256": "12744e6544758ba001e95d071af479630ce707143659c309a061a9e4e3d2bb40",
+  "license": "MIT"
  },
  "anedroid-birthday-order": {
   "version": "1.2.1",
@@ -177,7 +178,8 @@
   "name": "2048",
   "description": "The classic 2048 puzzle game.\nMove tiles with the same number together and get a 2048 tile to win.\nHigh scores are shared with the chat members",
   "source_code_url": "https://github.com/ArcaneCircle/2048",
-  "sha256": "1e8c227ad78e076a1b9f718b03b72a9f6ed78fb50eb5597ccaafa407238f04ff"
+  "sha256": "1e8c227ad78e076a1b9f718b03b72a9f6ed78fb50eb5597ccaafa407238f04ff",
+  "license": "MIT"
  },
  "arcanecircle-amazingtrack": {
   "version": "v0.1.0",
@@ -189,7 +191,8 @@
   "name": "AmazingTrack",
   "description": "AmazingTrack is a single player ZigZag-like endless arcade game.\nTap the screen to change the movement direction and try to stay on the track\nas long as you can.",
   "source_code_url": "https://github.com/ArcaneCircle/AmazingTrack",
-  "sha256": "cd61eebdd9463eb6f41e1c814e99e63c5a552e3218d8ebef4992639140ff7d9a"
+  "sha256": "cd61eebdd9463eb6f41e1c814e99e63c5a552e3218d8ebef4992639140ff7d9a",
+  "license": "MIT"
  },
  "arcanecircle-arkanoid": {
   "version": "v3.10.0",
@@ -201,7 +204,8 @@
   "name": "Arkanoid",
   "description": "A brick-breaker game inspired on the classic Arkanoid game",
   "source_code_url": "https://github.com/ArcaneCircle/arkanoid",
-  "sha256": "0d1f5a1382b81880adda41d84a9fa68b777fb3820da21ed8fe5aecb100f3ddf8"
+  "sha256": "0d1f5a1382b81880adda41d84a9fa68b777fb3820da21ed8fe5aecb100f3ddf8",
+  "license": "Unlicense"
  },
  "arcanecircle-audiodash": {
   "version": "v1.1.0",
@@ -213,7 +217,8 @@
   "name": "Audio Dash",
   "description": "Ride the waveform of your music library while avoiding waves.\nPlay the provided song or upload your own.",
   "source_code_url": "https://github.com/ArcaneCircle/AudioDash",
-  "sha256": "1408dc0213c71e2de7745d4effe2a0394c4a4273a134223db925bff1c61bd19e"
+  "sha256": "1408dc0213c71e2de7745d4effe2a0394c4a4273a134223db925bff1c61bd19e",
+  "license": "MIT"
  },
  "arcanecircle-back-up": {
   "version": "v1.2.0",
@@ -225,7 +230,8 @@
   "name": "Get Back Up",
   "description": "Help the egg get back up the tree.\nTo charge up, tap the screen or hold any key, then release to jump",
   "source_code_url": "https://github.com/ArcaneCircle/back-up",
-  "sha256": "f53598e66ae237f00ee24a79de43bedf5b58625425e09dd073393560920bc921"
+  "sha256": "f53598e66ae237f00ee24a79de43bedf5b58625425e09dd073393560920bc921",
+  "license": "MIT"
  },
  "arcanecircle-backread": {
   "version": "v2.2.0",
@@ -237,7 +243,8 @@
   "name": "Back Read",
   "description": "Challenge your brain in this reverse-reading game!\nYour objective is to reach the highest score possible, by reading the reverse-texts\nand deciphering them, before the time is up.\nAnswering a question correctly gives you some extra time. On the other hand, wrong answers\npenalize you reducing your remaining time.\nCompete with friends in group chats with the in-game scoreboard!",
   "source_code_url": "https://github.com/ArcaneCircle/BackRead",
-  "sha256": "28acc7cbc22c21d103cf75f91a2bd795f1444ac33e8cb6317db4623ee11a7fe1"
+  "sha256": "28acc7cbc22c21d103cf75f91a2bd795f1444ac33e8cb6317db4623ee11a7fe1",
+  "license": "ISC"
  },
  "arcanecircle-balance": {
   "version": "v1.0.0",
@@ -249,7 +256,8 @@
   "name": "Work-Life Balance",
   "description": "You juggle two jobs and a whirlwind of daily life tasks.\nEach day, you must tackle one work task and one life task simultaneously!\nFind your balance and complete all tasks across 4 demanding days to maximize\nyour score and prove you can handle it all",
   "source_code_url": "https://github.com/ArcaneCircle/balance",
-  "sha256": "5699b8cdac38c88987a42b67c6831be703d8bbc775e6b9b04b571017ca0fefbb"
+  "sha256": "5699b8cdac38c88987a42b67c6831be703d8bbc775e6b9b04b571017ca0fefbb",
+  "license": "MIT"
  },
  "arcanecircle-balancefish": {
   "version": "v1.0.1",
@@ -261,7 +269,8 @@
   "name": "Balance Fish",
   "description": "As a deep-sea fish (with legs), restore balance to the power grid to bring your city back to life!\nPlug the cables into the substations to carry electricity further into the depths.\nWill the strange sea creatures help or hinder your quest to restore balance?\nThe original game was created by Joachim Ford, see https://joachimford.uk/balance-fish",
   "source_code_url": "https://github.com/ArcaneCircle/balance-fish",
-  "sha256": "1b06747016afa23c22474b1bce6cb65055009833b12c6ba52b890d2290a53881"
+  "sha256": "1b06747016afa23c22474b1bce6cb65055009833b12c6ba52b890d2290a53881",
+  "license": "CC-BY-SA-4.0"
  },
  "arcanecircle-blackcat": {
   "version": "v1.0.0",
@@ -273,7 +282,8 @@
   "name": "Black Cat on a Hot Tin Roof",
   "description": "Black Bird and his gang captured Kitty. Black Cat has only one minute left to save her.\nThe roof is full of dangers and getting hot. Run till the end and catch Black Bird!",
   "source_code_url": "https://github.com/ArcaneCircle/blackcat",
-  "sha256": "4f9a951d288ba89f754c5586d1b99a945908d4212f8325849214b3551585251e"
+  "sha256": "4f9a951d288ba89f754c5586d1b99a945908d4212f8325849214b3551585251e",
+  "license": "MIT"
  },
  "arcanecircle-breakout71": {
   "version": "v1.0.1",
@@ -285,7 +295,8 @@
   "name": "Breakout 71",
   "description": "This is a roguelike twist on the original Breakout formula:\nThe goal is to catch as many coins as possible during 7 levels.\nCoins appear when you break bricks.\nThey fly around, bounce and roll, and you need to catch them with your paddle.\nAt the end of the level, you get to pick upgrades.\nThere are 50+ different upgrades that impact the gameplay in various ways",
   "source_code_url": "https://github.com/ArcaneCircle/breakout71",
-  "sha256": "cd2a7c156bb3a9d116c68e54709639d29e8d7b470462e3de18d47b5f09aa86bf"
+  "sha256": "cd2a7c156bb3a9d116c68e54709639d29e8d7b470462e3de18d47b5f09aa86bf",
+  "license": "AGPL-3.0"
  },
  "arcanecircle-c4": {
   "version": "v1.2.0",
@@ -297,7 +308,8 @@
   "name": "Connect4",
   "description": "A clone of the classic Connect Four board game.\nA two players board game, the game can be observed by all chat members",
   "source_code_url": "https://github.com/ArcaneCircle/c4",
-  "sha256": "a7da6e083d1832d84eb9e203da266cdc938ed4a6500064410ce6302e66347228"
+  "sha256": "a7da6e083d1832d84eb9e203da266cdc938ed4a6500064410ce6302e66347228",
+  "license": "MIT"
  },
  "arcanecircle-chess": {
   "version": "v2.4.0",
@@ -309,7 +321,8 @@
   "name": "Chess",
   "description": "Classic chess board game for two players and many observers",
   "source_code_url": "https://github.com/ArcaneCircle/chess",
-  "sha256": "ca5fe8467d0b9f6442622ca68bb48a4d43b92e76474c631035212804a86a1db0"
+  "sha256": "ca5fe8467d0b9f6442622ca68bb48a4d43b92e76474c631035212804a86a1db0",
+  "license": "GPL-3.0"
  },
  "arcanecircle-color-lines": {
   "version": "v3.2.0",
@@ -321,7 +334,8 @@
   "name": "Color Lines",
   "description": "Clone of the Color Lines (a.k.a. WinLines or WinLinez) game.\nYou can compete with other chat members for the top of the scoreboard!",
   "source_code_url": "https://github.com/ArcaneCircle/color-lines",
-  "sha256": "042473dff83a4d44934cd4f34bfea613af1f59aaf095a74f9449adfbff025bbb"
+  "sha256": "042473dff83a4d44934cd4f34bfea613af1f59aaf095a74f9449adfbff025bbb",
+  "license": "MIT"
  },
  "arcanecircle-coloron": {
   "version": "v0.3.0",
@@ -333,7 +347,8 @@
   "name": "Coloron",
   "description": "Make the bouncing ball land in the platforms of the same color",
   "source_code_url": "https://github.com/ArcaneCircle/coloron",
-  "sha256": "c06983f64e4f1fc2cf77c5ad641421d6a7ab5371b4a206bb9b1c04587cd68e0c"
+  "sha256": "c06983f64e4f1fc2cf77c5ad641421d6a7ab5371b4a206bb9b1c04587cd68e0c",
+  "license": "Apache-2.0"
  },
  "arcanecircle-coupahoo": {
   "version": "v0.3.0",
@@ -345,7 +360,8 @@
   "name": "Coup Ahoo",
   "description": "You're finally fed up with your fleet and their incompetence. Take down all of them and claim your spot at the top. Along the way, you'll discover precious cargo dice that represent your ship's vitality and firepower. You may also encounter friendly merchants, carpenters, and potential crew members.\nBe careful not to let your cargo's total value reach the dreaded number: 13, as even rolling that in combat can have unfavorable consequences",
   "source_code_url": "https://github.com/ArcaneCircle/coup-ahoo",
-  "sha256": "6d518f349df55dc51c6773fa3b261bea4db7ed32b36f4872c1c62222fc21bc25"
+  "sha256": "6d518f349df55dc51c6773fa3b261bea4db7ed32b36f4872c1c62222fc21bc25",
+  "license": "MIT"
  },
  "arcanecircle-crashdown": {
   "version": "v1.0.0",
@@ -357,7 +373,8 @@
   "name": "Crashdown",
   "description": "A small logic puzzle game. Touch two or more adjacent blocks\nof the same color to make them disappear. If the blocks reach\nthe top of the screen and there is no more free space for a\nnew row of blocks to fall, you will lose",
   "source_code_url": "https://github.com/ArcaneCircle/crashdown",
-  "sha256": "527cb5f2c2b7cd2121691539023a39c13265fe6dca69dca9d76f8686f9c6382b"
+  "sha256": "527cb5f2c2b7cd2121691539023a39c13265fe6dca69dca9d76f8686f9c6382b",
+  "license": "MIT"
  },
  "arcanecircle-dogspinner": {
   "version": "v0.1.0",
@@ -369,7 +386,8 @@
   "name": "DOG SPINNER",
   "description": "In this simple game you just sping the handle to make\nthe dog spin. Can be fun for children!\nCredits: this is a port of https://www.pigenpalace.com/dogspinner/\nby Lu Wilson & Flora Caulton",
   "source_code_url": "https://github.com/ArcaneCircle/dogspinner",
-  "sha256": "2fd20882e453b6f9346f728688337a199f89a92f53332461349c6a469093ce6c"
+  "sha256": "2fd20882e453b6f9346f728688337a199f89a92f53332461349c6a469093ce6c",
+  "license": "AGPL-3.0"
  },
  "arcanecircle-draw": {
   "version": "v3.4.0",
@@ -381,7 +399,8 @@
   "name": "Draw",
   "description": "A little drawing board, create draws and share them with friends,\n🎨 🖌️ unlock your creativity!",
   "source_code_url": "https://github.com/ArcaneCircle/draw",
-  "sha256": "cee3ad7075c43573b529ce1853c837e41f2ee9b45f07d45738d4511257349594"
+  "sha256": "cee3ad7075c43573b529ce1853c837e41f2ee9b45f07d45738d4511257349594",
+  "license": "GPL-3.0"
  },
  "arcanecircle-filesync": {
   "version": "v0.1.0",
@@ -393,7 +412,8 @@
   "name": "File Sync",
   "description": "Sync a list of files in chats with friends or with your other\ndevices. Files are synchronized using real-time Peer-to-Peer\nconnection with other online devices that have the app open",
   "source_code_url": "https://github.com/ArcaneCircle/filesync",
-  "sha256": "a224d4cc46c669f4c7f3d474759075ced9d052d533fbeeaef8cb8f42561626aa"
+  "sha256": "a224d4cc46c669f4c7f3d474759075ced9d052d533fbeeaef8cb8f42561626aa",
+  "license": "GPL-3.0"
  },
  "arcanecircle-fspider": {
   "version": "v1.4.0",
@@ -405,7 +425,8 @@
   "name": "fSpider",
   "description": "Spider Solitaire clone, a captivating and addictive card game that brings the classic\nSpider Solitaire experience to your fingertips.",
   "source_code_url": "https://github.com/ArcaneCircle/fSpider",
-  "sha256": "e26bfad2425f5f7eef292606c2ad3fc52ae9dbb8e665f4ad371b90f8722786c1"
+  "sha256": "e26bfad2425f5f7eef292606c2ad3fc52ae9dbb8e665f4ad371b90f8722786c1",
+  "license": "MIT"
  },
  "arcanecircle-idlenecromancer": {
   "version": "v1.0.0",
@@ -417,7 +438,8 @@
   "name": "Idle Necromancer",
   "description": "Become a Necromancer and feed on death to increase your power.\nRemember that a true Necromancer doesn't need much time to reach the\npeak of his abilities, understand the nature of death and use it in the most perfect way",
   "source_code_url": "https://github.com/ArcaneCircle/IdleNecromancer",
-  "sha256": "6feee8d92ca83d33cf5faeaa5769c700eceac686a0eaf7cbdfb404e969b14fa2"
+  "sha256": "6feee8d92ca83d33cf5faeaa5769c700eceac686a0eaf7cbdfb404e969b14fa2",
+  "license": "Apache-2.0"
  },
  "arcanecircle-justgostraight": {
   "version": "v1.1.0",
@@ -429,7 +451,8 @@
   "name": "Treasure Island",
   "description": "The treasure is somewhere on this island. Luckily you have a map.\nStill, be careful not to get lost in the jungle",
   "source_code_url": "https://github.com/ArcaneCircle/just-go-straight",
-  "sha256": "d952af4e7874d618dc237bf477be253759c859aed5cb5db4fe05bb5e103c1280"
+  "sha256": "d952af4e7874d618dc237bf477be253759c859aed5cb5db4fe05bb5e103c1280",
+  "license": "GPL-3.0"
  },
  "arcanecircle-kleptokitty": {
   "version": "v1.4.0",
@@ -441,7 +464,8 @@
   "name": "KleptoKitty",
   "description": "You are Kleptokitty - whisker-twitching, tail-flicking, diamond-snatching master of meow-heist mischief.\nThe mansion is full of riches, traps, and clueless guards… but none of them stand a chance against the purrfect crime",
   "source_code_url": "https://github.com/ArcaneCircle/kleptokitty",
-  "sha256": "28a8e95301afe4db01b4c228b1bb82c45650378f4617736319b7a4cdc08e5fee"
+  "sha256": "28a8e95301afe4db01b4c228b1bb82c45650378f4617736319b7a4cdc08e5fee",
+  "license": "MIT"
  },
  "arcanecircle-knight-arena": {
   "version": "v1.3.0",
@@ -453,7 +477,8 @@
   "name": "Knight Arena",
   "description": "A simple random room generated rogue-like game where you combine different weapons\nwith unique attack patterns against enemies.\nProve yourself worthy of being called a knight and see how far you can go!",
   "source_code_url": "https://github.com/ArcaneCircle/knight-arena",
-  "sha256": "b999d2dd8d6c83c88fa6df6401d532d43b3416b50cdc01ae997290485d6e140f"
+  "sha256": "b999d2dd8d6c83c88fa6df6401d532d43b3416b50cdc01ae997290485d6e140f",
+  "license": "ISC"
  },
  "arcanecircle-livechat": {
   "version": "v0.5.0",
@@ -477,7 +502,8 @@
   "name": "Mahjong",
   "description": "Enjoy several board types, random game generation, hints, undo movements, track your best times\nand more with this classic Mahjong Solitaire game",
   "source_code_url": "https://github.com/ArcaneCircle/mah",
-  "sha256": "03357817725429595e077e41b83988eeda10da961369d59ac3b82bf450149d3e"
+  "sha256": "03357817725429595e077e41b83988eeda10da961369d59ac3b82bf450149d3e",
+  "license": "MIT"
  },
  "arcanecircle-musasquest": {
   "version": "v2.2.0",
@@ -489,7 +515,8 @@
   "name": "Musa's Quest",
   "description": "Musa's Quest: A Gift From Faraway. A medieval adventure about the search for an exotic gift.\nWorks on desktop and mobile, too. Just keep the finger on the screen to explore a scene.",
   "source_code_url": "https://github.com/ArcaneCircle/MusasQuest",
-  "sha256": "7ed0b9a8522d826e69d645e1b08af927dad91e89de1b5733b126c608e1fcfb18"
+  "sha256": "7ed0b9a8522d826e69d645e1b08af927dad91e89de1b5733b126c608e1fcfb18",
+  "license": "Unlicense"
  },
  "arcanecircle-necroticcommander": {
   "version": "v1.2.0",
@@ -501,7 +528,8 @@
   "name": "Necrotic Commander",
   "description": "You are the Necrotic Commander! An ancient master of death and decay,\nwith the power to reanimate the dead to do your bidding.\nDespite your warnings, the local peasantry seek to dethrone you. Using your dark arts,\ndestroy their pitiful uprising, and send them to their graves!",
   "source_code_url": "https://github.com/ArcaneCircle/NecroticCommander",
-  "sha256": "306d9c6707ba57394d8912736adf4833108520f5584a0c89a64063a04b071653"
+  "sha256": "306d9c6707ba57394d8912736adf4833108520f5584a0c89a64063a04b071653",
+  "license": "MIT"
  },
  "arcanecircle-numberknight": {
   "version": "v0.3.0",
@@ -513,7 +541,8 @@
   "name": "Number Knight",
   "description": "Kill monsters and absorb their power to become more and more powerful!\nBut beware, you'll soon discover fire, water or plant monsters, and your attacks will have\nto be a little more tactical...",
   "source_code_url": "https://github.com/ArcaneCircle/NumberKnight",
-  "sha256": "304e5bb52cc836a0b80d7617610a07da8f7e22f4b617a9c9f1c3387cb27848d7"
+  "sha256": "304e5bb52cc836a0b80d7617610a07da8f7e22f4b617a9c9f1c3387cb27848d7",
+  "license": "Apache-2.0"
  },
  "arcanecircle-othello": {
   "version": "v2.2.0",
@@ -525,7 +554,8 @@
   "name": "Othello",
   "description": "A clone of the classic Othello/Reversi board game for two players and many observers.\nCan be played in real-time",
   "source_code_url": "https://github.com/ArcaneCircle/Othello",
-  "sha256": "8243c50b9c78359263c316db2158d7adf078ad7e7712403edb87a8f69c7b9e11"
+  "sha256": "8243c50b9c78359263c316db2158d7adf078ad7e7712403edb87a8f69c7b9e11",
+  "license": "GPL-3.0"
  },
  "arcanecircle-pixel": {
   "version": "v0.5.0",
@@ -537,7 +567,8 @@
   "name": "Color Pixel",
   "description": "Similar to the existing Pixel app but every user will draw using their own color",
   "source_code_url": "https://github.com/ArcaneCircle/pixel",
-  "sha256": "be09429e1217206b5ef3b76f54a7cd9c258c829dc8aee0e8ed20a10a15fedbe4"
+  "sha256": "be09429e1217206b5ef3b76f54a7cd9c258c829dc8aee0e8ed20a10a15fedbe4",
+  "license": "MIT"
  },
  "arcanecircle-pixel-dungeon": {
   "version": "v1.5.0",
@@ -549,7 +580,8 @@
   "name": "Arcane Dungeon",
   "description": "Traditional roguelike dungeon crawler RPG game with pixel-art\ngraphics and simple interface",
   "source_code_url": "https://github.com/ArcaneCircle/pixel-dungeon",
-  "sha256": "5476d5920e7397c07c20b751501a8bdd81eda3cdba5d2e865a107b60db5748c8"
+  "sha256": "5476d5920e7397c07c20b751501a8bdd81eda3cdba5d2e865a107b60db5748c8",
+  "license": "GPL-3.0"
  },
  "arcanecircle-pixelsocial": {
   "version": "v0.16.0",
@@ -561,7 +593,8 @@
   "name": "PixelSocial",
   "description": "A server-less private social network,\nwithout dependency in any server, you own it!\nSend it in a group to have a private social network with\nthe group members",
   "source_code_url": "https://github.com/ArcaneCircle/pixelsocial",
-  "sha256": "c01824e0af32a88ecb34747ae68df1362c6a2b30733a7651448aacf8be3de1d9"
+  "sha256": "c01824e0af32a88ecb34747ae68df1362c6a2b30733a7651448aacf8be3de1d9",
+  "license": "AGPL-3.0"
  },
  "arcanecircle-power-crisis": {
   "version": "v0.4.0",
@@ -573,7 +606,8 @@
   "name": "Power Crisis",
   "description": "Use cards to build power plants strategically and manage power, resources, and pollution wisely.\nCan you navigate the crisis and lead the city to survival?",
   "source_code_url": "https://github.com/ArcaneCircle/power-crisis",
-  "sha256": "a6254125c3a5041b38a25c5703b72dbd05e7018b72d88c84750fd46122983f15"
+  "sha256": "a6254125c3a5041b38a25c5703b72dbd05e7018b72d88c84750fd46122983f15",
+  "license": "MIT"
  },
  "arcanecircle-rainbow": {
   "version": "v1.3.0",
@@ -585,7 +619,8 @@
   "name": "Rainbow",
   "description": "Test your brain abilities to think fast and select the correct color\nand compete with others for the top of the scoreboard",
   "source_code_url": "https://github.com/ArcaneCircle/rainbow",
-  "sha256": "3a11b46cf90661c054a273bea84769c05c53646052bf0d26dc30fbdf8337e8ab"
+  "sha256": "3a11b46cf90661c054a273bea84769c05c53646052bf0d26dc30fbdf8337e8ab",
+  "license": "GPL-3.0"
  },
  "arcanecircle-ricochlime": {
   "version": "v1.13.1",
@@ -597,7 +632,8 @@
   "name": "Ricochlime",
   "description": "Ricochlime is a casual game where you defend yourself against waves\nof advancing monsters with your ricocheting projectiles\nThe game is made with the Flame game engine and Flutter",
   "source_code_url": "https://github.com/ArcaneCircle/ricochlime",
-  "sha256": "9cac658cc21e7e185cc5b7f2f62cce35828a33a7aa7b6529c1dcfd5f4e113bcf"
+  "sha256": "9cac658cc21e7e185cc5b7f2f62cce35828a33a7aa7b6529c1dcfd5f4e113bcf",
+  "license": "AGPL-3.0"
  },
  "arcanecircle-ruffle": {
   "version": "v1.0.0",
@@ -609,7 +645,8 @@
   "name": "Ruffle",
   "description": "An open source Flash Player emulator.\nSelect a .swf file to play it",
   "source_code_url": "https://github.com/ArcaneCircle/ruffle",
-  "sha256": "60844e9de8dbbaedf03430e0b3a8bfa9b05c3c2e63e368fdfdc0506c5c05d184"
+  "sha256": "60844e9de8dbbaedf03430e0b3a8bfa9b05c3c2e63e368fdfdc0506c5c05d184",
+  "license": "GPL-3.0"
  },
  "arcanecircle-runekeeper": {
   "version": "v1.2.0",
@@ -621,7 +658,8 @@
   "name": "Runekeeper",
   "description": "Runekeeper is a turn-based strategy game where you play as a mage defending your lil' tower.\nDraw (mouse or touch) symbols seen along the grid to command the Runestone to move.\nUse the left half of screen to move up and down.\nUse the right half of screen to move left and right.\nPassing through a power-up orb will cast a spell when landing.\nThe power-up color dictates spell type.\nThe power-up shape dictates the attack pattern.\nDefeat as many enemies as possible. Good luck!",
   "source_code_url": "https://github.com/ArcaneCircle/runekeeper",
-  "sha256": "db3f6cb9df34d557b4f4c64401abcca650d4c42815b2cdd7f83470769e0a9287"
+  "sha256": "db3f6cb9df34d557b4f4c64401abcca650d4c42815b2cdd7f83470769e0a9287",
+  "license": "MIT"
  },
  "arcanecircle-sector13": {
   "version": "v0.3.0",
@@ -633,7 +671,8 @@
   "name": "SECTOR 13",
   "description": "Small hectic space shooter with retro graphics. Touch/Click and drag to move your ship",
   "source_code_url": "https://github.com/ArcaneCircle/sector-13",
-  "sha256": "140e3944052e0f16c5f2625d077dfa6b163c60bc1b1aea35d3c0422a493513f6"
+  "sha256": "140e3944052e0f16c5f2625d077dfa6b163c60bc1b1aea35d3c0422a493513f6",
+  "license": "MIT"
  },
  "arcanecircle-snake": {
   "version": "v1.3.0",
@@ -645,7 +684,8 @@
   "name": "Snake",
   "description": "Help the snake eat and grow, but be careful not to bite yourself!",
   "source_code_url": "https://github.com/ArcaneCircle/snake",
-  "sha256": "ffcf2f14d4ae80f4940e3582a4542241a7d18fb24437fb9630f42676b7423135"
+  "sha256": "ffcf2f14d4ae80f4940e3582a4542241a7d18fb24437fb9630f42676b7423135",
+  "license": "GPL-3.0"
  },
  "arcanecircle-snakesandladders": {
   "version": "v1.0.0",
@@ -657,7 +697,8 @@
   "name": "Snakes And Ladders",
   "description": "Help Drillo on his mission to destroy the X-Ray Orb by avoiding\nthe dangerous side effects and gaining power-ups and upgrades along the way",
   "source_code_url": "https://github.com/ArcaneCircle/snakes-and-ladders",
-  "sha256": "27dbc60da642aaa5227ce96d40e593a549cd5cc6764e184cc54dad77a45f91ee"
+  "sha256": "27dbc60da642aaa5227ce96d40e593a549cd5cc6764e184cc54dad77a45f91ee",
+  "license": "CC-BY-SA-4.0"
  },
  "arcanecircle-spirit-dungeons": {
   "version": "v1.2.0",
@@ -669,7 +710,8 @@
   "name": "Spirit Dungeons",
   "description": "Incremental idle game with progress even when the game is closed!\nFollow the story of a necromancer who has just lost the great war and is ready to rebuild his\narmies and fight again. In the process, he finds his conscience and is changing his life\nto become a righteous necromancer.\nYou will build your willing dead army to attack ever-stronger waves of enemies!\nWisely choose skills and attributes to aid your progress to get all trophies",
   "source_code_url": "https://github.com/ArcaneCircle/spirit-dungeons",
-  "sha256": "05f9af8a98bae00a5e6080b7561fb52b5cd62f3215cc89d992bb1b14c3cd4d54"
+  "sha256": "05f9af8a98bae00a5e6080b7561fb52b5cd62f3215cc89d992bb1b14c3cd4d54",
+  "license": "MIT"
  },
  "arcanecircle-stackup": {
   "version": "v1.3.1",
@@ -681,7 +723,8 @@
   "name": "StackUp!",
   "description": "Try to place the blocks on top of each other as precisely as possible to build the highest tower!",
   "source_code_url": "https://github.com/ArcaneCircle/StackUp",
-  "sha256": "84cd4b7503ab488aa530757cf37951b26b5c5fe13033800792dad544dd2ff649"
+  "sha256": "84cd4b7503ab488aa530757cf37951b26b5c5fe13033800792dad544dd2ff649",
+  "license": "GPL-3.0"
  },
  "arcanecircle-stolen-sword": {
   "version": "v1.3.0",
@@ -693,7 +736,8 @@
   "name": "Stolen Sword",
   "description": "A sword used to suppress the evil force was stolen, releasing a lot of demons. Find the theft and beat the demons!\nDrag to aim and release to jump and slash through enemies",
   "source_code_url": "https://github.com/ArcaneCircle/stolen-sword",
-  "sha256": "c3756c4119fb8bb714ef93826cde6f90676a1bc47da67cea806b11fd8919a9aa"
+  "sha256": "c3756c4119fb8bb714ef93826cde6f90676a1bc47da67cea806b11fd8919a9aa",
+  "license": "MIT"
  },
  "arcanecircle-sub13": {
   "version": "v1.0.1",
@@ -717,7 +761,8 @@
   "name": "Sudoku",
   "description": "Solve countless number of Sudoku puzzles and compete\nwith other chat members for the top of the scoreboard",
   "source_code_url": "https://github.com/ArcaneCircle/sudoku",
-  "sha256": "f9cbb196235f6f586f10d76c049eeeccb7099806736730947d3fcc08446b15e9"
+  "sha256": "f9cbb196235f6f586f10d76c049eeeccb7099806736730947d3fcc08446b15e9",
+  "license": "MIT"
  },
  "arcanecircle-super-bunny": {
   "version": "v0.12.0",
@@ -729,7 +774,8 @@
   "name": "Super Bunny",
   "description": "Journey through dark forests and snowy meadows,\npass through a great waterfall to finally reach the steppes and confront the Lion King!\nClear the game to unlock Super Bunny and then hop with him at increased difficulty",
   "source_code_url": "https://github.com/ArcaneCircle/super-bunny",
-  "sha256": "7903dd8f5331a3326d6016fb5d268dd0791203f18d65700420da2924dfe464e9"
+  "sha256": "7903dd8f5331a3326d6016fb5d268dd0791203f18d65700420da2924dfe464e9",
+  "license": "BSD-2-Clause"
  },
  "arcanecircle-super-castle": {
   "version": "v1.3.0",
@@ -741,7 +787,8 @@
   "name": "Super Castle",
   "description": "This is a game about building a castle. Magnificent and eternal,\nthe fortress of the mind will rise — and it begins with a single block.\nThe original game was written by Mark Vasilkov for js13kGames in 2023",
   "source_code_url": "https://github.com/ArcaneCircle/super-castle",
-  "sha256": "088b07c147391d23fbc9a1eafe5e258fbe42c9b94e8d95767d699b6b0838e9f8"
+  "sha256": "088b07c147391d23fbc9a1eafe5e258fbe42c9b94e8d95767d699b6b0838e9f8",
+  "license": "GPL-3.0"
  },
  "arcanecircle-takuzu": {
   "version": "v2.2.0",
@@ -753,7 +800,8 @@
   "name": "Takuzu",
   "description": "Takuzu is a little logic game.\nThe game concept is also known as Binairo.",
   "source_code_url": "https://github.com/ArcaneCircle/Takuzu",
-  "sha256": "77c074c86bd88e45874a0c8a35a44da7cb6bbeddf137aabb997816c3c926dcbd"
+  "sha256": "77c074c86bd88e45874a0c8a35a44da7cb6bbeddf137aabb997816c3c926dcbd",
+  "license": "MIT"
  },
  "arcanecircle-templarsfinalstand": {
   "version": "v0.4.0",
@@ -765,7 +813,8 @@
   "name": "Templar's Final Stand",
   "description": "Inspired by 2048!\nThe King has sent his forces to hunt you down. As one of the last Knights Templar, it's a battle for survival!\nMove across the battlefield, take down enemies, and gather powerful items. But beware - if your total weight reaches 13, every step will cause damage",
   "source_code_url": "https://github.com/ArcaneCircle/Templar-s-Final-Stand",
-  "sha256": "fa5e54da68a19726fb6ed9a77e1dd2fca612c4cf448e6fa6bbc2e732e5e6f740"
+  "sha256": "fa5e54da68a19726fb6ed9a77e1dd2fca612c4cf448e6fa6bbc2e732e5e6f740",
+  "license": "MIT"
  },
  "arcanecircle-terraformers": {
   "version": "v2.2.0",
@@ -777,7 +826,8 @@
   "name": "Terraformers",
   "description": "2133 AD: Artificial Intelligence finally took your job,\nworried about not being able to pay rent for your sleep capsule,\nyou decided to get your hands dirty as a cleaner in a terraforming company,\nclearing planets from hostile live forms for a low wage.\nHow to play: Attacking is automatic, WASD/arrows/touch & drag to move, click/touch/space to use menus & select items",
   "source_code_url": "https://github.com/ArcaneCircle/terraformers",
-  "sha256": "d5dbd51388eed68992cf0f02ea6253676209e443f17ec72e3eda53457ea08d46"
+  "sha256": "d5dbd51388eed68992cf0f02ea6253676209e443f17ec72e3eda53457ea08d46",
+  "license": "GPL-3.0"
  },
  "arcanecircle-textcards": {
   "version": "v0.6.0",
@@ -789,7 +839,8 @@
   "name": "Text Cards",
   "description": "Create and share stylish text cards, send congratulations in a stunning way, make your message\nstandout in a noisy group, or any other situation where a boring plain text message is not enough",
   "source_code_url": "https://github.com/ArcaneCircle/TextCards",
-  "sha256": "f9dc513cd5d85ddec06089faa28b6649cac25013f879dcca66857165a0462da6"
+  "sha256": "f9dc513cd5d85ddec06089faa28b6649cac25013f879dcca66857165a0462da6",
+  "license": "MIT"
  },
  "arcanecircle-the-cube": {
   "version": "v1.3.0",
@@ -801,7 +852,8 @@
   "name": "The Cube",
   "description": "Rubik's Cube classic game. Swipe and drag to interact with the cube",
   "source_code_url": "https://github.com/ArcaneCircle/the-cube",
-  "sha256": "ad71c39615b7eae661ca36b058463e5beaad4148032e2cbcea198d0032cd3eaa"
+  "sha256": "ad71c39615b7eae661ca36b058463e5beaad4148032e2cbcea198d0032cd3eaa",
+  "license": "GPL-3.0"
  },
  "arcanecircle-tic80": {
   "version": "v1.2.0-beta",
@@ -813,7 +865,8 @@
   "name": "TIC-80",
   "description": "TIC-80 is a fantasy computer for making, playing and sharing tiny games.\nThere are built-in tools for development: code, sprites, maps,\nsound editors and the command line, which is enough to create\na mini retro game. At the exit you will get a cartridge file,\nwhich can be stored, shared and played",
   "source_code_url": "https://github.com/ArcaneCircle/TIC-80",
-  "sha256": "56b69b8b2eb7d3535bc9fae5aeda4a0d36c10c31e0750736103d5de242f7cd12"
+  "sha256": "56b69b8b2eb7d3535bc9fae5aeda4a0d36c10c31e0750736103d5de242f7cd12",
+  "license": "MIT"
  },
  "arcanecircle-tictactoe": {
   "version": "v2.2.0",
@@ -825,7 +878,8 @@
   "name": "Tic Tac Toe",
   "description": "Play the classic Tic Tac Toe game against other players and also watch their matches",
   "source_code_url": "https://github.com/ArcaneCircle/tictactoe",
-  "sha256": "c5e328538a1b8be3975d9b94d3160d3796f51d649b7192fbcf738523756c043c"
+  "sha256": "c5e328538a1b8be3975d9b94d3160d3796f51d649b7192fbcf738523756c043c",
+  "license": "Unlicense"
  },
  "arcanecircle-tiny-yurts": {
   "version": "v1.2.0",
@@ -837,7 +891,8 @@
   "name": "Tiny Yurts",
   "description": "Connect the yurts to the farms!\nTap and drag to place paths and re-orient your yurts.\nPlaying in landscape mode is highly recommended on mobile.",
   "source_code_url": "https://github.com/ArcaneCircle/tiny-yurts",
-  "sha256": "9e1ccb8cb33a63c4c625d412ea9f63927a126aa6e5f9e1ec99d840026e0f4323"
+  "sha256": "9e1ccb8cb33a63c4c625d412ea9f63927a126aa6e5f9e1ec99d840026e0f4323",
+  "license": "MIT"
  },
  "arcanecircle-triska": {
   "version": "v2.2.0",
@@ -861,7 +916,8 @@
   "name": "Whack-A-Ninja",
   "description": "Action game, click on the ninja to get points",
   "source_code_url": "https://github.com/ArcaneCircle/whack-a-ninja",
-  "sha256": "21e11685fcb3da31257fee532ad081f61a4eba4ba1b0c544cee5307882046913"
+  "sha256": "21e11685fcb3da31257fee532ad081f61a4eba4ba1b0c544cee5307882046913",
+  "license": "GPL-3.0"
  },
  "arcanecircle-wonster": {
   "version": "v3.3.0",
@@ -873,7 +929,8 @@
   "name": "Wonster",
   "description": "Humans used to fight monsters, but it turned out befriending them is way more practical.\nTo befriend a monster you must guess its favorite word (or perhaps the only human word they know)",
   "source_code_url": "https://github.com/ArcaneCircle/wonster",
-  "sha256": "948c258c051b885e46c3589ce03369b872e0906f7befcfabd409696be40cfdc4"
+  "sha256": "948c258c051b885e46c3589ce03369b872e0906f7befcfabd409696be40cfdc4",
+  "license": "MIT"
  },
  "baby-tracker": {
   "version": "v0.1.1",
@@ -933,7 +990,8 @@
   "name": "BetterList",
   "description": "A collaborative list app for tasks, groceries, and more.\nLocalized in many languages.",
   "source_code_url": "https://github.com/breisa/betterlist",
-  "sha256": "5ee08ca2fa79cd0eec0bfac6e21d6d9cd247250afa2306b4ab61ec484b7a7d60"
+  "sha256": "5ee08ca2fa79cd0eec0bfac6e21d6d9cd247250afa2306b4ab61ec484b7a7d60",
+  "license": "MIT"
  },
  "calendario": {
   "version": "v0.1.3",
@@ -945,7 +1003,8 @@
   "name": "Calendario",
   "description": "Create and edit events, invite your contacts, and accept invitations.\nWorks offline. View your events in several ways, and filter them\nwith advanced options.",
   "source_code_url": "https://github.com/freddi301/capibara-calendar",
-  "sha256": "54a49063a3f92e97255cf93e97a8d81284326d2ddfa549e12fb632faaa7f164a"
+  "sha256": "54a49063a3f92e97255cf93e97a8d81284326d2ddfa549e12fb632faaa7f164a",
+  "license": "AGPL-3.0"
  },
  "data-dealer-casual": {
   "version": "v0.6.0",
@@ -977,7 +1036,8 @@
   "name": "Checkers",
   "description": "English Draughts/American Checkers game for two players and many observers",
   "source_code_url": "https://github.com/davidsm10/checkers-webxdc",
-  "sha256": "b8af7dc30f6790ded7b68176f47dcd2a1a6bd9b58c08b681fef6a9a5a856e1ac"
+  "sha256": "b8af7dc30f6790ded7b68176f47dcd2a1a6bd9b58c08b681fef6a9a5a856e1ac",
+  "license": "MIT"
  },
  "davidsm10-docs-browser": {
   "version": "v1.0.0",
@@ -989,7 +1049,8 @@
   "name": "Docs browser",
   "description": "Browse Web and Webxdc documents fully offline",
   "source_code_url": "https://github.com/davidsm10/docs-browser",
-  "sha256": "f7201629c9440aac88564920dd5ea6fd368b03c6013d3cec8d03bd8918b279e7"
+  "sha256": "f7201629c9440aac88564920dd5ea6fd368b03c6013d3cec8d03bd8918b279e7",
+  "license": "MIT"
  },
  "davidsm10-poll": {
   "version": "v1.6.0",
@@ -1001,7 +1062,8 @@
   "name": "Poll",
   "description": "Let others vote on your questions!",
   "source_code_url": "https://github.com/davidsm10/poll-webxdc",
-  "sha256": "ead769955bf3dc8564e278c6bf9fc3fc05c987a4a148bd60e7be14828d841426"
+  "sha256": "ead769955bf3dc8564e278c6bf9fc3fc05c987a4a148bd60e7be14828d841426",
+  "license": "Apache-2.0"
  },
  "davidsm10-sharer": {
   "version": "v2.3.0",
@@ -1013,7 +1075,8 @@
   "name": "Sharer",
   "description": "Experimental app that automatically splits files in parts and joins the parts when they are received.\nIt can be useful when you need to send big files or when there is a maximum file size limit.",
   "source_code_url": "https://github.com/davidsm10/sharer",
-  "sha256": "c29ba0defdae153946a7882fe391dca47ba9d7b155b3116cdd2d46efe1b03764"
+  "sha256": "c29ba0defdae153946a7882fe391dca47ba9d7b155b3116cdd2d46efe1b03764",
+  "license": "Apache-2.0"
  },
  "davidsm10-webxdc-code-playground": {
   "version": "v1.7.2",
@@ -1025,7 +1088,8 @@
   "name": "Webxdc Playground",
   "description": "Code, preview and build a webxdc.",
   "source_code_url": "https://github.com/davidsm10/webxdc-code-playground",
-  "sha256": "7061dd5e9cad2f557638ea1049b9ece05dcb35359f927da83359003365545729"
+  "sha256": "7061dd5e9cad2f557638ea1049b9ece05dcb35359f927da83359003365545729",
+  "license": "Apache-2.0"
  },
  "dc09-dclogin": {
   "version": "v1.1.0",
@@ -1073,7 +1137,8 @@
   "name": "Rain Soundscape",
   "description": "Relax, focus on a task, or go to sleep with this rain soundscape.",
   "source_code_url": "https://codeberg.org/durian/rain-maker",
-  "sha256": "4f07000c04f5a9a5c2a16f666580c9a5b8419ed446e6899b85feffe949a2b9fa"
+  "sha256": "4f07000c04f5a9a5c2a16f666580c9a5b8419ed446e6899b85feffe949a2b9fa",
+  "license": "MIT"
  },
  "durian-realtime-editor": {
   "version": "v4.0.4",
@@ -1097,7 +1162,8 @@
   "name": "River Soundscape",
   "description": "Relax, focus on a task, or go to sleep with this river soundscape.",
   "source_code_url": "https://codeberg.org/durian/river-soundscape",
-  "sha256": "cf7c3de7776dd39e5d6153a101869f93737c7284966c5294e9ab91d76346c5eb"
+  "sha256": "cf7c3de7776dd39e5d6153a101869f93737c7284966c5294e9ab91d76346c5eb",
+  "license": "MIT"
  },
  "durian-splitbill": {
   "version": "1.2",
@@ -1145,7 +1211,8 @@
   "name": "Excalidraw",
   "description": "Hand-drawn whiteboard based on Excalidraw. Draw together with others:\nstrokes and cursors sync in realtime over peer-to-peer while the app is\nopen, and the full scene stays in sync for everyone who joins later.",
   "source_code_url": "https://github.com/omidz4t/excalidraw-webxdc",
-  "sha256": "260ad4765c0e73b94ed73ac0442ca4057ec3203567bb5f88959db12d05281ebb"
+  "sha256": "260ad4765c0e73b94ed73ac0442ca4057ec3203567bb5f88959db12d05281ebb",
+  "license": "MIT"
  },
  "featherwiki": {
   "version": "1.0",
@@ -1202,9 +1269,9 @@
    "https://github.com/experintellia/Halvsies/releases/download/v0.3.0/halvsies.xdc"
   ],
   "description": "Keep track of shared expenses and settle up with your peers' preferred payment method.",
-  "license": "MIT",
   "source_code_url": "https://github.com/experintellia/Halvsies",
-  "sha256": "3a1c7f72962dc2418287cd3adaccd54baaa620575f1388a705a92d4779ca319b"
+  "sha256": "3a1c7f72962dc2418287cd3adaccd54baaa620575f1388a705a92d4779ca319b",
+  "license": "MIT"
  },
  "hupf-shopping-list": {
   "version": "v1.4",
@@ -1252,7 +1319,8 @@
   "name": "D21 Poll",
   "description": "A poll app implementing D21-style plus/minus voting scheme by Karel Janecek for a single-winner choice.\nOne question, many options. Voters give a limited number of pluses and optionally one minus. Gives better\nresults than one person one vote.",
   "source_code_url": "https://github.com/jooray/d21poll",
-  "sha256": "8b7aa8761dda930885aec4a7a248f219a24bed8bbda750b0adb048c30c0e5413"
+  "sha256": "8b7aa8761dda930885aec4a7a248f219a24bed8bbda750b0adb048c30c0e5413",
+  "license": "MPL-2.0"
  },
  "jooray-nowhere": {
   "version": "v0.1.0",
@@ -1312,7 +1380,8 @@
   "name": "Quiet Bible Reader",
   "description": "Read the KJV, Darby Translation, and Berean Standard Bible offline with personal notes, highlights, translation notes, and an optional one-year reading plan.",
   "source_code_url": "https://github.com/MapleDiss/quiet-bible-reader",
-  "sha256": "1801370b21a9881741e7e4c9aefa012e7b439bd54c8768bbfd2ac1e48e208698"
+  "sha256": "1801370b21a9881741e7e4c9aefa012e7b439bd54c8768bbfd2ac1e48e208698",
+  "license": "Unlicense"
  },
  "maplediss-quiet-checklists": {
   "version": "v1.18",
@@ -1324,7 +1393,8 @@
   "name": "Quiet Checklists",
   "description": "Manage personal or shared checklists with sections, details, priorities, due dates, sorting and backup.\nIndividual checklists can remain private or be shared with the chat when wanted.",
   "source_code_url": "https://github.com/MapleDiss/quiet-checklists",
-  "sha256": "00f94fe64168ced1c8fa684cf140a5fa3317c77e9bf09f91cd3840b8efd6cb1c"
+  "sha256": "00f94fe64168ced1c8fa684cf140a5fa3317c77e9bf09f91cd3840b8efd6cb1c",
+  "license": "Unlicense"
  },
  "maplediss-quiet-journal": {
   "version": "v2.11",
@@ -1336,7 +1406,8 @@
   "name": "Quiet Journal",
   "description": "Quiet Journal is a private, offline journal for notes, photos, memories, and optional shared journals.\nCreate text or photo entries, keep personal records, or maintain a journal with others.\nFull download and backup options help preserve your data.",
   "source_code_url": "https://github.com/MapleDiss/quiet-Journal",
-  "sha256": "abb9fa676093f7eeb5c5548dc1487495346bfc7b8e8b3c373135966d3a92f1e8"
+  "sha256": "abb9fa676093f7eeb5c5548dc1487495346bfc7b8e8b3c373135966d3a92f1e8",
+  "license": "Unlicense"
  },
  "md-docs": {
   "version": "v0.6.0",
@@ -1345,9 +1416,9 @@
    "https://github.com/experintellia/md-docs/releases/download/v0.6.0/md-docs.xdc"
   ],
   "description": "Collaborative text editor with basic markdown support. UX is inspired by the editor in Obsidian.\nYou can also explore the history and restore an old document version.\nIf users are online they will see each other typing and their cursors.",
-  "license": "MIT",
   "source_code_url": "https://github.com/experintellia/md-docs",
-  "sha256": "e1b1dcab2fba30e7b9b27ad697c89fbb6203af802d4887ceab48c7d494f07a4e"
+  "sha256": "e1b1dcab2fba30e7b9b27ad697c89fbb6203af802d4887ceab48c7d494f07a4e",
+  "license": "MIT"
  },
  "memory-blocks": {
   "version": "v0.0.1",
@@ -1383,7 +1454,8 @@
   "name": "Traero",
   "description": "A modern shopping list app, inspired by the Bring!-app.\nIt is a sleek, user-friendly tool that lets you manage your grocery list inside the chat you want.\nEvery member of your chat can add, check or uncheck with one finger and remove by clicking one second.",
   "source_code_url": "https://github.com/MS702/Traero-webxdc",
-  "sha256": "91d12f2d6f714e4ff0331f7b651722925944f6f0b3cdb53789d685144377b672"
+  "sha256": "91d12f2d6f714e4ff0331f7b651722925944f6f0b3cdb53789d685144377b672",
+  "license": "MIT"
  },
  "ms702-v86emu": {
   "version": "v0.8.1",
@@ -1395,7 +1467,8 @@
   "name": "v86Emu",
   "description": "X86 emulator that can load 32-bit ISOs and supports TCP/UDP networking using realtime API.\nBased on Copy's v86 emulator.",
   "source_code_url": "https://github.com/MS702/v86Emu-webxdc",
-  "sha256": "885ce43092da4df3d0a8e649a58ce807ebd6555c4446610cebaf8910830c6813"
+  "sha256": "885ce43092da4df3d0a8e649a58ce807ebd6555c4446610cebaf8910830c6813",
+  "license": "MIT"
  },
  "muslim-prayer-times": {
   "version": "v0.8.0",
@@ -1431,7 +1504,8 @@
   "name": "o mu",
   "description": "If you'd like to write your toki pona with sitelen pona instead of sitelen Lasina, then this app is for you.",
   "source_code_url": "https://codeberg.org/pelle/o_mu",
-  "sha256": "4894e7da7cbfac4224d9ac3db888997103f42fcf46e4c057a09940f1e55a01e4"
+  "sha256": "4894e7da7cbfac4224d9ac3db888997103f42fcf46e4c057a09940f1e55a01e4",
+  "license": "AGPL-3.0"
  },
  "omidz4t-planner": {
   "version": "v2.5.1",
@@ -1443,7 +1517,8 @@
   "name": "Planner",
   "description": "Multi-peer task and project planner app, forked from Vikunja.",
   "source_code_url": "https://github.com/omidz4t/vikunja-webxdc",
-  "sha256": "509d831b64fde8dc208a1dd3a02744c4dc18d6e0c8c03a820670325cbb85eb4b"
+  "sha256": "509d831b64fde8dc208a1dd3a02744c4dc18d6e0c8c03a820670325cbb85eb4b",
+  "license": "AGPL-3.0"
  },
  "ordered-shopping-list": {
   "version": "v0.4.0",
@@ -1537,7 +1612,8 @@
   "name": "Tower Builder",
   "description": "A little tower building game, you can compete with friends 💒🏢🏬🏦🏯🏰",
   "source_code_url": "https://codeberg.org/r10s/tower-builder",
-  "sha256": "b60bec073ba36317a0b869d0ad1ee21af2a9d93498a10fb94e45029cc0526a69"
+  "sha256": "b60bec073ba36317a0b869d0ad1ee21af2a9d93498a10fb94e45029cc0526a69",
+  "license": "MIT"
  },
  "realtime-chat": {
   "version": "1.1",
@@ -1585,7 +1661,8 @@
   "name": "MARL",
   "description": "With this tool you can explore the contents of a Mastodon\narchive file: account data, posts, attachments, etc.\nImported data stay on the device and is not shared among group members.",
   "source_code_url": "https://github.com/s427/MARL",
-  "sha256": "72e44ed999cbce49250110bdb6b467b0eb6cc366db17ccbd0833233959900a97"
+  "sha256": "72e44ed999cbce49250110bdb6b467b0eb6cc366db17ccbd0833233959900a97",
+  "license": "Apache-2.0"
  },
  "sbkaf-dice-box": {
   "version": "v2.0.1",
@@ -1609,7 +1686,8 @@
   "name": "The Wandering Wraith",
   "description": "Lead the Wandering Wraith back to its grave by using various power ups.\nTry to collect to all red crystals to get the best highscore.\nMobile users steer by the buttons, keyboarders with arrow left, right and up.",
   "source_code_url": "https://codeberg.org/sbkaf/the-wandering-wraith-webxdc",
-  "sha256": "c4704f9520e95e661d638eea8a453733ba13aa3f1cc2e73d53945f1b590b28ff"
+  "sha256": "c4704f9520e95e661d638eea8a453733ba13aa3f1cc2e73d53945f1b590b28ff",
+  "license": "MIT"
  },
  "sbkaf-wishlist": {
   "version": "v1.0",
@@ -1633,7 +1711,8 @@
   "name": "Event Planner",
   "description": "A collaborative tool for planning events, allowing users to vote on dates and times.\nFun fact: This app was made mostly by AI 🤖.",
   "source_code_url": "https://github.com/Simon-Laux/event-planner-webxdc",
-  "sha256": "0a1ce73769c8640e9c6d223ba7617409d40ae03d52e0369014e5f991ac15450d"
+  "sha256": "0a1ce73769c8640e9c6d223ba7617409d40ae03d52e0369014e5f991ac15450d",
+  "license": "Unlicense"
  },
  "simon-timetracking": {
   "version": "v0.10.5",
@@ -1645,7 +1724,8 @@
   "name": "TimeTracking",
   "description": "Track and analyze your project-/work-times easily across multiple devices, become productive 🎯",
   "source_code_url": "https://github.com/Simon-Laux/timetracking-webxdc",
-  "sha256": "d516c886126e45935aa280f0f2d25b58316e6cbd0e431ab392e7a3a6e12a8f0e"
+  "sha256": "d516c886126e45935aa280f0f2d25b58316e6cbd0e431ab392e7a3a6e12a8f0e",
+  "license": "GPL-3.0"
  },
  "stbaeumer-meet-up": {
   "version": "0.0.12",
@@ -1657,7 +1737,8 @@
   "name": "meet up",
   "description": "Create `.ics` files for meetings with date, time, location or Jitsi link.\nRecipients can download the attached file and add the event to their personal calendar.",
   "source_code_url": "https://github.com/stbaeumer/meet-up",
-  "sha256": "510065c742f37760f6521c4b8bd21484e316b21c762523a56edc8cb9d7f31740"
+  "sha256": "510065c742f37760f6521c4b8bd21484e316b21c762523a56edc8cb9d7f31740",
+  "license": "GPL-3.0"
  },
  "strudel-webxdc": {
   "version": "1.0.0",
@@ -1665,9 +1746,9 @@
   "urls": [
    "https://github.com/Amzd/strudel-webxdc/releases/download/1.0.0/app.xdc"
   ],
-  "license": "AGPL-3.0",
   "source_code_url": "https://github.com/Amzd/strudel-webxdc",
-  "sha256": "f625ef2117b8c20ae8f39781c9bc1d0fa9cf3b55c015d60fa9393f80f54d27cc"
+  "sha256": "f625ef2117b8c20ae8f39781c9bc1d0fa9cf3b55c015d60fa9393f80f54d27cc",
+  "license": "AGPL-3.0"
  },
  "tamnguyen-workout-tracker": {
   "version": "v1.0.0",
@@ -1679,7 +1760,8 @@
   "name": "Workout Tracker",
   "description": "Build workout plans, log sets per cycle with a timer, and see progress charts.\nData stays on the device; move it with a backup file.",
   "source_code_url": "https://github.com/tamnguyen-cse/webxdc-workout-tracker",
-  "sha256": "1aa01a934f6f268e709bac7413c8e8086cb3dc00323848319ede0b337f040f00"
+  "sha256": "1aa01a934f6f268e709bac7413c8e8086cb3dc00323848319ede0b337f040f00",
+  "license": "MIT"
  },
  "useroqqq-spoilerapp": {
   "version": "1.0.0",
@@ -1691,7 +1773,8 @@
   "name": "Spoiler App",
   "description": "You can add one or more images with a description and then send the spoiler to the chat.",
   "source_code_url": "https://github.com/useroqqq/SpoilerApp",
-  "sha256": "c57bc2b3ea89dd07a21e612250a4a96c1dddca695ab9028e812593a967e6b5e3"
+  "sha256": "c57bc2b3ea89dd07a21e612250a4a96c1dddca695ab9028e812593a967e6b5e3",
+  "license": "MIT"
  },
  "webratte-event-countdown": {
   "version": "v1.1.1",
@@ -1703,7 +1786,8 @@
   "name": "Event Countdown",
   "description": "With Event Countdown you count down the days until an important event.\nTrack up to 6 appointments. Share your enthusiasm with all group members\nwith just one click or simply make them jealous 😜",
   "source_code_url": "https://github.com/webratte/Event-Countdown",
-  "sha256": "4f5042d771aea9155a044ffd2b59dd279a8dc19d0d075925b2f7b465f5fa4054"
+  "sha256": "4f5042d771aea9155a044ffd2b59dd279a8dc19d0d075925b2f7b465f5fa4054",
+  "license": "GPL-3.0"
  },
  "webratte-i-got-time": {
   "version": "v1.0.1",
@@ -1715,7 +1799,8 @@
   "name": "I got time",
   "description": "With this tool you can make an appointment query with just a few clicks.\nThis will help you find the most suitable date for your project.\nA simple rating makes it easy for you to select an appointment.",
   "source_code_url": "https://github.com/webratte/I-got-time",
-  "sha256": "52fd8877c1bb4a585e19f7254e0856cdd780b943225f22d28df8971234fe7659"
+  "sha256": "52fd8877c1bb4a585e19f7254e0856cdd780b943225f22d28df8971234fe7659",
+  "license": "GPL-3.0"
  },
  "webratte-shared-memo": {
   "version": "v2.1",
@@ -1727,7 +1812,8 @@
   "name": "Shared Memo",
   "description": "Use this collaborative memo in groups, to keep all relevant data in a central\nplace without much scrolling. Or use it in \"saved messages\" to have your memos\navailable all over your devices.",
   "source_code_url": "https://github.com/webratte/Shared-Memo",
-  "sha256": "2ca3b1901e28d3b3296732e6b15683e7b41c0b92859e7b25654bbbb83416a68b"
+  "sha256": "2ca3b1901e28d3b3296732e6b15683e7b41c0b92859e7b25654bbbb83416a68b",
+  "license": "GPL-3.0"
  },
  "webxdc-calc": {
   "version": "v1.1.0",
@@ -1823,7 +1909,8 @@
   "name": "Realtime Check",
   "description": "Demonstrate and debug the realtime-channels feature.\n🏓 Shows ping time of each connection between online peers in a graph view",
   "source_code_url": "https://github.com/webxdc/webxdc-realtime-check",
-  "sha256": "81c834e0cf00e41b2d915acbe471c2122075edc49a5d2f3d383cb9e0a1780725"
+  "sha256": "81c834e0cf00e41b2d915acbe471c2122075edc49a5d2f3d383cb9e0a1780725",
+  "license": "MIT"
  },
  "webxdc-test": {
   "version": "1.7.0",
@@ -1835,7 +1922,8 @@
   "name": "Test Webxdc",
   "description": "Developer tool. Run this tool to understand which HTML/JS features are available\nfor developing webxdc apps",
   "source_code_url": "https://github.com/webxdc/webxdc-test",
-  "sha256": "fa0fa7f20f4c0a62c3f55671d5196b6b45003fe576d04e844eb598c5838ab3df"
+  "sha256": "fa0fa7f20f4c0a62c3f55671d5196b6b45003fe576d04e844eb598c5838ab3df",
+  "license": "GPL-3.0"
  },
  "wginolas-deltatiddly": {
   "version": "v0.0.4",
@@ -1859,7 +1947,8 @@
   "name": "Quake III Arena",
   "description": "A classic multiplayer-focused fast-paced FPS.",
   "source_code_url": "https://github.com/WofWca/quake3.xdc/",
-  "sha256": "32d19e570fbfff40d26793164b041b53b91d012717fc6b5fbeb4a6b06fcbfa89"
+  "sha256": "32d19e570fbfff40d26793164b041b53b91d012717fc6b5fbeb4a6b06fcbfa89",
+  "license": "GPL-2.0"
  },
  "yosvanyalain-creator-studio": {
   "version": "v3.0.0",
@@ -1871,7 +1960,8 @@
   "name": "Webxdc Creator Studio",
   "description": "Offline studio with ready-made apps, visual blocks, a code editor and a\npreview that simulates several chat members, plus pixel art, sounds,\ntools and lessons.",
   "source_code_url": "https://github.com/YosvanyAlain/creator-studio",
-  "sha256": "8d592d0377ba9e59abad8f5e5e55b5e8a0439584d49077a875a442eea224fa7c"
+  "sha256": "8d592d0377ba9e59abad8f5e5e55b5e8a0439584d49077a875a442eea224fa7c",
+  "license": "MIT"
  },
  "zalexanninev15-ittools": {
   "version": "v2024.10.22-7ca5933-r2",

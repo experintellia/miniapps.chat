@@ -79,6 +79,14 @@ matches its checksum, the build tries the other links and the store's own previo
 matches, it leaves the app out and prints a warning. `pinned/<app id>.xdc` holds files that have no
 lasting download address. Set `GITHUB_TOKEN` to avoid API rate limits.
 
+A pin also records the app's licence at that version, from the licence file in the `.xdc` or the source
+repository: the [SPDX](https://spdx.org/licenses/) id in `pins.json` and the text in `licenses/<app id>.txt`.
+App pages show both and link to the source code of the listed version, if the release is in the app's own
+repository. If a move changes the licence, the script says so; read the new text before you merge. If the
+licence can't be looked up, the pin doesn't move. `license` in `catalog.json` wins over the detected id, for
+apps whose README names more than one licence. To read the licences of the pinned versions again, for example
+when a host couldn't be reached: `python3 scripts/pin_apps.py --licenses [app id ...]`.
+
 ## GitHub Pages
 
 In the repo settings, set *Pages → Build and deployment → Source* to **GitHub Actions**.
