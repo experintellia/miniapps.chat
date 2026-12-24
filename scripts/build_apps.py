@@ -77,8 +77,24 @@ def author_from_url(url: str) -> str:
     return parts[1] if len(parts) >= 3 else ""
 
 
+def https_url(url) -> str | None:
+    """The link if it is an https one, else None. Nothing else (javascript:, data:, http:) gets into apps.json."""
+    if not isinstance(url, str) or re.search(r"[\s\x00-\x1f]", url):
+        return None
+    try:
+        parts = urllib.parse.urlsplit(url)
+        return url if parts.scheme == "https" and parts.hostname else None
+    except ValueError:
+        return None
+
+
 def write_app(app_id: str, data: bytes, meta: dict) -> dict:
     info = inspect_xdc(data)
+    # What was reviewed (or curated in catalog.json) counts. The manifest inside the .xdc is the developer's
+    # word, so for submissions it is never used: approving copies its link into the catalog file (pin in review.rs).
+    source = https_url(meta.get("source_code_url"))
+    if not source and not meta.get("submitted"):
+        source = https_url(info["manifest"].get("source_code_url"))
     (OUT / f"{app_id}.xdc").write_bytes(data)
     icon_path = None
     if info["icon"]:
@@ -100,13 +116,15 @@ def write_app(app_id: str, data: bytes, meta: dict) -> dict:
         "license": meta.get("license") or None,
         "license_text": license_path,
         "detected_tags": info["detected_tags"],
-        "source_code_url": info["manifest"].get("source_code_url") or meta.get("source_code_url"),
-        "source_version_url": meta.get("source_version_url"),  # the code of exactly this version
+        "source_code_url": source,
+        "source_version_url": https_url(meta.get("source_version_url")),  # the code of exactly this version
         "featured": bool(meta.get("featured")),
         "version": meta.get("version"),
         "released": meta.get("released"),
         "released_at": meta.get("released_at"),
-        "author": author_from_url(info["manifest"].get("source_code_url") or meta.get("source_code_url") or ""),
+        "author": author_from_url(source or ""),
+        # a submission's donation link belongs to this one app; links for a developer's page are in catalog.json
+        "donate": https_url(meta.get("donate")) if meta.get("submitted") else None,
         "screenshots": sorted(
             f"screenshots/{meta.get('screenshots', app_id)}/{f.name}"
             for f in (ROOT / "site" / "screenshots" / meta.get("screenshots", app_id)).glob("*")
@@ -270,9 +288,100 @@ def pinned_file(app_id: str, pin: dict) -> bytes:
     raise ValueError("; ".join(problems))
 
 
+def submitted_apps() -> list[dict]:
+    """Approved submissions: one file per app in catalog/<id>.json (format: site/submit/schema.js)."""
+    items = []
+    for f in sorted((ROOT / "catalog").glob("*.json")):
+        try:
+            item = json.loads(f.read_text())
+        except ValueError as e:
+            print(f"  skip {f.name}: {e}", file=sys.stderr)
+            continue
+        item["id"] = f.stem
+        item["submitted"] = True
+        items.append(item)
+    return items
+
+
+def curated_id(item: dict) -> str:
+    """The app id of a catalog.json entry, lowercase. scripts/review/check.mjs `curatedIds` follows the same rules."""
+    if item.get("id") or item.get("xdcget"):
+        return (item.get("id") or item["xdcget"]).lower()
+    return (item["asset"].removesuffix(".xdc") if item.get("asset") else item.get("repo", "/").split("/")[1]).lower()
+
+
+def without_collisions(curated: list[dict], submitted: list[dict]) -> list[dict]:
+    """The submissions that don't use the id of an app in catalog.json. They would silently replace its file."""
+    taken = {curated_id(i) for i in curated}
+    for item in submitted:
+        if item["id"] in taken:
+            print(f"  skip catalog/{item['id']}.json: {item['id']} is an app in catalog.json", file=sys.stderr)
+    return [i for i in submitted if i["id"] not in taken]
+
+
+def check_pin(item: dict, data: bytes) -> None:
+    """Reviewed submissions are pinned to the sha256 of the .xdc the reviewer saw. Anything else (a
+    re-uploaded release, a changed file behind the same link) needs a new review, so it isn't shipped."""
+    want = item.get("sha256")
+    if want and hashlib.sha256(data).hexdigest() != want:
+        raise ValueError(f"the .xdc changed since the review (sha256 is not {want[:12]}…)")
+
+
+def build_url_app(item: dict) -> dict:
+    """A submission with a direct https link to its .xdc (Codeberg, GitLab, own server, ...)."""
+    data = http_get(item["xdc_url"], accept="application/octet-stream")
+    check_pin(item, data)
+    return write_app(item["id"], data, {**item, "version": item.get("version"), "released": None, "released_at": None})
+
+
+def build_upload_app(item: dict) -> dict:
+    """A submission whose .xdc was uploaded through the submit page and lives next to it in catalog/."""
+    data = (ROOT / "catalog" / f"{item['id']}.xdc").read_bytes()
+    check_pin(item, data)
+    return write_app(item["id"], data, {**item, "version": item.get("version"), "released": None, "released_at": None})
+
+
+def build_repo_app(item: dict) -> dict:
+    """A submission with releases on GitHub or a Forgejo/Gitea host ("forge"), at the release the review pinned."""
+    repo = item["repo"]
+    forge = (item.get("forge") or "github.com").lower()  # both answer in the same shape here
+    api = f"https://api.github.com/repos/{repo}" if forge == "github.com" else f"https://{forge}/api/v1/repos/{repo}"
+    repo_info = json.loads(http_get(api))
+    tag = urllib.parse.quote(item["version"], safe="")
+    release = json.loads(http_get(f"{api}/releases/tags/{tag}"))
+    xdcs = [a for a in release["assets"] if a["name"].endswith(".xdc") and (not item.get("asset") or a["name"] == item["asset"])]
+    if len(xdcs) != 1:
+        raise ValueError(f"release {item['version']} has {len(xdcs)} matching .xdc files, not one")
+    data = http_get(xdcs[0]["url"] if forge == "github.com" else xdcs[0]["browser_download_url"], accept="application/octet-stream")
+    check_pin(item, data)
+    return write_app(item["id"], data, {
+        **item,
+        "source_code_url": repo_info["html_url"],
+        "version": release["tag_name"],
+        "released": (release.get("published_at") or "")[:10] or None,
+        "released_at": release.get("published_at"),
+    })
+
+
+def build_submitted_apps(curated: list[dict]) -> list[dict]:
+    """Approved submissions from catalog/<id>.json. The review pinned each one to the sha256 of the .xdc it saw
+    (and for "repo" the release tag), so only that file is shipped; a submission without a pin isn't."""
+    apps = []
+    for item in without_collisions(curated, submitted_apps()):
+        try:
+            if not item.get("sha256") or ("repo" in item and not item.get("version")):
+                raise ValueError("not pinned by a review yet")
+            build = build_upload_app if item.get("upload") else build_url_app if "xdc_url" in item else build_repo_app
+            apps.append(build(item))
+        except Exception as e:  # one broken app shouldn't take the store down
+            print(f"::warning::skipped catalog/{item['id']}.json: {e}", file=sys.stderr)
+    return apps
+
+
 def build_catalog_apps() -> list[dict]:
-    """Every app in catalog.json, at the version pinned in pins.json. New releases wait until someone has
-    looked at them and moved the pin with scripts/pin_apps.py."""
+    """Every app in catalog.json, at the version pinned in pins.json, and the approved submissions in catalog/.
+    New releases wait until someone has looked at them and moved the pin (scripts/pin_apps.py, or a reviewed
+    update pull request for submissions)."""
     catalog = json.loads((ROOT / "catalog.json").read_text())
     pins = json.loads(PINS.read_text())
     apps = []
@@ -300,7 +409,7 @@ def build_catalog_apps() -> list[dict]:
             apps.append(write_app(app_id, data, meta))
         except Exception as e:  # one broken app shouldn't take the store down
             print(f"::warning::skipped {app_id}: {e}", file=sys.stderr)
-    return apps
+    return apps + build_submitted_apps(catalog["apps"])
 
 
 # Delta Chat Desktop only has "tool" and "game" tabs; everything else shows under "home" only.
@@ -351,11 +460,12 @@ def load_developers(apps: list[dict]) -> dict:
         if name not in authors:
             continue
         donate = (info.get("donate") or "").strip()
-        if donate and not donate.startswith("https://"):
+        if donate and not https_url(donate):
             print(f"warning: {name}: donate link must start with https://, ignored", file=sys.stderr)
             donate = ""
         if donate:
             out[name] = {"donate": donate}
+    # not from submissions: who sent one isn't proven to be that developer, so their link stays on their app
     return out
 
 

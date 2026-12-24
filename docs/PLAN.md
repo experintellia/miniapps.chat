@@ -126,7 +126,8 @@ Counterpoints raised there, worth keeping in mind:
 - **Developer pages**: every author has a page with all their apps, reachable from the app
   detail view. Authors can add a **donation link** (Liberapay, Open Collective, Ko-fi, GitHub
   Sponsors, ...) that shows as a Donate button on their page and on each of their apps. For now
-  the store operator sets it in `catalog.json` (`developers.<name>.donate`, https only). Once
+  the store operator sets it in `catalog.json` (`developers.<name>.donate`, https only). A link that comes
+  with a submission shows on that one app only, because nothing proves who sent it. Once
   accounts exist, signed-in authors edit their own profile (display name, bio, links,
   donation link); changes to links go through the moderation queue so a hijacked or swapped
   donation link can be caught.
@@ -170,6 +171,12 @@ Counterpoints raised there, worth keeping in mind:
 ### Future wishlist
 - **Signed, reproducible builds**: link each app version to its source repo and tag, rebuild in
   CI and compare the hash. The store signs its catalog so mirrors and self-hosters can verify it.
+
+## Current plan
+
+The architecture decided in December 2026 (static-first, one Rust service, forge adapters, login,
+ratings, the submission pipeline) and the build order are in issue #24. The first part, submissions and
+review, is described in [SUBMISSIONS.md](SUBMISSIONS.md) and [SERVER.md](SERVER.md).
 
 ## Rough phases
 

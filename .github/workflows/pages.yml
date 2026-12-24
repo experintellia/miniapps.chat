@@ -46,6 +46,8 @@ jobs:
           STORE_CONTACT_LANGUAGES: ${{ vars.STORE_CONTACT_LANGUAGES }}
           STORE_DMCA_URL: ${{ vars.STORE_DMCA_URL }}
           STORE_DMCA_EMAIL: ${{ vars.STORE_DMCA_EMAIL }}
+      - name: Let Chromium use its sandbox (Ubuntu blocks the user namespaces it needs)
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: Screenshots for apps that have none (headless Chromium, no network)
         run: |
           npm ci --no-audit --no-fund

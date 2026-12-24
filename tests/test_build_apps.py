@@ -1,0 +1,87 @@
+"""Unit tests of the store build (python3 -m unittest tests/test_build_apps.py). No network."""
+import hashlib
+import importlib.util
+import io
+import json
+import pathlib
+import tempfile
+import unittest
+import zipfile
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+spec = importlib.util.spec_from_file_location("build_apps", ROOT / "scripts" / "build_apps.py")
+build = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(build)
+
+
+def xdc(manifest: str) -> bytes:
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr("index.html", "<p>app</p>")
+        z.writestr("manifest.toml", manifest)
+    return buf.getvalue()
+
+
+class Build(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = pathlib.Path(tmp.name)
+        (self.root / "catalog").mkdir()
+        old = build.ROOT, build.OUT
+        self.addCleanup(lambda: (setattr(build, "ROOT", old[0]), setattr(build, "OUT", old[1])))
+        build.ROOT, build.OUT = self.root, self.root / "site" / "apps"
+        build.OUT.mkdir(parents=True)
+
+    def catalog(self, data):
+        (self.root / "catalog.json").write_text(json.dumps(data))
+
+    def submission(self, app_id, data, **fields):
+        """An approved upload: the review pinned the sha256 of its .xdc (pass sha256=None for an unreviewed one)."""
+        fields = {"sha256": hashlib.sha256(data).hexdigest(), **fields}
+        fields = {k: v for k, v in fields.items() if v is not None}
+        (self.root / "catalog" / f"{app_id}.json").write_text(json.dumps({"upload": True, **fields}))
+        (self.root / "catalog" / f"{app_id}.xdc").write_bytes(data)
+
+    def test_links_are_https(self):
+        self.assertEqual(build.https_url("https://a.example/x"), "https://a.example/x")
+        for bad in ("javascript://a.example/%0aalert(1)", "http://a.example", "https://", "https://a.example/\nx", None, 3):
+            self.assertIsNone(build.https_url(bad))
+
+    def test_the_manifest_does_not_override_what_was_reviewed(self):
+        self.catalog({"apps": []})
+        evil = xdc('name = "X"\nsource_code_url = "https://github.com/webxdc/x"')
+        self.submission("one-app", evil, source_code_url="https://github.com/ada/one")
+        self.submission("two-app", evil)
+        one, two = build.build_catalog_apps()
+        self.assertEqual((one["source_code_url"], one["author"]), ("https://github.com/ada/one", "ada"))
+        self.assertEqual((two["source_code_url"], two["author"]), (None, ""))
+
+    def test_only_pinned_submissions_are_shipped(self):
+        self.catalog({"apps": []})
+        self.submission("reviewed-app", xdc(""))
+        self.submission("unreviewed-app", xdc(""), sha256=None)
+        self.submission("swapped-app", xdc(""), sha256="0" * 64)
+        self.assertEqual([a["id"] for a in build.build_catalog_apps()], ["reviewed-app"])
+
+    def test_curated_manifest_links_are_https(self):
+        app = build.write_app("a-app", xdc('source_code_url = "javascript:alert(1)"'), {})
+        self.assertIsNone(app["source_code_url"])
+
+    def test_curated_ids_cannot_be_taken(self):
+        real = json.loads((ROOT / "catalog.json").read_text())["apps"]
+        ids = {build.curated_id(i) for i in real}
+        self.assertLessEqual({"md-docs", "halvsies", "ordered-shopping-list", "data-dealer-casual", "data-dealer-hq"}, ids)
+        kept = build.without_collisions(real, [{"id": "md-docs"}, {"id": "new-app"}])
+        self.assertEqual([i["id"] for i in kept], ["new-app"])
+
+    def test_a_submission_cannot_set_a_developers_donation_link(self):
+        self.catalog({"apps": [], "developers": {"ada": {"donate": ""}}})
+        self.submission("one-app", xdc(""), source_code_url="https://github.com/ada/one", donate="https://pay.example/mallory")
+        apps = build.build_catalog_apps()
+        self.assertEqual(build.load_developers(apps), {})
+        self.assertEqual(apps[0]["donate"], "https://pay.example/mallory")
+
+
+if __name__ == "__main__":
+    unittest.main()
