@@ -467,8 +467,9 @@ function detailView(app) {
     el("div", {}, el("small", {}, "Version"), el("b", {}, app.version || "–"), el("span", {}, app.released || "")),
   );
   const shots = app.screenshots.length
-    ? el("div", {}, el("div", { class: "shots", role: "group", "aria-label": "Screenshots", tabindex: "0" }, ...app.screenshots.map((src, i) => el("img", { src, alt: `${app.name} screenshot ${i + 1}`, loading: "lazy",
-      onerror: (e) => e.currentTarget.remove() }))),
+    ? el("div", {}, el("div", { class: "shots", role: "group", "aria-label": "Screenshots" }, ...app.screenshots.map((src, i) =>
+      el("button", { class: "shot", onclick: (e) => openShot(app, shotButtons().indexOf(e.currentTarget)) },
+        el("img", { src, alt: `${app.name} screenshot ${i + 1}, view larger`, loading: "lazy", onerror: (e) => e.currentTarget.parentElement.remove() })))),
       app.auto_screenshots ? el("p", { class: "fineprint" }, "Screenshot taken automatically when the app was added. It shows the first screen only.") : null)
     : null;
   const beh = behaviourOf(app);
@@ -674,7 +675,8 @@ function renderProfile() {
 }
 
 // ---------- navigation ----------
-// Every screen is one history entry: { tab, cat, sheet, app | author, d (depth), y (scroll), f (focus) }.
+// Every screen is one history entry: { tab, cat, sheet, app | author, d (depth), y (scroll), f (focus),
+// shot (the open screenshot) }.
 // pushState only, no page loads, so it is safe in Delta Chat's picker. Back (the Back buttons,
 // Escape, the system back gesture) always returns to exactly the previous screen and its scroll
 // position. Sheets (app, developer, all apps, setup, ...) stack on top of the current tab; a
@@ -754,6 +756,7 @@ function keepFocus(box, draw) {
 const STORE_NAME = document.title; // as index.html has it, so a fork only names its store there
 const scrollerOf = (s) => (s.sheet ? scrollBox(s.sheet) : document.scrollingElement);
 function render(s, y = 0, first = false) {
+  hideViewer();
   const full = { tab: "discover", cat: null, sheet: null, d: 0, ...s };
   if (full.sheet === "copyright") Object.assign(full, { sheet: "problem", topic: "copyright" }); // history from before that page was replaced
   if (full.sheet === "detail" && !fillDetail(full.app)) full.sheet = null;
@@ -778,6 +781,7 @@ function render(s, y = 0, first = false) {
   scrollerOf(full).scrollTop = y;
   updateCatBar();
   if (full.sheet === "detail") showDetailBar(y > 140);
+  if (full.sheet === "detail" && full.shot !== undefined) return showViewer(full.shot);
   if (first && !full.sheet) return;
   if (focusOn(findPlace(full.f))) return;
   // a tab button that was just used keeps the focus
@@ -801,6 +805,10 @@ function showSheet(id) { go({ tab: nav.tab, cat: nav.cat, sheet: id }); }
 const closeSheet = back;
 window.addEventListener("popstate", (e) => {
   const st = e.state && e.state.tab ? e.state : { ...stateFromHash(), d: 0 };
+  if (!$("#viewer").hidden && st.d === nav.d - 1 && st.sheet === "detail") { // only the viewer closes, the page below is still there
+    nav = st;
+    return returnToShots();
+  }
   render(st, st.y || 0);
 });
 // links like …/#app/md-docs pasted into an already open store
@@ -815,6 +823,207 @@ document.addEventListener("keydown", (e) => {
   if ($("#dock").classList.contains("searching")) return closeSearch();
   if (nav.sheet || nav.cat || nav.d > 0) back();
 });
+
+// ---------- screenshot viewer ----------
+// Full screen on top of the app page, as its own history entry (the page's state plus `shot`), so
+// Back closes it. The app page below stays as it is, with its scroll position and chosen edition.
+// Swipe, pinch, double tap and drag down are handled here, because the browser's own pinch would
+// zoom the whole page including the buttons.
+const MAX_ZOOM = 5;
+const stage = $("#viewer-stage");
+const viewer = { imgs: [], i: 0, z: 1, x: 0, y: 0, opened: -1000 }; // the open image: zoom, and how far it is moved from the middle
+const shotButtons = () => [...document.querySelectorAll("#detail .shot")];
+const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
+
+function openShot(app, i) {
+  // the edition may have been switched on the page; after a reload it has to be the same one
+  const s = { ...nav, app: app.edition || app.id, shot: i, d: nav.d + 1 };
+  history.replaceState({ ...nav, y: scrollerOf(nav).scrollTop, f: focusPlace() }, "", hashOf(nav));
+  history.pushState(s, "", hashOf(s));
+  nav = s;
+  viewer.opened = performance.now();
+  showViewer(i);
+}
+function showViewer(i) {
+  const srcs = shotButtons().map((b) => b.firstChild.src);
+  if (!srcs.length) return;
+  viewer.imgs = srcs.map((src, n) => el("img", { src, alt: `Screenshot ${n + 1} of ${srcs.length}`, draggable: "false" }));
+  $("#viewer-track").replaceChildren(...viewer.imgs.map((img) => el("div", { class: "viewer-slide" }, img)));
+  $("#viewer").classList.toggle("single", srcs.length < 2);
+  $("#viewer").hidden = false;
+  $("#detail").inert = true;
+  showShot(clamp(i, 0, srcs.length - 1), false);
+  $("#viewer-title").focus({ preventScroll: true });
+}
+function hideViewer() {
+  if ($("#viewer").hidden) return;
+  $("#viewer").hidden = true;
+  pointers.clear();
+  $("#viewer-track").replaceChildren();
+  $("#detail").inert = false;
+}
+// Back from the viewer: the strip on the app page moves to the screenshot that was open last.
+function returnToShots() {
+  hideViewer();
+  const b = shotButtons()[viewer.i];
+  if (!b) return;
+  const strip = b.parentElement;
+  strip.scrollLeft += b.getBoundingClientRect().left - strip.getBoundingClientRect().left - parseFloat(getComputedStyle(strip).paddingLeft);
+  focusOn(b);
+}
+
+function animate(on) { $("#viewer").classList.toggle("animate", on); }
+function showShot(i, animated = true) {
+  const n = viewer.imgs.length;
+  const changed = i !== viewer.i;
+  viewer.i = i;
+  animate(animated);
+  viewer.imgs.forEach((img, k) => { if (k !== i) img.style.transform = ""; });
+  setZoom(1, 0, 0);
+  moveTrack(0);
+  $("#viewer-title").textContent = `${i + 1} of ${n}`;
+  $("#viewer-title").setAttribute("aria-label", `Screenshot ${i + 1} of ${n}`);
+  $("#viewer-prev").setAttribute("aria-disabled", String(i === 0));
+  $("#viewer-next").setAttribute("aria-disabled", String(i === n - 1));
+  if (changed && animated) say(`Screenshot ${i + 1} of ${n}`);
+}
+function stepShot(by) {
+  const i = viewer.i + by;
+  if (i >= 0 && i < viewer.imgs.length) showShot(i);
+}
+const moveTrack = (dx) => { $("#viewer-track").style.transform = `translateX(calc(${-100 * viewer.i}% + ${dx}px))`; };
+
+// the space for the image, and the size of the picture in it at zoom 1
+function shotBox() {
+  const img = viewer.imgs[viewer.i];
+  const slide = img.parentElement;
+  const css = getComputedStyle(slide);
+  const [top, bottom] = [parseFloat(css.paddingTop), parseFloat(css.paddingBottom)];
+  const W = slide.clientWidth, H = slide.clientHeight - top - bottom;
+  const fit = img.naturalWidth ? Math.min(W / img.naturalWidth, H / img.naturalHeight) : 0;
+  return { W, H, cx: W / 2, cy: top + H / 2, w: fit ? img.naturalWidth * fit : W, h: fit ? img.naturalHeight * fit : H };
+}
+function setZoom(z, x, y) {
+  const b = shotBox();
+  const [mx, my] = [Math.max(0, (b.w * z - b.W) / 2), Math.max(0, (b.h * z - b.H) / 2)];
+  Object.assign(viewer, { z, x: clamp(x, -mx, mx), y: clamp(y, -my, my) });
+  viewer.imgs[viewer.i].style.transform = `translate(${viewer.x}px, ${viewer.y}px) scale(${z})`;
+  $("#viewer").style.setProperty("--shade", 1);
+  $("#viewer").classList.toggle("zoomed", z > 1);
+  $("#viewer-zoom").setAttribute("aria-label", z > 1 ? "Zoom out" : "Zoom in");
+}
+// zoom so that the point of the picture under (px, py) stays there
+function zoomAt(z, px, py, from = viewer) {
+  const { cx, cy } = shotBox();
+  const k = z / from.z;
+  setZoom(z, px - cx - (from.px ?? px) * k + cx * k + from.x * k, py - cy - (from.py ?? py) * k + cy * k + from.y * k);
+}
+function toggleZoom(px, py) {
+  const b = shotBox();
+  animate(true);
+  if (viewer.z > 1) return setZoom(1, 0, 0);
+  // a wide screenshot on an upright phone (or the other way round) grows until it fills the screen
+  zoomAt(clamp(Math.max(b.H / b.h, b.W / b.w), 2.5, MAX_ZOOM), px ?? b.cx, py ?? b.cy);
+}
+
+const pointers = new Map();
+let gesture = null; // { mode, x, y, t: where and when it began, from: the zoom then }
+let lastTap = { t: 0 };
+function beginGesture(moved) {
+  const [a, b] = [...pointers.values()];
+  gesture = b
+    ? { mode: "pinch", dist: Math.hypot(a.x - b.x, a.y - b.y) || 1, from: { z: viewer.z, x: viewer.x, y: viewer.y, px: (a.x + b.x) / 2, py: (a.y + b.y) / 2 } }
+    : { mode: viewer.z > 1 && moved ? "pan" : null, moved, x: a.x, y: a.y, t: performance.now(), from: { x: viewer.x, y: viewer.y } };
+}
+stage.addEventListener("pointerdown", (e) => {
+  if (e.button || pointers.size === 2) return;
+  stage.setPointerCapture(e.pointerId);
+  pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  animate(false);
+  if (pointers.size === 2) { moveTrack(0); setZoom(viewer.z, viewer.x, viewer.y); } // a second finger ends a swipe
+  beginGesture(pointers.size === 2);
+});
+stage.addEventListener("pointermove", (e) => {
+  if (!pointers.has(e.pointerId)) return;
+  pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (gesture.mode === "pinch") {
+    const [a, b] = [...pointers.values()];
+    return zoomAt(clamp(gesture.from.z * Math.hypot(a.x - b.x, a.y - b.y) / gesture.dist, .7, MAX_ZOOM), (a.x + b.x) / 2, (a.y + b.y) / 2, gesture.from);
+  }
+  const dx = e.clientX - gesture.x, dy = e.clientY - gesture.y;
+  if (!gesture.mode) {
+    if (Math.hypot(dx, dy) < 8) return;
+    gesture.moved = true;
+    gesture.mode = viewer.z > 1 ? "pan" : Math.abs(dx) > Math.abs(dy) ? "swipe" : "drag";
+  }
+  if (gesture.mode === "pan") setZoom(viewer.z, gesture.from.x + dx, gesture.from.y + dy);
+  if (gesture.mode === "swipe") moveTrack(viewer.imgs[viewer.i + (dx < 0 ? 1 : -1)] ? dx : dx / 3); // heavier past the ends
+  if (gesture.mode === "drag") {
+    const down = Math.max(0, dy);
+    viewer.imgs[viewer.i].style.transform = `translate(${dx * (down ? 1 : 0)}px, ${down}px) scale(${1 - Math.min(.3, down / 1500)})`;
+    $("#viewer").style.setProperty("--shade", 1 - Math.min(.7, down / 500));
+  }
+});
+function endGesture(e) {
+  if (!pointers.delete(e.pointerId)) return;
+  if (pointers.size) return beginGesture(true); // one finger left after a pinch: it moves the picture
+  const { mode, moved, x, y, t } = gesture;
+  const cancelled = e.type === "pointercancel";
+  const dx = e.clientX - x, dy = e.clientY - y, ms = Math.max(1, performance.now() - t);
+  animate(true);
+  if (mode === "swipe") {
+    const far = Math.abs(dx) > stage.clientWidth / 4 || (Math.abs(dx) > 24 && Math.abs(dx) / ms > .4);
+    const next = viewer.i - Math.sign(dx);
+    return showShot(far && !cancelled && viewer.imgs[next] ? next : viewer.i);
+  }
+  if (mode === "drag") {
+    if (!cancelled && (dy > 120 || (dy > 40 && dy / ms > .5))) return back();
+    return setZoom(1, 0, 0);
+  }
+  if (viewer.z < 1.05) setZoom(1, 0, 0); // pinched smaller than the screen: spring back
+  if (moved || cancelled || ms > 500) return;
+  tap(e);
+}
+stage.addEventListener("pointerup", endGesture);
+stage.addEventListener("pointercancel", endGesture);
+function tap(e) {
+  if (performance.now() - viewer.opened < 400) return; // the second click of a double click on the thumbnail
+  const b = shotBox();
+  const second = performance.now() - lastTap.t < 300 && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 30;
+  lastTap = { t: second ? 0 : performance.now(), x: e.clientX, y: e.clientY };
+  // one click with a mouse, two taps with a finger; a double click counts as one click
+  if (e.pointerType === "mouse" ? second : !second && viewer.z > 1) return;
+  const beside = Math.abs(e.clientX - b.cx) > b.w / 2 || Math.abs(e.clientY - b.cy) > b.h / 2;
+  if (viewer.z === 1 && beside && !second) return back();
+  if (e.pointerType === "mouse" || second) toggleZoom(e.clientX, e.clientY);
+}
+// a trackpad pinch arrives as a wheel event with ctrlKey
+stage.addEventListener("wheel", (e) => {
+  e.preventDefault();
+  animate(false);
+  if (e.ctrlKey) zoomAt(clamp(viewer.z * Math.exp(-e.deltaY / 100), 1, MAX_ZOOM), e.clientX, e.clientY);
+  else if (viewer.z > 1) setZoom(viewer.z, viewer.x - e.deltaX, viewer.y - e.deltaY);
+}, { passive: false });
+document.addEventListener("keydown", (e) => {
+  if ($("#viewer").hidden || e.ctrlKey || e.metaKey || e.altKey) return;
+  const [dx, dy] = { ArrowLeft: [1, 0], ArrowRight: [-1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] }[e.key] || [0, 0];
+  if (dx || dy) {
+    e.preventDefault();
+    animate(true);
+    if (viewer.z > 1) setZoom(viewer.z, viewer.x + dx * 80, viewer.y + dy * 80);
+    else if (dx) stepShot(-dx);
+  } else if ("+=-0".includes(e.key)) {
+    e.preventDefault();
+    animate(true);
+    const { cx, cy } = shotBox();
+    zoomAt(e.key === "0" ? 1 : clamp(viewer.z * (e.key === "-" ? 1 / 1.5 : 1.5), 1, MAX_ZOOM), cx, cy);
+  }
+});
+$("#viewer-close").addEventListener("click", back);
+$("#viewer-zoom").addEventListener("click", () => toggleZoom());
+$("#viewer-prev").addEventListener("click", () => stepShot(-1));
+$("#viewer-next").addEventListener("click", () => stepShot(1));
+window.addEventListener("resize", () => { if (!$("#viewer").hidden) showShot(viewer.i, false); }); // turned phone
 
 function setMiniGet(app) {
   $("#d-get-mini").href = app.xdc;
