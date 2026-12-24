@@ -178,6 +178,18 @@
     <div class="sheet-body" id="detail-body"></div>
   </div>
 
+  <!-- Screenshots of the app page in full screen, see "screenshot viewer" in app.js -->
+  <div id="viewer" class="viewer" role="dialog" aria-modal="true" aria-label="Screenshots" hidden>
+    <div id="viewer-stage" class="viewer-stage"><div id="viewer-track" class="viewer-track"></div></div>
+    <div class="viewer-bar">
+      <button id="viewer-close" class="viewer-btn" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+      <h2 id="viewer-title" tabindex="-1"></h2>
+      <button id="viewer-zoom" class="viewer-btn" aria-label="Zoom in"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.5 4a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13ZM15.5 15.5 20 20M7.5 10.5h6"/><path class="plus" d="M10.5 7.5v6"/></svg></button>
+    </div>
+    <button id="viewer-prev" class="viewer-btn viewer-arrow prev" aria-label="Previous screenshot"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4.5 7.5 12l7.5 7.5"/></svg></button>
+    <button id="viewer-next" class="viewer-btn viewer-arrow next" aria-label="Next screenshot"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 4.5 7.5 7.5L9 19.5"/></svg></button>
+  </div>
+
   <!-- Developer page: all apps by one author -->
   <div id="author" class="sheet" role="dialog" aria-modal="true" aria-labelledby="a-name" hidden>
     <div class="sheet-bar"><button class="back glass" data-close aria-label="Back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4.5 7.5 12l7.5 7.5"/></svg></button></div>
