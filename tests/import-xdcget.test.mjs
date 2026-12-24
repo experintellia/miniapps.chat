@@ -1,7 +1,7 @@
 // Unit tests of the xdcget import (scripts/review/import-xdcget.mjs): node --test tests/import-xdcget.test.mjs
 import test from "node:test";
 import assert from "node:assert/strict";
-import { sourceOf, splitDescription, draft, candidates, readmeImages, prBody, importPulls, existing, parseSkip, todoMarkdown, licenseOf } from "../scripts/review/import-xdcget.mjs";
+import { sourceOf, splitDescription, draft, candidates, readmeImages, prBody, importPulls, existing, parseSkip, todoMarkdown, licenseOf, licenseFromText } from "../scripts/review/import-xdcget.mjs";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -86,6 +86,15 @@ test("licence to-do list: hand-picked apps in the store first", () => {
     { ...entry({ app_id: "new-app", name: "New" }), why: "no licence file" }], new Map([["in-store", {}]]));
   assert.ok(md.indexOf("In Store") < md.indexOf("## Not in the store"));
   assert.match(md, /- \[ \] \*\*New\*\* \(`new-app`\): no licence file/);
+});
+
+test("licence files are recognised by their text when the forge doesn't name them", () => {
+  assert.equal(licenseFromText("MIT License\n\nCopyright (c) 2026 Ada\n\nPermission is hereby granted, free of charge, to any person"), "MIT");
+  assert.equal(licenseFromText("                    GNU GENERAL PUBLIC LICENSE\n                       Version 3, 29 June 2007"), "GPL-3.0-or-later");
+  assert.equal(licenseFromText("GNU AFFERO GENERAL PUBLIC LICENSE Version 3, 19 November 2007"), "AGPL-3.0-or-later");
+  assert.equal(licenseFromText("Apache License\n Version 2.0, January 2004"), "Apache-2.0");
+  assert.equal(licenseFromText("Redistribution and use in source and binary forms ... endorse or promote products derived"), "BSD-3-Clause");
+  assert.equal(licenseFromText("All rights reserved. Do not copy."), null);
 });
 
 test("a licence checked at pinning time needs no forge lookup", async () => {

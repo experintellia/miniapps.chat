@@ -146,6 +146,25 @@ async function readmeScreenshots(src) {
   return [];
 }
 
+/** The SPDX id that a licence file's text names, for the common licences; null when unsure. The reviewer
+ * checks it on the Store page ("licence checked"), so a guess here is only a starting point. */
+export function licenseFromText(text) {
+  const t = String(text || "").replace(/\s+/g, " ").slice(0, 4000);
+  const has = (re) => re.test(t);
+  if (has(/GNU AFFERO GENERAL PUBLIC LICENSE/i) && has(/Version 3/i)) return "AGPL-3.0-or-later";
+  if (has(/GNU LESSER GENERAL PUBLIC LICENSE/i)) return has(/Version 3/i) ? "LGPL-3.0-or-later" : has(/Version 2\.1/i) ? "LGPL-2.1-or-later" : null;
+  if (has(/GNU GENERAL PUBLIC LICENSE/i)) return has(/Version 3/i) ? "GPL-3.0-or-later" : has(/Version 2/i) ? "GPL-2.0-or-later" : null;
+  if (has(/Mozilla Public License,? (Version|v\.?) ?2\.0/i)) return "MPL-2.0";
+  if (has(/Apache License,? Version 2\.0/i)) return "Apache-2.0";
+  if (has(/Permission is hereby granted, free of charge/i)) return "MIT";
+  if (has(/Permission to use, copy, modify, and\/or distribute this software for any purpose with or without fee/i))
+    return has(/copyright notice and this permission notice appear in all copies/i) ? "ISC" : "0BSD";
+  if (has(/Redistribution and use in source and binary forms/i)) return has(/(endorse|promote) products derived/i) ? "BSD-3-Clause" : "BSD-2-Clause";
+  if (has(/This is free and unencumbered software released into the public domain/i)) return "Unlicense";
+  if (has(/CC0 1\.0 Universal/i)) return "CC0-1.0";
+  return null;
+}
+
 /** The licence of a GitHub or Forgejo/Gitea repository: {license (SPDX id or null), files (licence files at the top)}. */
 export async function licenseOf(src, pinned = null, root = ROOT, id = null) {
   // already checked when the app was pinned (scripts/pin_apps.py --licenses): licence id and its text
@@ -162,6 +181,16 @@ export async function licenseOf(src, pinned = null, root = ROOT, id = null) {
       // GitHub: license.spdx_id ("NOASSERTION" when it can't tell); Forgejo: a list of SPDX ids
       const ids = [info.license?.spdx_id, ...(Array.isArray(info.licenses) ? info.licenses : [])].filter((x) => x && x !== "NOASSERTION");
       if (ids.length === 1 && LICENSE_RE.test(ids[0])) license = ids[0];
+    } catch { /* the reviewer sets it */ }
+  }
+  if (!license && files.length) {
+    // the forge didn't name it (Forgejo often doesn't): read the file itself
+    const [owner, name] = src.repo.split("/");
+    const url = forge === "github.com" ? `https://raw.githubusercontent.com/${owner}/${name}/HEAD/${files[0]}`
+      : `https://${forge}/api/v1/repos/${owner}/${name}/raw/${encodeURIComponent(files[0])}`; // default branch
+    try {
+      const res = await fetch(url, { headers: UA });
+      if (res.ok) license = licenseFromText(await res.text());
     } catch { /* the reviewer sets it */ }
   }
   return { license, files };
