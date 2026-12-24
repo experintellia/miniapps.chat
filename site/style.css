@@ -472,7 +472,7 @@ button.info-link { border: 0; background: none; padding: 0; font: inherit; color
 /* .about's side margin is for the Profile tab; in a sheet it would undo the centred column */
 .sheet-body.about { margin-left: auto; margin-right: auto; }
 
-/* real messenger icons in the "Other messengers" list */
+/* real messenger icons in the messenger lists */
 .menu .mi.logo { background: none; overflow: hidden; box-shadow: 0 0 0 .5px rgba(0, 0, 0, .14); } /* keeps white icons apart from white cards */
 .menu .mi.logo img { width: 100%; height: 100%; object-fit: contain; display: block; }
 
