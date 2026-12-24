@@ -26,7 +26,7 @@ async function openViewer(page, i = 0, hash = "#app/md-docs") {
   await page.goto(`/${hash}`);
   await shot(page, i).click();
   await expect(viewer(page)).toBeVisible();
-  await page.waitForFunction(() => viewer.imgs.every((img) => img.naturalWidth));
+  await page.waitForFunction(() => viewer.imgs.every((img) => img.naturalWidth) && performance.now() - viewer.opened > 400);
 }
 // each step is a list of fingers; the last one is lifted there
 async function touch(page, ...steps) {
@@ -147,6 +147,14 @@ test.describe("with mouse and keyboard", () => {
     await page.waitForTimeout(350);
     await page.mouse.click(200, 400);
     await expect(viewer(page)).toBeHidden();
+  });
+
+  test("a double click on a thumbnail only opens it", async ({ page }) => {
+    await page.goto("/#app/md-docs");
+    await shot(page, 0).dblclick();
+    await page.waitForTimeout(300);
+    await expect(viewer(page)).toBeVisible();
+    expect(await zoom(page)).toBe(1);
   });
 
   test("arrows, arrow keys and zoom keys", async ({ page }) => {

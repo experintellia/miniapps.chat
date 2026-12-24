@@ -831,7 +831,7 @@ document.addEventListener("keydown", (e) => {
 // zoom the whole page including the buttons.
 const MAX_ZOOM = 5;
 const stage = $("#viewer-stage");
-const viewer = { imgs: [], i: 0, z: 1, x: 0, y: 0 }; // the open image: zoom, and how far it is moved from the middle
+const viewer = { imgs: [], i: 0, z: 1, x: 0, y: 0, opened: -1000 }; // the open image: zoom, and how far it is moved from the middle
 const shotButtons = () => [...document.querySelectorAll("#detail .shot")];
 const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
 
@@ -841,6 +841,7 @@ function openShot(app, i) {
   history.replaceState({ ...nav, y: scrollerOf(nav).scrollTop, f: focusPlace() }, "", hashOf(nav));
   history.pushState(s, "", hashOf(s));
   nav = s;
+  viewer.opened = performance.now();
   showViewer(i);
 }
 function showViewer(i) {
@@ -986,6 +987,7 @@ function endGesture(e) {
 stage.addEventListener("pointerup", endGesture);
 stage.addEventListener("pointercancel", endGesture);
 function tap(e) {
+  if (performance.now() - viewer.opened < 400) return; // the second click of a double click on the thumbnail
   const b = shotBox();
   const second = performance.now() - lastTap.t < 300 && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 30;
   lastTap = { t: second ? 0 : performance.now(), x: e.clientX, y: e.clientY };
