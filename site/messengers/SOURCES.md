@@ -1,7 +1,7 @@
 # Messenger icons
 
 Each messenger's own app icon, taken from its source repository and scaled to 96 px
-(Watch2Gether has none, see the table).
+(Delta Touch and Watch2Gether differ, see the table).
 They only identify the messenger the row links to; trademarks stay with their owners.
 
 | File | Taken from | Licence of the repo |
@@ -13,5 +13,4 @@ They only identify the messenger the row links to; trademarks stay with their ow
 | vector.png | github.com/VectorPrivacy/Vector, `src-tauri/icons/128x128@2x.png` (commit 08dd6e0) | MIT |
 | ditto.png | github.com/soapbox-pub/ditto, `public/icon-192.png` (commit f6784f2) | AGPL-3.0 |
 | watch2gether.svg | The mark from Watch2Gether's logo (w2g.tv), redrawn as a vector from a small picture of the logo | no public source |
-
-Delta Touch (source only on Codeberg) still uses the generic icon.
+| deltatouch.svg | Its OpenStore page, open-store.io/app/deltatouch.lotharketterer (icon of version 2.73.0), unchanged | GPL-3.0 |
