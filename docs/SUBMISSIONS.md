@@ -198,6 +198,52 @@ starts the checks on it. One update per app at a time; newer releases wait until
 Apps from a direct link or an upload are updated by hand: a pull request with the new link or file. The
 old `sha256` may stay in the file; approving re-pins it.
 
+### Store page
+
+Every review has a **Store page** tab: the listing (name, subtitle, description, category, tags, chat
+behaviours) as editable fields next to a preview of the app page, with the AI's draft (subtitle,
+description, category, behaviours) one click away. Edits go with **Approve and merge** and land in the
+merged catalog file; the service accepts only these fields and checks them with the submission rules.
+The approval comment says which fields the reviewer changed.
+
+### Apps from the official collection (xdcget import)
+
+The apps of the official webxdc collection ([webxdc.org/apps](https://webxdc.org/apps/), built with xdcget)
+are not taken over as they are: each one comes in as its own pull request and is reviewed like a submission.
+`.github/workflows/xdcget-import.yml` runs `scripts/review/import-xdcget.mjs`, which reads
+`xdcget-lock.json` and, newest first, opens a pull request per app that the store doesn't have yet, branch
+`import/xdcget/<app id>`, label `xdcget-import`. The file is prefilled from what xdcget knows (name, its
+one-line description, the release on GitHub or Codeberg, the developer from the repo owner, screenshots from
+the README) and from our earlier hand-picked entry in `catalog.json`, and marked `"imported": "xdcget"`.
+The pull request lists what still needs a human.
+
+- Only a few are open at a time (input `max_open`, or the variable `XDCGET_MAX_OPEN`, default 2). The
+  workflow is only started by hand for now. Once the app data has its own repository, a daily run and every merged
+  or closed import open the next ones by themselves.
+- In the review UI an imported app opens on the **Store page** tab with a checklist: subtitle, description,
+  category, behaviours, screenshots, licence, tried in the Test tab. A field counts once edited or marked *Looks good*.
+  Approving with open items asks first.
+- **Licences.** An import has no `rights_confirmed` (the developer didn't send it), but it needs a licence like
+  any submission. Apps without a licence file at the top of their source repository, or whose licence the forge
+  doesn't recognise, are not imported; the `apps` input imports one anyway. They are a to-do list for asking
+  their developers, but this repository and its logs are public, so a run only counts them:
+  `node scripts/review/import-xdcget.mjs --licence-todo licence-todo.md` writes the list on your own computer.
+  Hand-picked apps already in the store stay listed meanwhile. A licence checked when an app was pinned
+  (`pins.json` + `licenses/<id>.txt`) counts without asking the forge.
+- Apps the editors left out are never imported, not even with `apps`: their ids go into the repository variable
+  `XDCGET_SKIP` (Settings → Secrets and variables → Actions → Variables), comma-separated. The licence id comes from the forge (or our pin) and is on the Store page, to check
+  against the licence file.
+- **Close without merging** to leave an app out; the import then skips it. Run the workflow with
+  `apps: <id>` to import it again.
+- Once merged, the reviewed `catalog/<id>.json` replaces the app's `xdcget` entry in `catalog.json`
+  (which keeps only `featured` and `edition`), but only if it has `"imported": "xdcget"` and the same source
+  repo (or direct link) as the app's pin in `pins.json`, and from then on the pin for it is no longer used; otherwise the build keeps the hand-picked listing and
+  skips the file.
+- The checks trust `"imported": "xdcget"` only on an `import/xdcget/<id>` branch of this repository (or in an
+  update of a file that was imported before) and report it as an error anywhere else. A submission whose id
+  is taken by any app in `catalog.json` is an error too, unless that app is from the official collection and
+  this is its import.
+
 ### Not every commit costs an AI run
 
 The AI steps are the expensive part, so they aren't repeated needlessly: the ai job fetches the pull

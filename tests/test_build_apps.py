@@ -82,6 +82,22 @@ class Build(unittest.TestCase):
         self.assertEqual(build.load_developers(apps), {})
         self.assertEqual(apps[0]["donate"], "https://pay.example/mallory")
 
+    def test_only_its_xdcget_import_replaces_a_hand_picked_official_app(self):
+        picks = [{"xdcget": "dev-list", "featured": True}, {"xdcget": "other-app"}]
+        pins = {"dev-list": {"source_code_url": "https://codeberg.org/dev/list", "urls": ["https://apps.example/dev-list.xdc"]},
+                "other-app": {"source_code_url": "https://github.com/someone/other"}}
+        imported = {"id": "dev-list", "repo": "dev/list", "forge": "codeberg.org", "imported": "xdcget"}
+        kept = build.imports_replacing_picks(picks, [imported], pins)
+        self.assertEqual(kept, [{"xdcget": "other-app"}])
+        self.assertTrue(imported["featured"])  # the editorial flag moves to the reviewed file
+        # same id but another source, or not marked as an import: the hand-picked app stays
+        for sub in ({"id": "dev-list", "repo": "mallory/list", "forge": "codeberg.org", "imported": "xdcget"},
+                    {"id": "dev-list", "repo": "dev/list", "forge": "codeberg.org"},
+                    {"id": "dev-list", "repo": "dev/list", "imported": "xdcget"}):
+            self.assertEqual(len(build.imports_replacing_picks(picks, [sub], pins)), 2, sub)
+        by_link = {"id": "dev-list", "xdc_url": "https://apps.example/dev-list.xdc", "imported": "xdcget"}
+        self.assertEqual(len(build.imports_replacing_picks(picks, [by_link], pins)), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

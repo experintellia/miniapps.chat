@@ -363,11 +363,11 @@ def build_repo_app(item: dict) -> dict:
     })
 
 
-def build_submitted_apps(curated: list[dict]) -> list[dict]:
+def build_submitted_apps(curated: list[dict], submitted: list[dict] | None = None) -> list[dict]:
     """Approved submissions from catalog/<id>.json. The review pinned each one to the sha256 of the .xdc it saw
     (and for "repo" the release tag), so only that file is shipped; a submission without a pin isn't."""
     apps = []
-    for item in without_collisions(curated, submitted_apps()):
+    for item in without_collisions(curated, submitted_apps() if submitted is None else submitted):
         try:
             if not item.get("sha256") or ("repo" in item and not item.get("version")):
                 raise ValueError("not pinned by a review yet")
@@ -378,14 +378,56 @@ def build_submitted_apps(curated: list[dict]) -> list[dict]:
     return apps
 
 
+def same_source(reviewed: dict, pin: dict | None) -> bool:
+    """Whether a reviewed catalog/<id>.json points at the same app as the pinned official one: the same
+    source repo (and forge), or for apps not on GitHub/Codeberg one of the pinned download links."""
+    if not pin:
+        return False
+    if reviewed.get("repo"):
+        m = re.match(r"^https://([A-Za-z0-9.-]+)/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+?)(?:\.git)?/?(?:[#?].*)?$",
+                     pin.get("source_code_url") or "")
+        if not m:
+            return False
+        forge = (reviewed.get("forge") or "github.com").lower()
+        return (m[1].lower(), m[2].lower()) == (forge, reviewed["repo"].lower())
+    return bool(reviewed.get("xdc_url")) and reviewed["xdc_url"] in pin.get("urls", [])
+
+
+def replaces_pick(reviewed: dict, pin: dict | None) -> bool:
+    """A reviewed catalog/<id>.json replaces the hand-picked official app with the same id only when it came
+    through the xdcget import ("imported": "xdcget") and points at the same source as that app's pin.
+    Anything else with a curated id is a collision, and the curated app stays (without_collisions)."""
+    return reviewed.get("imported") == "xdcget" and same_source(reviewed, pin)
+
+
+def imports_replacing_picks(catalog_apps: list[dict], submitted: list[dict], pins: dict) -> list[dict]:
+    """The catalog.json apps that stay. An app from the official collection that went through the xdcget
+    import and review has its own catalog/<id>.json now; that replaces the hand-picked entry, which only
+    hands on its editorial flags."""
+    by_id = {s["id"]: s for s in submitted}
+    kept = []
+    for item in catalog_apps:
+        app_id = app_id_of(item) if item.get("xdcget") else None
+        reviewed = by_id.get(app_id.lower()) if app_id else None
+        if reviewed is None or not replaces_pick(reviewed, pins.get(app_id)):
+            kept.append(item)
+            continue
+        for k in ("featured", "edition"):
+            if k in item and k not in reviewed:
+                reviewed[k] = item[k]
+    return kept
+
+
 def build_catalog_apps() -> list[dict]:
     """Every app in catalog.json, at the version pinned in pins.json, and the approved submissions in catalog/.
     New releases wait until someone has looked at them and moved the pin (scripts/pin_apps.py, or a reviewed
     update pull request for submissions)."""
     catalog = json.loads((ROOT / "catalog.json").read_text())
     pins = json.loads(PINS.read_text())
+    submitted = submitted_apps()
+    curated = imports_replacing_picks(catalog["apps"], submitted, pins)
     apps = []
-    for item in catalog["apps"]:
+    for item in curated:
         app_id = app_id_of(item)
         try:
             pin = pins.get(app_id)
@@ -409,7 +451,7 @@ def build_catalog_apps() -> list[dict]:
             apps.append(write_app(app_id, data, meta))
         except Exception as e:  # one broken app shouldn't take the store down
             print(f"::warning::skipped {app_id}: {e}", file=sys.stderr)
-    return apps + build_submitted_apps(catalog["apps"])
+    return apps + build_submitted_apps(curated, submitted)
 
 
 # Delta Chat Desktop only has "tool" and "game" tabs; everything else shows under "home" only.

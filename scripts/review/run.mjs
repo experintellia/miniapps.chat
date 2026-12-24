@@ -101,7 +101,7 @@ async function fromPr(repo, pr, sha) {
   // an .xdc changed without its .json is still a change to review
   for (const id of uploads) if (!subs.some((x) => x.id === id) && !removed.includes(id)) other.push(`catalog/${id}.xdc (without catalog/${id}.json)`);
   return { head_sha: info.head.sha, title: info.title, author: info.user.login, author_association: info.author_association,
-    same_repo: info.head.repo?.full_name === repo, subs, other, removed };
+    same_repo: info.head.repo?.full_name?.toLowerCase() === String(repo).toLowerCase(), head_ref: info.head.ref, subs, other, removed };
 }
 
 function fromFiles(files, prev) {
@@ -129,7 +129,9 @@ if (!a.noShots && src.subs.length) {
   const { chromium } = createRequire(import.meta.url)("playwright");
   browser = await chromium.launch(launchOptions());
 }
+// the ids of the apps in catalog.json, from the base branch this runs on
 const curated = curatedIds(JSON.parse(fs.readFileSync(path.join(ROOT, "catalog.json"), "utf8")));
+const pr = a.pr ? { head_ref: src.head_ref, same_repo: src.same_repo } : null;
 const apps = [];
 for (const s of src.subs) {
   let sub;
@@ -137,7 +139,7 @@ for (const s of src.subs) {
   const report = sub._unparsable !== undefined
     ? writeBroken(a.out, s.id)
     : await checkSubmission(s.id, sub, a.out, { isUpdate: s.isUpdate, otherChanges: src.other,
-        xdc: a.xdc ? { data: fs.readFileSync(a.xdc), url: `file:${path.basename(a.xdc)}` } : s.xdc, previous: s.previous, curated });
+        xdc: a.xdc ? { data: fs.readFileSync(a.xdc), url: `file:${path.basename(a.xdc)}` } : s.xdc, previous: s.previous, pr, curated });
   const dir = path.join(a.out, s.id);
   const shots = browser && report.files ? await baseShots(browser, dir) : { shots: [], notes: ["no screenshots"] };
   apps.push({ id: s.id, ok: report.ok, update: s.isUpdate, errors: report.findings.filter((f) => f.level === "error").length,
