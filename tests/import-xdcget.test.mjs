@@ -83,7 +83,11 @@ test("apps the editors left out are never imported, not even when named", () => 
 
 test("licence to-do list: hand-picked apps in the store first", () => {
   const md = todoMarkdown([{ ...entry({ app_id: "in-store", name: "In Store" }), why: "no licence file" },
-    { ...entry({ app_id: "new-app", name: "New" }), why: "no licence file" }], new Map([["in-store", {}]]));
+    { ...entry({ app_id: "new-app", name: "New" }), why: "no licence file" },
+    { ...entry({ app_id: "own-repo", name: "Own Repo", source_code_url: "https://github.com/me/own" }), why: "no licence file" }],
+    { picks: new Map([["in-store", {}]]), repos: new Set(["github.com/me/own"]) });
+  assert.match(md, /## Already in the store \(2\)/);
+  assert.ok(md.indexOf("Own Repo") < md.indexOf("## Not in the store"));
   assert.ok(md.indexOf("In Store") < md.indexOf("## Not in the store"));
   assert.match(md, /- \[ \] \*\*New\*\* \(`new-app`\): no licence file/);
 });
@@ -94,6 +98,7 @@ test("licence files are recognised by their text when the forge doesn't name the
   assert.equal(licenseFromText("GNU AFFERO GENERAL PUBLIC LICENSE Version 3, 19 November 2007"), "AGPL-3.0-or-later");
   assert.equal(licenseFromText("Apache License\n Version 2.0, January 2004"), "Apache-2.0");
   assert.equal(licenseFromText("Redistribution and use in source and binary forms ... endorse or promote products derived"), "BSD-3-Clause");
+  assert.equal(licenseFromText("Creative Commons Attribution 4.0 International Public License"), "CC-BY-4.0");
   assert.equal(licenseFromText("All rights reserved. Do not copy."), null);
 });
 

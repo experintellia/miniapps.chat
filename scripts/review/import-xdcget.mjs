@@ -162,6 +162,8 @@ export function licenseFromText(text) {
   if (has(/Redistribution and use in source and binary forms/i)) return has(/(endorse|promote) products derived/i) ? "BSD-3-Clause" : "BSD-2-Clause";
   if (has(/This is free and unencumbered software released into the public domain/i)) return "Unlicense";
   if (has(/CC0 1\.0 Universal/i)) return "CC0-1.0";
+  if (has(/Attribution-ShareAlike 4\.0 International/i)) return "CC-BY-SA-4.0";
+  if (has(/Attribution 4\.0 International/i)) return "CC-BY-4.0";
   return null;
 }
 
@@ -184,14 +186,20 @@ export async function licenseOf(src, pinned = null, root = ROOT, id = null) {
     } catch { /* the reviewer sets it */ }
   }
   if (!license && files.length) {
-    // the forge didn't name it (Forgejo often doesn't): read the file itself
+    // the forge didn't name it (Forgejo often doesn't, nor GitHub for several files): read the files themselves,
+    // e.g. LICENSE-CODE.txt + LICENSE-ASSETS.txt gives "MIT AND CC-BY-4.0"
     const [owner, name] = src.repo.split("/");
-    const url = forge === "github.com" ? `https://raw.githubusercontent.com/${owner}/${name}/HEAD/${files[0]}`
-      : `https://${forge}/api/v1/repos/${owner}/${name}/raw/${encodeURIComponent(files[0])}`; // default branch
-    try {
-      const res = await fetch(url, { headers: UA });
-      if (res.ok) license = licenseFromText(await res.text());
-    } catch { /* the reviewer sets it */ }
+    const found = [];
+    for (const file of files.slice(0, 4)) {
+      const url = forge === "github.com" ? `https://raw.githubusercontent.com/${owner}/${name}/HEAD/${file}`
+        : `https://${forge}/api/v1/repos/${owner}/${name}/raw/${encodeURIComponent(file)}`; // default branch
+      try {
+        const res = await fetch(url, { headers: UA });
+        const id = res.ok ? licenseFromText(await res.text()) : null;
+        if (id && !found.includes(id)) found.push(id);
+      } catch { /* the reviewer sets it */ }
+    }
+    if (found.length) license = found.join(" AND ");
   }
   return { license, files };
 }
@@ -246,12 +254,17 @@ export function importPulls(pulls, repo) {
 export const parseSkip = (text) => new Set(String(text || "").split(/[\s,]+/).map((s) => s.trim().toLowerCase()).filter(Boolean));
 
 /** The licence to-do list as Markdown, for asking developers. Not for the public repository or its logs. */
-export function todoMarkdown(unlicensed, picks) {
-  const inStore = unlicensed.filter((e) => picks.has(String(e.app_id).toLowerCase()));
+export function todoMarkdown(unlicensed, { picks = new Map(), repos = new Set() } = {}) {
+  // in the store: hand-picked from the collection, or listed under its own repo (catalog.json or catalog/)
+  const listed = (e) => {
+    const src = sourceOf(e.source_code_url);
+    return picks.has(String(e.app_id).toLowerCase()) || (src && repos.has(`${src.forge || "github.com"}/${src.repo}`.toLowerCase()));
+  };
+  const inStore = unlicensed.filter(listed);
   const line = (e) => `- [ ] **${e.name}** (\`${e.app_id}\`): ${e.why}. ${e.source_code_url}`;
   return ["# Apps without a licence the store can rely on", "",
     `${unlicensed.length} apps of the official collection. Ask their developers to add a licence file; then the import picks them up.`, "",
-    `## Already in the store (${inStore.length}), hand-picked earlier`, "", ...inStore.map(line), "",
+    `## Already in the store (${inStore.length})`, "", ...inStore.map(line), "",
     `## Not in the store (${unlicensed.length - inStore.length})`, "", ...unlicensed.filter((e) => !inStore.includes(e)).map(line), ""].join("\n");
 }
 
@@ -314,8 +327,10 @@ async function main() {
         unlicensed.push({ ...entry, why: `couldn't be checked (${e.message})` });
       }
     }
-    fs.writeFileSync(todoFile, todoMarkdown(unlicensed, have.picks));
+    fs.writeFileSync(todoFile, todoMarkdown(unlicensed, have));
     console.log(`${unlicensed.length} apps without a usable licence, written to ${todoFile}`);
+    if (unlicensed.some((e) => /HTTP (401|403|429)/.test(e.why)))
+      console.log(`Some lookups were refused (rate limit).${process.env.GITHUB_TOKEN ? " Try again later." : " Run again with a token: GITHUB_TOKEN=$(gh auth token) node …"}`);
     return;
   }
   const pulls = dry || !token ? [] : await allPulls("all");
