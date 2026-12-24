@@ -53,6 +53,10 @@ class Licenses(unittest.TestCase):
     def test_identifies_common_licences_only(self):
         self.assertEqual(licenses.identify(MIT), "MIT")
         self.assertEqual(licenses.identify(GPL), "GPL-3.0")
+        self.assertEqual(licenses.identify("GNU GENERAL PUBLIC LICENSE\n=====\n\nVersion 3, 29 June 2007"), "GPL-3.0")
+        self.assertEqual(licenses.identify("EUROPEAN UNION PUBLIC LICENCE v. 1.2\nEUPL ©"), "EUPL-1.2")
+        # like MIT at first sight, but only for some users
+        self.assertIsNone(licenses.identify("Permission is hereby granted, free of charge, to any person or organization"))
         for other in ("All rights reserved.", "Proprietary. Bundled parts: " + MIT, "Commons Clause applies.\n" + MIT,
                       "You may not use this app commercially. Fonts: Attribution 4.0 International",
                       "Redistribution and use in source and binary forms\nAll advertising materials must\nNeither the name"):

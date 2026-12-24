@@ -40,6 +40,7 @@ KNOWN = [
     (r"GNU LESSER GENERAL PUBLIC LICENSE\s+Version 2\.1", "LGPL-2.1"),
     (r"GNU GENERAL PUBLIC LICENSE\s+Version 3", "GPL-3.0"),
     (r"GNU GENERAL PUBLIC LICENSE\s+Version 2", "GPL-2.0"),
+    (r"EUROPEAN UNION PUBLIC LICENCE v\. ?1\.2", "EUPL-1.2"),
     (r"Mozilla Public License,? Version 2\.0", "MPL-2.0"),
     (r"Apache License\s+Version 2\.0", "Apache-2.0"),
     (r"This is free and unencumbered software released into the public domain", "Unlicense"),
@@ -61,7 +62,7 @@ KNOWN = [
 
 def identify(text: str) -> str | None:
     """The SPDX id of a licence text, or None if it isn't one of the common ones, or has other terms too."""
-    flat = re.sub(r"[\s>*#]+", " ", text)
+    flat = re.sub(r"[\s>*#=]+", " ", text)
     hits = [(m.start(), i, spdx) for i, (pat, spdx) in enumerate(KNOWN)
             if (m := re.search(pat.replace(r"\s+", " "), flat, re.I))]
     if not hits or OTHER_CLAUSE.search(flat):
