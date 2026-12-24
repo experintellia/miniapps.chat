@@ -59,6 +59,30 @@ test.describe("About pages", () => {
     await expect(page.locator("#view-profile")).toBeVisible();
   });
 
+  test("Watch2Gether opens a dialog about its builder", async ({ page }) => {
+    await open(page, "#webxdc");
+    const dialog = page.getByRole("dialog", { name: "Webxdc apps in Watch2Gether" });
+    const row = page.locator("#open-w2g");
+    await row.click();
+    await expect(dialog.getByRole("heading")).toBeFocused(); // so a small screen starts at the top
+    await expect(dialog).toContainText("Only put your own apps in the Watch2Gether store");
+    await expect(dialog.getByRole("link", { name: "Open W2G Builder" })).toHaveAttribute("href", "https://builder.w2g.tv/");
+    expect(await dialog.locator("img").evaluate((i) => i.decode().then(() => i.naturalWidth > 0))).toBe(true);
+    // every way out closes the dialog only, not the page under it
+    for (const leave of [() => page.keyboard.press("Escape"), () => dialog.getByRole("button", { name: "Close" }).click(), () => page.mouse.click(5, 5)]) {
+      await leave();
+      await expect(dialog).toBeHidden();
+      await expect(page.locator("#webxdc")).toBeVisible();
+      await expect(row).toBeFocused();
+      await row.click();
+      await expect(dialog).toBeVisible();
+    }
+    // leaving the page takes the dialog along
+    await page.evaluate(() => { location.hash = "#profile"; });
+    await expect(page.locator("#view-profile")).toBeVisible();
+    await expect(dialog).toBeHidden();
+  });
+
   test("the about page has its own address", async ({ page }) => {
     await open(page, "#about");
     await expect(page.getByRole("heading", { name: "About this store" })).toBeVisible();

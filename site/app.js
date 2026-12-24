@@ -757,6 +757,7 @@ const STORE_NAME = document.title; // as index.html has it, so a fork only names
 const scrollerOf = (s) => (s.sheet ? scrollBox(s.sheet) : document.scrollingElement);
 function render(s, y = 0, first = false) {
   hideViewer();
+  $("#w2g").close();
   const full = { tab: "discover", cat: null, sheet: null, d: 0, ...s };
   if (full.sheet === "copyright") Object.assign(full, { sheet: "problem", topic: "copyright" }); // history from before that page was replaced
   if (full.sheet === "detail" && !fillDetail(full.app)) full.sheet = null;
@@ -820,6 +821,7 @@ window.addEventListener("hashchange", () => {
 });
 document.addEventListener("keydown", (e) => {
   if (e.key !== "Escape" || e.defaultPrevented) return;
+  if ($("#w2g").open) return; // the browser closes the dialog, the page under it stays
   if ($("#dock").classList.contains("searching")) return closeSearch();
   if (nav.sheet || nav.cat || nav.d > 0) back();
 });
@@ -1194,6 +1196,13 @@ function setupSetup() {
   $("#p-test").addEventListener("click", () => showSheet("test", { sheet: "test", hash: "#test" }));
   $("#show-all").addEventListener("click", () => showSheet("allapps"));
   for (const id of ["#open-webxdc", "#p-webxdc", "#about-webxdc"]) $(id).addEventListener("click", () => showSheet("webxdc"));
+  $("#open-w2g").addEventListener("click", () => $("#w2g").showModal());
+  $("#w2g-close").addEventListener("click", () => $("#w2g").close());
+  // a tap beside the dialog lands on the dialog element itself, outside its box
+  $("#w2g").addEventListener("click", (e) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    if (e.target === e.currentTarget && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)) e.currentTarget.close();
+  });
   for (const id of ["#open-about", "#p-about"]) $(id).addEventListener("click", () => showSheet("about"));
   $("#p-polished").addEventListener("click", () => showSheet("polished"));
   for (const id of ["#polished-all", "#cat-polished"]) $(id).addEventListener("click", () => showSheet("polishedapps"));
