@@ -12,7 +12,8 @@ greps the bundled code: it can be fooled, and it can't tell whether a feature wo
 It also writes site/xdcget-lock.json, the list format Delta Chat Desktop's app
 picker reads (it appends "xdcget-lock.json" to the configured App Picker URL).
 
-Stdlib only, so it runs in CI without installs.
+Stdlib only, except for Pillow, which makes the small icons for the lists. Without it the
+build still works, and the lists show the original icons.
 Set STORE_BASE_URL to the public URL of site/ (CI does), so the desktop list has absolute
 download URLs.
 """
@@ -31,6 +32,11 @@ import zipfile
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # also when a test loads this file by path
 import polished
+
+try:
+    from PIL import Image, ImageOps
+except ImportError:
+    Image = None
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 OUT = ROOT / "site" / "apps"
@@ -77,14 +83,39 @@ def author_from_url(url: str) -> str:
     return parts[1] if len(parts) >= 3 else ""
 
 
+THUMB_PX = 192  # lists show icons at up to 64 px, phones have up to 3 real pixels for each
+
+
+def make_thumb(icon: bytes) -> bytes | None:
+    """A small WebP copy of an app icon, or None if there is no gain (or no Pillow)."""
+    if Image is None:
+        return None
+    try:
+        with Image.open(io.BytesIO(icon), formats=("PNG", "JPEG", "WEBP", "GIF")) as src:
+            img = ImageOps.exif_transpose(src)
+            profile = img.info.get("icc_profile") if img.mode in ("RGB", "RGBA", "P") else None
+            img = img.convert("RGBA")
+            img.thumbnail((THUMB_PX, THUMB_PX), Image.Resampling.LANCZOS)
+            out = io.BytesIO()
+            img.save(out, "WEBP", quality=82, method=6, icc_profile=profile)
+    except Exception as e:  # icons come from the apps; an odd one is shown as it is
+        print(f"  no small icon: {e}", file=sys.stderr)
+        return None
+    return out.getvalue() if out.tell() < len(icon) else None
+
+
 def write_app(app_id: str, data: bytes, meta: dict) -> dict:
     info = inspect_xdc(data)
     (OUT / f"{app_id}.xdc").write_bytes(data)
-    icon_path = None
+    icon_path = thumb_path = None
     if info["icon"]:
         ext, blob = info["icon"]
         icon_path = f"apps/{app_id}.{ext}"
         (OUT / f"{app_id}.{ext}").write_bytes(blob)
+        thumb = make_thumb(blob)
+        if thumb:
+            thumb_path = f"apps/{app_id}.thumb.webp"
+            (OUT / f"{app_id}.thumb.webp").write_bytes(thumb)
     license_path = None
     if (LICENSES / f"{app_id}.txt").exists():
         license_path = f"apps/{app_id}.license.txt"
@@ -116,6 +147,7 @@ def write_app(app_id: str, data: bytes, meta: dict) -> dict:
         "edition": meta.get("edition"),
         "xdc": f"apps/{app_id}.xdc",
         "icon": icon_path,
+        "thumb": thumb_path,  # small copy of the icon for lists; None: use the icon
         "size": len(data),
         "sha256": hashlib.sha256(data).hexdigest(),
     }
@@ -362,6 +394,8 @@ def load_developers(apps: list[dict]) -> dict:
 
 def main() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
+    if Image is None:
+        print("::warning::Pillow is not installed, so lists will load the full-size icons", file=sys.stderr)
     apps = build_catalog_apps()
     if not apps:
         sys.exit("no apps could be fetched")

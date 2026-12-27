@@ -26,7 +26,9 @@ jobs:
       - id: pages
         uses: actions/configure-pages@v6
       - name: Fetch the pinned app versions, build apps.json and xdcget-lock.json
-        run: python3 scripts/build_apps.py
+        run: |
+          pip install --quiet pillow==13.0.0
+          python3 scripts/build_apps.py
         env:
           GITHUB_TOKEN: ${{ github.token }}
           STORE_BASE_URL: ${{ steps.pages.outputs.base_url }}

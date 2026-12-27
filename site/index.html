@@ -13,6 +13,16 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="xdc store">
+  <!-- Ask for the catalog right away instead of after the CSS and app.js; loadApps() in app.js picks it up.
+       A plain fetch and not <link rel="preload">, which some browsers download twice. -->
+  <script>
+    document.documentElement.classList.add("loading");
+    window.early = Object.fromEntries(["apps.json", "polished.json"].map((f) => {
+      const request = fetch(f, { cache: "no-cache" });
+      request.catch(() => {}); // app.js handles the error
+      return [f, request];
+    }));
+  </script>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>

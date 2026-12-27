@@ -58,6 +58,7 @@ real phones: [docs/delta-chat-xdc-handling.md](docs/delta-chat-xdc-handling.md).
 ## Run locally
 
 ```sh
+pip install pillow   # optional: small icons for the lists, so they load faster
 python3 scripts/build_apps.py
 python3 -m http.server -d site 8000
 ```
