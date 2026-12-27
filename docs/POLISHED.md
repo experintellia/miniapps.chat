@@ -35,6 +35,7 @@ What to expect depends on the app. Some examples:
 
 ## Design and use: checked by a reviewer
 
+- **Works right away**: Send it to a chat, open it and it works, with no special steps first. A "Before you start" note in the store normally rules the badge out; a reviewer can make an exception when the step makes sense for what the app does.
 - **Good on a phone**: Works one-handed and fits the whole upright screen. Nothing is cut off at the bottom or hidden by the keyboard or notch.
 - **Works on Android, iOS and desktop**: With touch as well as mouse and keyboard.
 - **Readable**: Body text of at least 14 px, with enough contrast in light and dark.

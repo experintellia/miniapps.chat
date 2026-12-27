@@ -37,9 +37,10 @@
     },
     {
       "title": "Design and use",
-      "short": "Easy to understand, read and tap, nothing is broken, and your data is still there when you come back.",
+      "short": "Works right away, easy to understand, read and tap, nothing is broken, and your data is still there when you come back.",
       "by": "reviewer",
       "items": [
+        { "id": "right-away", "title": "Works right away", "text": "Send it to a chat, open it and it works, with no special steps first. A \"Before you start\" note in the store normally rules the badge out; a reviewer can make an exception when the step makes sense for what the app does." },
         { "id": "mobile", "title": "Good on a phone", "text": "Works one-handed and fits the whole upright screen. Nothing is cut off at the bottom or hidden by the keyboard or notch." },
         { "id": "platforms", "title": "Works on Android, iOS and desktop", "text": "With touch as well as mouse and keyboard." },
         { "id": "readable", "title": "Readable", "text": "Body text of at least 14 px, with enough contrast in light and dark." },

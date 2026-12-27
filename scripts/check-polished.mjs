@@ -148,6 +148,10 @@ export async function checkApp(browser, dir, size, { wait = 3000 } = {}) {
   return { results, errors: [...new Set([...light.errors, ...dark.errors])] };
 }
 
+/** A "Before you start" note means the app needs special steps, so it counts as "no" until a reviewer makes an exception. */
+export const noteResult = (app) => (app?.before_you_start
+  ? { "right-away": { answer: "no", why: `has a "Before you start" note: ${app.before_you_start}` } } : {});
+
 /**
  * The review record with fresh automatic answers. For the same file, everything a person filled in stays;
  * for a new version the review starts over.
@@ -156,7 +160,7 @@ export function makeRecord(previous, { version, sha256, today, results }) {
   const kept = previous?.sha256 === sha256 ? previous.checks : {};
   const checks = {};
   for (const s of CRITERIA.sections) for (const { id } of s.items) {
-    const byPerson = ["reviewer", "skip"].includes(kept[id]) || (s.by !== "auto" && kept[id] !== undefined);
+    const byPerson = ["reviewer", "skip"].includes(kept[id]) || (s.by !== "auto" && kept[id] != null);
     checks[id] = byPerson ? kept[id] : results[id]?.answer ?? null;
   }
   return { version, sha256, reviewed: today, checks };
@@ -189,6 +193,7 @@ async function main() {
   const one = async ({ id, file }) => {
     try {
       const { results, errors } = await checkFile(browser, file);
+      Object.assign(results, noteResult(built.find((a) => a.id === id)));
       const mark = { auto: "✓", no: "✗" };
       if (all) return console.log(`${Object.values(results).filter((r) => r.answer === "auto").length}/${Object.keys(results).length}  ${id}: ${
         Object.entries(results).filter(([, r]) => r.answer !== "auto").map(([k, r]) => `${mark[r.answer] || "?"} ${k} (${r.why})`).join(", ")}`);
