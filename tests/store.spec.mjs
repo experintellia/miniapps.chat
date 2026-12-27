@@ -771,7 +771,7 @@ test.describe("Sharing a link", () => {
     await page.click("#p-share");
     await page.click("[data-tab=discover]");
     await page.getByRole("button", { name: "Share this store" }).click();
-    const data = { title: "xdc store", text: "xdc store: mini apps to use together in a chat", url: "http://127.0.0.1:4173/" };
+    const data = { title: "xdc store", text: "xdc store: a community-run store for mini apps you can use together in a chat", url: "http://127.0.0.1:4173/" };
     await expect.poll(() => shared(page)).toEqual([data, data]);
   });
 

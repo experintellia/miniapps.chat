@@ -1215,7 +1215,7 @@ async function shareLink(data) {
   }
 }
 const shareStore = () => shareLink(
-  { title: STORE_NAME, text: `${STORE_NAME}: mini apps to use together in a chat`, url: pickerUrl });
+  { title: STORE_NAME, text: `${STORE_NAME}: a community-run store for mini apps you can use together in a chat`, url: pickerUrl });
 function shareApp(app) {
   const id = app.edition || app.id; // the edition that is chosen on the page
   return shareLink(
