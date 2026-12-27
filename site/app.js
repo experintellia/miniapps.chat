@@ -88,22 +88,6 @@ async function preload(app) {
   }
 }
 
-async function shareApp(app) {
-  if (!preloaded.has(app.id)) {
-    note(`share ${app.id}: not preloaded, fetching now (${(app.size / 1048576).toFixed(1)} MiB)`);
-    await preload(app);
-  }
-  const file = preloaded.get(app.id);
-  if (!file) return;
-  try {
-    note(`share ${app.id}: canShare=${navigator.canShare ? navigator.canShare({ files: [file] }) : "n/a"} type=${file.type}`);
-    await navigator.share({ files: [file] });
-    note(`share ${app.id}: share sheet resolved (a target accepted it; did Delta Chat open?)`);
-  } catch (e) {
-    note(`share ${app.id}: ${e.name}: ${e.message}`);
-  }
-}
-
 // ---------- helpers ----------
 const CATEGORY_LABEL = { game: "Games", organisation: "Lists & Tasks", calendar: "Calendar & Time", office: "Docs & Notes",
   finance: "Finance", poll: "Polls & Decisions", tool: "Utilities", media: "Music & Creative", retro: "Emulators & Retro", dev: "Developer Tools",
@@ -495,10 +479,7 @@ function detailView(app) {
     ? el("div", { class: "chips" }, ...app.tags.map((t) => el("button", { class: "chip",
       onclick: () => CATEGORY_LABEL[t] ? openCategory(t) : (openSearch(), $("#search").value = tagLabel(t).toLowerCase(), renderSearch()) }, tagLabel(t))))
     : null;
-  const shareBtn = shareApi["navigator.share"] && !env.probablyDeltaChatPicker
-    ? el("button", { class: "share-btn", onclick: () => shareApp(app) }, "Share…")
-    : null;
-  if ((shareBtn || IOS_PWA) && app.size < PRELOAD_LIMIT && !preloaded.has(app.id)) preload(app);
+  if (IOS_PWA && app.size < PRELOAD_LIMIT && !preloaded.has(app.id)) preload(app);
   // Only what the rest of the page doesn't show already.
   const info = el("dl", { class: "info" },
     app.source_code_url ? el("div", {}, el("dt", {}, "Source code"), el("dd", {}, el("a", { href: app.source_version_url || app.source_code_url, class: "info-link" },
@@ -514,7 +495,7 @@ function detailView(app) {
     el("div", { class: "d-head" }, icon(app, 118),
       el("div", { class: "d-title" }, el("h1", { id: "d-name" }, app.name), el("p", {}, subtitleOf(app)), polishedBadge(app),
         app.author ? authorLink(app.author, "d-dev") : null,
-        el("div", { class: "d-actions" }, getButton(app, "solid"), favButton(app), shareBtn))),
+        el("div", { class: "d-actions" }, getButton(app, "solid"), favButton(app), shareButton(app)))),
     editionPicker(app),
     stats,
     startNote(app),
@@ -765,7 +746,7 @@ const STORE_NAME = document.title; // as index.html has it, so a fork only names
 const scrollerOf = (s) => (s.sheet ? scrollBox(s.sheet) : document.scrollingElement);
 function render(s, y = 0, first = false) {
   hideViewer();
-  $("#w2g").close();
+  for (const d of document.querySelectorAll(".popup")) d.close();
   const full = { tab: "discover", cat: null, sheet: null, d: 0, ...s };
   if (full.sheet === "copyright") Object.assign(full, { sheet: "problem", topic: "copyright" }); // history from before that page was replaced
   if (full.sheet === "detail" && !fillDetail(full.app)) full.sheet = null;
@@ -829,7 +810,7 @@ window.addEventListener("hashchange", () => {
 });
 document.addEventListener("keydown", (e) => {
   if (e.key !== "Escape" || e.defaultPrevented) return;
-  if ($("#w2g").open) return; // the browser closes the dialog, the page under it stays
+  if ($(".popup[open]")) return; // the browser closes the dialog, the page under it stays
   if ($("#dock").classList.contains("searching")) return closeSearch();
   if (nav.sheet || nav.cat || nav.d > 0) back();
 });
@@ -1207,7 +1188,7 @@ function setupSetup() {
   $("#open-w2g").addEventListener("click", () => $("#w2g").showModal());
   $("#w2g-close").addEventListener("click", () => $("#w2g").close());
   // a tap beside the dialog lands on the dialog element itself, outside its box
-  $("#w2g").addEventListener("click", (e) => {
+  for (const d of document.querySelectorAll(".popup")) d.addEventListener("click", (e) => {
     const r = e.currentTarget.getBoundingClientRect();
     if (e.target === e.currentTarget && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)) e.currentTarget.close();
   });
@@ -1219,6 +1200,39 @@ function setupSetup() {
     $("#p-setup-end").hidden = true;
   }
 }
+
+// ---------- share a link to the store or to an app ----------
+// The system's share sheet where there is one, else a dialog with the link to copy. Delta Chat's
+// picker gets the dialog too, because a share sheet isn't reliable inside another app's web view.
+// Apps are shared as a link and not as the file, so that it also helps friends whose messenger
+// can't run them; the file is what Get is for.
+async function shareLink(heading, data) {
+  if (shareApi["navigator.share"] && !env.probablyDeltaChatPicker) {
+    try {
+      return await navigator.share(data);
+    } catch (e) {
+      if (e.name === "AbortError") return; // closed without sharing
+      note(`share ${data.url}: ${e.name}: ${e.message}`);
+    }
+  }
+  $("#share-title").textContent = heading;
+  $("#share-url").textContent = data.url;
+  if (!$("#share").open) $("#share").showModal();
+}
+const shareStore = () => shareLink("Share this store",
+  { title: STORE_NAME, text: `${STORE_NAME}: mini apps to use together in a chat`, url: pickerUrl });
+function shareApp(app) {
+  const id = app.edition || app.id; // the edition that is chosen on the page
+  return shareLink(`Share ${app.name}`,
+    { title: app.name, text: `${app.name}: ${subtitleOf(app)}`, url: `${pickerUrl}#app/${encodeURIComponent(id)}` });
+}
+function shareButton(app) {
+  const b = el("button", { class: "share-btn", "aria-label": `Share ${app.name}`, onclick: () => shareApp(app) });
+  b.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-share"/></svg>';
+  return b;
+}
+for (const id of ["#share-store", "#p-share"]) $(id).addEventListener("click", shareStore);
+$("#share-close").addEventListener("click", () => $("#share").close());
 
 // ---------- imprint ----------
 // operator.json is written at deploy time from repository variables (scripts/write_operator.py),
@@ -1375,6 +1389,7 @@ for (const a of document.querySelectorAll(".imprint-link")) a.addEventListener("
 const pickerUrl = new URL("./", location.href).href;
 $("#picker-url").textContent = pickerUrl;
 $("#copy-url").addEventListener("click", (e) => copy(pickerUrl, e.target));
+$("#share-copy").addEventListener("click", (e) => copy($("#share-url").textContent, e.target));
 $("#copy-report").addEventListener("click", (e) => copy($("#report").textContent, e.target));
 $("#search").addEventListener("input", renderSearch);
 
