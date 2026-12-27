@@ -116,7 +116,8 @@ a.get.small { min-width: 64px; padding: 4px 14px; font-size: 13px; }
   margin: 18px var(--pad) 0; padding: 14px 16px; border-radius: 16px; border: 0; cursor: pointer;
   background: var(--surface); text-align: left; font-size: 14px; box-shadow: inset 0 0 0 1px var(--line); }
 .setup-icon { width: 40px; height: 40px; border-radius: 10px; display: grid; place-items: center; flex: none;
-  background: var(--solid); color: #fff; font-size: 20px; }
+  background: var(--solid); color: #fff; }
+.setup-icon svg { width: 26px; height: 26px; fill: currentColor; }
 .chev { margin-left: auto; color: var(--muted); font-size: 26px; }
 
 /* ---------- blocks / rows ---------- */
@@ -178,6 +179,38 @@ a.get.small { min-width: 64px; padding: 4px 14px; font-size: 13px; }
 .sheet-body.pad { padding-left: var(--pad); padding-right: var(--pad); }
 h2.big { font-size: 28px; font-weight: 800; margin: 8px 0 8px; }
 
+/* ---------- screenshots in full screen ---------- */
+/* Black in light and dark mode, so nothing competes with the picture. */
+.viewer { position: fixed; inset: 0; z-index: 20; overflow: hidden; color: #fff; touch-action: none; overscroll-behavior: contain;
+  background: rgba(0,0,0,var(--shade, 1)); animation: appear .2s; user-select: none; -webkit-user-select: none;
+  --bar-h: calc(env(safe-area-inset-top) + 60px); }
+@keyframes appear { from { opacity: 0; } }
+.viewer-stage { position: absolute; inset: 0; cursor: zoom-in; }
+.zoomed .viewer-stage { cursor: grab; }
+.zoomed .viewer-stage:active { cursor: grabbing; }
+.viewer-track { display: flex; height: 100%; }
+.viewer-slide { flex: none; width: 100%; height: 100%; padding: var(--bar-h) 0 calc(env(safe-area-inset-bottom) + 16px); }
+.viewer-slide img { display: block; width: 100%; height: 100%; object-fit: contain; -webkit-user-drag: none; }
+.animate :is(.viewer-track, .viewer-slide img) { transition: transform .28s cubic-bezier(.2,.8,.2,1); }
+.viewer-bar { position: absolute; inset: 0 0 auto; height: var(--bar-h); padding: calc(env(safe-area-inset-top) + 8px) 12px 8px;
+  display: flex; justify-content: space-between; align-items: center; pointer-events: none; }
+.viewer-bar h2 { font-size: 15px; font-weight: 600; padding: 5px 12px; border-radius: 999px; background: rgba(44,44,46,.85); }
+.viewer-btn { width: 44px; height: 44px; border: 0; border-radius: 50%; padding: 0; display: grid; place-items: center; color: #fff;
+  background: rgba(44,44,46,.85); cursor: pointer; pointer-events: auto; }
+.viewer-btn svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.viewer-btn:focus-visible { outline-color: #fff; border-radius: 50%; }
+.zoomed .plus { display: none; }
+.viewer-arrow { position: absolute; top: 50%; margin-top: -22px; }
+.viewer-arrow.prev { left: 12px; }
+.viewer-arrow.next { right: 12px; }
+.viewer-arrow[aria-disabled="true"] { opacity: 0; pointer-events: none; }
+.viewer-arrow[aria-disabled="true"]:focus-visible { opacity: .5; }
+.single .viewer-arrow { display: none; }
+.single h2 { opacity: 0; } /* still takes the focus */
+/* touch screens swipe; screen readers still find the buttons */
+@media not ((hover: hover) and (pointer: fine)) { .viewer-arrow:not(:focus-visible) { opacity: 0; pointer-events: none; } }
+@media (prefers-reduced-motion: reduce) { .viewer { animation: none; } .animate :is(.viewer-track, .viewer-slide img) { transition: none; } }
+
 /* detail */
 .d-head { display: grid; grid-template-columns: 118px 1fr; gap: 16px; padding: 8px var(--pad) 0; }
 .d-head .icon { width: 118px; height: 118px; }
@@ -194,7 +227,8 @@ h2.big { font-size: 28px; font-weight: 800; margin: 8px 0 8px; }
 .d-stats span { display: block; font-size: 12px; color: var(--muted); }
 .shots { display: flex; gap: 12px; overflow-x: auto; scroll-snap-type: x mandatory; padding: 18px var(--pad) 6px;
   scroll-padding: 0 var(--pad); scrollbar-width: none; }
-.shots img { height: 420px; max-height: 62vh; width: auto; border-radius: 18px; scroll-snap-align: start;
+.shot { display: block; flex: none; margin: 0; padding: 0; border: 0; background: none; border-radius: 18px; scroll-snap-align: start; cursor: zoom-in; }
+.shots img { display: block; height: 420px; max-height: 62vh; width: auto; border-radius: 18px;
   box-shadow: inset 0 0 0 1px var(--line), 0 1px 3px rgba(0,0,0,.08); background: var(--surface); }
 .d-section { margin: 22px var(--pad) 0; }
 .d-section h3 { font-size: 20px; font-weight: 800; margin-bottom: 8px; }
@@ -230,8 +264,9 @@ h2.big { font-size: 28px; font-weight: 800; margin: 8px 0 8px; }
 pre { white-space: pre-wrap; word-break: break-word; font-size: 12px; background: var(--surface); padding: 12px;
   border-radius: 12px; max-height: 50vh; overflow: auto; overscroll-behavior: contain; }
 
-footer { padding: 36px var(--pad) calc(env(safe-area-inset-bottom) + 30px); color: var(--muted); font-size: 13px; text-align: center; }
-footer a { color: var(--muted); }
+footer { display: flex; flex-wrap: wrap; justify-content: center; column-gap: clamp(2px, 2vw, 16px); padding: 28px var(--pad) calc(env(safe-area-inset-bottom) + 24px); font-size: 15px; }
+footer .linklike { display: inline-flex; align-items: center; min-height: 44px; padding: 0 5px; text-decoration: none; }
+footer .linklike:hover { text-decoration: underline; }
 .linklike { border: 0; background: none; color: var(--muted); text-decoration: underline; cursor: pointer; padding: 0; font-size: inherit; }
 
 @media (min-width: 760px) {
@@ -343,8 +378,16 @@ body { padding-bottom: calc(env(safe-area-inset-bottom) + 96px); }
 .menu.links li { padding: 0; }
 .menu.links li > * { width: 100%; border: 0; background: none; text-align: left; cursor: pointer; color: inherit; text-decoration: none; font: inherit; }
 .menu li + li { border-top: 1px solid var(--line); }
-.menu .mi { width: 32px; height: 32px; border-radius: 8px; background: var(--get-bg); color: var(--accent);
-  display: grid; place-items: center; flex: none; font-size: 16px; font-weight: 700; }
+/* white symbol on a coloured tile, like the category icons and the settings lists on phones */
+.menu .mi { width: 40px; height: 40px; border-radius: 10px; background: var(--c, var(--solid)); color: #fff;
+  display: grid; place-items: center; flex: none; font-size: 20px; font-weight: 700; }
+.mi.blue { --c: #2563eb; } .mi.green { --c: #15803d; } .mi.teal { --c: #0d9488; } .mi.violet { --c: #7c3aed; }
+.mi.amber { --c: #d97706; } .mi.red { --c: #dc2626; } .mi.grey { --c: #64748b; } .mi.polished { --c: #0a7d60; }
+/* rows with an icon: same height with and without a second line, and the divider starts at the text */
+.menu li:has(.mi) { position: relative; min-height: 68px; }
+.menu.links li:has(.mi) > * { min-height: 68px; }
+.menu li:has(.mi) + li { border-top: 0; }
+.menu li:has(.mi) + li::before { content: ""; position: absolute; top: 0; left: 66px; right: 0; border-top: 1px solid var(--line); }
 .menu li > span:nth-child(2), .menu.links li > * > span:nth-child(2) { flex: 1; min-width: 0; }
 .menu b { display: block; font-weight: 600; }
 .menu .muted { display: block; font-size: 13px; }
@@ -425,7 +468,7 @@ button.info-link { border: 0; background: none; padding: 0; font: inherit; color
 @media (max-width: 640px) { .license-text { white-space: pre-line; } }
 .info-link { text-decoration: none; display: inline-flex; align-items: center; gap: 4px; } .info-link .chev { font-size: 1.2em; line-height: 1; }
 
-.menu .mi svg { width: 18px; height: 18px; fill: currentColor; }
+.menu .mi svg { width: 26px; height: 26px; fill: currentColor; }
 .about-sub { margin: 18px 0 4px; font-size: 17px; }
 .about .small { font-size: 13px; margin: 0 0 8px; }
 .about .menu + .menu { margin-top: 12px; }
@@ -438,7 +481,7 @@ button.info-link { border: 0; background: none; padding: 0; font: inherit; color
 /* .about's side margin is for the Profile tab; in a sheet it would undo the centred column */
 .sheet-body.about { margin-left: auto; margin-right: auto; }
 
-/* real messenger icons in the "Other messengers" list */
+/* real messenger icons in the messenger lists */
 .menu .mi.logo { background: none; overflow: hidden; box-shadow: 0 0 0 .5px rgba(0, 0, 0, .14); } /* keeps white icons apart from white cards */
 .menu .mi.logo img { width: 100%; height: 100%; object-fit: contain; display: block; }
 
@@ -469,7 +512,8 @@ footer .linklike::after, .intro .linklike::after, .policy .linklike::after { con
 .hero-card .cat-link::after { content: ""; position: absolute; inset: -2px 0 -14px; }
 
 /* these containers clip their content, so the focus ring goes inside */
-.menu.links li > :focus-visible, .tabbar button:focus-visible, .search-icon:focus-visible, .shots:focus-visible { outline-offset: -3px; }
+.menu.links li > :focus-visible, .tabbar button:focus-visible, .search-icon:focus-visible { outline-offset: -3px; }
+.shot:focus-visible { border-radius: 18px; }
 .searchbox:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* high contrast mode drops backgrounds and shadows, which is all that marks the selected one */
@@ -565,3 +609,17 @@ footer .linklike::after, .intro .linklike::after, .policy .linklike::after { con
 .examples { margin-top: 12px; font-size: 14px; }
 .examples dt, .examples dd { flex: 1; }
 @media (prefers-reduced-motion: reduce) { .polished-list summary .chev, .polished-more summary .chev { transition: none; } }
+
+/* small dialog over a page (Watch2Gether) */
+.popup { box-sizing: border-box; width: min(420px, calc(100% - 32px)); max-height: calc(100% - 32px); overflow-y: auto; padding: 24px;
+  border: 0; border-radius: var(--radius-l); background: var(--surface); color: var(--fg); box-shadow: var(--shadow); font-size: 15px; }
+.popup::backdrop { background: rgba(0, 0, 0, .5); }
+.popup-icon { display: block; margin: 0 auto 12px; border-radius: var(--radius-icon); }
+.popup h2 { margin: 0 0 10px; font-size: 21px; text-align: center; }
+.popup p, .popup ol { margin: 0 0 14px; color: var(--muted); }
+.popup ol { padding-left: 22px; }
+.popup li + li { margin-top: 6px; }
+.popup b { color: var(--fg); }
+.popup .popup-note { padding: 12px 14px; border-radius: 14px; background: var(--bg); }
+.popup-buttons { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
+.popup-buttons .get { flex: 1 1 auto; box-sizing: border-box; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; }

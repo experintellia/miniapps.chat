@@ -88,6 +88,30 @@ test.describe("About pages", () => {
     await expect(page.locator("#view-profile")).toBeVisible();
   });
 
+  test("Watch2Gether opens a dialog about its builder", async ({ page }) => {
+    await open(page, "#webxdc");
+    const dialog = page.getByRole("dialog", { name: "Webxdc apps in Watch2Gether" });
+    const row = page.locator("#open-w2g");
+    await row.click();
+    await expect(dialog.getByRole("heading")).toBeFocused(); // so a small screen starts at the top
+    await expect(dialog).toContainText("Only put your own apps in the Watch2Gether store");
+    await expect(dialog.getByRole("link", { name: "Open W2G Builder" })).toHaveAttribute("href", "https://builder.w2g.tv/");
+    expect(await dialog.locator("img").evaluate((i) => i.decode().then(() => i.naturalWidth > 0))).toBe(true);
+    // every way out closes the dialog only, not the page under it
+    for (const leave of [() => page.keyboard.press("Escape"), () => dialog.getByRole("button", { name: "Close" }).click(), () => page.mouse.click(5, 5)]) {
+      await leave();
+      await expect(dialog).toBeHidden();
+      await expect(page.locator("#webxdc")).toBeVisible();
+      await expect(row).toBeFocused();
+      await row.click();
+      await expect(dialog).toBeVisible();
+    }
+    // leaving the page takes the dialog along
+    await page.evaluate(() => { location.hash = "#profile"; });
+    await expect(page.locator("#view-profile")).toBeVisible();
+    await expect(dialog).toBeHidden();
+  });
+
   test("the about page has its own address", async ({ page }) => {
     await open(page, "#about");
     await expect(page.getByRole("heading", { name: "About this store" })).toBeVisible();
@@ -593,7 +617,8 @@ test.describe("Problem reports and terms", () => {
     await open(page);
     await expect(page.locator("#footer-report")).toBeHidden();
     await expect(page.locator("#p-report")).toBeHidden();
-    await page.click("#open-terms");
+    await page.click("#open-about");
+    await page.click("#about-terms");
     await expect(page).toHaveURL(/#terms$/);
     await expect(page.locator("#terms-contact")).toContainText("hasn't set a contact address");
     await page.locator("#terms .report-link").first().click();
@@ -730,4 +755,14 @@ test.describe("Privacy policy", () => {
     await open(page, "#privacy");
     await expect(page.locator('#operator a[href="https://example.org/impressum"]')).toBeVisible();
   });
+});
+
+test("the platform test opens from the About page, and Back returns there", async ({ page }) => {
+  await page.goto("/#about");
+  await page.click("#about-test");
+  await expect(page).toHaveURL(/#test$/);
+  await expect(page.locator("#test-title")).toBeVisible();
+  await page.goBack();
+  await expect(page.locator("#about-title")).toBeVisible();
+  await expect(page.locator("#test")).toBeHidden();
 });
