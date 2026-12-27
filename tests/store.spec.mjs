@@ -747,3 +747,75 @@ test("the platform test opens from the About page, and Back returns there", asyn
   await expect(page.locator("#about-title")).toBeVisible();
   await expect(page.locator("#test")).toBeHidden();
 });
+
+test.describe("Sharing a link", () => {
+  // a share sheet that works, or is closed or fails with this error
+  const withShare = (page, error) => page.addInitScript((name) => {
+    window.__shared = [];
+    navigator.share = async (data) => { window.__shared.push(data); if (name) throw new DOMException("x", name); };
+  }, error);
+  const shared = (page) => page.evaluate(() => window.__shared);
+  const buttonsHidden = async (page) => {
+    await expect(page.locator("#share-store")).toBeHidden();
+    await page.click("[data-tab=profile]");
+    await expect(page.locator("#p-about")).toBeVisible();
+    await expect(page.locator("#p-share")).toBeHidden();
+    await open(page, "#app/md-docs");
+    await expect(page.locator("#detail .fav-btn")).toBeVisible();
+    await expect(page.locator("#detail .share-btn")).toHaveCount(0);
+  };
+
+  test("opens the share sheet with the store's own link, from Discover and Profile", async ({ page }) => {
+    await withShare(page);
+    await open(page, "#profile");
+    await page.click("#p-share");
+    await page.click("[data-tab=discover]");
+    await page.getByRole("button", { name: "Share this store" }).click();
+    const data = { title: "xdc store", text: "xdc store: a community-run store for mini apps you can use together in a chat", url: "http://127.0.0.1:4173/" };
+    await expect.poll(() => shared(page)).toEqual([data, data]);
+  });
+
+  test("closing the share sheet or a failing one breaks nothing", async ({ context }) => {
+    for (const error of ["AbortError", "NotAllowedError"]) {
+      const p = await context.newPage();
+      const errors = [];
+      p.on("pageerror", (e) => errors.push(e));
+      await withShare(p, error);
+      await open(p);
+      await p.click("#share-store");
+      await p.click("#share-store");
+      await expect.poll(async () => (await shared(p)).length).toBe(2);
+      expect(errors).toEqual([]);
+    }
+  });
+
+  test("without a share sheet there are no share buttons", async ({ page }) => {
+    await page.addInitScript(() => { Object.defineProperty(Navigator.prototype, "share", { value: undefined }); });
+    await open(page);
+    await buttonsHidden(page);
+  });
+
+  test("an app page shares the link to that app, with the chosen edition", async ({ page }) => {
+    await withShare(page);
+    await open(page, "#app/md-docs");
+    await page.getByRole("button", { name: "Share MD-Docs" }).click();
+    await expect.poll(() => shared(page)).toEqual([{ title: "MD-Docs", text: "MD-Docs: Write markdown together, live", url: "http://127.0.0.1:4173/#app/md-docs" }]);
+    await open(page, "#app/data-dealer");
+    await page.locator(".seg button", { hasText: "HQ" }).click();
+    await page.click("#detail .share-btn");
+    const url = await page.evaluate(() => window.__shared.at(-1).url);
+    expect(url).toBe("http://127.0.0.1:4173/#app/data-dealer-hq");
+    await open(page, "#profile");
+    await open(page, new URL(url).hash);
+    await expect(page.locator(".seg button", { hasText: "HQ" })).toHaveAttribute("aria-pressed", "true");
+  });
+
+  test("Delta Chat's app picker has no share buttons, even with a share sheet", async ({ browser }) => {
+    const context = await browser.newContext({ userAgent: "Mozilla/5.0 (Linux; Android 14; Pixel 8; wv) AppleWebKit/537.36 Chrome/120.0 Mobile Safari/537.36" });
+    const page = await context.newPage();
+    await withShare(page);
+    await open(page);
+    await buttonsHidden(page);
+    await context.close();
+  });
+});

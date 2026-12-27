@@ -88,22 +88,6 @@ async function preload(app) {
   }
 }
 
-async function shareApp(app) {
-  if (!preloaded.has(app.id)) {
-    note(`share ${app.id}: not preloaded, fetching now (${(app.size / 1048576).toFixed(1)} MiB)`);
-    await preload(app);
-  }
-  const file = preloaded.get(app.id);
-  if (!file) return;
-  try {
-    note(`share ${app.id}: canShare=${navigator.canShare ? navigator.canShare({ files: [file] }) : "n/a"} type=${file.type}`);
-    await navigator.share({ files: [file] });
-    note(`share ${app.id}: share sheet resolved (a target accepted it; did Delta Chat open?)`);
-  } catch (e) {
-    note(`share ${app.id}: ${e.name}: ${e.message}`);
-  }
-}
-
 // ---------- helpers ----------
 const CATEGORY_LABEL = { game: "Games", organisation: "Lists & Tasks", calendar: "Calendar & Time", office: "Docs & Notes",
   finance: "Finance", poll: "Polls & Decisions", tool: "Utilities", media: "Music & Creative", retro: "Emulators & Retro", dev: "Developer Tools",
@@ -495,10 +479,7 @@ function detailView(app) {
     ? el("div", { class: "chips" }, ...app.tags.map((t) => el("button", { class: "chip",
       onclick: () => CATEGORY_LABEL[t] ? openCategory(t) : (openSearch(), $("#search").value = tagLabel(t).toLowerCase(), renderSearch()) }, tagLabel(t))))
     : null;
-  const shareBtn = shareApi["navigator.share"] && !env.probablyDeltaChatPicker
-    ? el("button", { class: "share-btn", onclick: () => shareApp(app) }, "Share…")
-    : null;
-  if ((shareBtn || IOS_PWA) && app.size < PRELOAD_LIMIT && !preloaded.has(app.id)) preload(app);
+  if (IOS_PWA && app.size < PRELOAD_LIMIT && !preloaded.has(app.id)) preload(app);
   // Only what the rest of the page doesn't show already.
   const info = el("dl", { class: "info" },
     app.source_code_url ? el("div", {}, el("dt", {}, "Source code"), el("dd", {}, el("a", { href: app.source_version_url || app.source_code_url, class: "info-link" },
@@ -514,7 +495,7 @@ function detailView(app) {
     el("div", { class: "d-head" }, icon(app, 118),
       el("div", { class: "d-title" }, el("h1", { id: "d-name" }, app.name), el("p", {}, subtitleOf(app)), polishedBadge(app),
         app.author ? authorLink(app.author, "d-dev") : null,
-        el("div", { class: "d-actions" }, getButton(app, "solid"), favButton(app), shareBtn))),
+        el("div", { class: "d-actions" }, getButton(app, "solid"), favButton(app), shareButton(app)))),
     editionPicker(app),
     stats,
     startNote(app),
@@ -1219,6 +1200,35 @@ function setupSetup() {
     $("#p-setup-end").hidden = true;
   }
 }
+
+// ---------- share a link to the store or to an app ----------
+// The buttons only show where the browser has a share sheet. Delta Chat's picker counts as one without,
+// because a share sheet isn't reliable inside another app's web view.
+// Apps are shared as a link and not as the file, so that it also helps friends whose messenger
+// can't run them; the file is what Get is for.
+const canShareLinks = shareApi["navigator.share"] && !env.probablyDeltaChatPicker;
+async function shareLink(data) {
+  try {
+    await navigator.share(data);
+  } catch (e) {
+    note(`share ${data.url}: ${e.name}: ${e.message}`); // AbortError: closed without sharing
+  }
+}
+const shareStore = () => shareLink(
+  { title: STORE_NAME, text: `${STORE_NAME}: a community-run store for mini apps you can use together in a chat`, url: pickerUrl });
+function shareApp(app) {
+  const id = app.edition || app.id; // the edition that is chosen on the page
+  return shareLink(
+    { title: app.name, text: `${app.name}: ${subtitleOf(app)}`, url: `${pickerUrl}#app/${encodeURIComponent(id)}` });
+}
+function shareButton(app) {
+  if (!canShareLinks) return null;
+  const b = el("button", { class: "share-btn", "aria-label": `Share ${app.name}`, onclick: () => shareApp(app) });
+  b.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-share"/></svg>';
+  return b;
+}
+for (const id of ["#share-store", "#p-share"]) $(id).addEventListener("click", shareStore);
+$("#share-store").hidden = $("#p-share").closest("li").hidden = !canShareLinks;
 
 // ---------- imprint ----------
 // operator.json is written at deploy time from repository variables (scripts/write_operator.py),
