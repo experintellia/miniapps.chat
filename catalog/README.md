@@ -23,6 +23,10 @@ in the app, including artwork, sounds, fonts and names, under that licence, and 
 [Rights and licence](../docs/SUBMISSIONS.md#rights-and-licence). This store's own rules (for now: no apps for adults only, no political apps except free software and right-to-repair advocacy, no extremist content, and a short code of conduct):
 [Rules of this store](../docs/SUBMISSIONS.md#rules-of-this-store).
 
+`before_you_start` is optional: one or two short sentences (up to 160 characters) shown in a box above the
+description, only for what goes wrong if people miss it, such as "Send this app to your Saved Messages first".
+It counts against the [Polished badge](../docs/POLISHED.md), because polished apps normally work right away.
+
 The `.xdc` comes from exactly one of:
 
 - `repo`: releases on GitHub, or with `"forge": "codeberg.org"` on Codeberg (any Forgejo/Gitea host works),

@@ -42,6 +42,7 @@ pub const FIELD_ORDER: &[&str] = &[
     "author_url",
     "subtitle",
     "description",
+    "before_you_start",
     "category",
     "tags",
     "behaviour",
@@ -139,6 +140,7 @@ pub fn validate(id: &str, sub: &Map<String, Value>) -> Vec<String> {
     text("author", 60, true, &mut errs);
     text("subtitle", 60, true, &mut errs);
     text("description", 1500, true, &mut errs);
+    text("before_you_start", 160, false, &mut errs);
     match sub.get("license").and_then(Value::as_str) {
         Some(l) if l.len() <= 60 && spdx_like(l) => {}
         _ => errs.push(
@@ -436,6 +438,11 @@ mod tests {
         s.insert("repo".into(), "a/b".into());
         s.insert("category".into(), "nope".into());
         assert_eq!(validate("my-list", &s).len(), 2);
+        let mut s = sub();
+        s.insert("before_you_start".into(), "Do this first.".into());
+        assert!(validate("my-list", &s).is_empty());
+        s.insert("before_you_start".into(), "x".repeat(161).into());
+        assert_eq!(validate("my-list", &s).len(), 1);
     }
 
     #[test]
