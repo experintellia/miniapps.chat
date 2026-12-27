@@ -35,6 +35,7 @@ What to expect depends on the app. Some examples:
 
 ## Design and use: checked by a reviewer
 
+- **Works right away**: Send it to a chat, open it and it works, with no special steps first. A "Before you start" note in the store normally rules the badge out; a reviewer can make an exception when the step makes sense for what the app does.
 - **Good on a phone**: Works one-handed and fits the whole upright screen. Nothing is cut off at the bottom or hidden by the keyboard or notch.
 - **Works on Android, iOS and desktop**: With touch as well as mouse and keyboard.
 - **Readable**: Body text of at least 14 px, with enough contrast in light and dark.
@@ -66,6 +67,9 @@ the file. The build reads it and awards the badge once nothing is open. The answ
 | `"skip"` | doesn't apply to this app (only where it says "if it applies") |
 | `"no"` | not met; tell the developer what to fix |
 | `null` | not checked yet |
+
+`note` is the app's "Before you start" note at the time of the review. When someone adds or changes the note,
+the badge pauses until the command has run again and a reviewer has answered "Works right away".
 
 An update doesn't need a new record. Running the command again for a new version starts the review over.
 To take a badge away, delete the file or set a criterion to `"no"`.

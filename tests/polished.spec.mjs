@@ -3,7 +3,7 @@ import { test, expect } from "@playwright/test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { checkApp, launch, makeRecord } from "../scripts/check-polished.mjs";
+import { checkApp, launch, makeRecord, noteResult } from "../scripts/check-polished.mjs";
 
 test.describe("in the store", () => {
   test("tapping the badge explains it, with every criterion one tap further", async ({ page }) => {
@@ -147,4 +147,17 @@ test("a record keeps the reviewer's answers for the same file and starts over fo
   expect(same.checks).toMatchObject({ offline: "auto", dark: "reviewer", state: "skip", sync: "reviewer", spam: "no", mobile: null });
   const next = makeRecord(old, { version: "v2", sha256: "b", today: "2026-12-21", results });
   expect(next.checks).toMatchObject({ offline: "auto", dark: "no", state: null, sync: null, spam: null });
+});
+
+test("a Before you start note counts against the badge unless the reviewer makes an exception", () => {
+  const note = "Send this app to your Saved Messages first.";
+  const options = { version: "v1", sha256: "a", today: "2026-12-27", results: noteResult({ before_you_start: note }), note };
+  const without = { ...options, results: noteResult({}), note: null };
+  expect(makeRecord(null, options).checks["right-away"]).toBe("no");
+  expect(makeRecord({ sha256: "a", note, checks: { "right-away": null } }, options).checks["right-away"]).toBe("no");
+  expect(makeRecord({ sha256: "a", note, checks: { "right-away": "reviewer" } }, options).checks["right-away"]).toBe("reviewer");
+  expect(makeRecord(null, without).checks["right-away"]).toBe(null);
+  // a note that was added or removed since asks again
+  expect(makeRecord({ sha256: "a", checks: { "right-away": "reviewer" } }, options)).toMatchObject({ note, checks: { "right-away": "no" } });
+  expect(makeRecord({ sha256: "a", note, checks: { "right-away": "no" } }, without).checks["right-away"]).toBe(null);
 });

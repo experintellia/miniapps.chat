@@ -69,6 +69,17 @@ class Pins(unittest.TestCase):
         self.assertEqual((app["id"], app["version"], app["description"]), ("one-app", "1", "Pinned text"))
         self.assertEqual((build.OUT / "one-app.xdc").read_bytes(), OLD)
 
+    def test_before_you_start_note_reaches_the_store_and_delta_chat_desktop(self):
+        self.pin(description="Long text")
+        self.web = {URL: OLD}
+        item = {"xdcget": "one-app", "screenshots": "none", "subtitle": "Tagline"}
+        for note, expected in (("Do this first.", "Tagline\nDo this first. Long text"), (None, "Tagline\nLong text")):
+            (self.root / "catalog.json").write_text(json.dumps({"apps": [{**item, "before_you_start": note} if note else item]}))
+            apps = build.build_catalog_apps()
+            self.assertEqual(apps[0]["before_you_start"], note)
+            build.write_desktop_lock(apps)
+            self.assertEqual(json.loads((self.root / "site" / "xdcget-lock.json").read_text())[0]["description"], expected)
+
     def test_never_ships_a_changed_file(self):
         self.pin()
         self.web = {URL: NEW, COPY: NEW, LIVE: NEW}

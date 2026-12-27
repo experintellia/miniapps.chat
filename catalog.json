@@ -1,5 +1,5 @@
 {
-  "_comment": "Starting set: experintellia's own apps. The build fetches the release pinned in pins.json (scripts/pin_apps.py writes it) and serves the .xdc from this site. Optional per entry: asset (file name, default: the release's only .xdc), name/description (override; by default the handwritten description from the official collection is used, else the repo description), category, tags (curated), featured (true = editor's pick, shown first). subtitle: one-line tagline for tiles. screenshots: folder name under site/screenshots/ (default: app id), shown in file name order. For apps from the official collection without a screenshots folder the build copies up to 3 screenshots from the repo README (GitHub/Codeberg); readme_screenshots: false turns that off. Apps with none get an automatic screenshot. edition: groups variants of one app by the same author into one store entry ({group: shared id, label: short name for the switch, note: one line on what's different, main: true for the default edition}); Delta Chat Desktop still lists each edition separately. behaviour: how the app behaves in a chat, shown publicly; [] means none of these fit and nothing is shown, leaving it out means the store guesses from the code (collaborative, realtime, highscore, multiplayer, game:turn-based, game:realtime, solo, this-device-only, live-only). Permission-like signals (sends-to-chat, imports-files, notifies) are review-only and never listed here. tags: extra topics/genres shown as chips (e.g. finance, education, game:strategy). xdcget: an app_id from the official webxdc collection (apps.testrun.org/xdcget-lock.json); scripts/pin_apps.py pins the release listed there, so apps hosted on Codeberg or elsewhere work too.",
+  "_comment": "Starting set: experintellia's own apps. The build fetches the release pinned in pins.json (scripts/pin_apps.py writes it) and serves the .xdc from this site. Optional per entry: asset (file name, default: the release's only .xdc), name/description (override; by default the handwritten description from the official collection is used, else the repo description. When you write your own, keep the author's instructions and warnings), category, tags (curated), featured (true = editor's pick, shown first). subtitle: one-line tagline for tiles. before_you_start: one or two short sentences, shown in a box of their own above the description, only for what goes wrong if people miss it, such as 'Send this app to your Saved Messages first'; controls and rules belong in the description. It counts against the Polished badge. screenshots: folder name under site/screenshots/ (default: app id), shown in file name order. For apps from the official collection without a screenshots folder the build copies up to 3 screenshots from the repo README (GitHub/Codeberg); readme_screenshots: false turns that off. Apps with none get an automatic screenshot. edition: groups variants of one app by the same author into one store entry ({group: shared id, label: short name for the switch, note: one line on what's different, main: true for the default edition}); Delta Chat Desktop still lists each edition separately. behaviour: how the app behaves in a chat, shown publicly; [] means none of these fit and nothing is shown, leaving it out means the store guesses from the code (collaborative, realtime, highscore, multiplayer, game:turn-based, game:realtime, solo, this-device-only, live-only). Permission-like signals (sends-to-chat, imports-files, notifies) are review-only and never listed here. tags: extra topics/genres shown as chips (e.g. finance, education, game:strategy). xdcget: an app_id from the official webxdc collection (apps.testrun.org/xdcget-lock.json); scripts/pin_apps.py pins the release listed there, so apps hosted on Codeberg or elsewhere work too.",
   "developers_comment": "Optional per developer (GitHub name as key): donate = an https link to a donation page (Liberapay, Open Collective, Ko-fi, GitHub Sponsors, ...). Shown as a Donate button on the developer page and in each of their apps.",
   "developers": {
     "experintellia": {
@@ -1129,7 +1129,7 @@
       "xdcget": "sbkaf-dice-box",
       "category": "tool",
       "subtitle": "Roll 3D dice and share the results",
-      "description": "Roll 3D dice from d2 to d100, plus fate and other special dice. The dice setup and a log of every roll are shared with the chat.",
+      "description": "Roll 3D dice from d2 to d100, plus fate and other special dice. Wait until the dice have stopped before you roll again. The dice setup and a log of every roll are shared with the chat.",
       "behaviour": [
         "collaborative"
       ],
@@ -1267,7 +1267,7 @@
       "xdcget": "arcanecircle-coupahoo",
       "category": "game",
       "subtitle": "Fight pirate ships with dice",
-      "description": "Sail against a fleet of pirate ships and fight them by rolling the dice you carry as cargo. Trade with merchants and pick up crew along the way. Wins and defeats are announced in the chat.",
+      "description": "Sail against a fleet of pirate ships and fight them by rolling the dice you carry as cargo. Trade with merchants and pick up crew along the way. Watch out for the number 13: a cargo total or a roll of exactly 13 brings bad luck. Wins and defeats are announced in the chat.",
       "behaviour": [
         "solo"
       ],
@@ -1381,7 +1381,7 @@
       "xdcget": "sbkaf-wishlist",
       "category": "organisation",
       "subtitle": "Share wishes and secretly reserve gifts",
-      "description": "Write down your wishes, with a picture if you like. Others in the chat can reserve a gift or add wishes for you, and the app does not show you what they reserved or added.",
+      "description": "Write down your wishes, with a picture if you like. Others in the chat can reserve a gift or add wishes for you, and the app does not show you what they reserved or added. The list can't be exported, so that nothing gives the secret away.",
       "behaviour": [
         "collaborative"
       ],
@@ -1509,7 +1509,8 @@
       "xdcget": "davidsm10-sharer",
       "category": "tool",
       "subtitle": "Send big files to the chat in small parts",
-      "description": "Splits a file into parts, sends them to the chat and joins them again for everyone. Pictures, audio and video can be viewed in the app, and any file can be exported. Keep the app open until all parts are sent.",
+      "before_you_start": "The developer calls this app experimental. Keep it open until all parts of a file are sent.",
+      "description": "Useful when a file is over your chat's size limit: splits it into parts, sends them to the chat and joins them again for everyone. Pictures, audio and video can be viewed in the app, and any file can be exported.",
       "behaviour": [
         "collaborative"
       ],
@@ -1695,7 +1696,7 @@
       "xdcget": "sbkaf-the-wandering-wraith",
       "category": "game",
       "subtitle": "Guide a wraith back to its grave",
-      "description": "A dark 2D platform game where you run and jump through levels, use power-ups and collect red crystals. The Highscores page lists the results of everyone in the chat.",
+      "description": "A dark 2D platform game where you run and jump through levels, use power-ups and collect red crystals. Steer with the on-screen buttons or the left, right and up arrow keys. The Highscores page lists the results of everyone in the chat.",
       "behaviour": [
         "highscore"
       ],
@@ -1750,7 +1751,8 @@
       "xdcget": "alr86-where-are-you-all",
       "category": "poll",
       "subtitle": "Ask your group where they are on a map",
-      "description": "Create a map poll for the world, a continent or a country and send it to a chat. People tap their region, and the map is coloured by the number of votes. Open it in Saved Messages first to create a poll.",
+      "before_you_start": "Send this app to your Saved Messages first and create your poll there.",
+      "description": "Pick a map of the world, a continent or a country and send the poll to a chat. People tap their region, and the map is coloured by the number of votes.",
       "behaviour": [
         "collaborative"
       ],
@@ -1866,6 +1868,7 @@
       "xdcget": "alr86-dont-miss-the-lyrics",
       "category": "media",
       "subtitle": "Turn a song into a lyrics puzzle",
+      "before_you_start": "Send this app to your Saved Messages first and create your puzzle there.",
       "description": "Pick a music or video file, sync the lyrics and choose which lines become word puzzles or multiple-choice questions. The result is sent to a chat as a playable game. Your project is kept on this device only.",
       "behaviour": [
         "solo",
@@ -1954,7 +1957,7 @@
       "xdcget": "arcanecircle-livechat",
       "category": "tool",
       "subtitle": "Talk live in a separate, temporary thread",
-      "description": "A live chat room inside your chat, for side discussions. See who is online and who is typing. Messages reach only people who have the app open and are not saved.",
+      "description": "A live chat room inside your chat, for side discussions. See who is online and who is typing. Messages reach only people who have the app open and are not saved. Type /nick and a name to change your name, or /topic and a title to change the topic.",
       "behaviour": [
         "collaborative",
         "realtime",
@@ -2068,7 +2071,7 @@
       "xdcget": "arcanecircle-spirit-dungeons",
       "category": "game",
       "subtitle": "Build an undead army in an idle game",
-      "description": "Play a necromancer who rebuilds an army after losing a war. Fight waves of enemies, pick skills and attributes, and collect trophies. A single-player idle game that keeps its progress on your device.",
+      "description": "Play a necromancer who rebuilds an army after losing a war. Fight waves of enemies, pick skills and attributes, and collect trophies. A single-player idle game that keeps its progress on your device and continues while it is closed.",
       "behaviour": [
         "solo",
         "this-device-only"
@@ -2083,7 +2086,7 @@
       "xdcget": "arcanecircle-terraformers",
       "category": "game",
       "subtitle": "Survive waves of hostile life forms",
-      "description": "Move around to survive waves of hostile life forms while your weapons attack automatically, and choose upgrades along the way. New personal bests are announced in the chat.",
+      "description": "Move around to survive waves of hostile life forms while your weapons attack automatically, and choose upgrades along the way. Move with the arrow keys, WASD or by dragging; click, tap or press space to pick menu items. New personal bests are announced in the chat.",
       "behaviour": [
         "solo"
       ],

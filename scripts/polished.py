@@ -54,8 +54,9 @@ def missing(record: dict, criteria: dict) -> list[str]:
             if record["checks"].get(i["id"]) not in (AUTO, REVIEWER, SKIP)]
 
 
-def load_badges() -> dict:
-    """App id -> what the store shows about its badge, for the apps that have earned it."""
+def load_badges(notes: dict | None = None) -> dict:
+    """App id -> what the store shows about its badge, for the apps that have earned it.
+    notes: app id -> its "Before you start" note. A note the reviewer hasn't seen holds the badge back."""
     criteria = load_criteria()
     badges = {}
     for f in sorted(RECORDS.glob("*.json")):
@@ -68,6 +69,9 @@ def load_badges() -> dict:
             print(f"  polished/{f.name}: ignored, {'; '.join(wrong)}", file=sys.stderr)
             continue
         todo = missing(record, criteria)
+        note = (notes or {}).get(f.stem)
+        if note and note != record.get("note") and "right-away" not in todo:
+            todo.append("right-away (its \"Before you start\" note is new or changed)")
         if todo:
             print(f"  polished/{f.name}: no badge yet, open: {', '.join(todo)}")
             continue
@@ -115,6 +119,9 @@ def markdown(criteria: dict) -> str:
         '| `"skip"` | doesn\'t apply to this app (only where it says "if it applies") |',
         '| `"no"` | not met; tell the developer what to fix |',
         "| `null` | not checked yet |",
+        "",
+        "`note` is the app's \"Before you start\" note at the time of the review. When someone adds or changes the note,",
+        "the badge pauses until the command has run again and a reviewer has answered \"Works right away\".",
         "",
         "An update doesn't need a new record. Running the command again for a new version starts the review over.",
         "To take a badge away, delete the file or set a criterion to `\"no\"`.",

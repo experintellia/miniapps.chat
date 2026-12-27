@@ -377,7 +377,7 @@ function renderSearch() {
   if (!q) return;
   const words = q.split(/\s+/);
   const hits = allApps.filter((app) => {
-    const hay = [app.name, app.polished ? "polished" : "", app.subtitle, app.description, app.category, CATEGORY_LABEL[app.category], app.author, ...app.tags.map(tagLabel), ...behaviourOf(app).map((b) => BEHAVIOUR[b][2]),
+    const hay = [app.name, app.polished ? "polished" : "", app.subtitle, app.description, app.before_you_start, app.category, CATEGORY_LABEL[app.category], app.author, ...app.tags.map(tagLabel), ...behaviourOf(app).map((b) => BEHAVIOUR[b][2]),
       ...(app.editions || []).flatMap((e) => [e.app.name, e.label])].join(" ").toLowerCase();
     return words.every((w) => hay.includes(w));
   });
@@ -460,6 +460,13 @@ function editionPicker(app) {
         onclick: () => renderDetail(withEdition(app, e.id)) }, e.label))),
     cur.note ? el("p", { class: "ed-note" }, el("b", {}, `${cur.label}: `), cur.note) : null);
 }
+// the few things that go wrong when people miss them (before_you_start in catalog.json)
+function startNote(app) {
+  if (!app.before_you_start) return null;
+  const ic = el("span", { class: "start-icon", "aria-hidden": "true" });
+  ic.innerHTML = '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.2M12 16.3v.1"/></svg>';
+  return el("section", { class: "start-note" }, ic, el("div", {}, el("h3", {}, "Before you start"), el("p", {}, app.before_you_start)));
+}
 function detailView(app) {
   const stats = el("div", { class: "d-stats" },
     el("div", {}, catLink(app.category, el("small", {}, "Category"), catIcon(app.category, 28), el("span", {}, CATEGORY_LABEL[app.category] || capitalize(app.category)))),
@@ -510,6 +517,7 @@ function detailView(app) {
         el("div", { class: "d-actions" }, getButton(app, "solid"), favButton(app), shareBtn))),
     editionPicker(app),
     stats,
+    startNote(app),
     shots,
     el("section", { class: "d-section" }, el("p", { class: "d-desc" }, capitalize(app.description)), tags),
     features,

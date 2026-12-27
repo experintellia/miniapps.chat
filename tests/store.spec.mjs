@@ -63,6 +63,16 @@ test("a donation link that came with one app shows on that app only", async ({ p
   await expect(page.locator("#author-body .donate-btn")).toHaveCount(0);
 });
 
+test("the Before you start note is above the screenshots and description, only where an app has one", async ({ page }) => {
+  await open(page, "#app/test-tool-5");
+  const note = page.locator("#detail .start-note");
+  await expect(note).toContainText("Before you startSend this app to your Saved Messages first.");
+  expect((await note.boundingBox()).y).toBeLessThan((await page.locator("#detail .d-desc").boundingBox()).y);
+  await open(page, "#app/test-tool-6");
+  await expect(detailName(page)).toHaveText("Test Tool 6");
+  await expect(note).toHaveCount(0);
+});
+
 test.describe("About pages", () => {
   test("Discover says what the apps are and links the explanation", async ({ page }) => {
     await open(page);

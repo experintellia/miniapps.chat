@@ -110,6 +110,7 @@ def write_app(app_id: str, data: bytes, meta: dict) -> dict:
         "name": meta.get("name") or info["manifest"].get("name") or app_id,
         "subtitle": meta.get("subtitle", ""),
         "description": meta.get("description", ""),
+        "before_you_start": meta.get("before_you_start") or None,
         "category": meta.get("category", "other"),
         "tags": meta.get("tags", []),
         "behaviour": meta.get("behaviour"),  # None: not curated, the store guesses from detected_tags
@@ -438,7 +439,7 @@ def write_desktop_lock(apps: list[dict]) -> None:
             "url": base + a["xdc"],
             "date": a["released_at"] or "",
             # desktop lists each edition separately, so say what this one is
-            "description": f"{tagline}\n{a['description']}"
+            "description": f"{tagline}\n" + (f"{a['before_you_start']} " if a.get("before_you_start") else "") + a["description"]
                            + (f" {a['edition']['label']}: {a['edition']['note']}" if a.get("edition") and a["edition"].get("note") else ""),
             "short_description": tagline,
             "source_code_url": a["source_code_url"],
@@ -474,7 +475,7 @@ def main() -> None:
     apps = build_catalog_apps()
     if not apps:
         sys.exit("no apps could be fetched")
-    badges = polished.load_badges()
+    badges = polished.load_badges({a["id"]: a["before_you_start"] for a in apps})
     for a in apps:
         a["polished"] = badges.get(a["id"])
     # editor's picks first, then newest release first
