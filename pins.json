@@ -166,7 +166,8 @@
   "name": "Birthday order",
   "description": "You make a wishlist for your birthday, other checkmark the items beyond your sight.\nAn item marked by one person is disabled for the others, so you (hopefully) don't get the exact same thing twice.\nYou can attach a link to the item.",
   "source_code_url": "https://codeberg.org/anedroid/webxdc-birthday-order",
-  "sha256": "678a65518c855d3dacd14abbb40ea553d506de8cdbf31e9751765d1a6716eaf4"
+  "sha256": "678a65518c855d3dacd14abbb40ea553d506de8cdbf31e9751765d1a6716eaf4",
+  "license": "GPL-3.0"
  },
  "arcanecircle-2048": {
   "version": "v2.4.0",
@@ -942,7 +943,8 @@
   "name": "Baby Tracker",
   "description": "Simple app to track how much and when your child last drank.\nAs you will not remember this as 3AM.",
   "source_code_url": "https://codeberg.org/h4kor/baby-tracker",
-  "sha256": "b449089fa9cdb8a9d319e25466772df4d4ffaab417aef633cf3c4bd2abc83656"
+  "sha256": "b449089fa9cdb8a9d319e25466772df4d4ffaab417aef633cf3c4bd2abc83656",
+  "license": "AGPL-3.0"
  },
  "befrost-ignota": {
   "version": "v1.0.1",
@@ -954,7 +956,8 @@
   "name": "Ignota",
   "description": "In this game you can choose which notes to identify across all octaves.\nThis way its possible to gradually adjust the difficulty.",
   "source_code_url": "https://codeberg.org/befrost/ignota",
-  "sha256": "d1bcf00c3103446dcf944fe674ac59e809c95f8390a677dfcbf5248c375b959c"
+  "sha256": "d1bcf00c3103446dcf944fe674ac59e809c95f8390a677dfcbf5248c375b959c",
+  "license": "AGPL-3.0"
  },
  "bespinas-conviu": {
   "version": "v2.0.1",
@@ -966,7 +969,8 @@
   "name": "Conviu",
   "description": "Useful when sharing a flat, for example.",
   "source_code_url": "https://codeberg.org/bespinas/conviu",
-  "sha256": "2744e1ed06d77c08e660733bab4dddcc7bb8e9fffe3e7afa72faeb73205f7109"
+  "sha256": "2744e1ed06d77c08e660733bab4dddcc7bb8e9fffe3e7afa72faeb73205f7109",
+  "license": "GPL-3.0"
  },
  "bespinas-divvy-bill": {
   "version": "v2.3.0",
@@ -978,7 +982,8 @@
   "name": "Divvy Bill",
   "description": "Great for trips, home expenses and dining out.",
   "source_code_url": "https://codeberg.org/bespinas/divvy-bill",
-  "sha256": "1c418bd6f70e8e184aab27b7d13e01e511c891050687456f3dce87aa37245488"
+  "sha256": "1c418bd6f70e8e184aab27b7d13e01e511c891050687456f3dce87aa37245488",
+  "license": "AGPL-3.0"
  },
  "breisa-betterlist": {
   "version": "v1.1.2",
@@ -1101,7 +1106,8 @@
   "name": "dclogin:// generator",
   "description": "Log in to DeltaChat with an existing e-mail.\nIn official clients, it's possible only on the initial setup, but not when adding a relay.\nThis app generates a URL + QR code allowing to log in with a classical e-mail account.",
   "source_code_url": "https://codeberg.org/DarkCat09/dclogin",
-  "sha256": "0c7c852ae37a590c403477846a38770dbe398673f09cf87b3f09602983e0ec07"
+  "sha256": "0c7c852ae37a590c403477846a38770dbe398673f09cf87b3f09602983e0ec07",
+  "license": "Unlicense"
  },
  "durian-colors": {
   "version": "0.1.19",
@@ -1150,7 +1156,8 @@
   "name": "Realtime Editor",
   "description": "Fork of webxdc-editor that can be used to work collaboratively on shared documents.\nIf users are online they will see cursor positions and realtime typing.",
   "source_code_url": "https://codeberg.org/durian/editor",
-  "sha256": "22fc0b75e6913fb84a804dc99966e084d32d19b1c8692392f74dd5f7c0e975a8"
+  "sha256": "22fc0b75e6913fb84a804dc99966e084d32d19b1c8692392f74dd5f7c0e975a8",
+  "license": "MIT"
  },
  "durian-river": {
   "version": "v1",
@@ -1175,7 +1182,8 @@
   "name": "Split Bill",
   "description": "Track the expenses with your friends and find out how much each person owes.\nGreat for trips, home expenses, and dining out.",
   "source_code_url": "https://codeberg.org/durian/split-bill",
-  "sha256": "c783b7ba7f06de64bfb5284b1445ba44c55475c2e581d90a06f3a6ea99edc651"
+  "sha256": "c783b7ba7f06de64bfb5284b1445ba44c55475c2e581d90a06f3a6ea99edc651",
+  "license": "MIT"
  },
  "durian-time": {
   "version": "0.2.12",
@@ -1199,7 +1207,8 @@
   "name": "To-do list",
   "description": "Fork of webxdc checklist that adds visual improvements.\nAnyone may create named checklist items and mark them as resolved.\nGreat for planning a trip, party or shopping.\nLists can be exported and imported.",
   "source_code_url": "https://codeberg.org/durian/checklist",
-  "sha256": "193706d2aa362fdc8e0dd1317f48c113c151594f825cb82d18040c6c59223c78"
+  "sha256": "193706d2aa362fdc8e0dd1317f48c113c151594f825cb82d18040c6c59223c78",
+  "license": "Unlicense"
  },
  "excalidraw": {
   "version": "v1.2.0",
@@ -1224,7 +1233,8 @@
   "name": "FeatherWiki",
   "description": "A port of featherwiki to in-chat mini-app.\nAdd and edit pages and everyone in the chat will see them.\nIt will not merge changes made at the same time from different clients.",
   "source_code_url": "https://codeberg.org/canteen/featherwiki--webxdc",
-  "sha256": "673d4ca31f8109a91f7af94e5a8b0dc3ae830325e6c75fdb72804ca6315566ea"
+  "sha256": "673d4ca31f8109a91f7af94e5a8b0dc3ae830325e6c75fdb72804ca6315566ea",
+  "license": "AGPL-3.0"
  },
  "freddi301-sondaggio": {
   "version": "v0.8.0",
@@ -1248,7 +1258,8 @@
   "name": "Fund It!",
   "description": "A competitive game for 2-4 players",
   "source_code_url": "https://codeberg.org/Grzegorz/FundIt",
-  "sha256": "803029ce3248f52aaf4713b720f0e65639a51fa466dfd59b8ead365a86967ab1"
+  "sha256": "803029ce3248f52aaf4713b720f0e65639a51fa466dfd59b8ead365a86967ab1",
+  "license": "EUPL-1.2"
  },
  "guile-hoot-meta-repl": {
   "version": "0.2.0",
@@ -1260,7 +1271,8 @@
   "name": "Guile Hoot Metacircular REPL",
   "description": "A demo of a Scheme interpreter written in Scheme using Guile Hoot.",
   "source_code_url": "https://codeberg.org/breatheoutbreathein/guile-hoot-meta-repl",
-  "sha256": "8efb34e08578ba1bb15de036e7c78c877fd140e081382f7d75308c7430d5a8b8"
+  "sha256": "8efb34e08578ba1bb15de036e7c78c877fd140e081382f7d75308c7430d5a8b8",
+  "license": "Apache-2.0"
  },
  "halvsies": {
   "version": "v0.3.0",
@@ -1283,7 +1295,8 @@
   "name": "Shopping List",
   "description": "Anyone can add, edit and check shopping list items.\nItems can be conveniently sorted.",
   "source_code_url": "https://codeberg.org/hupf/shoppinglist-xdc",
-  "sha256": "c60ed87f2cf54032eadc0ae227adf58060315007822d3ec9695a155b76163911"
+  "sha256": "c60ed87f2cf54032eadc0ae227adf58060315007822d3ec9695a155b76163911",
+  "license": "MIT"
  },
  "image-album": {
   "version": "1.4",
@@ -1344,7 +1357,8 @@
   "name": "My Swap",
   "description": "Create routes for a bag to travel from neighbour to neighbour, to collect and give clothes and other stuff to your community.",
   "source_code_url": "https://codeberg.org/lil5/myswap",
-  "sha256": "45fcf7743bca3faf0b1a10b47500ab29a96f93ca4b582ab4d989721b3db8cd55"
+  "sha256": "45fcf7743bca3faf0b1a10b47500ab29a96f93ca4b582ab4d989721b3db8cd55",
+  "license": "AGPL-3.0"
  },
  "link2xt-skedz": {
   "version": "v2",
@@ -1356,7 +1370,8 @@
   "name": "Skedz",
   "description": "View conference schedules in pentabarf/frab/pretalx schedule.json format.\nLiked sessions are shared with everyone in the chat.",
   "source_code_url": "https://codeberg.org/link2xt/skedz",
-  "sha256": "ef290079d4571eb3a67d0ea4b2f88346c4412443a9ad3b80bfaccb77c56e44cd"
+  "sha256": "ef290079d4571eb3a67d0ea4b2f88346c4412443a9ad3b80bfaccb77c56e44cd",
+  "license": "AGPL-3.0"
  },
  "maphouse-pomodoros": {
   "version": "v1.5.3",
@@ -1430,7 +1445,8 @@
   "name": "Memory Blocks",
   "description": "Open source Memory Blocks game as seen in Memory Games and Lumosity.",
   "source_code_url": "https://codeberg.org/stackwatermelon/memory-blocks-webxdc",
-  "sha256": "977ade732e123ffed990f13f877859e46bdd56185efef212cc31f84658ba67b3"
+  "sha256": "977ade732e123ffed990f13f877859e46bdd56185efef212cc31f84658ba67b3",
+  "license": "WTFPL"
  },
  "mestermim-scientific-calculator": {
   "version": "1.0.1",
@@ -1480,7 +1496,8 @@
   "name": "Muslim Prayer Times",
   "description": "Check prayer times of desired location with desired calculation method based on selected time-zone.\nThe location can be set via predefined cities (country capitals) or set manually by longitue and latitude.\nAvailable times includes Fajr, Sunrise, Dhuhr (Zuhr), Asr, Sunset, Maghrib, Isha, Middle of night.\nThe settings are saved so you dont have to re-enter them every time (Tuned to work with DeltaChat).",
   "source_code_url": "https://codeberg.org/stackwatermelon/prayer-times-webxdc",
-  "sha256": "a929188c4f98ec48cb8430faa6eb963d155e38af5250b497cdec164d71d90b9b"
+  "sha256": "a929188c4f98ec48cb8430faa6eb963d155e38af5250b497cdec164d71d90b9b",
+  "license": "WTFPL"
  },
  "nelson9608-calculator-xdc": {
   "version": "V1.0.0",
@@ -1540,7 +1557,8 @@
   "name": "webxdcfishing",
   "description": "Social hangout game with fishing, progression and character customization.\nStill in development, expect bugs.\nInspired by the game \"Webfishing\".",
   "source_code_url": "https://codeberg.org/pea/webxdcfishing",
-  "sha256": "eb5fd9c20a3ac4a63ff0a4235aa30fa7cc31ea3a7fd8829072293f5023b1b37f"
+  "sha256": "eb5fd9c20a3ac4a63ff0a4235aa30fa7cc31ea3a7fd8829072293f5023b1b37f",
+  "license": "AGPL-3.0"
  },
  "r10s-asc-to-vcard": {
   "version": "1.0.1",
@@ -1552,7 +1570,8 @@
   "name": ".asc to VCard",
   "description": "ASC, PGP, VCF? You have no idea what this is about?\nDon't worry, then you do not need this tool.\nJust connect to your friends as usual, eg. via QR code or invite link",
   "source_code_url": "https://codeberg.org/r10s/asc-to-vcard",
-  "sha256": "f216e458a3ef0c1c7f1274bf4771bdf41c178db98d69b01698b71b10be3298d3"
+  "sha256": "f216e458a3ef0c1c7f1274bf4771bdf41c178db98d69b01698b71b10be3298d3",
+  "license": "Unlicense"
  },
  "r10s-congrats": {
   "version": "1.0.1",
@@ -1564,7 +1583,8 @@
   "name": "Congrats!",
   "description": "Send interactive, animated greeting cards to your friends.\nLet everyone throw confetti of predefined or custom flavours 🎉",
   "source_code_url": "https://codeberg.org/r10s/congrats",
-  "sha256": "58f7bb962fd39f9182851d18209113931b9a486583fa522c14b49c4d09d539c1"
+  "sha256": "58f7bb962fd39f9182851d18209113931b9a486583fa522c14b49c4d09d539c1",
+  "license": "Unlicense"
  },
  "r10s-hextris": {
   "version": "1.4.0",
@@ -1576,7 +1596,8 @@
   "name": "Hextris",
   "description": "Fast paced puzzle game inspired by Tetris",
   "source_code_url": "https://codeberg.org/r10s/hextris",
-  "sha256": "2dc49990488ec6ba0e2fadb6aea08afa089b0fd98c0f34df2c4491b1f2781484"
+  "sha256": "2dc49990488ec6ba0e2fadb6aea08afa089b0fd98c0f34df2c4491b1f2781484",
+  "license": "GPL-3.0"
  },
  "r10s-pac-1d": {
   "version": "1.1.0",
@@ -1588,7 +1609,8 @@
   "name": "Pac-1D",
   "description": "Eat all the dots and beware of the ghosts, you got it.\nCompete with other players for the only highscore place - it is 1D also there!",
   "source_code_url": "https://codeberg.org/r10s/pac-1d",
-  "sha256": "56486353dd71fa2791ccd916ec31029e5a924093978d0f9aae4d14ffe6d40713"
+  "sha256": "56486353dd71fa2791ccd916ec31029e5a924093978d0f9aae4d14ffe6d40713",
+  "license": "MIT"
  },
  "r10s-packabunchas": {
   "version": "1.0.0",
@@ -1600,7 +1622,8 @@
   "name": "Packabunchas",
   "description": "Join the PACKABUNCHAS, a group of space rangers specialized in packing\nand rescuing creatures around the galaxy!\nSolve tons of Ubongo- or Pentomino-like puzzles, in five different game modes.\nYou do not compete with other chat members but work together with them 🚀",
   "source_code_url": "https://codeberg.org/r10s/packabunchas",
-  "sha256": "1e232183ccc72806bbd07a420f81a501f3ec4e20a988b1de5cba96e1a4e449e8"
+  "sha256": "1e232183ccc72806bbd07a420f81a501f3ec4e20a988b1de5cba96e1a4e449e8",
+  "license": "MIT"
  },
  "r10s-tower-builder": {
   "version": "1.1.1",
@@ -1637,7 +1660,8 @@
   "name": "Decker",
   "description": "Decker is a multimedia platform for creating and sharing interactive\ndocuments, with sound, images, hypertext, and scripted behavior. Decker\nbuilds on the legacy of HyperCard and the visual aesthetic of classic MacOS.",
   "source_code_url": "https://codeberg.org/rtn/decker-xdc",
-  "sha256": "dda8f1cec28edbbb313314f0277cdb963f40178dc362bd4e89a209bbebdb51cd"
+  "sha256": "dda8f1cec28edbbb313314f0277cdb963f40178dc362bd4e89a209bbebdb51cd",
+  "license": "MIT"
  },
  "rtn-totp": {
   "version": "v1.1.0",
@@ -1674,7 +1698,8 @@
   "name": "3D Dice Box",
   "description": "Shake or tap to roll d2, d4, d6, d8, d10, d12, d20, d100, fate,\npip, boost, setback, ability, difficulty, challenge or proficiency\n(be patient: roll only if the last roll was complete)",
   "source_code_url": "https://codeberg.org/sbkaf/3dDiceBox",
-  "sha256": "d4226eec36cafae84c4af1826b2860afa4073a711cbfc31e22a8a090180819fa"
+  "sha256": "d4226eec36cafae84c4af1826b2860afa4073a711cbfc31e22a8a090180819fa",
+  "license": "GPL-3.0"
  },
  "sbkaf-the-wandering-wraith": {
   "version": "v1.0.2",
@@ -1837,7 +1862,8 @@
   "name": "Calendar",
   "description": "Manage events collaboratively with other chat members.\nYou can import/export events or invites",
   "source_code_url": "https://codeberg.org/webxdc/calendar",
-  "sha256": "399bb0d2a0111843214483ae12966e653b553a3c9ce85536295dbcc5159107cd"
+  "sha256": "399bb0d2a0111843214483ae12966e653b553a3c9ce85536295dbcc5159107cd",
+  "license": "MPL-2.0"
  },
  "webxdc-checklist": {
   "version": "v0.0.3",
@@ -1849,7 +1875,8 @@
   "name": "Checklist",
   "description": "Anyone may create named checklist items and mark them as resolved.\nGreat for planning a trip, party or shopping.\nLists can be exported and imported.",
   "source_code_url": "https://codeberg.org/webxdc/checklist",
-  "sha256": "16962bf29b725067bd4a9662fbe4eab624f34c6aea5a189dda07169d9d076616"
+  "sha256": "16962bf29b725067bd4a9662fbe4eab624f34c6aea5a189dda07169d9d076616",
+  "license": "Unlicense"
  },
  "webxdc-editor": {
   "version": "v3.2.0",
@@ -1861,7 +1888,8 @@
   "name": "Editor",
   "description": "An editor that can be used to work collaboratively on shared documents.\nThe editor offers headlines, lists, block quotes, bold, italics and more.\nTexts can be exported and send as .txt files.",
   "source_code_url": "https://codeberg.org/webxdc/editor",
-  "sha256": "f011d2daabb3afff0a77f8b3d78d685bba1f2573a829e979dab7eab772d8dc74"
+  "sha256": "f011d2daabb3afff0a77f8b3d78d685bba1f2573a829e979dab7eab772d8dc74",
+  "license": "MIT"
  },
  "webxdc-pixel": {
   "version": "v2",
@@ -1873,7 +1901,8 @@
   "name": "Pixel",
   "description": "Collaborative editor for 1-bit pixel graphics.",
   "source_code_url": "https://codeberg.org/webxdc/pixel",
-  "sha256": "f30659503ce4e80ccef16f775fe39a24a4064ea9ca4b463a6332714263f6d8bd"
+  "sha256": "f30659503ce4e80ccef16f775fe39a24a4064ea9ca4b463a6332714263f6d8bd",
+  "license": "Unlicense"
  },
  "webxdc-poll": {
   "version": "1.0.2",
@@ -1885,7 +1914,8 @@
   "name": "Poll",
   "description": "One question, several predefined answers for people to vote on.",
   "source_code_url": "https://codeberg.org/webxdc/poll",
-  "sha256": "8f6afbb34edabc8c187c220cf04aff91b0937d99d2f4f55bc390977a5984a164"
+  "sha256": "8f6afbb34edabc8c187c220cf04aff91b0937d99d2f4f55bc390977a5984a164",
+  "license": "MPL-2.0"
  },
  "webxdc-pong": {
   "version": "v4",
@@ -1897,7 +1927,8 @@
   "name": "Pong",
   "description": "Play realtime classic \"pong\" game with one other player.",
   "source_code_url": "https://codeberg.org/webxdc/pong",
-  "sha256": "4d41bcc36323b9fc0d95eba8a867f63084cd4fd86a615d8746ec89096b32a030"
+  "sha256": "4d41bcc36323b9fc0d95eba8a867f63084cd4fd86a615d8746ec89096b32a030",
+  "license": "0BSD"
  },
  "webxdc-realtime-check": {
   "version": "v1.0.6",
@@ -1935,7 +1966,8 @@
   "name": "DeltaTiddly",
   "description": "A TiddlyWiki that syncs across devices.",
   "source_code_url": "https://codeberg.org/wginolas/deltatiddly",
-  "sha256": "e99f1ad040cf9533b44f491766cbdb7f5049a69bb29c92e263e7f6b029834c47"
+  "sha256": "e99f1ad040cf9533b44f491766cbdb7f5049a69bb29c92e263e7f6b029834c47",
+  "license": "GPL-3.0"
  },
  "wofwca-quake3": {
   "version": "v5.1.0",
@@ -1973,7 +2005,8 @@
   "name": "IT-Tools",
   "description": "Collection of handy tools for developers with great UX.\nPorted from the original IT-Tools.\nOn desktop, enlarging the window may be required for best experience.",
   "source_code_url": "https://codeberg.org/Zalexanninev15/IT-Tools",
-  "sha256": "8ae7ce7055c55a2c06cc27ea436b28f38a9d9f318f509e6d605dfc7c8e08ddef"
+  "sha256": "8ae7ce7055c55a2c06cc27ea436b28f38a9d9f318f509e6d605dfc7c8e08ddef",
+  "license": "GPL-3.0"
  },
  "zalexanninev15-nexttools": {
   "version": "v1.9.6",
@@ -1985,7 +2018,8 @@
   "name": "Next-Tools",
   "description": "Collection of handy tools for developers with great UX.\nPorted from the original Next-Tools.\nThis application is a fork of the original IT-Tools.",
   "source_code_url": "https://codeberg.org/Zalexanninev15/Next-Tools",
-  "sha256": "76966a7cf590810d2083b3309055a39b3eee4cfe34f73250e53658f7636c664d"
+  "sha256": "76966a7cf590810d2083b3309055a39b3eee4cfe34f73250e53658f7636c664d",
+  "license": "GPL-3.0"
  },
  "zerosum-table": {
   "version": "v1.0",
