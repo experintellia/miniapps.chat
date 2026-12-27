@@ -746,7 +746,7 @@ const STORE_NAME = document.title; // as index.html has it, so a fork only names
 const scrollerOf = (s) => (s.sheet ? scrollBox(s.sheet) : document.scrollingElement);
 function render(s, y = 0, first = false) {
   hideViewer();
-  for (const d of document.querySelectorAll(".popup")) d.close();
+  $("#w2g").close();
   const full = { tab: "discover", cat: null, sheet: null, d: 0, ...s };
   if (full.sheet === "copyright") Object.assign(full, { sheet: "problem", topic: "copyright" }); // history from before that page was replaced
   if (full.sheet === "detail" && !fillDetail(full.app)) full.sheet = null;
@@ -810,7 +810,7 @@ window.addEventListener("hashchange", () => {
 });
 document.addEventListener("keydown", (e) => {
   if (e.key !== "Escape" || e.defaultPrevented) return;
-  if ($(".popup[open]")) return; // the browser closes the dialog, the page under it stays
+  if ($("#w2g").open) return; // the browser closes the dialog, the page under it stays
   if ($("#dock").classList.contains("searching")) return closeSearch();
   if (nav.sheet || nav.cat || nav.d > 0) back();
 });
@@ -1188,7 +1188,7 @@ function setupSetup() {
   $("#open-w2g").addEventListener("click", () => $("#w2g").showModal());
   $("#w2g-close").addEventListener("click", () => $("#w2g").close());
   // a tap beside the dialog lands on the dialog element itself, outside its box
-  for (const d of document.querySelectorAll(".popup")) d.addEventListener("click", (e) => {
+  $("#w2g").addEventListener("click", (e) => {
     const r = e.currentTarget.getBoundingClientRect();
     if (e.target === e.currentTarget && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)) e.currentTarget.close();
   });
@@ -1202,37 +1202,33 @@ function setupSetup() {
 }
 
 // ---------- share a link to the store or to an app ----------
-// The system's share sheet where there is one, else a dialog with the link to copy. Delta Chat's
-// picker gets the dialog too, because a share sheet isn't reliable inside another app's web view.
+// The buttons only show where the browser has a share sheet. Delta Chat's picker counts as one without,
+// because a share sheet isn't reliable inside another app's web view.
 // Apps are shared as a link and not as the file, so that it also helps friends whose messenger
 // can't run them; the file is what Get is for.
-async function shareLink(heading, data) {
-  if (shareApi["navigator.share"] && !env.probablyDeltaChatPicker) {
-    try {
-      return await navigator.share(data);
-    } catch (e) {
-      if (e.name === "AbortError") return; // closed without sharing
-      note(`share ${data.url}: ${e.name}: ${e.message}`);
-    }
+const canShareLinks = shareApi["navigator.share"] && !env.probablyDeltaChatPicker;
+async function shareLink(data) {
+  try {
+    await navigator.share(data);
+  } catch (e) {
+    note(`share ${data.url}: ${e.name}: ${e.message}`); // AbortError: closed without sharing
   }
-  $("#share-title").textContent = heading;
-  $("#share-url").textContent = data.url;
-  if (!$("#share").open) $("#share").showModal();
 }
-const shareStore = () => shareLink("Share this store",
+const shareStore = () => shareLink(
   { title: STORE_NAME, text: `${STORE_NAME}: mini apps to use together in a chat`, url: pickerUrl });
 function shareApp(app) {
   const id = app.edition || app.id; // the edition that is chosen on the page
-  return shareLink(`Share ${app.name}`,
+  return shareLink(
     { title: app.name, text: `${app.name}: ${subtitleOf(app)}`, url: `${pickerUrl}#app/${encodeURIComponent(id)}` });
 }
 function shareButton(app) {
+  if (!canShareLinks) return null;
   const b = el("button", { class: "share-btn", "aria-label": `Share ${app.name}`, onclick: () => shareApp(app) });
   b.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-share"/></svg>';
   return b;
 }
 for (const id of ["#share-store", "#p-share"]) $(id).addEventListener("click", shareStore);
-$("#share-close").addEventListener("click", () => $("#share").close());
+$("#share-store").hidden = $("#p-share").closest("li").hidden = !canShareLinks;
 
 // ---------- imprint ----------
 // operator.json is written at deploy time from repository variables (scripts/write_operator.py),
@@ -1389,7 +1385,6 @@ for (const a of document.querySelectorAll(".imprint-link")) a.addEventListener("
 const pickerUrl = new URL("./", location.href).href;
 $("#picker-url").textContent = pickerUrl;
 $("#copy-url").addEventListener("click", (e) => copy(pickerUrl, e.target));
-$("#share-copy").addEventListener("click", (e) => copy($("#share-url").textContent, e.target));
 $("#copy-report").addEventListener("click", (e) => copy($("#report").textContent, e.target));
 $("#search").addEventListener("input", renderSearch);
 

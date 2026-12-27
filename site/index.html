@@ -40,7 +40,7 @@
     <header class="top">
       <div class="top-row">
         <h1 id="discover-title">Discover</h1>
-        <button id="share-store" class="share-store glass" aria-label="Share this store"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-share"/></svg></button>
+        <button id="share-store" class="share-store glass" aria-label="Share this store" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-share"/></svg></button>
       </div>
       <p class="intro muted">Webxdc mini apps: small apps you send into a chat and use together.
         <button class="linklike" id="open-webxdc">What is webxdc?</button></p>
@@ -143,7 +143,7 @@
       <section class="block">
         <div class="block-head"><h2>About</h2></div>
         <ul class="menu links">
-          <li><button id="p-share"><span class="mi green" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#i-share"/></svg></span><span><b>Share this store</b><span class="muted">Send friends the link</span></span><span class="chev" aria-hidden="true">›</span></button></li>
+          <li hidden><button id="p-share"><span class="mi green" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#i-share"/></svg></span><span><b>Share this store</b><span class="muted">Send friends the link</span></span><span class="chev" aria-hidden="true">›</span></button></li>
           <li><button id="p-about"><span class="mi blue" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#i-info"/></svg></span><span><b>About this store</b><span class="muted">What it is for and how to give feedback</span></span><span class="chev" aria-hidden="true">›</span></button></li>
           <li><button id="p-webxdc"><span class="mi logo"><img src="messengers/webxdc.png" alt="" loading="lazy"></span><span><b>What is webxdc?</b><span class="muted">How the apps work and which messengers run them</span></span><span class="chev" aria-hidden="true">›</span></button></li>
           <li><button id="p-polished"><span class="mi polished" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#i-gem"/></svg></span><span><b>The Polished badge</b><span class="muted">What an app needs to get it</span></span><span class="chev" aria-hidden="true">›</span></button></li>
@@ -319,17 +319,6 @@
       <button id="w2g-close" class="get">Close</button>
       <a class="get solid" href="https://builder.w2g.tv/">Open W2G Builder</a>
     </div>
-  </dialog>
-
-  <!-- The link to the store or to an app, for browsers without a share sheet and inside Delta Chat's app picker -->
-  <dialog id="share" class="popup" aria-labelledby="share-title">
-    <h2 id="share-title" tabindex="-1" autofocus>Share this store</h2>
-    <p>Send this link to your friends. It opens in any browser.</p>
-    <div class="url-row">
-      <code id="share-url"></code>
-      <button id="share-copy" class="pill-btn">Copy</button>
-    </div>
-    <div class="popup-buttons"><button id="share-close" class="get">Close</button></div>
   </dialog>
 
   <!-- What the Polished badge stands for; what is tested is filled in from polished.json -->
