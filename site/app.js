@@ -443,7 +443,7 @@ function renderCriteria() {
 function renderPolishedApps() {
   const apps = allApps.filter((a) => a.polished);
   const count = apps.length ? `${apps.length} app${apps.length === 1 ? "" : "s"}` : "None yet";
-  $("#polishedapps-count").textContent = apps.length ? `${count} that look good and work well in chats.`
+  $("#polishedapps-count").textContent = apps.length ? `${count} that ${apps.length === 1 ? "looks good and works" : "look good and work"} well in chats.`
     : "No app has the badge yet. It is new, and each app has to be reviewed first.";
   $("#polishedapps-list").replaceChildren(...apps.map((a) => tile(a)));
   $("#polished-all-count").textContent = count;
