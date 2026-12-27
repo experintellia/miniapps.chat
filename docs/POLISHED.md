@@ -68,5 +68,8 @@ the file. The build reads it and awards the badge once nothing is open. The answ
 | `"no"` | not met; tell the developer what to fix |
 | `null` | not checked yet |
 
+`note` is the app's "Before you start" note at the time of the review. When someone adds or changes the note,
+the badge pauses until the command has run again and a reviewer has answered "Works right away".
+
 An update doesn't need a new record. Running the command again for a new version starts the review over.
 To take a badge away, delete the file or set a criterion to `"no"`.

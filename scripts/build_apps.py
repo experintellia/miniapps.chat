@@ -365,7 +365,7 @@ def main() -> None:
     apps = build_catalog_apps()
     if not apps:
         sys.exit("no apps could be fetched")
-    badges = polished.load_badges()
+    badges = polished.load_badges({a["id"]: a["before_you_start"] for a in apps})
     for a in apps:
         a["polished"] = badges.get(a["id"])
     # editor's picks first, then newest release first

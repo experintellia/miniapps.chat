@@ -150,10 +150,14 @@ test("a record keeps the reviewer's answers for the same file and starts over fo
 });
 
 test("a Before you start note counts against the badge unless the reviewer makes an exception", () => {
-  const results = noteResult({ before_you_start: "Send this app to your Saved Messages first." });
-  const options = { version: "v1", sha256: "a", today: "2026-12-27", results };
+  const note = "Send this app to your Saved Messages first.";
+  const options = { version: "v1", sha256: "a", today: "2026-12-27", results: noteResult({ before_you_start: note }), note };
+  const without = { ...options, results: noteResult({}), note: null };
   expect(makeRecord(null, options).checks["right-away"]).toBe("no");
-  expect(makeRecord({ sha256: "a", checks: { "right-away": null } }, options).checks["right-away"]).toBe("no");
-  expect(makeRecord({ sha256: "a", checks: { "right-away": "reviewer" } }, options).checks["right-away"]).toBe("reviewer");
-  expect(makeRecord(null, { ...options, results: noteResult({}) }).checks["right-away"]).toBe(null);
+  expect(makeRecord({ sha256: "a", note, checks: { "right-away": null } }, options).checks["right-away"]).toBe("no");
+  expect(makeRecord({ sha256: "a", note, checks: { "right-away": "reviewer" } }, options).checks["right-away"]).toBe("reviewer");
+  expect(makeRecord(null, without).checks["right-away"]).toBe(null);
+  // a note that was added or removed since asks again
+  expect(makeRecord({ sha256: "a", checks: { "right-away": "reviewer" } }, options)).toMatchObject({ note, checks: { "right-away": "no" } });
+  expect(makeRecord({ sha256: "a", note, checks: { "right-away": "no" } }, without).checks["right-away"]).toBe(null);
 });
