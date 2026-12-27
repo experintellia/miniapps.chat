@@ -1460,6 +1460,11 @@ setupSetup();
 // Skip the service worker inside Delta Chat's picker: there all requests are
 // proxied by the app, and an offline cache adds nothing but confusion.
 if ("serviceWorker" in navigator && !env.probablyDeltaChatPicker) {
+  // Pictures that came before the service worker was in charge aren't in its offline cache. Asking for them
+  // again puts them there; the browser still has them, so the server only confirms that they are unchanged.
+  navigator.serviceWorker.addEventListener("controllerchange", () => {
+    for (const src of loadedOnce) fetch(src).catch(() => {});
+  });
   // a moment after the page has loaded: filling the offline cache would compete with the first icons
   const register = () => setTimeout(() => navigator.serviceWorker.register("sw.js").catch((e) => note(`service worker failed: ${e}`)), 3000);
   if (document.readyState === "complete") register(); else window.addEventListener("load", register);

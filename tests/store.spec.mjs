@@ -821,4 +821,20 @@ test.describe("Loading", () => {
     await expect(page.locator("#load-error")).toBeHidden();
     await ctx.close();
   });
+
+  test("offline, the pictures seen on the first visit are still there", async ({ browser }) => {
+    const ctx = await browser.newContext({ ...devices["iPhone 14"], serviceWorkers: "allow" });
+    const page = await ctx.newPage();
+    // on the context: the service worker's requests don't belong to a page
+    await withIcons(ctx);
+    await open(page);
+    const first = page.locator("#hero .icon").first();
+    await expect(first).toHaveAttribute("src", /thumb/);
+    const src = await first.getAttribute("src");
+    await expect.poll(() => page.evaluate(async (u) => !!(await caches.match(u)), src), { timeout: 10_000 }).toBe(true);
+    await ctx.setOffline(true);
+    await open(page);
+    await expect(first).toHaveJSProperty("naturalWidth", 192);
+    await ctx.close();
+  });
 });
