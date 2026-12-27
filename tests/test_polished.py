@@ -15,12 +15,12 @@ CRITERIA = polished.load_criteria()
 FULL = {i["id"]: s["by"] for s in CRITERIA["sections"] if not s.get("bonus") for i in s["items"]}
 
 
-def badges(**records):
+def badges(notes=None, **records):
     with tempfile.TemporaryDirectory() as d, mock.patch.object(polished, "RECORDS", pathlib.Path(d)), \
             contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
         for name, text in records.items():
             pathlib.Path(d, f"{name}.json").write_text(text if isinstance(text, str) else json.dumps(text))
-        return polished.load_badges()
+        return polished.load_badges(notes)
 
 
 def record(**changes):
@@ -38,6 +38,13 @@ class Badge(unittest.TestCase):
         got = badges(app=record(undo="no", **{"long-use": "reviewer"}))["app"]["checks"]
         self.assertNotIn("undo", got)
         self.assertEqual("reviewer", got["long-use"])
+
+    def test_a_note_the_reviewer_has_not_seen_holds_the_badge_back(self):
+        notes = {"app": "Do this first."}
+        self.assertEqual({}, badges(notes, app=record()))
+        self.assertEqual({}, badges(notes, app={**record(), "note": "Older note."}))
+        self.assertIn("app", badges(notes, app={**record(), "note": "Do this first."}))
+        self.assertIn("app", badges({"app": None}, app=record()))
 
     def test_nonsense_records_get_no_badge(self):
         for bad in (record(mobile="skip"), record(mobile="auto"), record(typo="reviewer"), record(dark="yes"),
