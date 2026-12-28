@@ -1957,16 +1957,16 @@
   "license": "GPL-3.0"
  },
  "wginolas-deltatiddly": {
-  "version": "v0.0.4",
-  "released_at": "2026-11-20T17:58:49+01:00",
+  "version": "v0.0.5",
+  "released_at": "2026-12-25T17:22:13+01:00",
   "urls": [
-   "https://codeberg.org/wginolas/deltatiddly/releases/download/v0.0.4/deltatiddly.xdc",
-   "https://apps.testrun.org/wginolas-deltatiddly-v0.0.4.xdc"
+   "https://codeberg.org/wginolas/deltatiddly/releases/download/v0.0.5/deltatiddly.xdc",
+   "https://apps.testrun.org/wginolas-deltatiddly-v0.0.5.xdc"
   ],
   "name": "DeltaTiddly",
   "description": "A TiddlyWiki that syncs across devices.",
   "source_code_url": "https://codeberg.org/wginolas/deltatiddly",
-  "sha256": "e99f1ad040cf9533b44f491766cbdb7f5049a69bb29c92e263e7f6b029834c47",
+  "sha256": "33ece546e4054a85f39be746318882eef4fa7bce0c50945fc0ab7707b8b866a7",
   "license": "GPL-3.0"
  },
  "wofwca-quake3": {
