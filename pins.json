@@ -1983,16 +1983,16 @@
   "license": "GPL-2.0"
  },
  "yosvanyalain-creator-studio": {
-  "version": "v3.0.0",
-  "released_at": "2026-10-15T07:48:15Z",
+  "version": "v3.1.0",
+  "released_at": "2026-12-24T10:43:29Z",
   "urls": [
-   "https://github.com/YosvanyAlain/creator-studio/releases/download/v3.0.0/creator-studio.xdc",
-   "https://apps.testrun.org/yosvanyalain-creator-studio-v3.0.0.xdc"
+   "https://github.com/YosvanyAlain/creator-studio/releases/download/v3.1.0/creator-studio.xdc",
+   "https://apps.testrun.org/yosvanyalain-creator-studio-v3.1.0.xdc"
   ],
   "name": "Webxdc Creator Studio",
   "description": "Offline studio with ready-made apps, visual blocks, a code editor and a\npreview that simulates several chat members, plus pixel art, sounds,\ntools and lessons.",
   "source_code_url": "https://github.com/YosvanyAlain/creator-studio",
-  "sha256": "8d592d0377ba9e59abad8f5e5e55b5e8a0439584d49077a875a442eea224fa7c",
+  "sha256": "f47523edbb3d4d7574d58dda521b18efad9ee69e6c13546f25fcaa640b19a11b",
   "license": "MIT"
  },
  "zalexanninev15-ittools": {
