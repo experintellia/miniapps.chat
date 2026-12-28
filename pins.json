@@ -1425,14 +1425,14 @@
   "license": "Unlicense"
  },
  "md-docs": {
-  "version": "v0.6.0",
-  "released_at": "2026-12-22T12:29:45Z",
+  "version": "v0.6.1",
+  "released_at": "2026-12-28T00:06:49Z",
   "urls": [
-   "https://github.com/experintellia/md-docs/releases/download/v0.6.0/md-docs.xdc"
+   "https://github.com/experintellia/md-docs/releases/download/v0.6.1/md-docs.xdc"
   ],
   "description": "Collaborative text editor with basic markdown support. UX is inspired by the editor in Obsidian.\nYou can also explore the history and restore an old document version.\nIf users are online they will see each other typing and their cursors.",
   "source_code_url": "https://github.com/experintellia/md-docs",
-  "sha256": "e1b1dcab2fba30e7b9b27ad697c89fbb6203af802d4887ceab48c7d494f07a4e",
+  "sha256": "d15645b9b26f16bd9b92f1750fab0b0d2ab12566134d71f411a9fc30c94a0f22",
   "license": "MIT"
  },
  "memory-blocks": {
