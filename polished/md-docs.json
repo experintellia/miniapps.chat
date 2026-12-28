@@ -11,7 +11,7 @@
     "manifest": "auto",
     "size": "auto",
     "expected": "reviewer",
-    "sync": "no",
+    "sync": "reviewer",
     "audience": "reviewer",
     "spam": "reviewer",
     "right-away": "reviewer",
