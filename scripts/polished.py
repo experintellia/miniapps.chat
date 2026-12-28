@@ -98,7 +98,8 @@ def markdown(criteria: dict) -> str:
         how = "nice to have, not expected" if s.get("bonus") else (
             "checked automatically where possible, otherwise by a reviewer" if s["by"] == "auto" else "checked by a reviewer")
         out += ["", f"## {s['title']}: {how}", ""]
-        out += [f"- **{i['title']}**: {i['text']}" + (" *(if it applies)*" if i.get("may_skip") else "") for i in s["items"]]
+        out += [f"- **{i['title']}**: {i['text']}" + (" *(if it applies)*" if i.get("may_skip") else "")
+                + (f" [{i['link'][0]}]({i['link'][1]})" if i.get("link") else "") for i in s["items"]]
         if s.get("examples"):
             out += ["", "What to expect depends on the app. Some examples:", "", "| Kind of app | Expected in the chat |", "| --- | --- |"]
             out += [f"| {kind} | {expected} |" for kind, expected in s["examples"]]
