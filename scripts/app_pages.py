@@ -6,6 +6,9 @@ carry the app's own name, short description and icon, and send people on to #app
 
 STORE_NAME and STORE_BASE_URL come from the deploy settings. Without them the tags that need them
 are left out, or have a relative address. build_apps.py calls write().
+
+It also makes site/app/store.jpg, the picture for links to the store itself: a few of its app icons.
+set_store_name.py puts that into the tags of index.html.
 """
 import html
 import io
@@ -16,7 +19,7 @@ import sys
 import urllib.parse
 
 try:
-    from PIL import Image, ImageOps
+    from PIL import Image, ImageDraw, ImageOps
 except ImportError:
     Image = None
 
@@ -63,6 +66,46 @@ def preview_image(icon: bytes) -> bytes | None:
     return out.getvalue()
 
 
+def store_picture(apps: list[dict], site: pathlib.Path) -> bytes | None:
+    """18 app icons on 1200 x 630 px, the usual size for a wide preview: editor's picks and Polished apps,
+    then other apps, but no other games (their icons are often brands). Only icons large enough to be sharp. None if there are too few of them (or there is no Pillow)."""
+    if Image is None:
+        return None
+    size, gap, columns, rows = 160, 32, 6, 3
+    icons = []
+    chosen = [a for a in apps if a.get("featured") or a.get("polished")]
+    for app in chosen + [a for a in apps if a not in chosen and a.get("category") != "game"]:
+        if not app["icon"] or (app.get("edition") and not app["edition"].get("main")):
+            continue
+        try:
+            with Image.open(site / app["icon"]) as src:
+                if min(src.size) < size:
+                    continue
+                img = src.convert("RGBA")
+        except Exception:  # an odd icon
+            continue
+        tile = Image.new("RGBA", (size, size), "white")
+        img = ImageOps.contain(img, (size, size), Image.Resampling.LANCZOS)
+        tile.alpha_composite(img, ((size - img.width) // 2, (size - img.height) // 2))
+        icons.append(tile)
+        if len(icons) == columns * rows:
+            break
+    if len(icons) < columns * rows:
+        return None
+    # rounded corners, drawn larger and scaled down to be smooth
+    mask = Image.new("L", (size * 4, size * 4), 0)
+    ImageDraw.Draw(mask).rounded_rectangle((0, 0, size * 4 - 1, size * 4 - 1), radius=36 * 4, fill=255)
+    mask = mask.resize((size, size), Image.Resampling.LANCZOS)
+    picture = Image.new("RGB", (1200, 630), "#1d3557")  # the background of the store's icon
+    left = (picture.width - columns * size - (columns - 1) * gap) // 2
+    top = (picture.height - rows * size - (rows - 1) * gap) // 2
+    for i, tile in enumerate(icons):
+        picture.paste(tile, (left + i % columns * (size + gap), top + i // columns * (size + gap)), mask)
+    out = io.BytesIO()
+    picture.save(out, "JPEG", quality=85, optimize=True)
+    return out.getvalue()
+
+
 def page(app: dict, image: str | None, base: str = "", store: str = "") -> str:
     """The HTML of an app's page. image: path of the preview image below site/."""
     slug = urllib.parse.quote(app["id"], safe="")
@@ -99,4 +142,8 @@ def write(apps: list[dict], site: pathlib.Path) -> None:
             image = f"app/{app['id']}/preview.jpg"
             (site / image).write_bytes(jpeg)
         (folder / "index.html").write_text(page(app, image, base, store), encoding="utf-8")
+    picture = store_picture(apps, site)
+    if picture:
+        (site / "app").mkdir(exist_ok=True)
+        (site / "app" / "store.jpg").write_bytes(picture)
     print(f"{len(apps)} app pages for link previews")
