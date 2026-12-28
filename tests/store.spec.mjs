@@ -541,6 +541,29 @@ test("search field stays above the on-screen keyboard", async ({ page }) => {
   expect(after.y + after.height).toBeGreaterThan(vh - 100);
 });
 
+test("the dock stays put when iOS bounces at the top of the page or the page is zoomed", async ({ page }) => {
+  await page.addInitScript(() => {
+    const vv = new EventTarget();
+    const now = { covered: 0, offsetTop: 0 };
+    Object.defineProperties(vv, { height: { get: () => window.innerHeight - now.covered }, offsetTop: { get: () => now.offsetTop } });
+    Object.defineProperty(window, "visualViewport", { value: vv });
+    window.__viewport = (state) => { Object.assign(now, state); vv.dispatchEvent(new Event("scroll")); };
+  });
+  await open(page);
+  const viewport = async (covered, offsetTop) => {
+    await page.evaluate((state) => window.__viewport(state), { covered, offsetTop });
+    return (await page.locator("#dock").boundingBox()).y;
+  };
+  const rest = await viewport(0, 0);
+  expect(await viewport(0, -150)).toBe(rest); // pulled down past the top
+  expect(await viewport(300, 40)).toBe(rest); // zoomed in
+  await page.click("#search-open");
+  expect(await viewport(0, -150)).toBe(rest);
+  const lifted = await viewport(300, 0);
+  expect(lifted).toBeLessThan(rest - 200);
+  expect(await viewport(300, -150)).toBe(lifted); // bouncing with the keyboard open
+});
+
 test("setup page offers to install the store as a web app, and stops offering once answered", async ({ browser }) => {
   const ctx = await browser.newContext({ ...devices["Desktop Chrome"], serviceWorkers: "block" });
   const page = await ctx.newPage();
