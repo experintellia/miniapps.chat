@@ -1518,11 +1518,14 @@ $(".tabbar").addEventListener("click", (e) => {
 }, true);
 // iOS (and Android Chrome) draw the keyboard over the page without shrinking it, so the fixed dock
 // with the search field would sit under the keyboard. The visual viewport is the part still visible:
-// lift the dock by the height the keyboard covers.
+// lift the dock by the height the keyboard covers. Pulling the page down past its top on iOS or zooming in
+// changes the visual viewport as well, so the dock only moves while the search field has the focus.
 function fitDockToKeyboard() {
   const vv = window.visualViewport;
   if (!vv) return;
-  const covered = Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop));
+  const typing = document.activeElement === $("#search");
+  // offsetTop is below 0 while iOS bounces at the top of the page
+  const covered = typing ? Math.round(window.innerHeight - vv.height - Math.max(0, vv.offsetTop)) : 0;
   const kb = covered > 80 ? covered : 0; // ignore small changes such as Safari's toolbar collapsing
   document.documentElement.style.setProperty("--kb", kb + "px");
   document.documentElement.classList.toggle("keyboard", kb > 0);
