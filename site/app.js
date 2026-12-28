@@ -453,6 +453,67 @@ function renderCriteria() {
   ]).filter(Boolean));
 }
 
+// Experimental, off by default: what the review of each app found, on its page. The notes come from
+// reviews.json (also the source of docs/APP-REVIEWS.md) and load only once this is switched on.
+const REVIEW_KEY = "review-notes";
+const REPO = "https://github.com/experintellia/miniapps.chat";
+const REVIEW_RESULT = { badge: "Has the Polished badge", ready: "Looks ready for the badge", almost: "Almost there", "not-yet": "Not ready for the badge yet" };
+let reviews = null; // the running or finished request
+let reviewNotesOn = false; // follows the switch, also when it can't be saved
+try { reviewNotesOn = localStorage.getItem(REVIEW_KEY) === "on"; } catch {}
+function getReviews() {
+  reviews ||= fetch("reviews.json").then((r) => (r.ok ? r.json() : Promise.reject(new Error(r.status))));
+  reviews.catch(() => { reviews = null; }); // the next app page tries again
+  return reviews;
+}
+function reviewSlot(app) {
+  const slot = el("section", { class: "d-section", id: "d-review", "data-app": app.edition || app.id, hidden: "" });
+  slot.hasBadge = !!app.polished;
+  fillReview(slot);
+  return slot;
+}
+async function fillReview(slot) {
+  if (!reviewNotesOn) { slot.hidden = true; return; }
+  let content, heading = "Polished check";
+  try {
+    const found = (await getReviews()).apps[slot.dataset.app];
+    // the store knows best who has the badge, the results may be older
+    const result = slot.hasBadge ? "badge" : found && found.result === "badge" ? "ready" : found && found.result;
+    const review = found && { ...found, result, ...(slot.hasBadge ? { big: [], small: [] } : {}) };
+    if (review && review.result !== "badge" && review.result !== "ready") heading = "What's missing for Polished";
+    content = review ? reviewNotes(slot.dataset.app, review) : [el("p", { class: "muted" }, slot.hasBadge ? "Has the Polished badge." : "This app hasn't been checked for the Polished badge yet.")];
+  } catch {
+    content = [el("p", { class: "muted" }, "The Polished results couldn't be loaded.")];
+  }
+  if (!reviewNotesOn) return; // switched off while loading
+  slot.replaceChildren(el("h3", {}, heading), ...content);
+  slot.hidden = false;
+}
+function reviewNotes(id, review) {
+  const titles = Object.fromEntries((criteria ? criteria.sections : []).flatMap((s) => s.items.map((i) => [i.id, i.title])));
+  const points = (label, ids) => (ids.length ? el("p", {}, el("b", {}, `${label}: `), ids.map((i) => titles[i] || i).join(", ")) : null);
+  const ask = `${REPO}/issues/new?${new URLSearchParams({ template: "review-my-app.yml", title: `Look again: ${review.name}`, app: review.name })}`;
+  return [el("div", { class: "review-notes" },
+    el("p", {}, el("b", {}, REVIEW_RESULT[review.result])),
+    el("p", {}, review.summary),
+    points("Rules not met", review.big),
+    points("Rules not fully met", review.small),
+    review.fixes.length ? el("p", {}, el("b", {}, ["badge", "ready"].includes(review.result) ? "Ideas:" : "What would help:")) : null,
+    review.fixes.length ? el("ul", {}, ...review.fixes.map((f) => el("li", {}, f))) : null,
+    el("p", { class: "fineprint" }, `AI tested version ${review.version} in a simulator and can be wrong.${review.quick ? " This was a quick check, so there may be more to fix." : ""}`),
+    el("p", {}, el("a", { class: "ask-again", href: ask }, "Ask for another look")))];
+}
+function setupReviewSwitch() {
+  const input = $("#review-switch");
+  input.checked = reviewNotesOn;
+  input.addEventListener("change", () => {
+    reviewNotesOn = input.checked;
+    try { input.checked ? localStorage.setItem(REVIEW_KEY, "on") : localStorage.removeItem(REVIEW_KEY); } catch {}
+    const slot = $("#d-review"); // an app page may be open behind this one
+    if (slot) fillReview(slot);
+  });
+}
+
 // ---------- detail view ----------
 function renderPolishedApps() {
   const apps = allApps.filter((a) => a.polished);
@@ -533,6 +594,7 @@ function detailView(app) {
     el("section", { class: "d-section" }, el("p", { class: "d-desc" }, capitalize(app.description)), tags),
     features,
     polishedSection(app),
+    reviewSlot(app),
     info.children.length ? el("section", { class: "d-section" }, el("h3", {}, "Information"), info) : null,
     app.author && developers[app.author] && developers[app.author].donate
       ? el("section", { class: "d-section support" },
@@ -1231,6 +1293,7 @@ function setupSetup() {
     if (e.target === e.currentTarget && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)) e.currentTarget.close();
   });
   for (const id of ["#open-about", "#p-about"]) $(id).addEventListener("click", () => showSheet("about"));
+  setupReviewSwitch();
   $("#p-polished").addEventListener("click", () => showSheet("polished"));
   for (const id of ["#polished-all", "#cat-polished"]) $(id).addEventListener("click", () => showSheet("polishedapps"));
   $("#polishedapps-about").addEventListener("click", () => showSheet("polished"));

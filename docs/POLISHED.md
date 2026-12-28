@@ -5,12 +5,14 @@ Polished marks apps that look good **and** integrate cleanly with webxdc. An app
 every criterion below that applies to it. Bonus points are never required. Apps without the badge are
 simply normal apps, and updates keep the badge by default.
 
+Want to know what is missing for your app? See [how the apps did](APP-REVIEWS.md).
+
 ## webxdc basics: checked automatically where possible, otherwise by a reviewer
 
 - **Works offline**: Loads and is usable with no network access. No scripts, fonts or images from other servers.
 - **Shares state properly**: An app that is meant to be shared sends updates and replays past ones, so people who join later see the same state. *(if it applies)*
 - **Knows who you are**: Where it shows people, it uses the name from the messenger instead of asking for one. *(if it applies)*
-- **Dark mode**: Follows the device's dark mode, or is dark anyway. A game's own artwork may stay bright, but its menus and plain backgrounds go dark too.
+- **Dark mode**: Follows the device's dark mode, is dark anyway, or has a dark theme in its settings. Games don't need one. *(if it applies)*
 - **Phone width**: No sideways scrolling at 360 px, and a proper viewport meta tag.
 - **Complete manifest**: manifest.toml has a name and a source_code_url, and the app has an icon.
 - **Small enough**: Up to 5 MB passes automatically. For bigger apps a reviewer decides whether the size makes sense for what the app does.
