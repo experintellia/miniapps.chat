@@ -1,4 +1,5 @@
 """Pinned app versions (python3 -m unittest discover -s tests -p 'test_*.py'). No network."""
+import contextlib
 import hashlib
 import io
 import json
@@ -91,6 +92,23 @@ class Pins(unittest.TestCase):
         for web in ({URL: NEW, COPY: OLD}, {LIVE: OLD}):
             self.web = web
             self.assertEqual(len(build.build_catalog_apps()), 1)
+
+    def test_a_server_that_times_out_is_tried_last_for_the_next_apps(self):
+        asked = []
+
+        def http_get(url, accept=""):
+            asked.append(url)
+            if url == URL:
+                raise TimeoutError("timed out")
+            return OLD
+
+        pin = {"urls": [URL, COPY], "sha256": hashlib.sha256(OLD).hexdigest()}
+        with mock.patch.object(build, "http_get", http_get), mock.patch.object(build, "silent_hosts", set()), \
+                contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(OLD, build.pinned_file("one-app", pin))
+            self.assertEqual([URL, COPY], asked)
+            self.assertEqual(OLD, build.pinned_file("one-app", pin))
+        self.assertEqual([URL, COPY, COPY], asked)
 
     def test_an_app_without_a_pin_is_left_out(self):
         build.PINS.write_text("{}")
