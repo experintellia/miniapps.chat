@@ -13,8 +13,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
       - name: Unit tests of the store build
-        run: python3 -m unittest discover -s tests -p 'test_*.py'
+        run: |
+          pip install --quiet pillow==13.0.0
+          python3 -m unittest discover -s tests -p 'test_*.py'
       - name: Install test dependencies
         run: |
           npm ci --no-audit --no-fund

@@ -173,9 +173,39 @@ function formatSize(bytes) {
 }
 const capitalize = (t) => (t ? t[0].toUpperCase() + t.slice(1) : t);
 const subtitleOf = (app) => app.subtitle || capitalize(app.description.split(". ")[0]);
-const iconOf = (app) => app.icon || "icons/icon-192.png";
+// Pictures load once they are close to the screen. loading="lazy" starts much earlier in most browsers:
+// on a first visit it fetched nearly every icon of the store.
+const loadedOnce = new Set(); // shown again right away, so lists don't flicker when they are redrawn
+function showImage(img) {
+  loadedOnce.add(img.dataset.src);
+  img.src = img.dataset.src;
+}
+const nearScreen = new IntersectionObserver((entries) => {
+  for (const { isIntersecting, target } of entries) {
+    if (!isIntersecting) continue;
+    nearScreen.unobserve(target);
+    showImage(target);
+  }
+}, { rootMargin: "300px", scrollMargin: "300px" }); // scrollMargin: the same inside the sideways rows, where supported
+function lazyImage(src, attrs) {
+  const img = el("img", { alt: "", "data-src": src, ...attrs });
+  if (loadedOnce.has(src)) showImage(img); else nearScreen.observe(img);
+  return img;
+}
+// thumb: a small copy for lists, made by scripts/build_apps.py
+const iconOf = (app) => app.thumb || app.icon || "icons/icon-192.png";
 function icon(app, size) {
-  return el("img", { class: "icon", src: iconOf(app), alt: "", width: size, height: size, loading: "lazy" });
+  return lazyImage(iconOf(app), { class: "icon", width: size, height: size });
+}
+// The app page shows the original, once it is there. Until then, and offline, the small copy.
+function bigIcon(app, size) {
+  const img = icon(app, size);
+  if (app.thumb && app.icon) {
+    const full = new Image();
+    full.onload = () => { nearScreen.unobserve(img); img.src = app.icon; };
+    full.src = app.icon;
+  }
+  return img;
 }
 
 // Plain link, no `download` attribute: Delta Chat's app picker intercepts navigations to *.xdc.
@@ -238,7 +268,7 @@ function heroCard(app) {
     bg,
     el("span", { class: "hero-label" }, "Editor's pick"),
     el("div", { class: "hero-title" }, subtitleOf(app)),
-    app.screenshots[0] ? el("img", { class: "hero-shot", src: app.screenshots[0], alt: "",
+    app.screenshots[0] ? lazyImage(app.screenshots[0], { class: "hero-shot",
       onerror: (e) => { e.currentTarget.remove(); card.classList.add("no-shot"); } }) : null,
     el("div", { class: "hero-foot" }, icon(app, 52), el("div", { class: "meta" }, openButton(app), catLink(app.category, CATEGORY_LABEL[app.category] || capitalize(app.category))), getButton(app)),
   ].filter(Boolean)); // append() would print a missing screenshot as "null"
@@ -492,7 +522,7 @@ function detailView(app) {
   );
 
   return [
-    el("div", { class: "d-head" }, icon(app, 118),
+    el("div", { class: "d-head" }, bigIcon(app, 118),
       el("div", { class: "d-title" }, el("h1", { id: "d-name" }, app.name), el("p", {}, subtitleOf(app)), polishedBadge(app),
         app.author ? authorLink(app.author, "d-dev") : null,
         el("div", { class: "d-actions" }, getButton(app, "solid"), favButton(app), shareButton(app)))),
@@ -1056,12 +1086,19 @@ for (const b of document.querySelectorAll("[data-close]")) {
   b.addEventListener("click", back);
 }
 
+// index.html has already asked for these files; trying again asks anew
+function getFile(name) {
+  const request = window.early?.[name] || fetch(name, { cache: "no-cache" });
+  if (window.early) delete window.early[name];
+  return request;
+}
 async function loadApps() {
   try {
-    const res = await fetch("apps.json", { cache: "no-cache" });
-    const data = await res.json();
     // the store works without the criteria, only the lists behind the badge are missing then
-    criteria = await fetch("polished.json", { cache: "no-cache" }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+    const gettingCriteria = getFile("polished.json").then((r) => (r.ok ? r.json() : null)).catch(() => null);
+    const res = await getFile("apps.json");
+    const data = await res.json();
+    criteria = await gettingCriteria;
     renderCriteria();
     allApps = groupEditions(data.apps);
     showLoadError(false);
@@ -1079,6 +1116,7 @@ async function loadApps() {
     showLoadError(true);
     note(`apps.json: ${e}`);
   }
+  document.documentElement.classList.remove("loading");
 }
 
 function showLoadError(failed) {
@@ -1432,7 +1470,14 @@ setupSetup();
 // Skip the service worker inside Delta Chat's picker: there all requests are
 // proxied by the app, and an offline cache adds nothing but confusion.
 if ("serviceWorker" in navigator && !env.probablyDeltaChatPicker) {
-  navigator.serviceWorker.register("sw.js").catch((e) => note(`service worker failed: ${e}`));
+  // Pictures that came before the service worker was in charge aren't in its offline cache. Asking for them
+  // again puts them there; the browser still has them, so the server only confirms that they are unchanged.
+  navigator.serviceWorker.addEventListener("controllerchange", () => {
+    for (const src of loadedOnce) fetch(src).catch(() => {});
+  });
+  // a moment after the page has loaded: filling the offline cache would compete with the first icons
+  const register = () => setTimeout(() => navigator.serviceWorker.register("sw.js").catch((e) => note(`service worker failed: ${e}`)), 3000);
+  if (document.readyState === "complete") register(); else window.addEventListener("load", register);
 }
 
 renderReport();

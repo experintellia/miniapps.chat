@@ -819,3 +819,94 @@ test.describe("Sharing a link", () => {
     await context.close();
   });
 });
+
+test.describe("Loading", () => {
+  const PNG = fs.readFileSync("site/icons/icon-192.png");
+  // every app gets an icon and a small copy of it; returns the addresses that were asked for
+  async function withIcons(page) {
+    const asked = [];
+    await page.route("**/apps.json", async (r) => {
+      const data = await (await r.fetch()).json();
+      for (const a of data.apps) Object.assign(a, { icon: `apps/${a.id}.png`, thumb: `apps/${a.id}.thumb.webp` });
+      await r.fulfill({ json: data });
+    });
+    await page.route(/\/apps\/.*\.(png|webp)$/, (r) => {
+      asked.push(new URL(r.request().url()).pathname);
+      return r.fulfill({ body: PNG, contentType: "image/png" });
+    });
+    return asked;
+  }
+
+  test("lists use the small icons, the app page the original", async ({ page }) => {
+    const asked = await withIcons(page);
+    await open(page);
+    await expect(page.locator("#hero .icon").first()).toHaveAttribute("src", /\.thumb\.webp$/);
+    expect(asked.filter((p) => p.endsWith(".png"))).toEqual([]);
+    await open(page, "#app/md-docs");
+    await expect(page.locator("#detail .d-head .icon")).toHaveAttribute("src", "apps/md-docs.png");
+  });
+
+  test("the app page keeps the small icon when the original can't be loaded", async ({ page }) => {
+    await withIcons(page);
+    await page.route("**/apps/md-docs.png", (r) => r.abort());
+    await open(page, "#app/md-docs");
+    await expect(page.locator("#detail .d-head .icon")).toHaveAttribute("src", "apps/md-docs.thumb.webp");
+  });
+
+  test("icons load only when they come near the screen", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 400 });
+    await withIcons(page);
+    await open(page);
+    const last = page.locator("#rows .tile .icon").last();
+    await expect(page.locator("#hero .icon").first()).toHaveAttribute("src", /thumb/);
+    await expect(last).not.toHaveAttribute("src");
+    await last.scrollIntoViewIfNeeded();
+    await expect(last).toHaveAttribute("src", /thumb/);
+  });
+
+  test("asks for the catalog once", async ({ page }) => {
+    const asked = [];
+    page.on("request", (r) => { if (/(apps|polished)\.json$/.test(r.url())) asked.push(new URL(r.url()).pathname); });
+    await open(page);
+    expect(asked.sort()).toEqual(["/apps.json", "/polished.json"]);
+  });
+
+  test("the page doesn't jump when the apps arrive", async ({ page }) => {
+    await page.route("**/apps.json", async (r) => { await new Promise((ok) => setTimeout(ok, 500)); await r.continue(); });
+    await page.addInitScript(() => {
+      window.__shift = 0;
+      new PerformanceObserver((l) => { for (const e of l.getEntries()) window.__shift += e.value; }).observe({ type: "layout-shift", buffered: true });
+    });
+    await open(page);
+    await expect(page.locator("#footer")).toBeVisible();
+    await page.waitForTimeout(300);
+    expect(await page.evaluate(() => window.__shift)).toBeLessThan(0.02);
+  });
+
+  test("works offline after a single visit", async ({ browser }) => {
+    const ctx = await browser.newContext({ ...devices["iPhone 14"], serviceWorkers: "allow" });
+    const page = await ctx.newPage();
+    await open(page);
+    await page.evaluate(() => navigator.serviceWorker.ready);
+    await ctx.setOffline(true);
+    await open(page);
+    await expect(page.locator("#load-error")).toBeHidden();
+    await ctx.close();
+  });
+
+  test("offline, the pictures seen on the first visit are still there", async ({ browser }) => {
+    const ctx = await browser.newContext({ ...devices["iPhone 14"], serviceWorkers: "allow" });
+    const page = await ctx.newPage();
+    // on the context: the service worker's requests don't belong to a page
+    await withIcons(ctx);
+    await open(page);
+    const first = page.locator("#hero .icon").first();
+    await expect(first).toHaveAttribute("src", /thumb/);
+    const src = await first.getAttribute("src");
+    await expect.poll(() => page.evaluate(async (u) => !!(await caches.match(u)), src), { timeout: 10_000 }).toBe(true);
+    await ctx.setOffline(true);
+    await open(page);
+    await expect(first).toHaveJSProperty("naturalWidth", 192);
+    await ctx.close();
+  });
+});
