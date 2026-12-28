@@ -84,6 +84,16 @@ class Write(unittest.TestCase):
         with pages.Image.open(io.BytesIO(pages.preview_image(icon.getvalue()))) as img:
             self.assertEqual((img.format, img.size, img.getpixel((256, 256))), ("JPEG", (512, 512), (255, 255, 255)))
 
+    @unittest.skipIf(pages.Image is None, "Pillow is not installed")
+    def test_store_picture_needs_enough_sharp_icons(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            site = pathlib.Path(tmp)
+            for name, size in (("big.png", 200), ("small.png", 64)):
+                pages.Image.new("RGB", (size, size), "red").save(site / name)
+            with pages.Image.open(io.BytesIO(pages.store_picture([{"icon": "big.png"}] * 18, site))) as img:
+                self.assertEqual((img.format, img.size), ("JPEG", (1200, 630)))
+            self.assertIsNone(pages.store_picture([{"icon": "big.png"}] * 17 + [{"icon": "small.png"}, {"icon": None}], site))
+
 
 if __name__ == "__main__":
     unittest.main()
