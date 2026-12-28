@@ -1307,22 +1307,22 @@ function setupSetup() {
 // The buttons only show where the browser has a share sheet. Delta Chat's picker counts as one without,
 // because a share sheet isn't reliable inside another app's web view.
 // Apps are shared as a link and not as the file, so that it also helps friends whose messenger
-// can't run them; the file is what Get is for. The link goes to the app's own small page (scripts/app_pages.py),
+// can't run them; the file is what Get is for. The link stands at the end of the text and not in `url`: iOS hands
+// those over as two things, and Delta Chat there sends two messages. Messengers find it in the text for their
+// preview (iMessage only at the start or end). The link goes to the app's own small page (scripts/app_pages.py),
 // so that chats preview it with the app's name and icon; that page opens #app/<id> here.
 const canShareLinks = shareApi["navigator.share"] && !env.probablyDeltaChatPicker;
-async function shareLink(data) {
+async function shareLink(title, text, url) {
   try {
-    await navigator.share(data);
+    await navigator.share({ title, text: `${text}\n${url}` });
   } catch (e) {
-    note(`share ${data.url}: ${e.name}: ${e.message}`); // AbortError: closed without sharing
+    note(`share ${url}: ${e.name}: ${e.message}`); // AbortError: closed without sharing
   }
 }
-const shareStore = () => shareLink(
-  { title: STORE_NAME, text: `${STORE_NAME}: a community-run store for mini apps you can use together in a chat`, url: pickerUrl });
+const shareStore = () => shareLink(STORE_NAME, "Games, polls, shared lists and other small apps to use together in a chat:", pickerUrl);
 function shareApp(app) {
   const id = app.edition || app.id; // the edition that is chosen on the page
-  return shareLink(
-    { title: app.name, text: `${app.name}: ${subtitleOf(app)}`, url: `${pickerUrl}app/${encodeURIComponent(id)}/` });
+  return shareLink(app.name, `${app.name}: ${subtitleOf(app)}`, `${pickerUrl}app/${encodeURIComponent(id)}/`);
 }
 function shareButton(app) {
   if (!canShareLinks) return null;

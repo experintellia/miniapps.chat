@@ -101,9 +101,9 @@ test.describe("About pages", () => {
 
 test.describe("Store name", () => {
   // runs the deploy step on a copy of the page
-  function deploy(dir, name) {
+  function deploy(dir, name, base = "") {
     for (const f of ["index.html", "manifest.webmanifest"]) fs.copyFileSync(path.join("site", f), path.join(dir, f));
-    execFileSync("python3", ["scripts/set_store_name.py", dir], { env: { ...process.env, STORE_NAME: name } });
+    execFileSync("python3", ["scripts/set_store_name.py", dir], { env: { ...process.env, STORE_NAME: name, STORE_BASE_URL: base } });
     return { html: fs.readFileSync(path.join(dir, "index.html"), "utf8"),
       manifest: JSON.parse(fs.readFileSync(path.join(dir, "manifest.webmanifest"), "utf8")) };
   }
@@ -119,11 +119,22 @@ test.describe("Store name", () => {
     await expect(page.locator("#about")).toContainText('Tom & "Jo" <apps> is a community-run store');
   });
 
+  test("links to the store preview with its name, address and picture", async ({}, info) => {
+    fs.mkdirSync(path.join(info.outputDir, "app"), { recursive: true });
+    const { html } = deploy(info.outputDir, "My store", "https://social.example/store");
+    expect(html).toContain('<meta property="og:title" content="My store">');
+    expect(html).toContain('<meta property="og:url" content="https://social.example/store/">');
+    expect(html).toContain('<meta property="og:image" content="https://social.example/store/icons/icon-512.png">');
+    fs.writeFileSync(path.join(info.outputDir, "app", "store.jpg"), "");
+    expect(deploy(info.outputDir, "", "https://social.example/store/").html).toContain('content="https://social.example/store/app/store.jpg"');
+  });
+
   test("without STORE_NAME a fork shows the neutral name, not someone else's", async ({}, info) => {
     fs.mkdirSync(info.outputDir, { recursive: true });
     const { html, manifest } = deploy(info.outputDir, "");
     expect(manifest.name).toBe("xdc store");
     expect(html).toContain("<title>xdc store</title>");
+    expect(html).toContain('<meta property="og:image" content="icons/icon-512.png">');
     expect(html.replace(/<[^>]*>/g, "")).not.toContain("miniapps.chat"); // the text; links to the source code may
   });
 });
@@ -771,7 +782,8 @@ test.describe("Sharing a link", () => {
     await page.click("#p-share");
     await page.click("[data-tab=discover]");
     await page.getByRole("button", { name: "Share this store" }).click();
-    const data = { title: "xdc store", text: "xdc store: a community-run store for mini apps you can use together in a chat", url: "http://127.0.0.1:4173/" };
+    // one text with the link in it: as separate things they become two messages in Delta Chat on iOS
+    const data = { title: "xdc store", text: "Games, polls, shared lists and other small apps to use together in a chat:\nhttp://127.0.0.1:4173/" };
     await expect.poll(() => shared(page)).toEqual([data, data]);
   });
 
@@ -805,11 +817,11 @@ test.describe("Sharing a link", () => {
     await withAppPages(page);
     await open(page, "#app/md-docs");
     await page.getByRole("button", { name: "Share MD-Docs" }).click();
-    await expect.poll(() => shared(page)).toEqual([{ title: "MD-Docs", text: "MD-Docs: Write markdown together, live", url: "http://127.0.0.1:4173/app/md-docs/" }]);
+    await expect.poll(() => shared(page)).toEqual([{ title: "MD-Docs", text: "MD-Docs: Write markdown together, live\nhttp://127.0.0.1:4173/app/md-docs/" }]);
     await open(page, "#app/data-dealer");
     await page.locator(".seg button", { hasText: "HQ" }).click();
     await page.click("#detail .share-btn");
-    const url = await page.evaluate(() => window.__shared.at(-1).url);
+    const url = await page.evaluate(() => window.__shared.at(-1).text.split("\n")[1]);
     expect(url).toBe("http://127.0.0.1:4173/app/data-dealer-hq/");
     await open(page, "#profile");
     await page.goto(url);
