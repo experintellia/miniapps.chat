@@ -130,6 +130,9 @@ Counterpoints raised there, worth keeping in mind:
   accounts exist, signed-in authors edit their own profile (display name, bio, links,
   donation link); changes to links go through the moderation queue so a hijacked or swapped
   donation link can be caught.
+- **Review results for developers**: [how the apps did](APP-REVIEWS.md) is a public list for now, linked from the
+  store. Once submissions exist, it can become feedback inside the submission system, for apps that a developer
+  has claimed. Apps that were only imported have no contact, so they stay on the list.
 - **No profile pictures**, neither for developers nor for reviewers and commenters. Other app
   stores don't have them either, pictures are much harder to moderate than names, and they
   distract from the review content. Names only; the design works without any avatar.

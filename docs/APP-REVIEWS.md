@@ -1,3 +1,4 @@
+<!-- Generated from site/reviews.json by `python3 scripts/app_reviews.py docs`. Edit that file, not this one. -->
 # How the apps did in the Polished review
 
 We checked the 160 apps in the store against the criteria of the [Polished badge](POLISHED.md) between 23 and 28 December 2026. This page is for developers who want to know what to fix.
@@ -23,9 +24,9 @@ The badge asks for a lot. An app without it is a normal app, and many of the app
 
 **Looks ready, needs a test on real phones:** [DOG SPINNER](#arcanecircle-dogspinner), [StackUp!](#arcanecircle-stackup)
 
-**Almost:** [2048](#arcanecircle-2048), [Arcane Dungeon](#arcanecircle-pixel-dungeon), [Back Read](#arcanecircle-backread), [Calendario](#calendario), [Checkers](#davidsm10-checkers), [Chess](#arcanecircle-chess), [Color Lines](#arcanecircle-color-lines), [Crab.Fit](#alr86-crab-fit), [Crashdown](#arcanecircle-crashdown), [Data Dealer](#data-dealer-casual), [Data Dealer HQ](#data-dealer-hq), [dclogin:// generator](#dc09-dclogin), [Four in a Row](#arcanecircle-c4), [Hextris](#r10s-hextris), [Knight Arena](#arcanecircle-knight-arena), [Live Chat](#arcanecircle-livechat), [Mahjong](#arcanecircle-mah), [MARL](#s427-marl), [MD-Docs](#md-docs), [MD-XDC](#alr86-md-xdc), [Necrotic Commander](#arcanecircle-necroticcommander), [Pac-1D](#r10s-pac-1d), [PixelSocial](#arcanecircle-pixelsocial), [Poll](#davidsm10-poll), [Quiet Bible Reader](#maplediss-quiet-bible-reader), [Quiet Checklists](#maplediss-quiet-checklists), [Radio Station](#amzd-radio-station), [Rainbow](#arcanecircle-rainbow), [Realtime Editor](#durian-realtime-editor), [Ricochlime](#arcanecircle-ricochlime), [SECTOR 13](#arcanecircle-sector13), [Sharer](#davidsm10-sharer), [Snake](#arcanecircle-snake), [So Many Colors!](#durian-colors), [Sondaggio](#freddi301-sondaggio), [Spirit Dungeons](#arcanecircle-spirit-dungeons), [Spoiler App](#useroqqq-spoilerapp), [Stolen Sword](#arcanecircle-stolen-sword), [Sudoku](#arcanecircle-sudoku), [The Cube](#arcanecircle-the-cube), [Tic Tac Toe](#arcanecircle-tictactoe), [Tiny Moments](#durian-moments), [Tower Builder](#r10s-tower-builder), [Treasure Island](#arcanecircle-justgostraight), [Triska Reloaded](#arcanecircle-triska), [Webxdc Creator Studio](#yosvanyalain-creator-studio), [webxdcfishing](#pea-webxdcfishing), [What Time?](#durian-time), [Where Are You All?](#alr86-where-are-you-all), [Wonster](#arcanecircle-wonster)
+**Almost:** [2048](#arcanecircle-2048), [Arcane Dungeon](#arcanecircle-pixel-dungeon), [Back Read](#arcanecircle-backread), [Calendario](#calendario), [Checkers](#davidsm10-checkers), [Chess](#arcanecircle-chess), [Color Lines](#arcanecircle-color-lines), [Crab.Fit](#alr86-crab-fit), [Crashdown](#arcanecircle-crashdown), [Data Dealer](#data-dealer-casual), [Data Dealer HQ](#data-dealer-hq), [dclogin:// generator](#dc09-dclogin), [Four in a Row](#arcanecircle-c4), [Hextris](#r10s-hextris), [Knight Arena](#arcanecircle-knight-arena), [Live Chat](#arcanecircle-livechat), [Mahjong](#arcanecircle-mah), [MARL](#s427-marl), [MD-Docs](#md-docs), [MD-XDC](#alr86-md-xdc), [Necrotic Commander](#arcanecircle-necroticcommander), [Pac-1D](#r10s-pac-1d), [PixelSocial](#arcanecircle-pixelsocial), [Poll (DavidSM100)](#davidsm10-poll), [Quiet Bible Reader](#maplediss-quiet-bible-reader), [Quiet Checklists](#maplediss-quiet-checklists), [Radio Station](#amzd-radio-station), [Rainbow](#arcanecircle-rainbow), [Realtime Editor](#durian-realtime-editor), [Ricochlime](#arcanecircle-ricochlime), [SECTOR 13](#arcanecircle-sector13), [Sharer](#davidsm10-sharer), [Snake](#arcanecircle-snake), [So Many Colors!](#durian-colors), [Sondaggio](#freddi301-sondaggio), [Spirit Dungeons](#arcanecircle-spirit-dungeons), [Spoiler App](#useroqqq-spoilerapp), [Stolen Sword](#arcanecircle-stolen-sword), [Sudoku](#arcanecircle-sudoku), [The Cube](#arcanecircle-the-cube), [Tic Tac Toe](#arcanecircle-tictactoe), [Tiny Moments](#durian-moments), [Tower Builder](#r10s-tower-builder), [Treasure Island](#arcanecircle-justgostraight), [Triska Reloaded](#arcanecircle-triska), [Webxdc Creator Studio](#yosvanyalain-creator-studio), [webxdcfishing](#pea-webxdcfishing), [What Time?](#durian-time), [Where Are You All?](#alr86-where-are-you-all), [Wonster](#arcanecircle-wonster)
 
-**Not yet:** [.asc to VCard](#r10s-asc-to-vcard), [3D Dice Box](#sbkaf-dice-box), [AmazingTrack](#arcanecircle-amazingtrack), [Audio Dash](#arcanecircle-audiodash), [Baby Tracker](#baby-tracker), [Bakht](#alr86-bakht), [Balance Fish](#arcanecircle-balancefish), [BetterList](#breisa-betterlist), [Birthday order](#anedroid-birthday-order), [Black Cat on a Hot Tin Roof](#arcanecircle-blackcat), [Breakout 71](#arcanecircle-breakout71), [Brick Bounce](#arcanecircle-arkanoid), [Calc](#webxdc-calc), [Calculator](#nelson9608-calculator-xdc), [Calendar](#webxdc-calendar), [Categories](#alr86-categories), [Checklist](#webxdc-checklist), [Color Pixel](#arcanecircle-pixel), [Coloron](#arcanecircle-coloron), [Congrats!](#r10s-congrats), [Conviu](#bespinas-conviu), [Coup Ahoo](#arcanecircle-coupahoo), [D21 Poll](#jooray-d21poll), [DarticPhone](#alr86-dartic-phone), [Decker](#rtn-decker), [Delta Sudoku](#alr86-sudoku), [DeltaTiddly](#wginolas-deltatiddly), [Divvy Bill](#bespinas-divvy-bill), [Docs browser](#davidsm10-docs-browser), [Don't Miss The Lyrics!](#alr86-dont-miss-the-lyrics), [Draw](#arcanecircle-draw), [Editor](#webxdc-editor), [Event Countdown](#webratte-event-countdown), [Event Planner](#simon-event-planner), [Excalidraw](#excalidraw), [FeatherWiki](#featherwiki), [File Sync](#arcanecircle-filesync), [fSpider](#arcanecircle-fspider), [Fund It!](#grzgrz-fundit), [Get Back Up](#arcanecircle-back-up), [Grocery Board](#ordered-shopping-list), [Guile Hoot Metacircular REPL](#guile-hoot-meta-repl), [Halvsies](#halvsies), [I got time](#webratte-i-got-time), [Idle Necromancer](#arcanecircle-idlenecromancer), [Ignota](#befrost-ignota), [Image Album](#image-album), [Image compressor](#alr86-image-compressor), [IT-Tools](#zalexanninev15-ittools), [KleptoKitty](#arcanecircle-kleptokitty), [meet up](#stbaeumer-meet-up), [Meme Editor](#alr8-meme-editor), [Memory Blocks](#memory-blocks), [Mirkutin](#jloima-mirkutin), [Musa's Quest](#arcanecircle-musasquest), [Muslim Prayer Times](#muslim-prayer-times), [My Swap](#lil5-myswap), [My Wishlist](#sbkaf-wishlist), [Next-Tools](#zalexanninev15-nexttools), [Nowhere](#jooray-nowhere), [Number Knight](#arcanecircle-numberknight), [o mu](#o-mu), [Packabunchas](#r10s-packabunchas), [Pixel](#webxdc-pixel), [Planner](#omidz4t-planner), [Poll](#webxdc-poll), [Pomodoros](#maphouse-pomodoros), [Pong](#webxdc-pong), [Power Crisis](#arcanecircle-power-crisis), [Quake III Arena](#wofwca-quake3), [Quiet Journal](#maplediss-quiet-journal), [Realtime Chat](#realtime-chat), [Realtime Check](#webxdc-realtime-check), [Reversi](#arcanecircle-othello), [River Soundscape](#durian-river), [Ruffle](#arcanecircle-ruffle), [Runekeeper](#arcanecircle-runekeeper), [Scientific Calculator](#mestermim-scientific-calculator), [Scramble](#acbnnick-scramble), [Shared Memo](#webratte-shared-memo), [ShareList](#alr86-share-list), [Shopping List](#hupf-shopping-list), [Skedz](#link2xt-skedz), [Snakes And Ladders](#arcanecircle-snakesandladders), [Split Bill](#durian-splitbill), [Strudel](#strudel-webxdc), [SUB13](#arcanecircle-sub13), [Super Bunny](#arcanecircle-super-bunny), [Super Castle](#arcanecircle-super-castle), [Takuzu](#arcanecircle-takuzu), [Templar's Final Stand](#arcanecircle-templarsfinalstand), [Terraformers](#arcanecircle-terraformers), [Test Webxdc](#webxdc-test), [Text Cards](#arcanecircle-textcards), [The Wandering Wraith](#sbkaf-the-wandering-wraith), [TIC-80](#arcanecircle-tic80), [TimeTracking](#simon-timetracking), [Tiny Yurts](#arcanecircle-tiny-yurts), [To-do list](#durian-todolist), [TOTP](#rtn-totp), [Traero](#ms702-traero), [v86Emu](#ms702-v86emu), [Webxdc Playground](#davidsm10-webxdc-code-playground), [Whack-A-Ninja](#arcanecircle-whack-a-ninja), [Work-Life Balance](#arcanecircle-balance), [Workout Tracker](#tamnguyen-workout-tracker), [Zero-sum Table](#zerosum-table)
+**Not yet:** [.asc to VCard](#r10s-asc-to-vcard), [3D Dice Box](#sbkaf-dice-box), [AmazingTrack](#arcanecircle-amazingtrack), [Audio Dash](#arcanecircle-audiodash), [Baby Tracker](#baby-tracker), [Bakht](#alr86-bakht), [Balance Fish](#arcanecircle-balancefish), [BetterList](#breisa-betterlist), [Birthday order](#anedroid-birthday-order), [Black Cat on a Hot Tin Roof](#arcanecircle-blackcat), [Breakout 71](#arcanecircle-breakout71), [Brick Bounce](#arcanecircle-arkanoid), [Calc](#webxdc-calc), [Calculator](#nelson9608-calculator-xdc), [Calendar](#webxdc-calendar), [Categories](#alr86-categories), [Checklist](#webxdc-checklist), [Color Pixel](#arcanecircle-pixel), [Coloron](#arcanecircle-coloron), [Congrats!](#r10s-congrats), [Conviu](#bespinas-conviu), [Coup Ahoo](#arcanecircle-coupahoo), [D21 Poll](#jooray-d21poll), [DarticPhone](#alr86-dartic-phone), [Decker](#rtn-decker), [Delta Sudoku](#alr86-sudoku), [DeltaTiddly](#wginolas-deltatiddly), [Divvy Bill](#bespinas-divvy-bill), [Docs browser](#davidsm10-docs-browser), [Don't Miss The Lyrics!](#alr86-dont-miss-the-lyrics), [Draw](#arcanecircle-draw), [Editor](#webxdc-editor), [Event Countdown](#webratte-event-countdown), [Event Planner](#simon-event-planner), [Excalidraw](#excalidraw), [FeatherWiki](#featherwiki), [File Sync](#arcanecircle-filesync), [fSpider](#arcanecircle-fspider), [Fund It!](#grzgrz-fundit), [Get Back Up](#arcanecircle-back-up), [Grocery Board](#ordered-shopping-list), [Guile Hoot Metacircular REPL](#guile-hoot-meta-repl), [Halvsies](#halvsies), [I got time](#webratte-i-got-time), [Idle Necromancer](#arcanecircle-idlenecromancer), [Ignota](#befrost-ignota), [Image Album](#image-album), [Image compressor](#alr86-image-compressor), [IT-Tools](#zalexanninev15-ittools), [KleptoKitty](#arcanecircle-kleptokitty), [meet up](#stbaeumer-meet-up), [Meme Editor](#alr8-meme-editor), [Memory Blocks](#memory-blocks), [Mirkutin](#jloima-mirkutin), [Musa's Quest](#arcanecircle-musasquest), [Muslim Prayer Times](#muslim-prayer-times), [My Swap](#lil5-myswap), [My Wishlist](#sbkaf-wishlist), [Next-Tools](#zalexanninev15-nexttools), [Nowhere](#jooray-nowhere), [Number Knight](#arcanecircle-numberknight), [o mu](#o-mu), [Packabunchas](#r10s-packabunchas), [Pixel](#webxdc-pixel), [Planner](#omidz4t-planner), [Poll (webxdc)](#webxdc-poll), [Pomodoros](#maphouse-pomodoros), [Pong](#webxdc-pong), [Power Crisis](#arcanecircle-power-crisis), [Quake III Arena](#wofwca-quake3), [Quiet Journal](#maplediss-quiet-journal), [Realtime Chat](#realtime-chat), [Realtime Check](#webxdc-realtime-check), [Reversi](#arcanecircle-othello), [River Soundscape](#durian-river), [Ruffle](#arcanecircle-ruffle), [Runekeeper](#arcanecircle-runekeeper), [Scientific Calculator](#mestermim-scientific-calculator), [Scramble](#acbnnick-scramble), [Shared Memo](#webratte-shared-memo), [ShareList](#alr86-share-list), [Shopping List](#hupf-shopping-list), [Skedz](#link2xt-skedz), [Snakes And Ladders](#arcanecircle-snakesandladders), [Split Bill](#durian-splitbill), [Strudel](#strudel-webxdc), [SUB13](#arcanecircle-sub13), [Super Bunny](#arcanecircle-super-bunny), [Super Castle](#arcanecircle-super-castle), [Takuzu](#arcanecircle-takuzu), [Templar's Final Stand](#arcanecircle-templarsfinalstand), [Terraformers](#arcanecircle-terraformers), [Test Webxdc](#webxdc-test), [Text Cards](#arcanecircle-textcards), [The Wandering Wraith](#sbkaf-the-wandering-wraith), [TIC-80](#arcanecircle-tic80), [TimeTracking](#simon-timetracking), [Tiny Yurts](#arcanecircle-tiny-yurts), [To-do list](#durian-todolist), [TOTP](#rtn-totp), [Traero](#ms702-traero), [v86Emu](#ms702-v86emu), [Webxdc Playground](#davidsm10-webxdc-code-playground), [Whack-A-Ninja](#arcanecircle-whack-a-ninja), [Work-Life Balance](#arcanecircle-balance), [Workout Tracker](#tamnguyen-workout-tracker), [Zero-sum Table](#zerosum-table)
 
 ## All apps
 
@@ -553,7 +554,7 @@ Works well in the chat; low tab contrast, small text and buttons, overlapping bu
 
 ### dclogin:// generator
 
-**Almost** · v1.1.0 · [source](https://codeberg.org/DarkCat09/dclogin) · [ask for another look](https://github.com/experintellia/miniapps.chat/issues/new?template=review-my-app.yml&title=Look%20again%3A%20dclogin%3A//%20generator&app=dclogin%3A//%20generator)
+**Almost** · v1.1.0 · [source](https://codeberg.org/DarkCat09/dclogin) · [ask for another look](https://github.com/experintellia/miniapps.chat/issues/new?template=review-my-app.yml&title=Look%20again%3A%20dclogin%3A%2F%2F%20generator&app=dclogin%3A%2F%2F%20generator)
 
 Works well and stays on the device; needs a source link in the manifest and slightly taller fields.
 
@@ -1060,12 +1061,12 @@ Reads archives well; wrong sort label, small links and 12 px labels remain.
 
 **Almost** · v0.6.1 · [source](https://github.com/experintellia/md-docs) · [ask for another look](https://github.com/experintellia/miniapps.chat/issues/new?template=review-my-app.yml&title=Look%20again%3A%20MD-Docs&app=MD-Docs)
 
-Everything passes in the simulator except the letter of the 44 px rule: phone toolbar buttons are 36 px wide and task checkboxes 23 px. Real devices untested.
+Works well. On phones the toolbar buttons are 36 px wide and the task checkboxes 23 px, a bit small to tap.
 
 - **Smaller points:** Easy to tap
 - **What would help:**
   - Larger hit area for task checkboxes (23 px)
-  - Restore dialog stretched to full height on touch
+  - Keep the restore dialog from stretching to full height on phones
 
 <a id="alr86-md-xdc"></a>
 
@@ -1197,12 +1198,11 @@ Stays cream and bright in dark mode; small navigation text.
 
 **Not yet** · v1.0 · [source](https://codeberg.org/sbkaf/wishlist) · [ask for another look](https://github.com/experintellia/miniapps.chat/issues/new?template=review-my-app.yml&title=Look%20again%3A%20My%20Wishlist&app=My%20Wishlist)
 
-No dark theme, and editing a wish containing a quote mark silently cuts its name.
+Works as a shared list, but has no dark theme and small buttons.
 
-- **Bigger points:** Dark mode, Keeps your data
+- **Bigger points:** Dark mode
 - **Smaller points:** Complete manifest, Clear about who sees what, Readable, Easy to tap, Nothing broken or unfinished
 - **What would help:**
-  - Keep quote marks when a wish is edited
   - Add dark mode
   - Add source_code_url
   - Confirm before deleting
@@ -1438,7 +1438,7 @@ Landscape game squeezed into a phone; text is unreadably small.
 
 **Not yet** · v5.1.0, quick check · [source](https://github.com/WofWca/quake3.xdc/) · [ask for another look](https://github.com/experintellia/miniapps.chat/issues/new?template=review-my-app.yml&title=Look%20again%3A%20Quake%20III%20Arena&app=Quake%20III%20Arena)
 
-Phone menu is sideways with tiny links, and it fetches Google Fonts.
+The phone menu is sideways with tiny links, and a web font can't load inside a chat.
 
 - **Bigger points:** Easy to tap, Clear first screen
 - **Smaller points:** Works offline, Good on a phone
@@ -1481,7 +1481,7 @@ Very solid shared checklists; missing source link and a few small targets and te
 
 **Not yet** · v2.11, quick check · [source](https://github.com/MapleDiss/quiet-journal) · [ask for another look](https://github.com/experintellia/miniapps.chat/issues/new?template=review-my-app.yml&title=Look%20again%3A%20Quiet%20Journal&app=Quiet%20Journal)
 
-Presented as private, but every entry goes to the whole chat without saying so.
+Every entry is shared with the whole chat, but the app doesn't say so clearly.
 
 - **Bigger points:** Clear about who sees what, Easy to tap
 - **Smaller points:** Readable
@@ -1598,7 +1598,7 @@ A good looking game that normally syncs well, but someone who pressed Start whil
 
 **Almost** · v1.13.1 · [source](https://github.com/ArcaneCircle/ricochlime) · [ask for another look](https://github.com/experintellia/miniapps.chat/issues/new?template=review-my-app.yml&title=Look%20again%3A%20Ricochlime&app=Ricochlime)
 
-Good game that keeps its run; tries to load a font from Google, small top icons.
+Good game that keeps its run; a web font can't load inside a chat, small top icons.
 
 - **Smaller points:** Works offline, Easy to tap, Nothing broken or unfinished
 - **What would help:**
@@ -1623,7 +1623,7 @@ Pleasant sound player, but the screen stays bright in dark mode.
 
 **Not yet** · v1.0.0, quick check · [source](https://github.com/ArcaneCircle/ruffle) · [ask for another look](https://github.com/experintellia/miniapps.chat/issues/new?template=review-my-app.yml&title=Look%20again%3A%20Ruffle&app=Ruffle)
 
-Opening a file silently sends it to the whole chat and cannot be replaced.
+Opening a file shares it with the whole chat without saying so, and it can't be replaced.
 
 - **Bigger points:** Clear about who sees what, Easy to tap, Nothing broken or unfinished
 - **What would help:**

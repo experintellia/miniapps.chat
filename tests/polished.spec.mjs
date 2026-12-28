@@ -15,6 +15,7 @@ test.describe("in the store", () => {
     await expect(about.locator("#polished-criteria")).toBeHidden();
     await about.getByText("Show all details").click();
     await expect(about.locator("#polished-criteria")).toContainText("Playable against other people in the chat");
+    await expect(about.getByRole("link", { name: /Review results for developers/ })).toHaveAttribute("href", /APP-REVIEWS\.md$/);
     await about.getByRole("button", { name: /All polished apps/ }).click();
     await expect(page.locator("#polishedapps .tile b")).toHaveText(["Test Game 8"]);
     await page.click("#polishedapps [data-close]");
@@ -63,6 +64,38 @@ test.describe("in the store", () => {
     await expect(page.locator("#d-name")).toHaveText("Test Game 8");
     await page.click("#detail-back");
     await expect(page.locator("#new-row .tile", { hasText: "Test Game 8" }).getByRole("img", { name: "Polished" })).toHaveCount(1);
+  });
+
+  test("review notes show on app pages only once switched on, and stay on", async ({ page }) => {
+    const asked = [];
+    page.on("request", (r) => { if (r.url().endsWith("/reviews.json")) asked.push(r.url()); });
+    await page.goto("/#app/md-docs");
+    await expect(page.locator("#d-name")).toHaveText("MD-Docs");
+    await expect(page.locator("#d-review")).toBeHidden();
+    await page.goto("/#polished");
+    const toggle = page.getByRole("switch", { name: /Show review notes on app pages/ });
+    await expect(toggle).not.toBeChecked();
+    expect(asked).toEqual([]);
+    await toggle.check();
+    await page.goto("/#app/md-docs");
+    await page.reload();
+    const notes = page.locator("#d-review");
+    await expect(notes).toContainText("can be wrong");
+    await expect(notes.getByRole("link", { name: "Ask for another look" })).toHaveAttribute("href", /template=review-my-app\.yml&title=Look\+again%3A\+MD-Docs&app=MD-Docs$/);
+    await page.goto("/#app/test-tool-5");
+    await expect(notes).toContainText("hasn't been reviewed yet");
+    await page.goto("/#polished");
+    await toggle.uncheck();
+    await page.goto("/#app/md-docs");
+    await expect(page.locator("#d-name")).toHaveText("MD-Docs");
+    await expect(notes).toBeHidden();
+  });
+
+  test("review notes say so when they can't be loaded", async ({ page }) => {
+    await page.route("**/reviews.json", (r) => r.fulfill({ status: 404 }));
+    await page.addInitScript(() => localStorage.setItem("review-notes", "on"));
+    await page.goto("/#app/md-docs");
+    await expect(page.locator("#d-review")).toContainText("couldn't be loaded");
   });
 
   test("other apps show nothing about it", async ({ page }) => {
