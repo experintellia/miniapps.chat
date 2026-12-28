@@ -91,6 +91,8 @@ def markdown(criteria: dict) -> str:
         "Polished marks apps that look good **and** integrate cleanly with webxdc. An app gets it when it meets",
         "every criterion below that applies to it. Bonus points are never required. Apps without the badge are",
         "simply normal apps, and updates keep the badge by default.",
+        "",
+        "Want to know what is missing for your app? See [how the apps did](APP-REVIEWS.md).",
     ]
     for s in criteria["sections"]:
         how = "nice to have, not expected" if s.get("bonus") else (
