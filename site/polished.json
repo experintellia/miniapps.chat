@@ -24,7 +24,7 @@
         { "id": "expected", "title": "Does what you'd expect in a chat", "text": "Going by the type of app and how it presents itself, the chat integration you'd expect is there and works between members. Tools that make sense alone don't need any.", "may_skip": true },
         { "id": "sync", "title": "No big bugs in state sync", "text": "Everyone ends up with the same state. No changes get lost when two people edit at once or one was offline, nothing is applied twice, and reopening the app or joining late gives the same result.", "may_skip": true },
         { "id": "audience", "title": "Clear about who sees what", "text": "Synced data goes to the whole chat, so the app says so before you enter something private. Sharing secrets can be the point of an app, but then it has to state that clearly.", "may_skip": true },
-        { "id": "spam", "title": "Doesn't spam the chat", "text": "Posts messages for things that matter, like \"game over\", not for every move. \"Your turn\" is fine when it only notifies the player whose turn it is.", "may_skip": true }
+        { "id": "spam", "title": "Doesn't spam the chat", "text": "Posts messages for things the others want to know, like \"game over\", not for every move or small change. An app may post each entry when the entry itself is the news, like a baby tracker saying the baby was just fed, or a dice roll. \"Your turn\" is fine when it only notifies the player whose turn it is.", "may_skip": true }
       ],
       "examples": [
         ["Game with a score", "Highscore shared with the chat"],
