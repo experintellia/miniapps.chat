@@ -795,19 +795,43 @@ test.describe("Sharing a link", () => {
     await buttonsHidden(page);
   });
 
+  // the page the build writes for an app (scripts/app_pages.py)
+  const appPage = (id) => execFileSync("python3", ["-c", "import sys; sys.path.insert(0, 'scripts'); import app_pages; print(app_pages.page({'id': sys.argv[1], 'name': 'X', 'subtitle': 'Y'}, None))", id]).toString();
+  const withAppPages = (target) => target.route("**/app/*/", (r) =>
+    r.fulfill({ contentType: "text/html", body: appPage(new URL(r.request().url()).pathname.split("/")[2]) }));
+
   test("an app page shares the link to that app, with the chosen edition", async ({ page }) => {
     await withShare(page);
+    await withAppPages(page);
     await open(page, "#app/md-docs");
     await page.getByRole("button", { name: "Share MD-Docs" }).click();
-    await expect.poll(() => shared(page)).toEqual([{ title: "MD-Docs", text: "MD-Docs: Write markdown together, live", url: "http://127.0.0.1:4173/#app/md-docs" }]);
+    await expect.poll(() => shared(page)).toEqual([{ title: "MD-Docs", text: "MD-Docs: Write markdown together, live", url: "http://127.0.0.1:4173/app/md-docs/" }]);
     await open(page, "#app/data-dealer");
     await page.locator(".seg button", { hasText: "HQ" }).click();
     await page.click("#detail .share-btn");
     const url = await page.evaluate(() => window.__shared.at(-1).url);
-    expect(url).toBe("http://127.0.0.1:4173/#app/data-dealer-hq");
+    expect(url).toBe("http://127.0.0.1:4173/app/data-dealer-hq/");
     await open(page, "#profile");
-    await open(page, new URL(url).hash);
+    await page.goto(url);
     await expect(page.locator(".seg button", { hasText: "HQ" })).toHaveAttribute("aria-pressed", "true");
+  });
+
+  test("a shared link opens the app, and Back leaves the store again", async ({ page }) => {
+    await withAppPages(page);
+    await page.goto("/style.css"); // where the person came from
+    await page.goto("/app/md-docs/");
+    await expect(detailName(page)).toHaveText("MD-Docs");
+    await expect(page).toHaveURL("http://127.0.0.1:4173/#app/md-docs");
+    await page.goBack();
+    await expect(page).toHaveURL(/style\.css$/);
+  });
+
+  test("a shared link to an app that isn't listed any more opens the store", async ({ page }) => {
+    // GitHub Pages answers with 404.html
+    await page.route("**/app/gone/", (r) => r.fulfill({ status: 404, contentType: "text/html", body: fs.readFileSync("site/404.html") }));
+    await page.goto("/app/gone/");
+    await expect(page).toHaveURL("http://127.0.0.1:4173/");
+    await expect(page.locator("#new-row .tile").first()).toBeVisible();
   });
 
   test("Delta Chat's app picker has no share buttons, even with a share sheet", async ({ browser }) => {
@@ -891,6 +915,18 @@ test.describe("Loading", () => {
     await ctx.setOffline(true);
     await open(page);
     await expect(page.locator("#load-error")).toBeHidden();
+    await ctx.close();
+  });
+
+  test("a shared app link opens offline too", async ({ browser }) => {
+    const ctx = await browser.newContext({ ...devices["iPhone 14"], serviceWorkers: "allow" });
+    const page = await ctx.newPage();
+    await open(page);
+    await page.evaluate(() => navigator.serviceWorker.ready);
+    await ctx.setOffline(true);
+    await page.goto("/app/md-docs/");
+    await expect(detailName(page)).toHaveText("MD-Docs");
+    await expect(page).toHaveURL("http://127.0.0.1:4173/#app/md-docs");
     await ctx.close();
   });
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the store catalog: site/apps/* and site/apps.json.
+"""Build the store catalog: site/apps/*, site/apps.json and site/app/* (app_pages.py).
 
 Apps come from catalog.json, each at the version and checksum recorded in pins.json
 (scripts/pin_apps.py writes that file). They are served from this site (same origin, so
@@ -15,7 +15,7 @@ picker reads (it appends "xdcget-lock.json" to the configured App Picker URL).
 Stdlib only, except for Pillow, which makes the small icons for the lists. Without it the
 build still works, and the lists show the original icons.
 Set STORE_BASE_URL to the public URL of site/ (CI does), so the desktop list has absolute
-download URLs.
+download URLs and the app pages absolute addresses, and STORE_NAME to the name of the store.
 """
 import hashlib
 import http.client
@@ -31,6 +31,7 @@ import urllib.request
 import zipfile
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # also when a test loads this file by path
+import app_pages
 import polished
 
 try:
@@ -407,6 +408,7 @@ def main() -> None:
         (a for a in apps if not a["featured"]), key=lambda a: a["released_at"] or "", reverse=True)
     (ROOT / "site" / "apps.json").write_text(json.dumps({"apps": apps, "developers": load_developers(apps)}, indent=2) + "\n")
     write_desktop_lock(apps)
+    app_pages.write(apps, ROOT / "site")
 
 
 if __name__ == "__main__":
