@@ -1,5 +1,5 @@
 <!-- Generated from site/reviews.json by `python3 scripts/app_reviews.py docs`. Edit that file, not this one. -->
-# How the apps did in the Polished review
+# Polished results for developers
 
 We checked the 160 apps in the store against the criteria of the [Polished badge](POLISHED.md) between 23 and 28 December 2026. This page is for developers who want to know what to fix.
 
@@ -9,9 +9,9 @@ We checked the 160 apps in the store against the criteria of the [Polished badge
 
 The badge asks for a lot. An app without it is a normal app, and many of the apps below work well. This is not a ranking.
 
-- **Almost** means only smaller points are open.
-- **Not yet** means at least one bigger point is open.
-- **Quick check** means we stopped after finding a bigger point, so there may be more to fix than listed.
+- **Almost** means that some rules are not fully met.
+- **Not yet** means that at least one rule is not met.
+- **Quick check** means we stopped after finding a rule that is not met, so there may be more to fix than listed.
 
 | Result | Apps |
 | --- | --- |
@@ -38,8 +38,8 @@ The badge asks for a lot. An app without it is a normal app, and many of the app
 
 The screen stays bright white in dark mode, with small help text and low buttons.
 
-- **Bigger points:** Dark mode
-- **Smaller points:** Readable, Easy to tap, Nothing broken or unfinished, Keeps your data
+- **Rules not met:** Dark mode
+- **Rules not fully met:** Readable, Easy to tap, Nothing broken or unfinished, Keeps your data
 - **What would help:**
   - Add a dark colour scheme
   - Make help text at least 14 px
@@ -54,7 +54,7 @@ The screen stays bright white in dark mode, with small help text and low buttons
 
 Works well with shared highscores; only small buttons and faint scoreboard text.
 
-- **Smaller points:** Readable, Easy to tap
+- **Rules not fully met:** Readable, Easy to tap
 - **What would help:**
   - Make Restart and Try again 44 px high
   - Darken the scoreboard and score text
@@ -68,8 +68,8 @@ Works well with shared highscores; only small buttons and faint scoreboard text.
 
 Every roll posts a line in the chat.
 
-- **Bigger points:** Doesn't spam the chat
-- **Smaller points:** Easy to tap
+- **Rules not met:** Doesn't spam the chat
+- **Rules not fully met:** Easy to tap
 - **What would help:**
   - Don't post an info message for every roll (or make it optional)
   - Make the toast close button and tabs 44 px
@@ -83,8 +83,8 @@ Every roll posts a line in the chat.
 
 A fixed 960x600 desktop page shrunk on phones: tiny letterboxed game, buttons about 29 px.
 
-- **Bigger points:** Phone width, Good on a phone, Easy to tap
-- **Smaller points:** Complete manifest, Small enough
+- **Rules not met:** Phone width, Good on a phone, Easy to tap
+- **Rules not fully met:** Complete manifest, Small enough
 - **What would help:**
   - Add a viewport meta tag and make the canvas fill a portrait screen
   - Make menu buttons at least 44 px
@@ -99,7 +99,7 @@ A fixed 960x600 desktop page shrunk on phones: tiny letterboxed game, buttons ab
 
 Saves runs and shares a chat ranking; small text and buttons in places.
 
-- **Smaller points:** Readable, Easy to tap
+- **Rules not fully met:** Readable, Easy to tap
 - **What would help:**
   - Enlarge the menu and toolbar buttons
   - Larger HUD and ranking text
@@ -112,8 +112,8 @@ Saves runs and shares a chat ranking; small text and buttons in places.
 
 Menu buttons are only about 25 px high, too small to tap comfortably.
 
-- **Bigger points:** Easy to tap
-- **Smaller points:** Readable
+- **Rules not met:** Easy to tap
+- **Rules not fully met:** Readable
 - **What would help:**
   - Make Start, Upload song and Options at least 44 px high
   - Align the hit areas with the drawn buttons
@@ -126,8 +126,8 @@ Menu buttons are only about 25 px high, too small to tap comfortably.
 
 Bright in dark mode, and posts a chat message for every bottle logged.
 
-- **Bigger points:** Dark mode, Doesn't spam the chat
-- **Smaller points:** Readable, Easy to tap
+- **Rules not met:** Dark mode, Doesn't spam the chat
+- **Rules not fully met:** Readable, Easy to tap
 - **What would help:**
   - Add dark mode
   - Don't post a chat message for each entry
@@ -141,7 +141,7 @@ Bright in dark mode, and posts a chat message for every bottle logged.
 
 Shared scoreboard works; answer buttons are a bit small.
 
-- **Smaller points:** Readable, Easy to tap, Nothing broken or unfinished
+- **Rules not fully met:** Readable, Easy to tap, Nothing broken or unfinished
 - **What would help:**
   - Make answer buttons at least 44 px high
   - Show a 'no scores yet' line on an empty scoreboard
@@ -155,8 +155,8 @@ Shared scoreboard works; answer buttons are a bit small.
 
 The wheel works, but your typed options are gone every time you reopen it.
 
-- **Bigger points:** Keeps your data
-- **Smaller points:** Dark mode, Readable, Nothing broken or unfinished
+- **Rules not met:** Keeps your data
+- **Rules not fully met:** Dark mode, Readable, Nothing broken or unfinished
 - **What would help:**
   - Save the options and number range
   - Fix the grey page background
@@ -170,8 +170,8 @@ The wheel works, but your typed options are gone every time you reopen it.
 
 Progress is not saved, so closing the app starts the whole game over.
 
-- **Bigger points:** Keeps your data
-- **Smaller points:** Nothing broken or unfinished
+- **Rules not met:** Keeps your data
+- **Rules not fully met:** Nothing broken or unfinished
 - **What would help:**
   - Save level and progress
   - Remove the debug-looking graph in the bottom right corner
@@ -184,8 +184,8 @@ Progress is not saved, so closing the app starts the whole game over.
 
 Looks good, but it posts a chat message for nearly every tap, and members can permanently end up with different lists after concurrent edits.
 
-- **Bigger points:** No big bugs in state sync, Doesn't spam the chat, Easy to tap
-- **Smaller points:** Clear about who sees what, Readable
+- **Rules not met:** No big bugs in state sync, Doesn't spam the chat, Easy to tap
+- **Rules not fully met:** Clear about who sees what, Readable
 - **What would help:**
   - Stop posting a message for every add, check, edit and delete
   - Resolve edits, renames and order the same way for everyone (timestamp plus tie-break, or a CRDT)
@@ -201,8 +201,8 @@ Looks good, but it posts a chat message for nearly every tap, and members can pe
 
 Members can permanently disagree on who claimed a gift and who owns the list.
 
-- **Bigger points:** Shares state properly, No big bugs in state sync, Easy to tap
-- **Smaller points:** Clear first screen
+- **Rules not met:** Shares state properly, No big bugs in state sync, Easy to tap
+- **Rules not fully met:** Clear first screen
 - **What would help:**
   - Resolve concurrent claims the same way on every device (order by timestamp or ID)
   - Decide the list owner consistently when two people add first
@@ -216,8 +216,8 @@ Members can permanently disagree on who claimed a gift and who owns the list.
 
 Landscape-only game shown as a small strip on an upright phone, with tiny text.
 
-- **Bigger points:** Good on a phone, Readable
-- **Smaller points:** Nothing broken or unfinished
+- **Rules not met:** Good on a phone, Readable
+- **Rules not fully met:** Nothing broken or unfinished
 - **What would help:**
   - Fill the portrait screen or ask to rotate
   - Say 'tap to play' instead of 'press space' on touch
@@ -231,8 +231,8 @@ Landscape-only game shown as a small strip on an upright phone, with tiny text.
 
 An unfinished run is lost when the app is closed; no in-app list of friends' scores.
 
-- **Bigger points:** Keeps your data
-- **Smaller points:** Does what you'd expect in a chat, Easy to tap
+- **Rules not met:** Keeps your data
+- **Rules not fully met:** Does what you'd expect in a chat, Easy to tap
 - **What would help:**
   - Save the current run and resume it
   - Show the chat's highscores in the app
@@ -246,8 +246,8 @@ An unfinished run is lost when the app is closed; no in-app list of friends' sco
 
 Shares highscores well, but closing the app loses the running score and level.
 
-- **Bigger points:** Keeps your data
-- **Smaller points:** Easy to tap
+- **Rules not met:** Keeps your data
+- **Rules not fully met:** Easy to tap
 - **What would help:**
   - Save the running score and level so reopening keeps them
   - Make Restart at least 44 px high
@@ -261,8 +261,8 @@ Shares highscores well, but closing the app loses the running score and level.
 
 People who open it later see an empty sheet; earlier edits are dropped. Also bright in dark mode.
 
-- **Bigger points:** Shares state properly, Dark mode, No big bugs in state sync, Easy to tap
-- **Smaller points:** Readable
+- **Rules not met:** Shares state properly, Dark mode, No big bugs in state sync, Easy to tap
+- **Rules not fully met:** Readable
 - **What would help:**
   - Queue incoming updates until the spreadsheet engine has loaded, then apply them
   - Add dark mode
@@ -276,8 +276,8 @@ People who open it later see an empty sheet; earlier edits are dropped. Also bri
 
 Gives wrong answers: 0 − 5 + 1 shows 6, and 5 × + 3 shows 3.
 
-- **Bigger points:** Nothing broken or unfinished
-- **Smaller points:** Complete manifest, Works on Android, iOS and desktop, Readable
+- **Rules not met:** Nothing broken or unfinished
+- **Rules not fully met:** Complete manifest, Works on Android, iOS and desktop, Readable
 - **What would help:**
   - Fix zero as first operand (0-5+1 gives 6)
   - Changing the operator must not compute with 0
@@ -293,8 +293,8 @@ Gives wrong answers: 0 − 5 + 1 shows 6, and 5 × + 3 shows 3.
 
 If two people edit the same event at the same time, they permanently see different versions of it, and event text and buttons are too faint and small on a phone.
 
-- **Bigger points:** No big bugs in state sync, Readable, Easy to tap
-- **Smaller points:** Clear about who sees what, Good on a phone, Clear first screen, Nothing broken or unfinished
+- **Rules not met:** No big bugs in state sync, Readable, Easy to tap
+- **Rules not fully met:** Clear about who sees what, Good on a phone, Clear first screen, Nothing broken or unfinished
 - **What would help:**
   - Give edits a deterministic order (e.g. timestamp plus member address) so simultaneous edits end the same for everyone
   - Use dark text on the orange events and stronger contrast on blue buttons; enlarge the week view text
@@ -310,7 +310,7 @@ If two people edit the same event at the same time, they permanently see differe
 
 Syncs very well; needs the header overlap fixed, bigger buttons and an easier way to accept invitations.
 
-- **Smaller points:** Phone width, Good on a phone, Easy to tap, Clear first screen, Nothing broken or unfinished
+- **Rules not fully met:** Phone width, Good on a phone, Easy to tap, Clear first screen, Nothing broken or unfinished
 - **What would help:**
   - Fix overlapping header on phones
   - Show Accept and Decline on the event page
@@ -325,8 +325,8 @@ Syncs very well; needs the header overlap fixed, bigger buttons and an easier wa
 
 A nice game when everyone stays in the app, but when any player reopens it during a round, everything the others have typed is erased.
 
-- **Bigger points:** No big bugs in state sync, Doesn't spam the chat, Readable, Easy to tap, Nothing broken or unfinished, Keeps your data
-- **Smaller points:** Shares state properly, Clear first screen
+- **Rules not met:** No big bugs in state sync, Doesn't spam the chat, Readable, Easy to tap, Nothing broken or unfinished, Keeps your data
+- **Rules not fully met:** Shares state properly, Clear first screen
 - **What would help:**
   - Keep typed answers when an update arrives or the app is reopened
   - Decide the host the same way for everyone, independent of load order
@@ -343,7 +343,7 @@ A nice game when everyone stays in the app, but when any player reopens it durin
 
 Plays well in the chat; only small flaws like slightly small squares and Start button.
 
-- **Smaller points:** Readable, Easy to tap
+- **Rules not fully met:** Readable, Easy to tap
 - **What would help:**
   - Make Start/Join buttons 44 px with 14 px+ text
   - Let board squares reach 44 px (use full width)
@@ -357,8 +357,8 @@ Plays well in the chat; only small flaws like slightly small squares and Start b
 
 Shares lists well, but posts a chat message for every change, has tiny checkboxes and ignores dark mode.
 
-- **Bigger points:** Dark mode, Doesn't spam the chat, Readable, Easy to tap
-- **Smaller points:** Clear about who sees what, Good on a phone
+- **Rules not met:** Dark mode, Doesn't spam the chat, Readable, Easy to tap
+- **Rules not fully met:** Clear about who sees what, Good on a phone
 - **What would help:**
   - Stop posting a message for every change
   - Enlarge checkboxes and buttons
@@ -372,7 +372,7 @@ Shares lists well, but posts a chat message for every change, has tiny checkboxe
 
 Plays reliably in the chat; small misses: 42 px squares and a one-tap surrender.
 
-- **Smaller points:** Readable, Easy to tap
+- **Rules not fully met:** Readable, Easy to tap
 - **What would help:**
   - Ask before Surrender
   - Allow tap-to-move as well as dragging
@@ -386,7 +386,7 @@ Plays reliably in the chat; small misses: 42 px squares and a one-tap surrender.
 
 Solid with shared scoreboard and dark look; 36 px cells and Restart without confirmation.
 
-- **Smaller points:** Easy to tap
+- **Rules not fully met:** Easy to tap
 - **What would help:**
   - Ask before Restart
   - Make board cells nearer 44 px
@@ -399,8 +399,8 @@ Solid with shared scoreboard and dark look; 36 px cells and Restart without conf
 
 Drawing syncs correctly, but the page is white in dark mode and pixels are tiny.
 
-- **Bigger points:** Dark mode, Easy to tap
-- **Smaller points:** Clear about who sees what, Clear first screen
+- **Rules not met:** Dark mode, Easy to tap
+- **Rules not fully met:** Clear about who sees what, Clear first screen
 - **What would help:**
   - Follow dark mode
   - Add zoom or larger cells
@@ -414,8 +414,8 @@ Drawing syncs correctly, but the page is white in dark mode and pixels are tiny.
 
 Tiny instruction text and tiny Play, Play again and Menu buttons.
 
-- **Bigger points:** Readable, Easy to tap
-- **Smaller points:** Does what you'd expect in a chat
+- **Rules not met:** Readable, Easy to tap
+- **Rules not fully met:** Does what you'd expect in a chat
 - **What would help:**
   - Enlarge instructions to 14 px and buttons to 44 px
   - Show a shared best-score list
@@ -428,8 +428,8 @@ Tiny instruction text and tiny Play, Play again and Menu buttons.
 
 Shared greeting works well, but the card stays white in dark mode.
 
-- **Bigger points:** Dark mode
-- **Smaller points:** Readable, Easy to tap, Clear first screen
+- **Rules not met:** Dark mode
+- **Rules not fully met:** Readable, Easy to tap, Clear first screen
 - **What would help:**
   - Follow the device's dark mode
   - Darken the grey 13 px hint text
@@ -443,8 +443,8 @@ Shared greeting works well, but the card stays white in dark mode.
 
 If two people mark a chore done at once, one completion is lost.
 
-- **Bigger points:** No big bugs in state sync
-- **Smaller points:** Doesn't spam the chat, Readable, Easy to tap, Clear first screen
+- **Rules not met:** No big bugs in state sync
+- **Rules not fully met:** Doesn't spam the chat, Readable, Easy to tap, Clear first screen
 - **What would help:**
   - Store each completion as its own entry so simultaneous ones both survive
   - Post one chat line per completion
@@ -458,7 +458,7 @@ If two people mark a chore done at once, one completion is lost.
 
 Game is far wider than a phone screen; most of it is cut off.
 
-- **Bigger points:** Phone width, Good on a phone, Readable, Nothing broken or unfinished
+- **Rules not met:** Phone width, Good on a phone, Readable, Nothing broken or unfinished
 - **What would help:**
   - Scale the game to the screen width and height
 
@@ -470,7 +470,7 @@ Game is far wider than a phone screen; most of it is cut off.
 
 Works well between members; noon shows as "0:00 PM", small buttons and text, no source link.
 
-- **Smaller points:** Complete manifest, Readable, Easy to tap, Nothing broken or unfinished
+- **Rules not fully met:** Complete manifest, Readable, Easy to tap, Nothing broken or unfinished
 - **What would help:**
   - Show noon as 12:00 PM
   - Add source_code_url
@@ -484,7 +484,7 @@ Works well between members; noon shows as "0:00 PM", small buttons and text, no 
 
 Works; no instructions or live score, smallish blocks, and a running game is lost on closing.
 
-- **Smaller points:** Easy to tap, Clear first screen, Nothing broken or unfinished, Keeps your data
+- **Rules not fully met:** Easy to tap, Clear first screen, Nothing broken or unfinished, Keeps your data
 - **What would help:**
   - Add a one-line how-to and a live score
   - Keep the running game on reopen, or start on tap
@@ -499,8 +499,8 @@ Works; no instructions or live score, smallish blocks, and a running game is los
 
 Voting works, but it stays bright in dark mode and vote boxes are tiny.
 
-- **Bigger points:** Dark mode, Easy to tap
-- **Smaller points:** Clear about who sees what, Readable, Nothing broken or unfinished
+- **Rules not met:** Dark mode, Easy to tap
+- **Rules not fully met:** Clear about who sees what, Readable, Nothing broken or unfinished
 - **What would help:**
   - Add dark mode
   - Make vote controls at least 44 px
@@ -514,8 +514,8 @@ Voting works, but it stays bright in dark mode and vote boxes are tiny.
 
 On a 640 px phone the drawing screen pushes Undo and Done below the bottom edge.
 
-- **Bigger points:** Good on a phone
-- **Smaller points:** Knows who you are, Doesn't spam the chat, Readable, Easy to tap, Nothing broken or unfinished
+- **Rules not met:** Good on a phone
+- **Rules not fully met:** Knows who you are, Doesn't spam the chat, Readable, Easy to tap, Nothing broken or unfinished
 - **What would help:**
   - Fit canvas, tools and Done button inside the screen height
   - Stop the header title overlapping the theme button
@@ -530,7 +530,7 @@ On a 640 px phone the drawing screen pushes Undo and Done below the bottom edge.
 
 Works well in the chat; low tab contrast, small text and buttons, overlapping buttons in About.
 
-- **Smaller points:** No big bugs in state sync, Good on a phone, Readable, Easy to tap, Nothing broken or unfinished
+- **Rules not fully met:** No big bugs in state sync, Good on a phone, Readable, Easy to tap, Nothing broken or unfinished
 - **What would help:**
   - Raise tab contrast and enlarge small labels
   - Enlarge zoom and close buttons to 44 px
@@ -544,7 +544,7 @@ Works well in the chat; low tab contrast, small text and buttons, overlapping bu
 
 Works well in the chat; low tab contrast, small text and buttons, overlapping buttons in About.
 
-- **Smaller points:** No big bugs in state sync, Good on a phone, Readable, Easy to tap, Nothing broken or unfinished
+- **Rules not fully met:** No big bugs in state sync, Good on a phone, Readable, Easy to tap, Nothing broken or unfinished
 - **What would help:**
   - Raise tab contrast and enlarge small labels
   - Enlarge zoom and close buttons to 44 px
@@ -558,7 +558,7 @@ Works well in the chat; low tab contrast, small text and buttons, overlapping bu
 
 Works well and stays on the device; needs a source link in the manifest and slightly taller fields.
 
-- **Smaller points:** Complete manifest, Readable, Easy to tap, Nothing broken or unfinished
+- **Rules not fully met:** Complete manifest, Readable, Easy to tap, Nothing broken or unfinished
 - **What would help:**
   - Add source_code_url to manifest.toml
   - Make inputs, button and IMAP/SMTP rows at least 44 px
@@ -572,8 +572,8 @@ Works well and stays on the device; needs a source link in the manifest and slig
 
 Desktop-style editor shrunk to a tiny unreadable window on phones.
 
-- **Bigger points:** Phone width, Good on a phone, Readable, Easy to tap
-- **Smaller points:** Dark mode, Clear first screen
+- **Rules not met:** Phone width, Good on a phone, Readable, Easy to tap
+- **Rules not fully met:** Dark mode, Clear first screen
 - **What would help:**
   - Add a device-width viewport meta tag and scale the deck to the screen
   - Offer touch-sized menus and buttons
@@ -586,8 +586,8 @@ Desktop-style editor shrunk to a tiny unreadable window on phones.
 
 The 12×12 board is cut off, shared puzzle progress gets lost, and old best times drop out.
 
-- **Bigger points:** No big bugs in state sync, Good on a phone, Keeps your data
-- **Smaller points:** Readable, Easy to tap, Nothing broken or unfinished
+- **Rules not met:** No big bugs in state sync, Good on a phone, Keeps your data
+- **Rules not fully met:** Readable, Easy to tap, Nothing broken or unfinished
 - **What would help:**
   - Fit the whole 12×12 board on a phone
   - Don't overwrite saved progress when a shared puzzle reopens
@@ -602,8 +602,8 @@ The 12×12 board is cut off, shared puzzle progress gets lost, and old best time
 
 Simultaneous or offline edits leave members with different text for good; phone buttons are tiny.
 
-- **Bigger points:** No big bugs in state sync, Easy to tap
-- **Smaller points:** Good on a phone, Readable, Nothing broken or unfinished, Keeps your data
+- **Rules not met:** No big bugs in state sync, Easy to tap
+- **Rules not fully met:** Good on a phone, Readable, Nothing broken or unfinished, Keeps your data
 - **What would help:**
   - Make every member end with the same text after concurrent edits and deletes
   - Enlarge the toolbar buttons to 44 px
@@ -619,8 +619,8 @@ Simultaneous or offline edits leave members with different text for good; phone 
 
 Cancelling an edit with Back still changes the amounts on your own screen, so members see different debts, and correct manual splits can be refused.
 
-- **Bigger points:** No big bugs in state sync, Easy to tap, Nothing broken or unfinished
-- **Smaller points:** Readable
+- **Rules not met:** No big bugs in state sync, Easy to tap, Nothing broken or unfinished
+- **Rules not fully met:** Readable
 - **What would help:**
   - Edit a copy of the expense, so Back really cancels
   - Compare manual split sums in cents or with the decimal library already included
@@ -637,8 +637,8 @@ Cancelling an edit with Back still changes the amounts on your own screen, so me
 
 Search results and the search box are only about 26 px high.
 
-- **Bigger points:** Easy to tap
-- **Smaller points:** Keeps your data
+- **Rules not met:** Easy to tap
+- **Rules not fully met:** Keeps your data
 - **What would help:**
   - Make search results, search box and tree rows at least 44 px
   - Label the menu and arrow buttons
@@ -663,8 +663,8 @@ A tidy toy: opens at once, crank works by touch and mouse, no problems found.
 
 Nice and dark, but the sent game posts a chat message for every solved challenge.
 
-- **Bigger points:** Doesn't spam the chat
-- **Smaller points:** Does what you'd expect in a chat, Readable, Easy to tap, Nothing broken or unfinished
+- **Rules not met:** Doesn't spam the chat
+- **Rules not fully met:** Does what you'd expect in a chat, Readable, Easy to tap, Nothing broken or unfinished
 - **What would help:**
   - Post one message at the end (with the player's name), not per challenge
   - Count skips and failures in 'Community Win Rate'
@@ -678,7 +678,7 @@ Nice and dark, but the sent game posts a chat message for every solved challenge
 
 Stays white in dark mode and toolbar buttons are only 28 px.
 
-- **Bigger points:** Dark mode, Easy to tap
+- **Rules not met:** Dark mode, Easy to tap
 - **What would help:**
   - Add a dark theme
   - Make toolbar buttons at least 44 px
@@ -692,8 +692,8 @@ Stays white in dark mode and toolbar buttons are only 28 px.
 
 Shared editing is solid, but its two menus are only 25 px high to tap. Mostly small layout fixes would get it there.
 
-- **Bigger points:** Easy to tap
-- **Smaller points:** No big bugs in state sync, Clear about who sees what, Nothing broken or unfinished
+- **Rules not met:** Easy to tap
+- **Rules not fully met:** No big bugs in state sync, Clear about who sees what, Nothing broken or unfinished
 - **What would help:**
   - Make the hamburger and Paragraph menus at least 44 px high, and the 41 px icons and rows too
   - Keep the toolbar one row high at 360 px when the status changes
@@ -709,8 +709,8 @@ Shared editing is solid, but its two menus are only 25 px high to tap. Mostly sm
 
 Countdowns are shared, but it stays bright in dark mode and form buttons are tiny.
 
-- **Bigger points:** Dark mode, Easy to tap
-- **Smaller points:** Clear about who sees what, Readable, Clear first screen, Nothing broken or unfinished
+- **Rules not met:** Dark mode, Easy to tap
+- **Rules not fully met:** Clear about who sees what, Readable, Clear first screen, Nothing broken or unfinished
 - **What would help:**
   - Add dark mode
   - Enlarge buttons and fields to 44 px
@@ -724,8 +724,8 @@ Countdowns are shared, but it stays bright in dark mode and form buttons are tin
 
 Voting syncs well, but it ignores dark mode and posts a chat message for every vote tap.
 
-- **Bigger points:** Dark mode, Doesn't spam the chat
-- **Smaller points:** Readable, Easy to tap
+- **Rules not met:** Dark mode, Doesn't spam the chat
+- **Rules not fully met:** Readable, Easy to tap
 - **What would help:**
   - Add dark mode
   - Post one message per poll, not per vote
@@ -739,8 +739,8 @@ Voting syncs well, but it ignores dark mode and posts a chat message for every v
 
 Drawings are lost if you close without tapping Save; auto-save is off by default.
 
-- **Bigger points:** Keeps your data
-- **Smaller points:** Complete manifest, Clear about who sees what, Good on a phone, Readable, Easy to tap, Nothing broken or unfinished
+- **Rules not met:** Keeps your data
+- **Rules not fully met:** Complete manifest, Clear about who sees what, Good on a phone, Readable, Easy to tap, Nothing broken or unfinished
 - **What would help:**
   - Keep unsaved drawings on the device, or auto-save by default and on close
   - Show viewers new strokes instead of leaving them off-screen
@@ -755,8 +755,8 @@ Drawings are lost if you close without tapping Save; auto-save is off by default
 
 Stays bright white in dark mode; buttons and editor tools are small.
 
-- **Bigger points:** Dark mode
-- **Smaller points:** Readable, Easy to tap
+- **Rules not met:** Dark mode
+- **Rules not fully met:** Readable, Easy to tap
 - **What would help:**
   - Add a dark colour scheme
   - Make buttons at least 44px high
@@ -769,8 +769,8 @@ Stays bright white in dark mode; buttons and editor tools are small.
 
 File syncing works, but the whole app stays white in dark mode.
 
-- **Bigger points:** Dark mode
-- **Smaller points:** Clear about who sees what
+- **Rules not met:** Dark mode
+- **Rules not fully met:** Clear about who sees what
 - **What would help:**
   - Add a dark theme
   - Confirm before deleting a file
@@ -785,7 +785,7 @@ File syncing works, but the whole app stays white in dark mode.
 
 Plays well in the chat; small glitches: simultaneous joins collide, watchers can restart games.
 
-- **Smaller points:** No big bugs in state sync, Readable, Easy to tap, Nothing broken or unfinished
+- **Rules not fully met:** No big bugs in state sync, Readable, Easy to tap, Nothing broken or unfinished
 - **What would help:**
   - Keep both players when two join at once
   - Let only players start a new game, with a visible button
@@ -800,8 +800,8 @@ Plays well in the chat; small glitches: simultaneous joins collide, watchers can
 
 Cards and settings controls are too small to read or tap comfortably on a phone.
 
-- **Bigger points:** Readable, Easy to tap
-- **Smaller points:** Good on a phone, Nothing broken or unfinished
+- **Rules not met:** Readable, Easy to tap
+- **Rules not fully met:** Good on a phone, Nothing broken or unfinished
 - **What would help:**
   - Use larger card corners on narrow screens
   - Enlarge settings controls
@@ -815,8 +815,8 @@ Cards and settings controls are too small to read or tap comfortably on a phone.
 
 Card text is as small as 9 px.
 
-- **Bigger points:** Readable
-- **Smaller points:** Doesn't spam the chat, Easy to tap
+- **Rules not met:** Readable
+- **Rules not fully met:** Doesn't spam the chat, Easy to tap
 - **What would help:**
   - Enlarge card and counter text to 14 px
   - Make menu buttons 44 px
@@ -829,7 +829,7 @@ Card text is as small as 9 px.
 
 A new best score is lost if you close the app without pressing the X button.
 
-- **Bigger points:** Shares state properly, Does what you'd expect in a chat, Keeps your data
+- **Rules not met:** Shares state properly, Does what you'd expect in a chat, Keeps your data
 - **What would help:**
   - Save and share the best score as soon as it rises, not only on quit
 
@@ -841,8 +841,8 @@ A new best score is lost if you close the app without pressing the X button.
 
 The list itself syncs well, but when two people reorder the aisles at the same time every aisle is permanently listed twice; buttons are also small and light-mode contrast is weak.
 
-- **Bigger points:** No big bugs in state sync
-- **Smaller points:** Readable, Easy to tap
+- **Rules not met:** No big bugs in state sync
+- **Rules not fully met:** Readable, Easy to tap
 - **What would help:**
   - Fix the aisle order so concurrent reorders can't duplicate aisles, and clean up lists that already have duplicates
   - Don't add a group twice when two people create the same one
@@ -858,8 +858,8 @@ The list itself syncs well, but when two people reorder the aisles at the same t
 
 No phone layout: the page renders 980 px wide, so text is tiny.
 
-- **Bigger points:** Phone width, Good on a phone, Readable
-- **Smaller points:** Clear first screen
+- **Rules not met:** Phone width, Good on a phone, Readable
+- **Rules not fully met:** Clear first screen
 - **What would help:**
   - Add `<meta name=viewport content="width=device-width, initial-scale=1">`
   - Then check text is at least 14 px and the prompt is easy to reach
@@ -873,8 +873,8 @@ No phone layout: the page renders 980 px wide, so text is tiny.
 
 Looks great, but money data goes wrong when two people act at once: an edited amount can be silently undone, and a payment both people record counts twice and can't be removed.
 
-- **Bigger points:** No big bugs in state sync
-- **Smaller points:** Clear about who sees what, Readable
+- **Rules not met:** No big bugs in state sync
+- **Rules not fully met:** Clear about who sees what, Readable
 - **What would help:**
   - Save only the fields that were changed, so two edits of one expense both survive
   - Show recorded payments and let people delete them; avoid counting the same payment twice when both sides record it
@@ -889,7 +889,7 @@ Looks great, but money data goes wrong when two people act at once: an edited am
 
 Plays well with shared highscores on touch and desktop; the start hint is pale.
 
-- **Smaller points:** Readable
+- **Rules not fully met:** Readable
 - **What would help:**
   - Make the start hint darker
   - Add patterns or a colour-blind option
@@ -902,8 +902,8 @@ Plays well with shared highscores on touch and desktop; the start hint is pale.
 
 Voting syncs, but it stays bright in dark mode and buttons are only 21 px tall.
 
-- **Bigger points:** Dark mode, Easy to tap
-- **Smaller points:** Clear about who sees what, Readable, Nothing broken or unfinished
+- **Rules not met:** Dark mode, Easy to tap
+- **Rules not fully met:** Clear about who sees what, Readable, Nothing broken or unfinished
 - **What would help:**
   - Add dark mode
   - Make buttons, fields and vote cells at least 44 px
@@ -917,8 +917,8 @@ Voting syncs, but it stays bright in dark mode and buttons are only 21 px tall.
 
 Landscape layout shrunk into a portrait phone: text and cards are tiny.
 
-- **Bigger points:** Good on a phone, Readable, Easy to tap
-- **Smaller points:** Clear first screen
+- **Rules not met:** Good on a phone, Readable, Easy to tap
+- **Rules not fully met:** Clear first screen
 - **What would help:**
   - Add a portrait layout with 14 px text and 44 px cards
   - Explain the first action
@@ -931,8 +931,8 @@ Landscape layout shrunk into a portrait phone: text and cards are tiny.
 
 Scores aren't shared or saved, and the page lacks a viewport tag so it renders shrunken.
 
-- **Bigger points:** Does what you'd expect in a chat, Keeps your data
-- **Smaller points:** Phone width, Readable, Easy to tap, Clear first screen, Nothing broken or unfinished
+- **Rules not met:** Does what you'd expect in a chat, Keeps your data
+- **Rules not fully met:** Phone width, Readable, Easy to tap, Clear first screen, Nothing broken or unfinished
 - **What would help:**
   - Share a highscore with the chat
   - Save selection and score
@@ -947,8 +947,8 @@ Scores aren't shared or saved, and the page lacks a viewport tag so it renders s
 
 White in dark mode, tiny buttons, and the album vanishes from view after reopening.
 
-- **Bigger points:** Dark mode, Easy to tap
-- **Smaller points:** Readable, Clear first screen, Keeps your data
+- **Rules not met:** Dark mode, Easy to tap
+- **Rules not fully met:** Readable, Clear first screen, Keeps your data
 - **What would help:**
   - Add a dark theme
   - Make buttons and sliders at least 44 px
@@ -962,8 +962,8 @@ White in dark mode, tiny buttons, and the album vanishes from view after reopeni
 
 Works and follows dark mode, but its two main sliders are only 13 px tall.
 
-- **Bigger points:** Easy to tap
-- **Smaller points:** Good on a phone, Nothing broken or unfinished
+- **Rules not met:** Easy to tap
+- **Rules not fully met:** Good on a phone, Nothing broken or unfinished
 - **What would help:**
   - Make the quality and size sliders at least 44 px tall
   - Give the preview and message field more room at 360x640
@@ -977,8 +977,8 @@ Works and follows dark mode, but its two main sliders are only 13 px tall.
 
 At phone width, switches cover option labels in the first tool.
 
-- **Bigger points:** Good on a phone, Readable
-- **Smaller points:** Easy to tap
+- **Rules not met:** Good on a phone, Readable
+- **Rules not fully met:** Easy to tap
 - **What would help:**
   - Stack the token generator options on narrow screens and check other tools
   - Make menu links and header buttons 44 px
@@ -992,8 +992,8 @@ At phone width, switches cover option labels in the first tool.
 
 Level progress is lost on closing; every won level posts a chat message.
 
-- **Bigger points:** Keeps your data
-- **Smaller points:** Doesn't spam the chat
+- **Rules not met:** Keeps your data
+- **Rules not fully met:** Doesn't spam the chat
 - **What would help:**
   - Save the reached level
   - Announce only milestones or personal bests
@@ -1006,7 +1006,7 @@ Level progress is lost on closing; every won level posts a chat message.
 
 Works on phones and is dark; faint hints, smallish buttons, a run is lost on closing.
 
-- **Smaller points:** Readable, Easy to tap, Keeps your data
+- **Rules not fully met:** Readable, Easy to tap, Keeps your data
 - **What would help:**
   - Raise contrast of in-game hints
   - Make sound button and d-pad at least 44 px
@@ -1020,7 +1020,7 @@ Works on phones and is dark; faint hints, smallish buttons, a run is lost on clo
 
 Live side chat works well; faint grey text and no on-screen note that messages vanish.
 
-- **Smaller points:** Readable, Clear first screen, Keeps your data
+- **Rules not fully met:** Readable, Clear first screen, Keeps your data
 - **What would help:**
   - Darken the online count and timestamps
   - Say on the empty screen that messages are live only and not saved
@@ -1033,7 +1033,7 @@ Live side chat works well; faint grey text and no on-screen note that messages v
 
 Full solitaire that keeps progress; small buttons, faint green text, shortened menu labels.
 
-- **Smaller points:** Readable, Easy to tap, Nothing broken or unfinished
+- **Rules not fully met:** Readable, Easy to tap, Nothing broken or unfinished
 - **What would help:**
   - Make toolbar buttons and the close cross 44 px
   - Darken the green text on cream
@@ -1047,7 +1047,7 @@ Full solitaire that keeps progress; small buttons, faint green text, shortened m
 
 Reads archives well; wrong sort label, small links and 12 px labels remain.
 
-- **Smaller points:** Readable, Easy to tap, Nothing broken or unfinished, Keeps your data
+- **Rules not fully met:** Readable, Easy to tap, Nothing broken or unfinished, Keeps your data
 - **What would help:**
   - Fix the header: it always says 'latest first' (reads the wrong store) even when oldest first
   - Make paging buttons and links at least 44 px
@@ -1072,7 +1072,7 @@ Live shared editing that keeps everyone's text, also after working offline. Phon
 
 Only small misses: tiny text and buttons, 6 px overflow, no source link, fast typing glitches.
 
-- **Smaller points:** Phone width, Complete manifest, Readable, Easy to tap, Nothing broken or unfinished, Keeps your data
+- **Rules not fully met:** Phone width, Complete manifest, Readable, Easy to tap, Nothing broken or unfinished, Keeps your data
 - **What would help:**
   - Add source_code_url
   - Fix the 6 px sideways overflow at 360 px
@@ -1088,8 +1088,8 @@ Only small misses: tiny text and buttons, 6 px overflow, no source link, fast ty
 
 Sends a calendar file fine, but stays bright in dark mode.
 
-- **Bigger points:** Dark mode
-- **Smaller points:** Complete manifest, Keeps your data
+- **Rules not met:** Dark mode
+- **Rules not fully met:** Complete manifest, Keeps your data
 - **What would help:**
   - Add dark mode
   - Add source_code_url
@@ -1103,8 +1103,8 @@ Sends a calendar file fine, but stays bright in dark mode.
 
 Wide pictures are squashed in the editor, and reopening loses your work.
 
-- **Bigger points:** Nothing broken or unfinished, Keeps your data
-- **Smaller points:** Readable, Easy to tap
+- **Rules not met:** Nothing broken or unfinished, Keeps your data
+- **Rules not fully met:** Readable, Easy to tap
 - **What would help:**
   - Keep the picture's aspect ratio (min height/width stretches it)
   - Save picture and texts across reopen
@@ -1119,8 +1119,8 @@ Wide pictures are squashed in the editor, and reopening loses your work.
 
 No shared highscore for its levels.
 
-- **Bigger points:** Does what you'd expect in a chat
-- **Smaller points:** Nothing broken or unfinished, Keeps your data
+- **Rules not met:** Does what you'd expect in a chat
+- **Rules not fully met:** Nothing broken or unfinished, Keeps your data
 - **What would help:**
   - Share the best level with the chat
   - Keep the level on reopen
@@ -1134,8 +1134,8 @@ No shared highscore for its levels.
 
 Best time never shows to others and disappears on reopening.
 
-- **Bigger points:** Shares state properly, Does what you'd expect in a chat, No big bugs in state sync, Keeps your data
-- **Smaller points:** Readable, Easy to tap, Nothing broken or unfinished
+- **Rules not met:** Shares state properly, Does what you'd expect in a chat, No big bugs in state sync, Keeps your data
+- **Rules not fully met:** Readable, Easy to tap, Nothing broken or unfinished
 - **What would help:**
   - In setUpdateListener, read update.payload.bestTime instead of update.bestTime
   - Show who holds the best time
@@ -1149,8 +1149,8 @@ Best time never shows to others and disappears on reopening.
 
 Answer choices needed to progress are 12 px tall with 11 px text on phones.
 
-- **Bigger points:** Readable, Easy to tap
-- **Smaller points:** Clear first screen
+- **Rules not met:** Readable, Easy to tap
+- **Rules not fully met:** Clear first screen
 - **What would help:**
   - Make dialogue text at least 14 px
   - Give each answer choice a 44 px tall row
@@ -1165,8 +1165,8 @@ Answer choices needed to progress are 12 px tall with 11 px text on phones.
 
 Choosing Antarctica or Svalbard blanks the app for good; a saved old date is shown later.
 
-- **Bigger points:** Nothing broken or unfinished, Keeps your data
-- **Smaller points:** Readable, Easy to tap, Clear first screen
+- **Rules not met:** Nothing broken or unfinished, Keeps your data
+- **Rules not fully met:** Readable, Easy to tap, Clear first screen
 - **What would help:**
   - Handle places without sunrise or sunset instead of crashing (and recover from the saved value)
   - Always start on today's date; don't restore the saved date
@@ -1182,8 +1182,8 @@ Choosing Antarctica or Svalbard blanks the app for good; a saved old date is sho
 
 Stays cream and bright in dark mode; small navigation text.
 
-- **Bigger points:** Dark mode
-- **Smaller points:** Readable, Easy to tap
+- **Rules not met:** Dark mode
+- **Rules not fully met:** Readable, Easy to tap
 - **What would help:**
   - Add a dark colour scheme
   - Use 14px text and 44px targets
@@ -1196,8 +1196,8 @@ Stays cream and bright in dark mode; small navigation text.
 
 Works as a shared list, but has no dark theme and small buttons.
 
-- **Bigger points:** Dark mode
-- **Smaller points:** Complete manifest, Clear about who sees what, Readable, Easy to tap, Nothing broken or unfinished
+- **Rules not met:** Dark mode
+- **Rules not fully met:** Complete manifest, Clear about who sees what, Readable, Easy to tap, Nothing broken or unfinished
 - **What would help:**
   - Add dark mode
   - Add source_code_url
@@ -1213,7 +1213,7 @@ Works as a shared list, but has no dark theme and small buttons.
 
 Plays well, dark and shares personal bests; some tiny pixel text, a run is lost on closing.
 
-- **Smaller points:** Readable, Easy to tap, Nothing broken or unfinished, Keeps your data
+- **Rules not fully met:** Readable, Easy to tap, Nothing broken or unfinished, Keeps your data
 - **What would help:**
   - Enlarge small labels
   - Make spell buttons 44 px high
@@ -1228,8 +1228,8 @@ Plays well, dark and shares personal bests; some tiny pixel text, a run is lost 
 
 Tool switches are only 18 px high and can't be tapped by their row.
 
-- **Bigger points:** Easy to tap
-- **Smaller points:** Readable, Nothing broken or unfinished
+- **Rules not met:** Easy to tap
+- **Rules not fully met:** Readable, Nothing broken or unfinished
 - **What would help:**
   - Make switches and their rows 44 px tap targets
   - Enlarge the sidebar, home and header buttons
@@ -1244,8 +1244,8 @@ Tool switches are only 18 px high and can't be tapped by their row.
 
 Stays bright in dark mode, with faint small text and very small links.
 
-- **Bigger points:** Dark mode, Easy to tap
-- **Smaller points:** Good on a phone, Readable
+- **Rules not met:** Dark mode, Easy to tap
+- **Rules not fully met:** Good on a phone, Readable
 - **What would help:**
   - Follow dark mode on the start and composer screens
   - Use text of at least 14 px with stronger contrast
@@ -1259,8 +1259,8 @@ Stays bright in dark mode, with faint small text and very small links.
 
 Larger levels open with the knight off screen.
 
-- **Bigger points:** Good on a phone
-- **Smaller points:** Phone width
+- **Rules not met:** Good on a phone
+- **Rules not fully met:** Phone width
 - **What would help:**
   - Scale or auto-scroll levels so the knight and towers are on screen
 
@@ -1272,8 +1272,8 @@ Larger levels open with the knight off screen.
 
 Longer text pushes the page sideways and cuts off the send button.
 
-- **Bigger points:** Phone width
-- **Smaller points:** Good on a phone, Easy to tap, Clear first screen, Nothing broken or unfinished, Keeps your data
+- **Rules not met:** Phone width
+- **Rules not fully met:** Good on a phone, Easy to tap, Clear first screen, Nothing broken or unfinished, Keeps your data
 - **What would help:**
   - Let the symbol canvas wrap or scale so the page never scrolls sideways
   - Use width=device-width in the viewport tag
@@ -1289,7 +1289,7 @@ Longer text pushes the page sideways and cuts off the send button.
 
 Good shared highscore; only small fixes: page can scroll sideways, a chat line every game.
 
-- **Smaller points:** Phone width, No big bugs in state sync, Doesn't spam the chat
+- **Rules not fully met:** Phone width, No big bugs in state sync, Doesn't spam the chat
 - **What would help:**
   - Hide overflow so the page cannot scroll sideways
   - Only post to the chat for a new highscore
@@ -1303,8 +1303,8 @@ Good shared highscore; only small fixes: page can scroll sideways, a chat line e
 
 Most solved puzzles are not shared, so teammates see different rescue counts.
 
-- **Bigger points:** Shares state properly, No big bugs in state sync
-- **Smaller points:** Phone width, Readable, Easy to tap
+- **Rules not met:** Shares state properly, No big bugs in state sync
+- **Rules not fully met:** Phone width, Readable, Easy to tap
 - **What would help:**
   - Send an update after every solved puzzle
   - Add a viewport meta tag
@@ -1318,8 +1318,8 @@ Most solved puzzles are not shared, so teammates see different rescue counts.
 
 Shared drawing syncs, but it stays white in dark mode and pixels are tiny.
 
-- **Bigger points:** Dark mode, Easy to tap
-- **Smaller points:** Clear about who sees what, Clear first screen, Nothing broken or unfinished
+- **Rules not met:** Dark mode, Easy to tap
+- **Rules not fully met:** Clear about who sees what, Clear first screen, Nothing broken or unfinished
 - **What would help:**
   - Follow dark mode
   - Add zoom or larger cells
@@ -1334,7 +1334,7 @@ Shared drawing syncs, but it stays white in dark mode and pixels are tiny.
 
 Strong shared feed; the send button is small and Delete has no confirmation.
 
-- **Smaller points:** Readable, Easy to tap
+- **Rules not fully met:** Readable, Easy to tap
 - **What would help:**
   - Ask before Delete
   - Make the comment send button and field 44 px and label the button
@@ -1347,8 +1347,8 @@ Strong shared feed; the send button is small and Delete has no confirmation.
 
 Tasks added by two people at once are lost: members keep different lists for good.
 
-- **Bigger points:** Shares state properly, No big bugs in state sync
-- **Smaller points:** Does what you'd expect in a chat, Readable, Easy to tap
+- **Rules not met:** Shares state properly, No big bugs in state sync
+- **Rules not fully met:** Does what you'd expect in a chat, Readable, Easy to tap
 - **What would help:**
   - Give each task a globally unique ID so simultaneous adds both survive
   - Refresh the view when updates arrive
@@ -1362,7 +1362,7 @@ Tasks added by two people at once are lost: members keep different lists for goo
 
 A clean poll that works well in normal use, but buttons and answers are smaller than 44 px and a rare clash of two polls can move someone's vote to another answer.
 
-- **Smaller points:** No big bugs in state sync, Readable, Easy to tap, Nothing broken or unfinished
+- **Rules not fully met:** No big bugs in state sync, Readable, Easy to tap, Nothing broken or unfinished
 - **What would help:**
   - Make answer rows and buttons at least 44 px high
   - Give each poll an id and tie votes to it, so a clash of two polls cannot reassign votes
@@ -1377,8 +1377,8 @@ A clean poll that works well in normal use, but buttons and answers are smaller 
 
 Voting works, but it stays bright in dark mode and vote boxes are tiny.
 
-- **Bigger points:** Dark mode, Easy to tap
-- **Smaller points:** Clear about who sees what, Readable, Nothing broken or unfinished
+- **Rules not met:** Dark mode, Easy to tap
+- **Rules not fully met:** Clear about who sees what, Readable, Nothing broken or unfinished
 - **What would help:**
   - Add dark mode
   - Make whole answer rows tappable at 44 px
@@ -1392,8 +1392,8 @@ Voting works, but it stays bright in dark mode and vote boxes are tiny.
 
 When a session ends, every member with the app open posts a duplicate chat notification.
 
-- **Bigger points:** Doesn't spam the chat
-- **Smaller points:** Complete manifest, No big bugs in state sync, Readable, Easy to tap, Nothing broken or unfinished
+- **Rules not met:** Doesn't spam the chat
+- **Rules not fully met:** Complete manifest, No big bugs in state sync, Readable, Easy to tap, Nothing broken or unfinished
 - **What would help:**
   - Send the end-of-phase message once, not once per open member
   - Use understandable message text
@@ -1408,8 +1408,8 @@ When a session ends, every member with the app open posts a duplicate chat notif
 
 A third opener can take an idle player's seat and reset the score.
 
-- **Bigger points:** No big bugs in state sync, Nothing broken or unfinished
-- **Smaller points:** Clear first screen
+- **Rules not met:** No big bugs in state sync, Nothing broken or unfinished
+- **Rules not fully met:** Clear first screen
 - **What would help:**
   - Keep seats while players are present (heartbeat)
   - Remove the 'RTT' debug text
@@ -1424,7 +1424,7 @@ A third opener can take an idle player's seat and reset the score.
 
 Landscape game squeezed into a phone; text is unreadably small.
 
-- **Bigger points:** Good on a phone, Readable, Easy to tap
+- **Rules not met:** Good on a phone, Readable, Easy to tap
 - **What would help:**
   - Add a portrait layout with readable text and large buttons
 
@@ -1436,8 +1436,8 @@ Landscape game squeezed into a phone; text is unreadably small.
 
 The phone menu is sideways with tiny links, and a web font can't load inside a chat.
 
-- **Bigger points:** Easy to tap, Clear first screen
-- **Smaller points:** Works offline, Good on a phone
+- **Rules not met:** Easy to tap, Clear first screen
+- **Rules not fully met:** Works offline, Good on a phone
 - **What would help:**
   - Large upright menu buttons
   - Explain or show the touch controls
@@ -1451,7 +1451,7 @@ The phone menu is sideways with tiny links, and a web font can't load inside a c
 
 Polished reader with clear opt-in sync; verse-number buttons and top controls are small.
 
-- **Smaller points:** Readable, Easy to tap, Nothing broken or unfinished
+- **Rules not fully met:** Readable, Easy to tap, Nothing broken or unfinished
 - **What would help:**
   - Enlarge verse number, chapter and top bar targets to 44px
   - Add side padding to the note sheet
@@ -1465,7 +1465,7 @@ Polished reader with clear opt-in sync; verse-number buttons and top controls ar
 
 Very solid shared checklists; missing source link and a few small targets and texts.
 
-- **Smaller points:** Complete manifest, Readable, Easy to tap
+- **Rules not fully met:** Complete manifest, Readable, Easy to tap
 - **What would help:**
   - Add source_code_url to manifest.toml
   - Enlarge tick and item menu targets to 44px
@@ -1479,8 +1479,8 @@ Very solid shared checklists; missing source link and a few small targets and te
 
 Every entry is shared with the whole chat, but the app doesn't say so clearly.
 
-- **Bigger points:** Clear about who sees what, Easy to tap
-- **Smaller points:** Readable
+- **Rules not met:** Clear about who sees what, Easy to tap
+- **Rules not fully met:** Readable
 - **What would help:**
   - State clearly that every entry is sent to everyone in the chat
   - Make the type and filter choices 44px buttons
@@ -1493,7 +1493,7 @@ Every entry is shared with the whole chat, but the app doesn't say so clearly.
 
 Shared playlist and synced playback work well; small controls and text, order can differ.
 
-- **Smaller points:** Shares state properly, No big bugs in state sync, Readable, Easy to tap, Nothing broken or unfinished
+- **Rules not fully met:** Shares state properly, No big bugs in state sync, Readable, Easy to tap, Nothing broken or unfinished
 - **What would help:**
   - Make Previous/Next, seek bar and Add MP3 at least 44 px
   - Say that others only get songs while someone who has them is online
@@ -1521,7 +1521,7 @@ Simple rain player that meets every required point; no keyboard control.
 
 Solid chat scoreboard; white Start button text is hard to read, a few small flaws.
 
-- **Smaller points:** Readable, Clear first screen
+- **Rules not fully met:** Readable, Clear first screen
 - **What would help:**
   - Darken button text or button (contrast 1.6)
   - Explain READ vs SEE before the first round
@@ -1535,8 +1535,8 @@ Solid chat scoreboard; white Start button text is hard to read, a few small flaw
 
 Stays bright white in dark mode and shows no sender names on messages.
 
-- **Bigger points:** Dark mode
-- **Smaller points:** Knows who you are, Doesn't spam the chat, Easy to tap
+- **Rules not met:** Dark mode
+- **Rules not fully met:** Knows who you are, Doesn't spam the chat, Easy to tap
 - **What would help:**
   - Add a dark theme
   - Show who wrote each message
@@ -1551,8 +1551,8 @@ Stays bright white in dark mode and shows no sender names on messages.
 
 Stays bright white in dark mode.
 
-- **Bigger points:** Dark mode
-- **Smaller points:** Readable
+- **Rules not met:** Dark mode
+- **Rules not fully met:** Readable
 - **What would help:**
   - Add a dark theme
   - Show peer names at 14 px with more contrast
@@ -1565,7 +1565,7 @@ Stays bright white in dark mode.
 
 Shared editor that merges well; menu buttons are low and dropdowns stay white in dark.
 
-- **Smaller points:** Dark mode, Clear about who sees what, Easy to tap
+- **Rules not fully met:** Dark mode, Clear about who sees what, Easy to tap
 - **What would help:**
   - Make the top bar buttons at least 44px high
   - Style dropdown menus for dark mode
@@ -1579,8 +1579,8 @@ Shared editor that merges well; menu buttons are low and dropdowns stay white in
 
 A good looking game that normally syncs well, but someone who pressed Start while offline can later take over a player's seat in a running game, and board squares are only 36-39 px.
 
-- **Bigger points:** No big bugs in state sync
-- **Smaller points:** Easy to tap, Nothing broken or unfinished
+- **Rules not met:** No big bugs in state sync
+- **Rules not fully met:** Easy to tap, Nothing broken or unfinished
 - **What would help:**
   - Ignore new start requests once a game has begun, so a late update can't replace a player
   - Make squares 44 px where possible, e.g. less board padding, and Surrender 44 px high
@@ -1596,7 +1596,7 @@ A good looking game that normally syncs well, but someone who pressed Start whil
 
 Good game that keeps its run; a web font can't load inside a chat, small top icons.
 
-- **Smaller points:** Works offline, Easy to tap, Nothing broken or unfinished
+- **Rules not fully met:** Works offline, Easy to tap, Nothing broken or unfinished
 - **What would help:**
   - Bundle the Roboto fallback font
   - Enlarge top bar icons
@@ -1609,7 +1609,7 @@ Good game that keeps its run; a web font can't load inside a chat, small top ico
 
 Pleasant sound player, but the screen stays bright in dark mode.
 
-- **Bigger points:** Dark mode
+- **Rules not met:** Dark mode
 - **What would help:**
   - Use a dark background in dark mode
 
@@ -1621,7 +1621,7 @@ Pleasant sound player, but the screen stays bright in dark mode.
 
 Opening a file shares it with the whole chat without saying so, and it can't be replaced.
 
-- **Bigger points:** Clear about who sees what, Easy to tap, Nothing broken or unfinished
+- **Rules not met:** Clear about who sees what, Easy to tap, Nothing broken or unfinished
 - **What would help:**
   - Say clearly that the file is shared with the chat, or keep it local
   - Allow opening another file
@@ -1635,8 +1635,8 @@ Opening a file shares it with the whole chat without saying so, and it can't be 
 
 Plays fine, but no shared highscore list is shown.
 
-- **Bigger points:** Does what you'd expect in a chat
-- **Smaller points:** Readable, Nothing broken or unfinished, Keeps your data
+- **Rules not met:** Does what you'd expect in a chat
+- **Rules not fully met:** Readable, Nothing broken or unfinished, Keeps your data
 - **What would help:**
   - Show the chat's highscore list
   - Add a Play again button and stop the per-frame logging
@@ -1649,8 +1649,8 @@ Plays fine, but no shared highscore list is shown.
 
 Normal input like 2π or sin 30 = shows Error and wipes what you typed.
 
-- **Bigger points:** Nothing broken or unfinished
-- **Smaller points:** Good on a phone, Readable, Keeps your data
+- **Rules not met:** Nothing broken or unfinished
+- **Rules not fully met:** Good on a phone, Readable, Keeps your data
 - **What would help:**
   - Allow implicit multiplication (2π) and auto-close brackets
   - Keep the expression after an error
@@ -1666,8 +1666,8 @@ Normal input like 2π or sin 30 = shows Error and wipes what you typed.
 
 Buttons are 20 px high, and every move posts a chat message.
 
-- **Bigger points:** Doesn't spam the chat, Readable, Easy to tap
-- **Smaller points:** Complete manifest
+- **Rules not met:** Doesn't spam the chat, Readable, Easy to tap
+- **Rules not fully met:** Complete manifest
 - **What would help:**
   - Make action buttons at least 44 px high and labels 14 px
   - Notify only the player whose turn it is instead of an info message per move
@@ -1681,7 +1681,7 @@ Buttons are 20 px high, and every move posts a chat message.
 
 Plays well and is dark; announced highscore can be lower than final score, small text.
 
-- **Smaller points:** No big bugs in state sync, Readable, Easy to tap, Keeps your data
+- **Rules not fully met:** No big bugs in state sync, Readable, Easy to tap, Keeps your data
 - **What would help:**
   - Call setScore after final points are counted
   - Enlarge Story, Hardcore and Pause buttons and subtitles
@@ -1695,8 +1695,8 @@ Plays well and is dark; announced highscore can be lower than final score, small
 
 Bright in dark mode, tiny controls, and simultaneous edits overwrite one person's text.
 
-- **Bigger points:** Dark mode, No big bugs in state sync, Easy to tap
-- **Smaller points:** Readable
+- **Rules not met:** Dark mode, No big bugs in state sync, Easy to tap
+- **Rules not fully met:** Readable
 - **What would help:**
   - Merge simultaneous edits or keep both versions visibly
   - Add dark mode
@@ -1710,8 +1710,8 @@ Bright in dark mode, tiny controls, and simultaneous edits overwrite one person'
 
 If someone likes or edits a list while you are editing it, your changes are silently thrown away even though it says 'List updated!'.
 
-- **Bigger points:** No big bugs in state sync, Clear about who sees what, Readable
-- **Smaller points:** Good on a phone, Easy to tap, Nothing broken or unfinished
+- **Rules not met:** No big bugs in state sync, Clear about who sees what, Readable
+- **Rules not fully met:** Good on a phone, Easy to tap, Nothing broken or unfinished
 - **What would help:**
   - Don't lose an open edit when an update arrives; merge edits by field and likes per person
   - Make the like button and item numbers visible in light mode
@@ -1726,7 +1726,7 @@ If someone likes or edits a list while you are editing it, your changes are sile
 
 File sharing works; closing mid-send leaves a stuck entry, and the empty screen gives no hint.
 
-- **Smaller points:** Readable, Easy to tap, Clear first screen, Nothing broken or unfinished
+- **Rules not fully met:** Readable, Easy to tap, Clear first screen, Nothing broken or unfinished
 - **What would help:**
   - Warn to stay open while sending, and resume or allow removing unfinished files
   - Add an empty-state hint and label the + button
@@ -1740,8 +1740,8 @@ File sharing works; closing mid-send leaves a stuck entry, and the empty screen 
 
 Posts a chat message for every item added or ticked.
 
-- **Bigger points:** Doesn't spam the chat
-- **Smaller points:** Easy to tap
+- **Rules not met:** Doesn't spam the chat
+- **Rules not fully met:** Easy to tap
 - **What would help:**
   - Stop posting a chat message for every change
   - Enlarge the icon buttons and label them
@@ -1754,8 +1754,8 @@ Posts a chat message for every item added or ticked.
 
 Sharing works, but the favourite heart is only 18 px tall and light-mode text is faint.
 
-- **Bigger points:** Easy to tap
-- **Smaller points:** Clear about who sees what, Readable
+- **Rules not met:** Easy to tap
+- **Rules not fully met:** Clear about who sees what, Readable
 - **What would help:**
   - Make the heart button at least 44 px
   - Raise contrast in light mode
@@ -1769,7 +1769,7 @@ Sharing works, but the favourite heart is only 18 px tall and light-mode text is
 
 Highscores work well; only small polish items remain.
 
-- **Smaller points:** Readable, Nothing broken or unfinished
+- **Rules not fully met:** Readable, Nothing broken or unfinished
 - **What would help:**
   - Remove the console log on open
   - Make 'Last score' larger and brighter
@@ -1783,8 +1783,8 @@ Highscores work well; only small polish items remain.
 
 Tapping the title doesn't start the game, and level progress is lost.
 
-- **Bigger points:** Clear first screen, Keeps your data
-- **Smaller points:** Does what you'd expect in a chat, Nothing broken or unfinished
+- **Rules not met:** Clear first screen, Keeps your data
+- **Rules not fully met:** Does what you'd expect in a chat, Nothing broken or unfinished
 - **What would help:**
   - Start on any tap, or show the arrows on the title screen
   - Save level progress
@@ -1798,7 +1798,7 @@ Tapping the title doesn't start the game, and level progress is lost.
 
 Good palette tool; colours saved by others only appear after your next tap or reopen.
 
-- **Smaller points:** No big bugs in state sync, Clear about who sees what, Easy to tap
+- **Rules not fully met:** No big bugs in state sync, Clear about who sees what, Easy to tap
 - **What would help:**
   - Re-render saved colours when an update arrives
   - Say that saved colours are shared with the chat
@@ -1812,7 +1812,7 @@ Good palette tool; colours saved by others only appear after your next tap or re
 
 Sync and voting are solid; header icons are small and the theme button is clipped at 360 px.
 
-- **Smaller points:** Phone width, Easy to tap, Clear first screen
+- **Rules not fully met:** Phone width, Easy to tap, Clear first screen
 - **What would help:**
   - Enlarge header buttons and vote circle
   - Keep theme button inside 360 px
@@ -1826,7 +1826,7 @@ Sync and voting are solid; header icons are small and the theme button is clippe
 
 Solid solo idle game that keeps progress; some text is very small.
 
-- **Smaller points:** Does what you'd expect in a chat, Readable
+- **Rules not fully met:** Does what you'd expect in a chat, Readable
 - **What would help:**
   - Enlarge skill descriptions and labels
   - Consider a shared stage highscore
@@ -1839,8 +1839,8 @@ Solid solo idle game that keeps progress; some text is very small.
 
 Loses expenses for good when two people add one while offline or at the same time.
 
-- **Bigger points:** No big bugs in state sync, Doesn't spam the chat
-- **Smaller points:** Readable, Nothing broken or unfinished
+- **Rules not met:** No big bugs in state sync, Doesn't spam the chat
+- **Rules not fully met:** Readable, Nothing broken or unfinished
 - **What would help:**
   - Store each expense separately (Y.Array or one map key per expense) so none are overwritten
   - Do the same for the joined list
@@ -1854,7 +1854,7 @@ Loses expenses for good when two people add one while offline or at the same tim
 
 Works well in both themes; small toggle buttons, 12 px hints and a typo remain.
 
-- **Smaller points:** Readable, Easy to tap, Nothing broken or unfinished
+- **Rules not fully met:** Readable, Easy to tap, Nothing broken or unfinished
 - **What would help:**
   - Make the mode, theme and remove buttons at least 44 px
   - Use 14 px for hint text with more contrast
@@ -1883,7 +1883,7 @@ Works well with a shared scoreboard; note the music has no mute button.
 
 Plays well and keeps progress; faint title and no written instructions.
 
-- **Smaller points:** Readable, Clear first screen
+- **Rules not fully met:** Readable, Clear first screen
 - **What would help:**
   - Show a short 'drag to aim, release to jump' hint
   - Give the title more contrast
@@ -1896,8 +1896,8 @@ Plays well and keeps progress; faint title and no written instructions.
 
 Live shared coding works, but code not yet played is lost when the app is reopened.
 
-- **Bigger points:** Keeps your data
-- **Smaller points:** Clear about who sees what, Readable, Easy to tap
+- **Rules not met:** Keeps your data
+- **Rules not fully met:** Clear about who sees what, Readable, Easy to tap
 - **What would help:**
   - Save the editor draft locally and restore it on reopen
   - Keep toolbar buttons 44 px, also while an error is shown
@@ -1911,8 +1911,8 @@ Live shared coding works, but code not yet played is lost when the app is reopen
 
 Start-screen instructions are tiny at phone width, and no ranking of players is shown.
 
-- **Bigger points:** Readable
-- **Smaller points:** Does what you'd expect in a chat, Nothing broken or unfinished
+- **Rules not met:** Readable
+- **Rules not fully met:** Does what you'd expect in a chat, Nothing broken or unfinished
 - **What would help:**
   - Make instructions at least 14 px
   - Show a ranking of chat members
@@ -1925,7 +1925,7 @@ Start-screen instructions are tiny at phone width, and no ranking of players is 
 
 Works well, but a solved puzzle can be rescored, and buttons are small.
 
-- **Smaller points:** No big bugs in state sync, Readable, Easy to tap
+- **Rules not fully met:** No big bugs in state sync, Readable, Easy to tap
 - **What would help:**
   - Mark a puzzle as scored so it cannot award points again
   - Make number keys and difficulty selector 44 px
@@ -1939,8 +1939,8 @@ Works well, but a solved puzzle can be rescored, and buttons are small.
 
 Portrait phones get a small landscape strip with unreadably tiny labels.
 
-- **Bigger points:** Good on a phone, Readable, Easy to tap
-- **Smaller points:** Does what you'd expect in a chat
+- **Rules not met:** Good on a phone, Readable, Easy to tap
+- **Rules not fully met:** Does what you'd expect in a chat
 - **What would help:**
   - Support portrait layout
   - Enlarge text and buttons
@@ -1954,8 +1954,8 @@ Portrait phones get a small landscape strip with unreadably tiny labels.
 
 Portrait phones get a small strip, with tiny undo and reset buttons.
 
-- **Bigger points:** Good on a phone, Easy to tap
-- **Smaller points:** Readable
+- **Rules not met:** Good on a phone, Easy to tap
+- **Rules not fully met:** Readable
 - **What would help:**
   - Scale the board for portrait
   - Make music, undo and reset at least 44 px
@@ -1968,8 +1968,8 @@ Portrait phones get a small strip, with tiny undo and reset buttons.
 
 A half-solved puzzle is thrown away when the app is reopened.
 
-- **Bigger points:** Keeps your data
-- **Smaller points:** Readable, Easy to tap, Nothing broken or unfinished
+- **Rules not met:** Keeps your data
+- **Rules not fully met:** Readable, Easy to tap, Nothing broken or unfinished
 - **What would help:**
   - Save and resume the current puzzle
   - Update the Scoreboard menu item live
@@ -1983,8 +1983,8 @@ A half-solved puzzle is thrown away when the app is reopened.
 
 Text and buttons are far too small on an upright phone.
 
-- **Bigger points:** Readable, Easy to tap
-- **Smaller points:** Good on a phone
+- **Rules not met:** Readable, Easy to tap
+- **Rules not fully met:** Good on a phone
 - **What would help:**
   - Enlarge all text and buttons for phones
 
@@ -1996,8 +1996,8 @@ Text and buttons are far too small on an upright phone.
 
 Upright phones get a small landscape strip with unreadable labels.
 
-- **Bigger points:** Good on a phone, Readable
-- **Smaller points:** Easy to tap, Clear first screen
+- **Rules not met:** Good on a phone, Readable
+- **Rules not fully met:** Easy to tap, Clear first screen
 - **What would help:**
   - Support portrait layout
   - Enlarge HUD and upgrade text
@@ -2010,8 +2010,8 @@ Upright phones get a small landscape strip with unreadable labels.
 
 A developer test page that stays bright in dark mode, with small buttons.
 
-- **Bigger points:** Dark mode
-- **Smaller points:** Readable, Easy to tap, Clear first screen, Nothing broken or unfinished
+- **Rules not met:** Dark mode
+- **Rules not fully met:** Readable, Easy to tap, Clear first screen, Nothing broken or unfinished
 - **What would help:**
   - Add a dark theme
   - Use 14 px text and 44 px buttons
@@ -2025,8 +2025,8 @@ A developer test page that stays bright in dark mode, with small buttons.
 
 Good simple card maker, but it stays white in dark mode.
 
-- **Bigger points:** Dark mode
-- **Smaller points:** Keeps your data
+- **Rules not met:** Dark mode
+- **Rules not fully met:** Keeps your data
 - **What would help:**
   - Add a dark theme
 
@@ -2038,7 +2038,7 @@ Good simple card maker, but it stays white in dark mode.
 
 Works well and saves your puzzle; settings text is tiny.
 
-- **Smaller points:** Readable
+- **Rules not fully met:** Readable
 - **What would help:**
   - Make settings labels 14 px and icons darker
   - Ask before discarding a puzzle on size change
@@ -2052,8 +2052,8 @@ Works well and saves your puzzle; settings text is tiny.
 
 Highscore list ranks ties backwards: more deaths and slower time come first.
 
-- **Bigger points:** Nothing broken or unfinished
-- **Smaller points:** Does what you'd expect in a chat, Readable, Clear first screen
+- **Rules not met:** Nothing broken or unfinished
+- **Rules not fully met:** Does what you'd expect in a chat, Readable, Clear first screen
 - **What would help:**
   - Fix highscore sort: fewer deaths and faster time should rank higher
   - Add an empty-state text and show players before 10 deaths
@@ -2068,7 +2068,7 @@ Highscore list ranks ties backwards: more deaths and slower time come first.
 
 Two-player play works well; small flaws: a losing joiner gets stuck, low contrast names.
 
-- **Smaller points:** Readable, Nothing broken or unfinished
+- **Rules not fully met:** Readable, Nothing broken or unfinished
 - **What would help:**
   - Let a player who lost the race for an offer join another one
   - Darker name chip colours
@@ -2082,8 +2082,8 @@ Two-player play works well; small flaws: a losing joiner gets stuck, low contras
 
 Terminal text and on-screen keys are far too small for a phone.
 
-- **Bigger points:** Readable, Easy to tap
-- **Smaller points:** Nothing broken or unfinished, Keeps your data
+- **Rules not met:** Readable, Easy to tap
+- **Rules not fully met:** Nothing broken or unfinished, Keeps your data
 - **What would help:**
   - Larger font and keys on phones
   - Keep the cart across reopen
@@ -2096,8 +2096,8 @@ Terminal text and on-screen keys are far too small for a phone.
 
 On 360 px phones the Start button is cut off and tapping it shifts the whole screen sideways.
 
-- **Bigger points:** Phone width, Clear about who sees what, Good on a phone, Nothing broken or unfinished
-- **Smaller points:** Knows who you are, Readable, Easy to tap
+- **Rules not met:** Phone width, Clear about who sees what, Good on a phone, Nothing broken or unfinished
+- **Rules not fully met:** Knows who you are, Readable, Easy to tap
 - **What would help:**
   - Fit the Start bar into 360 px
   - Say entries are visible to the whole chat
@@ -2112,7 +2112,7 @@ On 360 px phones the Start button is cut off and tapping it shifts the whole scr
 
 Solid shared journal; small edit/delete icons and no plain warning that the whole chat sees posts.
 
-- **Smaller points:** Clear about who sees what, Readable, Easy to tap
+- **Rules not fully met:** Clear about who sees what, Readable, Easy to tap
 - **What would help:**
   - Say near the Post button that everyone in the chat sees posts
   - Enlarge the edit, delete and donate buttons to 44px
@@ -2125,8 +2125,8 @@ Solid shared journal; small edit/delete icons and no plain warning that the whol
 
 A running game is gone after reopening.
 
-- **Bigger points:** Keeps your data
-- **Smaller points:** Good on a phone, Readable, Clear first screen, Nothing broken or unfinished
+- **Rules not met:** Keeps your data
+- **Rules not fully met:** Good on a phone, Readable, Clear first screen, Nothing broken or unfinished
 - **What would help:**
   - Save and resume the running game
   - Fix the overlapped tip and touch wording
@@ -2139,7 +2139,7 @@ A running game is gone after reopening.
 
 Posts a chat message for every item, and tick boxes are only 20px.
 
-- **Bigger points:** Doesn't spam the chat, Easy to tap
+- **Rules not met:** Doesn't spam the chat, Easy to tap
 - **What would help:**
   - Don't post a chat message for every change
   - Make the whole row a 44px tick target
@@ -2152,8 +2152,8 @@ Posts a chat message for every item, and tick boxes are only 20px.
 
 The add screen never says that everyone in the chat gets the key; some icons are small.
 
-- **Bigger points:** Clear about who sees what
-- **Smaller points:** Easy to tap
+- **Rules not met:** Clear about who sees what
+- **Rules not fully met:** Easy to tap
 - **What would help:**
   - Warn on the add screen that the secret is shared with the whole chat
   - Enlarge the search field and toolbar icons
@@ -2166,7 +2166,7 @@ The add screen never says that everyone in the chat gets the key; some icons are
 
 Works well with shared highscores; only small readability and labelling issues.
 
-- **Smaller points:** Readable
+- **Rules not fully met:** Readable
 - **What would help:**
   - Set the page background black so no white strip shows on desktop
   - Add labels to the Start and Replay images
@@ -2179,8 +2179,8 @@ Works well with shared highscores; only small readability and labelling issues.
 
 Posts 'updated the list' in the chat for every item change.
 
-- **Bigger points:** Doesn't spam the chat
-- **Smaller points:** Readable, Easy to tap
+- **Rules not met:** Doesn't spam the chat
+- **Rules not fully met:** Readable, Easy to tap
 - **What would help:**
   - Don't post a chat message for every change
   - Enlarge the menu button and text
@@ -2193,7 +2193,7 @@ Posts 'updated the list' in the chat for every item change.
 
 Plays through and announces the treasure; endings forgotten on reopen, keyboard wording on phones, small flaws.
 
-- **Smaller points:** Readable, Clear first screen, Nothing broken or unfinished, Keeps your data
+- **Rules not fully met:** Readable, Clear first screen, Nothing broken or unfinished, Keeps your data
 - **What would help:**
   - Save the found endings in localStorage
   - Say 'tap' on touch devices and add a drag-to-walk hint
@@ -2208,7 +2208,7 @@ Plays through and announces the treasure; endings forgotten on reopen, keyboard 
 
 Shared scoreboard works; some text and buttons are small, and the close button shows wrong characters.
 
-- **Smaller points:** Readable, Easy to tap, Nothing broken or unfinished
+- **Rules not fully met:** Readable, Easy to tap, Nothing broken or unfinished
 - **What would help:**
   - Add `<meta charset="utf-8">` so the close button shows ×
   - Enlarge the small result text and buttons
@@ -2221,8 +2221,8 @@ Shared scoreboard works; some text and buttons are small, and the close button s
 
 Bright white setup screen in dark mode with tiny form controls.
 
-- **Bigger points:** Dark mode, Easy to tap
-- **Smaller points:** Readable, Keeps your data
+- **Rules not met:** Dark mode, Easy to tap
+- **Rules not fully met:** Readable, Keeps your data
 - **What would help:**
   - Dark background in dark mode
   - Make form controls 44 px and text 14 px
@@ -2235,7 +2235,7 @@ Bright white setup screen in dark mode with tiny form controls.
 
 Very complete and well made; small grey labels and buttons under 44 px remain.
 
-- **Smaller points:** Readable, Easy to tap
+- **Rules not fully met:** Readable, Easy to tap
 - **What would help:**
   - Raise grey label contrast (about 3.4 in light) and use at least 14 px
   - Make toolbar, settings and palette buttons 44 px
@@ -2250,8 +2250,8 @@ Very complete and well made; small grey labels and buttons under 44 px remain.
 
 There is no way to preview the code: the preview never becomes available.
 
-- **Bigger points:** Nothing broken or unfinished
-- **Smaller points:** Good on a phone, Readable, Easy to tap
+- **Rules not met:** Nothing broken or unfinished
+- **Rules not fully met:** Good on a phone, Readable, Easy to tap
 - **What would help:**
   - Ship and register the service worker the preview waits for, or preview without one
   - Make tab close, file menus and toolbar buttons 44 px
@@ -2265,7 +2265,7 @@ There is no way to preview the code: the preview never becomes available.
 
 Plays well together; small text and controls, late saving, and listing says unfinished.
 
-- **Smaller points:** Good on a phone, Readable, Easy to tap, Clear first screen, Nothing broken or unfinished, Keeps your data
+- **Rules not fully met:** Good on a phone, Readable, Easy to tap, Clear first screen, Nothing broken or unfinished, Keeps your data
 - **What would help:**
   - Save right after each catch, sale or purchase
   - Enlarge skill, Buy and slider controls to 44 px
@@ -2281,8 +2281,8 @@ Plays well together; small text and controls, late saving, and listing says unfi
 
 No viewport tag, so the whole game is shrunk to tiny size on phones.
 
-- **Bigger points:** Good on a phone, Readable, Easy to tap
-- **Smaller points:** Phone width, Clear first screen
+- **Rules not met:** Good on a phone, Readable, Easy to tap
+- **Rules not fully met:** Phone width, Clear first screen
 - **What would help:**
   - Add width=device-width viewport and scale the game up
 
@@ -2294,7 +2294,7 @@ No viewport tag, so the whole game is shrunk to tiny size on phones.
 
 Time zones and marked hours sync reliably; only needs small usability touches.
 
-- **Smaller points:** Easy to tap, Clear first screen, Nothing broken or unfinished
+- **Rules not fully met:** Easy to tap, Clear first screen, Nothing broken or unfinished
 - **What would help:**
   - Explain that hours can be tapped
   - Label the donate control
@@ -2308,7 +2308,7 @@ Time zones and marked hours sync reliably; only needs small usability touches.
 
 Map poll syncs well; phone map is small and hard to see in dark mode.
 
-- **Smaller points:** Good on a phone, Readable, Easy to tap, Nothing broken or unfinished
+- **Rules not fully met:** Good on a phone, Readable, Easy to tap, Nothing broken or unfinished
 - **What would help:**
   - Zoom the map to fill the phone box
   - Raise map contrast in dark mode
@@ -2322,7 +2322,7 @@ Map poll syncs well; phone map is small and hard to see in dark mode.
 
 Daily word, saved guesses and result posts work; keys and labels are small.
 
-- **Smaller points:** Readable, Easy to tap
+- **Rules not fully met:** Readable, Easy to tap
 - **What would help:**
   - Widen the keys or enlarge letters
   - Improve tile contrast
@@ -2336,7 +2336,7 @@ Daily word, saved guesses and result posts work; keys and labels are small.
 
 Landscape game squeezed into a strip on an upright phone, with unreadably tiny text and buttons.
 
-- **Bigger points:** Good on a phone, Readable, Easy to tap
+- **Rules not met:** Good on a phone, Readable, Easy to tap
 - **What would help:**
   - Add a portrait layout or fill the screen
   - Enlarge text to at least 14 px and buttons to 44 px
@@ -2349,8 +2349,8 @@ Landscape game squeezed into a strip on an upright phone, with unreadably tiny t
 
 Polished tracker, but sets typed during a workout are lost if the app closes before Save.
 
-- **Bigger points:** Keeps your data
-- **Smaller points:** Good on a phone, Readable, Easy to tap
+- **Rules not met:** Keeps your data
+- **Rules not fully met:** Good on a phone, Readable, Easy to tap
 - **What would help:**
   - Save the workout log draft as it is typed
   - Keep Save visible in the cycle sheet
@@ -2364,8 +2364,8 @@ Polished tracker, but sets typed during a workout are lost if the app closes bef
 
 Bright in dark mode and table cells and buttons are tiny, about 22px high.
 
-- **Bigger points:** Dark mode, Easy to tap
-- **Smaller points:** Readable
+- **Rules not met:** Dark mode, Easy to tap
+- **Rules not fully met:** Readable
 - **What would help:**
   - Add dark mode
   - Make cells and buttons at least 44px high

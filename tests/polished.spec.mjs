@@ -15,7 +15,7 @@ test.describe("in the store", () => {
     await expect(about.locator("#polished-criteria")).toBeHidden();
     await about.getByText("Show all details").click();
     await expect(about.locator("#polished-criteria")).toContainText("Playable against other people in the chat");
-    await expect(about.getByRole("link", { name: /Review results for developers/ })).toHaveAttribute("href", /APP-REVIEWS\.md$/);
+    await expect(about.getByRole("link", { name: /Polished results for developers/ })).toHaveAttribute("href", /APP-REVIEWS\.md$/);
     await about.getByRole("button", { name: /All polished apps/ }).click();
     await expect(page.locator("#polishedapps .tile b")).toHaveText(["Test Game 8"]);
     await page.click("#polishedapps [data-close]");
@@ -73,17 +73,22 @@ test.describe("in the store", () => {
     await expect(page.locator("#d-name")).toHaveText("MD-Docs");
     await expect(page.locator("#d-review")).toBeHidden();
     await page.goto("/#polished");
-    const toggle = page.getByRole("switch", { name: /Show review notes on app pages/ });
+    const toggle = page.getByRole("switch", { name: /Show what's missing for Polished/ });
     await expect(toggle).not.toBeChecked();
     expect(asked).toEqual([]);
     await toggle.check();
     await page.goto("/#app/md-docs");
     await page.reload();
     const notes = page.locator("#d-review");
+    await expect(notes.getByRole("heading")).toHaveText("Polished check"); // it has the badge
     await expect(notes).toContainText("can be wrong");
+    await page.goto("/#app/data-dealer");
+    await expect(notes.getByRole("heading")).toHaveText("What's missing for Polished");
+    await expect(notes).toContainText("Rules not fully met: ");
+    await page.goto("/#app/md-docs");
     await expect(notes.getByRole("link", { name: "Ask for another look" })).toHaveAttribute("href", /template=review-my-app\.yml&title=Look\+again%3A\+MD-Docs&app=MD-Docs$/);
     await page.goto("/#app/test-tool-5");
-    await expect(notes).toContainText("hasn't been reviewed yet");
+    await expect(notes).toContainText("hasn't been checked for the Polished badge yet");
     await page.goto("/#polished");
     await toggle.uncheck();
     await page.goto("/#app/md-docs");

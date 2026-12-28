@@ -474,15 +474,16 @@ function reviewSlot(app) {
 }
 async function fillReview(slot) {
   if (!reviewNotesOn()) { slot.hidden = true; return; }
-  let content;
+  let content, heading = "Polished check";
   try {
     const review = (await getReviews()).apps[slot.dataset.app];
-    content = review ? reviewNotes(slot.dataset.app, review) : [el("p", { class: "muted" }, "This app hasn't been reviewed yet.")];
+    if (review && review.result !== "badge" && review.result !== "ready") heading = "What's missing for Polished";
+    content = review ? reviewNotes(slot.dataset.app, review) : [el("p", { class: "muted" }, "This app hasn't been checked for the Polished badge yet.")];
   } catch {
-    content = [el("p", { class: "muted" }, "The review notes couldn't be loaded.")];
+    content = [el("p", { class: "muted" }, "The Polished results couldn't be loaded.")];
   }
   if (!reviewNotesOn()) return; // switched off while loading
-  slot.replaceChildren(el("h3", {}, "Review notes"), ...content);
+  slot.replaceChildren(el("h3", {}, heading), ...content);
   slot.hidden = false;
 }
 function reviewNotes(id, review) {
@@ -492,9 +493,9 @@ function reviewNotes(id, review) {
   return [el("div", { class: "review-notes" },
     el("p", {}, el("b", {}, REVIEW_RESULT[review.result])),
     el("p", {}, review.summary),
-    points("Bigger points", review.big),
-    points("Smaller points", review.small),
-    review.fixes.length ? el("p", {}, el("b", {}, "What would help:")) : null,
+    points("Rules not met", review.big),
+    points("Rules not fully met", review.small),
+    review.fixes.length ? el("p", {}, el("b", {}, ["badge", "ready"].includes(review.result) ? "Ideas:" : "What would help:")) : null,
     review.fixes.length ? el("ul", {}, ...review.fixes.map((f) => el("li", {}, f))) : null,
     el("p", { class: "fineprint" }, `AI tested version ${review.version} in a simulator and can be wrong.${review.quick ? " This was a quick check, so there may be more to fix." : ""}`),
     el("p", {}, el("a", { href: ask }, "Ask for another look")))];

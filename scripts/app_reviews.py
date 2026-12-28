@@ -39,7 +39,7 @@ def problems(reviews: dict) -> list[str]:
             out.append(f"{app}: unknown result {r['result']!r}")
         out += [f"{app}: unknown criterion {c}" for c in r["big"] + r["small"] if c not in known]
         if (r["result"] == "not-yet") != bool(r["big"]):
-            out.append(f"{app}: \"not-yet\" goes with bigger points, and only then")
+            out.append(f"{app}: \"not-yet\" goes with rules that are not met, and only then")
     return out
 
 
@@ -49,7 +49,7 @@ def markdown(reviews: dict) -> str:
     groups = {g: [a for a in apps if a[1]["result"] == g] for g in LABELS}
     out = [
         "<!-- Generated from site/reviews.json by `python3 scripts/app_reviews.py docs`. Edit that file, not this one. -->",
-        "# How the apps did in the Polished review",
+        "# Polished results for developers",
         "",
         f"We checked the {len(apps)} apps in the store against the criteria of the [Polished badge](POLISHED.md) {reviews['checked']}. "
         "This page is for developers who want to know what to fix.",
@@ -60,9 +60,9 @@ def markdown(reviews: dict) -> str:
         "",
         "The badge asks for a lot. An app without it is a normal app, and many of the apps below work well. This is not a ranking.",
         "",
-        "- **Almost** means only smaller points are open.",
-        "- **Not yet** means at least one bigger point is open.",
-        "- **Quick check** means we stopped after finding a bigger point, so there may be more to fix than listed.",
+        "- **Almost** means that some rules are not fully met.",
+        "- **Not yet** means that at least one rule is not met.",
+        "- **Quick check** means we stopped after finding a rule that is not met, so there may be more to fix than listed.",
         "",
         "| Result | Apps |",
         "| --- | --- |",
@@ -81,9 +81,9 @@ def markdown(reviews: dict) -> str:
         about.append(f"[ask for another look]({REPO}/issues/new?template=review-my-app.yml&title=Look%20again%3A%20{name}&app={name})")
         out += [f'<a id="{app}"></a>', "", f"### {r['name']}", "", " · ".join(about), "", r["summary"], ""]
         if r["big"]:
-            out.append("- **Bigger points:** " + ", ".join(title[c] for c in r["big"]))
+            out.append("- **Rules not met:** " + ", ".join(title[c] for c in r["big"]))
         if r["small"]:
-            out.append("- **Smaller points:** " + ", ".join(title[c] for c in r["small"]))
+            out.append("- **Rules not fully met:** " + ", ".join(title[c] for c in r["small"]))
         if r["fixes"]:
             out.append(f"- **{'Ideas' if r['result'] in ('badge', 'ready') else 'What would help'}:**")
             out += ["  - " + re.sub(r"(<[^>]+>)", r"`\1`", fix) for fix in r["fixes"]]
