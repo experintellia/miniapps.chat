@@ -33,7 +33,12 @@ def titles() -> dict:
 
 def problems(reviews: dict) -> list[str]:
     known = titles()
-    out = []
+    pins = json.loads((ROOT / "pins.json").read_text())
+    pinned = pins.get("apps", pins)
+    badges = polished.load_badges()
+    out = [f"{app}: not in pins.json, so not in the store" for app in reviews["apps"] if app not in pinned]
+    out += [f"{app}: has the badge, so its result must be \"badge\"" for app in badges
+            if app in reviews["apps"] and reviews["apps"][app]["result"] != "badge"]
     for app, r in reviews["apps"].items():
         if r["result"] not in LABELS:
             out.append(f"{app}: unknown result {r['result']!r}")
@@ -60,7 +65,7 @@ def markdown(reviews: dict) -> str:
         "",
         "The badge asks for a lot. An app without it is a normal app, and many of the apps below work well. This is not a ranking.",
         "",
-        "- **Almost** means that some rules are not fully met.",
+        "- **Almost** means that no rule (a point on the badge's checklist) is clearly missed, but some are not fully met.",
         "- **Not yet** means that at least one rule is not met.",
         "- **Quick check** means we stopped after finding a rule that is not met, so there may be more to fix than listed.",
         "",

@@ -459,9 +459,8 @@ const REVIEW_KEY = "review-notes";
 const REPO = "https://github.com/experintellia/miniapps.chat";
 const REVIEW_RESULT = { badge: "Has the Polished badge", ready: "Looks ready for the badge", almost: "Almost there", "not-yet": "Not ready for the badge yet" };
 let reviews = null; // the running or finished request
-function reviewNotesOn() {
-  try { return localStorage.getItem(REVIEW_KEY) === "on"; } catch { return $("#review-switch").checked; }
-}
+let reviewNotesOn = false; // follows the switch, also when it can't be saved
+try { reviewNotesOn = localStorage.getItem(REVIEW_KEY) === "on"; } catch {}
 function getReviews() {
   reviews ||= fetch("reviews.json").then((r) => (r.ok ? r.json() : Promise.reject(new Error(r.status))));
   reviews.catch(() => { reviews = null; }); // the next app page tries again
@@ -469,20 +468,24 @@ function getReviews() {
 }
 function reviewSlot(app) {
   const slot = el("section", { class: "d-section", id: "d-review", "data-app": app.edition || app.id, hidden: "" });
+  slot.hasBadge = !!app.polished;
   fillReview(slot);
   return slot;
 }
 async function fillReview(slot) {
-  if (!reviewNotesOn()) { slot.hidden = true; return; }
+  if (!reviewNotesOn) { slot.hidden = true; return; }
   let content, heading = "Polished check";
   try {
-    const review = (await getReviews()).apps[slot.dataset.app];
+    const found = (await getReviews()).apps[slot.dataset.app];
+    // the store knows best who has the badge, the results may be older
+    const result = slot.hasBadge ? "badge" : found && found.result === "badge" ? "ready" : found && found.result;
+    const review = found && { ...found, result, ...(slot.hasBadge ? { big: [], small: [] } : {}) };
     if (review && review.result !== "badge" && review.result !== "ready") heading = "What's missing for Polished";
     content = review ? reviewNotes(slot.dataset.app, review) : [el("p", { class: "muted" }, "This app hasn't been checked for the Polished badge yet.")];
   } catch {
     content = [el("p", { class: "muted" }, "The Polished results couldn't be loaded.")];
   }
-  if (!reviewNotesOn()) return; // switched off while loading
+  if (!reviewNotesOn) return; // switched off while loading
   slot.replaceChildren(el("h3", {}, heading), ...content);
   slot.hidden = false;
 }
@@ -498,12 +501,13 @@ function reviewNotes(id, review) {
     review.fixes.length ? el("p", {}, el("b", {}, ["badge", "ready"].includes(review.result) ? "Ideas:" : "What would help:")) : null,
     review.fixes.length ? el("ul", {}, ...review.fixes.map((f) => el("li", {}, f))) : null,
     el("p", { class: "fineprint" }, `AI tested version ${review.version} in a simulator and can be wrong.${review.quick ? " This was a quick check, so there may be more to fix." : ""}`),
-    el("p", {}, el("a", { href: ask }, "Ask for another look")))];
+    el("p", {}, el("a", { class: "ask-again", href: ask }, "Ask for another look")))];
 }
 function setupReviewSwitch() {
   const input = $("#review-switch");
-  input.checked = reviewNotesOn();
+  input.checked = reviewNotesOn;
   input.addEventListener("change", () => {
+    reviewNotesOn = input.checked;
     try { input.checked ? localStorage.setItem(REVIEW_KEY, "on") : localStorage.removeItem(REVIEW_KEY); } catch {}
     const slot = $("#d-review"); // an app page may be open behind this one
     if (slot) fillReview(slot);

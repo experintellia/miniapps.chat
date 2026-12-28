@@ -9,7 +9,7 @@ We checked the 160 apps in the store against the criteria of the [Polished badge
 
 The badge asks for a lot. An app without it is a normal app, and many of the apps below work well. This is not a ranking.
 
-- **Almost** means that some rules are not fully met.
+- **Almost** means that no rule (a point on the badge's checklist) is clearly missed, but some are not fully met.
 - **Not yet** means that at least one rule is not met.
 - **Quick check** means we stopped after finding a rule that is not met, so there may be more to fix than listed.
 
@@ -45,6 +45,7 @@ The screen stays bright white in dark mode, with small help text and low buttons
   - Make help text at least 14 px
   - Make inputs and buttons 44 px high
   - Show errors next to the send button and clear them after success
+  - Keep the typed fields on reopen
 
 <a id="arcanecircle-2048"></a>
 
@@ -90,6 +91,7 @@ A fixed 960x600 desktop page shrunk on phones: tiny letterboxed game, buttons ab
   - Make menu buttons at least 44 px
   - Add source_code_url to the manifest
   - Consider sharing best scores
+  - Reduce the size (5.8 MB) if possible
 
 <a id="arcanecircle-pixel-dungeon"></a>
 
@@ -117,6 +119,7 @@ Menu buttons are only about 25 px high, too small to tap comfortably.
 - **What would help:**
   - Make Start, Upload song and Options at least 44 px high
   - Align the hit areas with the drawn buttons
+  - Raise menu text to 14 px
 
 <a id="baby-tracker"></a>
 
@@ -132,6 +135,7 @@ Bright in dark mode, and posts a chat message for every bottle logged.
   - Add dark mode
   - Don't post a chat message for each entry
   - Enlarge Edit and delete buttons
+  - Raise entry times to 14 px and darken them
 
 <a id="arcanecircle-backread"></a>
 
@@ -146,6 +150,7 @@ Shared scoreboard works; answer buttons are a bit small.
   - Make answer buttons at least 44 px high
   - Show a 'no scores yet' line on an empty scoreboard
   - Keep Score/High Score boxes clear of the bottom edge on 640 px screens
+  - Raise contrast of the Tutorial and Scoreboard text
 
 <a id="alr86-bakht"></a>
 
@@ -192,6 +197,7 @@ Looks good, but it posts a chat message for nearly every tap, and members can pe
   - Bigger checkbox, delete and header tap areas (44 px)
   - More contrast for checked items, the Add button and hints
   - Ask before or allow undo of Clear all
+  - Say that the whole chat sees the list
 
 <a id="anedroid-birthday-order"></a>
 
@@ -207,6 +213,7 @@ Members can permanently disagree on who claimed a gift and who owns the list.
   - Resolve concurrent claims the same way on every device (order by timestamp or ID)
   - Decide the list owner consistently when two people add first
   - Enlarge the claim rows to 44px
+  - Add a title and one line on how it works
 
 <a id="arcanecircle-blackcat"></a>
 
@@ -259,7 +266,7 @@ Shares highscores well, but closing the app loses the running score and level.
 
 **Not yet** · v1.1.0, quick check · [source](https://github.com/webxdc/calc) · [ask for another look](https://github.com/experintellia/miniapps.chat/issues/new?template=review-my-app.yml&title=Look%20again%3A%20Calc&app=Calc)
 
-People who open it later see an empty sheet; earlier edits are dropped. Also bright in dark mode.
+In our test, someone who opened it later saw an empty sheet without the earlier edits. Also bright in dark mode.
 
 - **Rules not met:** Shares state properly, Dark mode, No big bugs in state sync, Easy to tap
 - **Rules not fully met:** Readable
@@ -282,8 +289,9 @@ Gives wrong answers: 0 − 5 + 1 shows 6, and 5 × + 3 shows 3.
   - Fix zero as first operand (0-5+1 gives 6)
   - Changing the operator must not compute with 0
   - Start a new number after =, and don't clear on = without an operator
-  - Add source_code_url and fix the 404
+  - Add source_code_url to manifest.toml, and fix the missing file (404 in the console)
   - Improve operator contrast
+  - Accept typing on a physical keyboard
 
 <a id="webxdc-calendar"></a>
 
@@ -334,6 +342,7 @@ A nice game when everyone stays in the app, but when any player reopens it durin
   - Fewer chat messages, and add the missing English texts
   - Text of at least 14 px and buttons of at least 44 px
   - A simpler first screen with a short explanation
+  - Show the current scores to people who join late
 
 <a id="davidsm10-checkers"></a>
 
@@ -358,11 +367,12 @@ Plays well in the chat; only small flaws like slightly small squares and Start b
 Shares lists well, but posts a chat message for every change, has tiny checkboxes and ignores dark mode.
 
 - **Rules not met:** Dark mode, Doesn't spam the chat, Readable, Easy to tap
-- **Rules not fully met:** Clear about who sees what, Good on a phone
+- **Rules not fully met:** Clear about who sees what
 - **What would help:**
   - Stop posting a message for every change
   - Enlarge checkboxes and buttons
   - Add dark mode and raise contrast
+  - Say that items are shared with the chat
 
 <a id="arcanecircle-chess"></a>
 
@@ -377,6 +387,7 @@ Plays reliably in the chat; small misses: 42 px squares and a one-tap surrender.
   - Ask before Surrender
   - Allow tap-to-move as well as dragging
   - Offer a new game after checkmate
+  - Raise contrast of the board coordinates
 
 <a id="arcanecircle-color-lines"></a>
 
@@ -405,6 +416,7 @@ Drawing syncs correctly, but the page is white in dark mode and pixels are tiny.
   - Follow dark mode
   - Add zoom or larger cells
   - Show a short hint and who has which colour
+  - Say that the canvas is shared with the chat
 
 <a id="arcanecircle-coloron"></a>
 
@@ -449,6 +461,7 @@ If two people mark a chore done at once, one completion is lost.
   - Store each completion as its own entry so simultaneous ones both survive
   - Post one chat line per completion
   - Add an empty-state hint
+  - Make Done and Details 44 px high with more contrast
 
 <a id="arcanecircle-coupahoo"></a>
 
@@ -500,11 +513,12 @@ Works; no instructions or live score, smallish blocks, and a running game is los
 Voting works, but it stays bright in dark mode and vote boxes are tiny.
 
 - **Rules not met:** Dark mode, Easy to tap
-- **Rules not fully met:** Clear about who sees what, Readable, Nothing broken or unfinished
+- **Rules not fully met:** Clear about who sees what, Readable
 - **What would help:**
   - Add dark mode
   - Make vote controls at least 44 px
   - Darken button blue
+  - Say that votes are visible to the chat
 
 <a id="alr86-dartic-phone"></a>
 
@@ -521,6 +535,7 @@ On a 640 px phone the drawing screen pushes Undo and Done below the bottom edge.
   - Stop the header title overlapping the theme button
   - Enlarge the kick button and theme/language buttons to 44 px
   - Drop 'joined the game' chat messages
+  - Use the messenger's name without asking, and raise small labels to 14 px
 
 <a id="data-dealer-casual"></a>
 
@@ -535,6 +550,7 @@ Works well in the chat; low tab contrast, small text and buttons, overlapping bu
   - Raise tab contrast and enlarge small labels
   - Enlarge zoom and close buttons to 44 px
   - Fix overlapping buttons in About
+  - Keep the database bar the same after reopening (83% became 86%)
 
 <a id="data-dealer-hq"></a>
 
@@ -549,6 +565,7 @@ Works well in the chat; low tab contrast, small text and buttons, overlapping bu
   - Raise tab contrast and enlarge small labels
   - Enlarge zoom and close buttons to 44 px
   - Fix overlapping buttons in About
+  - Keep the database bar the same after reopening (83% became 86%)
 
 <a id="dc09-dclogin"></a>
 
@@ -563,6 +580,7 @@ Works well and stays on the device; needs a source link in the manifest and slig
   - Add source_code_url to manifest.toml
   - Make inputs, button and IMAP/SMTP rows at least 44 px
   - Add a line saying what the link is for
+  - Show a friendlier message when the data doesn't fit in a QR code
 
 <a id="rtn-decker"></a>
 
@@ -570,7 +588,7 @@ Works well and stays on the device; needs a source link in the manifest and slig
 
 **Not yet** · v1.5.0, quick check · [source](https://codeberg.org/rtn/decker-xdc) · [ask for another look](https://github.com/experintellia/miniapps.chat/issues/new?template=review-my-app.yml&title=Look%20again%3A%20Decker&app=Decker)
 
-Desktop-style editor shrunk to a tiny unreadable window on phones.
+The desktop-style editor appears very small on phones, so its text is hard to read.
 
 - **Rules not met:** Phone width, Good on a phone, Readable, Easy to tap
 - **Rules not fully met:** Dark mode, Clear first screen
@@ -593,6 +611,7 @@ The 12×12 board is cut off, shared puzzle progress gets lost, and old best time
   - Don't overwrite saved progress when a shared puzzle reopens
   - Keep the best times instead of the 20 newest results
   - Fit 'Challenge' in its button, label icon buttons
+  - Enlarge the small digit counters to 14 px
 
 <a id="wginolas-deltatiddly"></a>
 
@@ -661,7 +680,7 @@ A tidy toy: opens at once, crank works by touch and mouse, no problems found.
 
 **Not yet** · v1.01 · [source](https://github.com/alr-rashidi/dont-miss-the-lyrics-webxdc) · [ask for another look](https://github.com/experintellia/miniapps.chat/issues/new?template=review-my-app.yml&title=Look%20again%3A%20Don%27t%20Miss%20The%20Lyrics%21&app=Don%27t%20Miss%20The%20Lyrics%21)
 
-Nice and dark, but the sent game posts a chat message for every solved challenge.
+Nice and dark, but a game sent to the chat posts a message for every solved challenge.
 
 - **Rules not met:** Doesn't spam the chat
 - **Rules not fully met:** Does what you'd expect in a chat, Readable, Easy to tap, Nothing broken or unfinished
@@ -690,7 +709,7 @@ Stays white in dark mode and toolbar buttons are only 28 px.
 
 **Not yet** · v3.2.0 · [source](https://codeberg.org/webxdc/editor) · [ask for another look](https://github.com/experintellia/miniapps.chat/issues/new?template=review-my-app.yml&title=Look%20again%3A%20Editor&app=Editor)
 
-Shared editing is solid, but its two menus are only 25 px high to tap. Mostly small layout fixes would get it there.
+Shared editing is solid, but its two menus are only 25 px high to tap.
 
 - **Rules not met:** Easy to tap
 - **Rules not fully met:** No big bugs in state sync, Clear about who sees what, Nothing broken or unfinished
@@ -714,7 +733,8 @@ Countdowns are shared, but it stays bright in dark mode and form buttons are tin
 - **What would help:**
   - Add dark mode
   - Enlarge buttons and fields to 44 px
-  - Merge entries so simultaneous additions are not overwritten
+  - Check that two events added at the same time both survive (we didn't test this)
+  - Say that events are shared with the chat, and make 'Add an Event' look like a button
 
 <a id="simon-event-planner"></a>
 
@@ -775,7 +795,7 @@ File syncing works, but the whole app stays white in dark mode.
   - Add a dark theme
   - Confirm before deleting a file
   - Label the add button
-  - Say that files sync only while others have the app open
+  - Say that files are shared with the whole chat, and sync only while others have the app open
 
 <a id="arcanecircle-c4"></a>
 
@@ -783,14 +803,15 @@ File syncing works, but the whole app stays white in dark mode.
 
 **Almost** · v1.2.0 · [source](https://github.com/ArcaneCircle/c4) · [ask for another look](https://github.com/experintellia/miniapps.chat/issues/new?template=review-my-app.yml&title=Look%20again%3A%20Four%20in%20a%20Row&app=Four%20in%20a%20Row)
 
-Plays well in the chat; small glitches: simultaneous joins collide, watchers can restart games.
+Plays well in the chat; small glitches: two people joining at the same moment can get stuck, and it isn't clear how to start a new game.
 
 - **Rules not fully met:** No big bugs in state sync, Readable, Easy to tap, Nothing broken or unfinished
 - **What would help:**
   - Keep both players when two join at once
-  - Let only players start a new game, with a visible button
+  - Add a visible New game button for the players
   - Fix the 'clon' typo
   - Widen the columns on small screens
+  - Raise contrast of 'Send Again' and the winner's name
 
 <a id="arcanecircle-fspider"></a>
 
@@ -806,6 +827,7 @@ Cards and settings controls are too small to read or tap comfortably on a phone.
   - Use larger card corners on narrow screens
   - Enlarge settings controls
   - Fix the 'System is not defined' error
+  - Use the empty lower part of the screen
 
 <a id="grzgrz-fundit"></a>
 
@@ -820,6 +842,7 @@ Card text is as small as 9 px.
 - **What would help:**
   - Enlarge card and counter text to 14 px
   - Make menu buttons 44 px
+  - Drop the 'opened Fund It!' chat message
 
 <a id="arcanecircle-back-up"></a>
 
@@ -908,6 +931,7 @@ Voting syncs, but it stays bright in dark mode and buttons are only 21 px tall.
   - Add dark mode
   - Make buttons, fields and vote cells at least 44 px
   - Hide unused columns
+  - Say that votes are shared with the chat
 
 <a id="arcanecircle-idlenecromancer"></a>
 
@@ -990,7 +1014,7 @@ At phone width, switches cover option labels in the first tool.
 
 **Not yet** · v1.4.0, quick check · [source](https://github.com/ArcaneCircle/kleptokitty) · [ask for another look](https://github.com/experintellia/miniapps.chat/issues/new?template=review-my-app.yml&title=Look%20again%3A%20KleptoKitty&app=KleptoKitty)
 
-Level progress is lost on closing; every won level posts a chat message.
+Level progress is lost on closing; going by the code, every won level posts a chat message.
 
 - **Rules not met:** Keeps your data
 - **Rules not fully met:** Doesn't spam the chat
@@ -1052,7 +1076,7 @@ Reads archives well; wrong sort label, small links and 12 px labels remain.
   - Fix the header: it always says 'latest first' (reads the wrong store) even when oldest first
   - Make paging buttons and links at least 44 px
   - Use 14 px for nav labels and post details
-  - Stop the 404 on start
+  - Fix the missing file at start (404 in the console)
   - Say that the archive must be opened again after closing
 
 <a id="md-docs"></a>
@@ -1061,7 +1085,7 @@ Reads archives well; wrong sort label, small links and 12 px labels remain.
 
 **Has the badge** · v0.6.2 · [source](https://github.com/experintellia/md-docs) · [ask for another look](https://github.com/experintellia/miniapps.chat/issues/new?template=review-my-app.yml&title=Look%20again%3A%20MD-Docs&app=MD-Docs)
 
-Live shared editing that keeps everyone's text, also after working offline. Phone toolbar buttons are a bit narrow so that they all fit.
+Live shared editing that keeps everyone's text, also after working offline. Phone toolbar buttons are 36 px wide so that they all fit, which the reviewer accepted.
 
 
 <a id="alr86-md-xdc"></a>
@@ -1204,6 +1228,7 @@ Works as a shared list, but has no dark theme and small buttons.
   - Confirm before deleting
   - Enlarge buttons to 44 px
   - Stop the image resize error when there is no picture
+  - Say that wishes and reservations go to the whole chat
 
 <a id="arcanecircle-necroticcommander"></a>
 
@@ -1325,6 +1350,7 @@ Shared drawing syncs, but it stays white in dark mode and pixels are tiny.
   - Add zoom or larger cells
   - Fill the gaps when dragging quickly
   - Add a short hint
+  - Say that the canvas is shared with the chat
 
 <a id="arcanecircle-pixelsocial"></a>
 
@@ -1338,6 +1364,7 @@ Strong shared feed; the send button is small and Delete has no confirmation.
 - **What would help:**
   - Ask before Delete
   - Make the comment send button and field 44 px and label the button
+  - Darken timestamps and counts
 
 <a id="omidz4t-planner"></a>
 
@@ -1360,12 +1387,12 @@ Tasks added by two people at once are lost: members keep different lists for goo
 
 **Almost** · v1.6.0 · [source](https://github.com/DavidSM100/poll-webxdc) · [ask for another look](https://github.com/experintellia/miniapps.chat/issues/new?template=review-my-app.yml&title=Look%20again%3A%20Poll%20%28DavidSM100%29&app=Poll%20%28DavidSM100%29)
 
-A clean poll that works well in normal use, but buttons and answers are smaller than 44 px and a rare clash of two polls can move someone's vote to another answer.
+A clean poll that works well in normal use, but buttons and answers are smaller than 44 px, and two polls created at the same moment can get mixed up.
 
 - **Rules not fully met:** No big bugs in state sync, Readable, Easy to tap, Nothing broken or unfinished
 - **What would help:**
   - Make answer rows and buttons at least 44 px high
-  - Give each poll an id and tie votes to it, so a clash of two polls cannot reassign votes
+  - Give each poll an id and tie votes to it, so two polls created at once stay separate
   - Disable Vote, with a short explanation, once a vote is final
   - Raise labels and vote counts to 14 px
 
@@ -1378,11 +1405,12 @@ A clean poll that works well in normal use, but buttons and answers are smaller 
 Voting works, but it stays bright in dark mode and vote boxes are tiny.
 
 - **Rules not met:** Dark mode, Easy to tap
-- **Rules not fully met:** Clear about who sees what, Readable, Nothing broken or unfinished
+- **Rules not fully met:** Clear about who sees what, Readable
 - **What would help:**
   - Add dark mode
   - Make whole answer rows tappable at 44 px
   - Darken button blue
+  - Say that votes are visible to the chat
 
 <a id="maphouse-pomodoros"></a>
 
@@ -1406,14 +1434,14 @@ When a session ends, every member with the app open posts a duplicate chat notif
 
 **Not yet** · v4 · [source](https://codeberg.org/webxdc/pong) · [ask for another look](https://github.com/experintellia/miniapps.chat/issues/new?template=review-my-app.yml&title=Look%20again%3A%20Pong&app=Pong)
 
-A third opener can take an idle player's seat and reset the score.
+The game can restart from zero when a third person opens it, and debug text shows during play.
 
 - **Rules not met:** No big bugs in state sync, Nothing broken or unfinished
 - **Rules not fully met:** Clear first screen
 - **What would help:**
-  - Keep seats while players are present (heartbeat)
+  - Keep a running game and its players when someone else opens the app
   - Remove the 'RTT' debug text
-  - Paint the page black
+  - Make the page background around the court black
   - Add a waiting/instructions text and show names
 
 <a id="arcanecircle-power-crisis"></a>
@@ -1422,7 +1450,7 @@ A third opener can take an idle player's seat and reset the score.
 
 **Not yet** · v0.4.0, quick check · [source](https://github.com/ArcaneCircle/power-crisis) · [ask for another look](https://github.com/experintellia/miniapps.chat/issues/new?template=review-my-app.yml&title=Look%20again%3A%20Power%20Crisis&app=Power%20Crisis)
 
-Landscape game squeezed into a phone; text is unreadably small.
+Landscape game shown small on an upright phone; the text is too small to read.
 
 - **Rules not met:** Good on a phone, Readable, Easy to tap
 - **What would help:**
@@ -1541,7 +1569,7 @@ Stays bright white in dark mode and shows no sender names on messages.
   - Add a dark theme
   - Show who wrote each message
   - Make header and composer buttons 44 px
-  - Post chat info lines less often than per message
+  - Check that not every message also posts an info line in the chat
 
 <a id="webxdc-realtime-check"></a>
 
@@ -1577,12 +1605,12 @@ Shared editor that merges well; menu buttons are low and dropdowns stay white in
 
 **Not yet** · v2.2.0 · [source](https://github.com/ArcaneCircle/Othello) · [ask for another look](https://github.com/experintellia/miniapps.chat/issues/new?template=review-my-app.yml&title=Look%20again%3A%20Reversi&app=Reversi)
 
-A good looking game that normally syncs well, but someone who pressed Start while offline can later take over a player's seat in a running game, and board squares are only 36-39 px.
+A good looking game that normally syncs well, but if someone presses Start while offline, a running game can get mixed up when they come back online. Board squares are only 36-39 px.
 
 - **Rules not met:** No big bugs in state sync
 - **Rules not fully met:** Easy to tap, Nothing broken or unfinished
 - **What would help:**
-  - Ignore new start requests once a game has begun, so a late update can't replace a player
+  - Ignore new start requests once a game has begun, so a late update can't change it
   - Make squares 44 px where possible, e.g. less board padding, and Surrender 44 px high
   - Ask before surrendering
   - Offer a rematch
@@ -1640,6 +1668,8 @@ Plays fine, but no shared highscore list is shown.
 - **What would help:**
   - Show the chat's highscore list
   - Add a Play again button and stop the per-frame logging
+  - Raise contrast of the rune labels
+  - Keep the board on reopen
 
 <a id="mestermim-scientific-calculator"></a>
 
@@ -1686,6 +1716,7 @@ Plays well and is dark; announced highscore can be lower than final score, small
   - Call setScore after final points are counted
   - Enlarge Story, Hardcore and Pause buttons and subtitles
   - Fit the frame on wide desktop windows
+  - Keep the running game on reopen
 
 <a id="webratte-shared-memo"></a>
 
@@ -1708,9 +1739,9 @@ Bright in dark mode, tiny controls, and simultaneous edits overwrite one person'
 
 **Not yet** · v1.2 · [source](https://github.com/alr-rashidi/share-list-webxdc) · [ask for another look](https://github.com/experintellia/miniapps.chat/issues/new?template=review-my-app.yml&title=Look%20again%3A%20ShareList&app=ShareList)
 
-If someone likes or edits a list while you are editing it, your changes are silently thrown away even though it says 'List updated!'.
+If someone likes or edits a list while you are editing it, your changes are lost even though it says 'List updated!'.
 
-- **Rules not met:** No big bugs in state sync, Clear about who sees what, Readable
+- **Rules not met:** No big bugs in state sync, Readable
 - **Rules not fully met:** Good on a phone, Easy to tap, Nothing broken or unfinished
 - **What would help:**
   - Don't lose an open edit when an update arrives; merge edits by field and likes per person
@@ -1759,7 +1790,7 @@ Sharing works, but the favourite heart is only 18 px tall and light-mode text is
 - **What would help:**
   - Make the heart button at least 44 px
   - Raise contrast in light mode
-  - Say on screen that likes are shared
+  - The footer says favourites stay on this device, but likes are shared with everyone; say so on screen
 
 <a id="arcanecircle-snake"></a>
 
@@ -1837,7 +1868,7 @@ Solid solo idle game that keeps progress; some text is very small.
 
 **Not yet** · 1.2, quick check · [source](https://codeberg.org/jagtalon/split-bill) · [ask for another look](https://github.com/experintellia/miniapps.chat/issues/new?template=review-my-app.yml&title=Look%20again%3A%20Split%20Bill&app=Split%20Bill)
 
-Loses expenses for good when two people add one while offline or at the same time.
+Expenses can get lost when two people add one while offline or at the same time.
 
 - **Rules not met:** No big bugs in state sync, Doesn't spam the chat
 - **Rules not fully met:** Readable, Nothing broken or unfinished
@@ -1845,6 +1876,8 @@ Loses expenses for good when two people add one while offline or at the same tim
   - Store each expense separately (Y.Array or one map key per expense) so none are overwritten
   - Do the same for the joined list
   - Post fewer chat messages
+  - Raise contrast of the inactive tab
+  - Explain why a lone payer's balance is 0.00
 
 <a id="useroqqq-spoilerapp"></a>
 
@@ -1902,6 +1935,7 @@ Live shared coding works, but code not yet played is lost when the app is reopen
   - Save the editor draft locally and restore it on reopen
   - Keep toolbar buttons 44 px, also while an error is shown
   - Raise contrast of brackets
+  - Say that others see what you type live
 
 <a id="arcanecircle-sub13"></a>
 
@@ -1916,6 +1950,7 @@ Start-screen instructions are tiny at phone width, and no ranking of players is 
 - **What would help:**
   - Make instructions at least 14 px
   - Show a ranking of chat members
+  - Move the 'SPACE/TAP: START' text off the edge of its box
 
 <a id="arcanecircle-sudoku"></a>
 
@@ -1923,13 +1958,14 @@ Start-screen instructions are tiny at phone width, and no ranking of players is 
 
 **Almost** · v1.3.0 · [source](https://github.com/ArcaneCircle/sudoku) · [ask for another look](https://github.com/experintellia/miniapps.chat/issues/new?template=review-my-app.yml&title=Look%20again%3A%20Sudoku&app=Sudoku)
 
-Works well, but a solved puzzle can be rescored, and buttons are small.
+Works well, but reopening a solved puzzle can count its points twice, and buttons are small.
 
 - **Rules not fully met:** No big bugs in state sync, Readable, Easy to tap
 - **What would help:**
-  - Mark a puzzle as scored so it cannot award points again
+  - Count each solved puzzle only once
   - Make number keys and difficulty selector 44 px
   - Accept keyboard digits; confirm New Game
+  - Raise contrast of the difficulty value and scoreboard rows
 
 <a id="arcanecircle-super-bunny"></a>
 
@@ -1937,7 +1973,7 @@ Works well, but a solved puzzle can be rescored, and buttons are small.
 
 **Not yet** · v0.12.0, quick check · [source](https://github.com/ArcaneCircle/super-bunny) · [ask for another look](https://github.com/experintellia/miniapps.chat/issues/new?template=review-my-app.yml&title=Look%20again%3A%20Super%20Bunny&app=Super%20Bunny)
 
-Portrait phones get a small landscape strip with unreadably tiny labels.
+Upright phones show a small landscape strip with labels too small to read.
 
 - **Rules not met:** Good on a phone, Readable, Easy to tap
 - **Rules not fully met:** Does what you'd expect in a chat
@@ -1959,6 +1995,7 @@ Portrait phones get a small strip, with tiny undo and reset buttons.
 - **What would help:**
   - Scale the board for portrait
   - Make music, undo and reset at least 44 px
+  - Enlarge the hint text under the board
 
 <a id="arcanecircle-takuzu"></a>
 
@@ -1966,7 +2003,7 @@ Portrait phones get a small strip, with tiny undo and reset buttons.
 
 **Not yet** · v2.2.0 · [source](https://github.com/ArcaneCircle/Takuzu) · [ask for another look](https://github.com/experintellia/miniapps.chat/issues/new?template=review-my-app.yml&title=Look%20again%3A%20Takuzu&app=Takuzu)
 
-A half-solved puzzle is thrown away when the app is reopened.
+A half-solved puzzle is lost when the app is reopened.
 
 - **Rules not met:** Keeps your data
 - **Rules not fully met:** Readable, Easy to tap, Nothing broken or unfinished
@@ -1994,10 +2031,10 @@ Text and buttons are far too small on an upright phone.
 
 **Not yet** · v2.2.0, quick check · [source](https://github.com/ArcaneCircle/terraformers) · [ask for another look](https://github.com/experintellia/miniapps.chat/issues/new?template=review-my-app.yml&title=Look%20again%3A%20Terraformers&app=Terraformers)
 
-Upright phones get a small landscape strip with unreadable labels.
+Upright phones show a small landscape strip with labels too small to read.
 
 - **Rules not met:** Good on a phone, Readable
-- **Rules not fully met:** Easy to tap, Clear first screen
+- **Rules not fully met:** Easy to tap
 - **What would help:**
   - Support portrait layout
   - Enlarge HUD and upgrade text
@@ -2029,6 +2066,7 @@ Good simple card maker, but it stays white in dark mode.
 - **Rules not fully met:** Keeps your data
 - **What would help:**
   - Add a dark theme
+  - Keep the typed text on reopen
 
 <a id="arcanecircle-the-cube"></a>
 
@@ -2087,6 +2125,7 @@ Terminal text and on-screen keys are far too small for a phone.
 - **What would help:**
   - Larger font and keys on phones
   - Keep the cart across reopen
+  - Fix the 'unwind' error at start
 
 <a id="simon-timetracking"></a>
 
@@ -2116,6 +2155,7 @@ Solid shared journal; small edit/delete icons and no plain warning that the whol
 - **What would help:**
   - Say near the Post button that everyone in the chat sees posts
   - Enlarge the edit, delete and donate buttons to 44px
+  - Raise the Newest and Reset labels to 14 px
 
 <a id="arcanecircle-tiny-yurts"></a>
 
@@ -2150,12 +2190,12 @@ Posts a chat message for every item, and tick boxes are only 20px.
 
 **Not yet** · v1.1.0, quick check · [source](https://codeberg.org/rtn/totp) · [ask for another look](https://github.com/experintellia/miniapps.chat/issues/new?template=review-my-app.yml&title=Look%20again%3A%20TOTP&app=TOTP)
 
-The add screen never says that everyone in the chat gets the key; some icons are small.
+The add screen doesn't mention that codes are shared with the whole chat; some icons are small.
 
 - **Rules not met:** Clear about who sees what
 - **Rules not fully met:** Easy to tap
 - **What would help:**
-  - Warn on the add screen that the secret is shared with the whole chat
+  - Say on the add screen that the key is shared with the whole chat
   - Enlarge the search field and toolbar icons
 
 <a id="r10s-tower-builder"></a>
@@ -2226,6 +2266,7 @@ Bright white setup screen in dark mode with tiny form controls.
 - **What would help:**
   - Dark background in dark mode
   - Make form controls 44 px and text 14 px
+  - Keep the running machine on reopen, or say that it is lost
 
 <a id="yosvanyalain-creator-studio"></a>
 
@@ -2263,9 +2304,9 @@ There is no way to preview the code: the preview never becomes available.
 
 **Almost** · v1.3.4 · [source](https://codeberg.org/pea/webxdcfishing) · [ask for another look](https://github.com/experintellia/miniapps.chat/issues/new?template=review-my-app.yml&title=Look%20again%3A%20webxdcfishing&app=webxdcfishing)
 
-Plays well together; small text and controls, late saving, and listing says unfinished.
+Plays well together; small text and controls, and progress is saved late.
 
-- **Rules not fully met:** Good on a phone, Readable, Easy to tap, Clear first screen, Nothing broken or unfinished, Keeps your data
+- **Rules not fully met:** Good on a phone, Readable, Easy to tap, Clear first screen, Keeps your data
 - **What would help:**
   - Save right after each catch, sale or purchase
   - Enlarge skill, Buy and slider controls to 44 px
@@ -2313,6 +2354,7 @@ Map poll syncs well; phone map is small and hard to see in dark mode.
   - Zoom the map to fill the phone box
   - Raise map contrast in dark mode
   - Enlarge header and zoom buttons
+  - Fix '1 PARTICIPANTS'
 
 <a id="arcanecircle-wonster"></a>
 
@@ -2334,7 +2376,7 @@ Daily word, saved guesses and result posts work; keys and labels are small.
 
 **Not yet** · v1.0.0, quick check · [source](https://github.com/ArcaneCircle/balance) · [ask for another look](https://github.com/experintellia/miniapps.chat/issues/new?template=review-my-app.yml&title=Look%20again%3A%20Work-Life%20Balance&app=Work-Life%20Balance)
 
-Landscape game squeezed into a strip on an upright phone, with unreadably tiny text and buttons.
+Landscape game shown as a strip on an upright phone, with text and buttons too small to read and tap.
 
 - **Rules not met:** Good on a phone, Readable, Easy to tap
 - **What would help:**
@@ -2354,7 +2396,7 @@ Polished tracker, but sets typed during a workout are lost if the app closes bef
 - **What would help:**
   - Save the workout log draft as it is typed
   - Keep Save visible in the cycle sheet
-  - Raise touch targets to 44 px and tab labels to 12+ px
+  - Raise touch targets to 44 px and tab labels to 14 px
 
 <a id="zerosum-table"></a>
 

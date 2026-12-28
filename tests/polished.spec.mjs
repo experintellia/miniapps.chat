@@ -80,7 +80,7 @@ test.describe("in the store", () => {
     await page.goto("/#app/md-docs");
     await page.reload();
     const notes = page.locator("#d-review");
-    await expect(notes.getByRole("heading")).toHaveText("Polished check"); // it has the badge
+    await expect(notes.getByRole("heading")).toHaveText("Polished check"); // it is good enough
     await expect(notes).toContainText("can be wrong");
     await page.goto("/#app/data-dealer");
     await expect(notes.getByRole("heading")).toHaveText("What's missing for Polished");
@@ -94,6 +94,34 @@ test.describe("in the store", () => {
     await page.goto("/#app/md-docs");
     await expect(page.locator("#d-name")).toHaveText("MD-Docs");
     await expect(notes).toBeHidden();
+  });
+
+  test("review notes follow the badge, also when the results are older", async ({ page }) => {
+    const result = (r) => ({ name: "X", result: r, version: "v1", summary: "Fine.", big: [], small: ["touch"], fixes: [] });
+    await page.route("**/reviews.json", (r) => r.fulfill({ json: { apps: { "test-game-8": result("almost"), "test-tool-5": result("badge") } } }));
+    await page.addInitScript(() => localStorage.setItem("review-notes", "on"));
+    await page.goto("/#app/test-game-8");
+    const notes = page.locator("#d-review");
+    await expect(notes).toContainText("Has the Polished badge");
+    await expect(notes).not.toContainText("Rules not fully met");
+    await page.goto("/#app/test-tool-5");
+    await expect(notes).toContainText("Looks ready for the badge");
+  });
+
+  test("the switch works when it can't be saved, also while the results are loading", async ({ page }) => {
+    let release;
+    const loading = new Promise((r) => { release = r; });
+    await page.route("**/reviews.json", async (r) => { await loading; await r.continue(); });
+    await page.addInitScript(() => { Storage.prototype.setItem = () => { throw new Error("full"); }; });
+    await page.goto("/#app/data-dealer");
+    await page.goto("/#polished");
+    const toggle = page.getByRole("switch", { name: /Show what's missing for Polished/ });
+    await toggle.check();
+    await page.goto("/#app/data-dealer");
+    const notes = page.locator("#d-review");
+    await expect(notes).toBeHidden();
+    release();
+    await expect(notes).toContainText("What's missing for Polished");
   });
 
   test("review notes say so when they can't be loaded", async ({ page }) => {
