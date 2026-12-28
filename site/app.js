@@ -448,7 +448,8 @@ function renderCriteria() {
   $("#polished-criteria").replaceChildren(...criteria.sections.flatMap((s) => [
     el("h3", { class: "about-sub" }, s.title),
     el("p", { class: "muted small" }, s.bonus ? "Nice to have, never required." : s.by === "auto" ? "Checked automatically where possible, otherwise by a reviewer." : "Checked by a reviewer."),
-    el("ul", { class: "menu" }, ...s.items.map((i) => el("li", {}, el("span", {}, el("b", {}, i.title), el("span", { class: "muted" }, i.text, i.may_skip ? " Only if it applies." : ""))))),
+    el("ul", { class: "menu" }, ...s.items.map((i) => el("li", {}, el("span", {}, el("b", {}, i.title), el("span", { class: "muted" }, i.text, i.may_skip ? " Only if it applies." : "",
+      ...(i.link ? [" ", el("a", { class: "linklike", href: i.link[1], target: "_blank", rel: "noopener" }, i.link[0])] : [])))))),
     s.examples ? el("dl", { class: "info examples" }, ...s.examples.map(([kind, what]) => el("div", {}, el("dt", {}, kind), el("dd", {}, what)))) : null,
   ]).filter(Boolean));
 }

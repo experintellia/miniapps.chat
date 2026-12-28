@@ -16,14 +16,14 @@ The badge asks for a lot. An app without it is a normal app, and many of the app
 | Result | Apps |
 | --- | --- |
 | Has the badge | 4 |
-| Almost | 50 |
-| Not yet | 106 |
+| Almost | 51 |
+| Not yet | 105 |
 
 **Has the badge:** [DOG SPINNER](#arcanecircle-dogspinner), [MD-Docs](#md-docs), [Rain Soundscape](#durian-rain), [StackUp!](#arcanecircle-stackup)
 
-**Almost:** [2048](#arcanecircle-2048), [3D Dice Box](#sbkaf-dice-box), [Arcane Dungeon](#arcanecircle-pixel-dungeon), [Back Read](#arcanecircle-backread), [Calendario](#calendario), [Checkers](#davidsm10-checkers), [Chess](#arcanecircle-chess), [Color Lines](#arcanecircle-color-lines), [Crab.Fit](#alr86-crab-fit), [Crashdown](#arcanecircle-crashdown), [Data Dealer](#data-dealer-casual), [Data Dealer HQ](#data-dealer-hq), [dclogin:// generator](#dc09-dclogin), [Four in a Row](#arcanecircle-c4), [Hextris](#r10s-hextris), [Knight Arena](#arcanecircle-knight-arena), [Live Chat](#arcanecircle-livechat), [Mahjong](#arcanecircle-mah), [MARL](#s427-marl), [MD-XDC](#alr86-md-xdc), [Necrotic Commander](#arcanecircle-necroticcommander), [Pac-1D](#r10s-pac-1d), [PixelSocial](#arcanecircle-pixelsocial), [Poll (DavidSM100)](#davidsm10-poll), [Quiet Bible Reader](#maplediss-quiet-bible-reader), [Quiet Checklists](#maplediss-quiet-checklists), [Radio Station](#amzd-radio-station), [Rainbow](#arcanecircle-rainbow), [Realtime Editor](#durian-realtime-editor), [Ricochlime](#arcanecircle-ricochlime), [SECTOR 13](#arcanecircle-sector13), [Sharer](#davidsm10-sharer), [Snake](#arcanecircle-snake), [So Many Colors!](#durian-colors), [Sondaggio](#freddi301-sondaggio), [Spirit Dungeons](#arcanecircle-spirit-dungeons), [Spoiler App](#useroqqq-spoilerapp), [Stolen Sword](#arcanecircle-stolen-sword), [Sudoku](#arcanecircle-sudoku), [The Cube](#arcanecircle-the-cube), [Tic Tac Toe](#arcanecircle-tictactoe), [Tiny Moments](#durian-moments), [Tower Builder](#r10s-tower-builder), [Treasure Island](#arcanecircle-justgostraight), [Triska Reloaded](#arcanecircle-triska), [Webxdc Creator Studio](#yosvanyalain-creator-studio), [webxdcfishing](#pea-webxdcfishing), [What Time?](#durian-time), [Where Are You All?](#alr86-where-are-you-all), [Wonster](#arcanecircle-wonster)
+**Almost:** [2048](#arcanecircle-2048), [3D Dice Box](#sbkaf-dice-box), [Arcane Dungeon](#arcanecircle-pixel-dungeon), [Back Read](#arcanecircle-backread), [Calendario](#calendario), [Checkers](#davidsm10-checkers), [Chess](#arcanecircle-chess), [Color Lines](#arcanecircle-color-lines), [Crab.Fit](#alr86-crab-fit), [Crashdown](#arcanecircle-crashdown), [Data Dealer](#data-dealer-casual), [Data Dealer HQ](#data-dealer-hq), [dclogin:// generator](#dc09-dclogin), [Don't Miss The Lyrics!](#alr86-dont-miss-the-lyrics), [Four in a Row](#arcanecircle-c4), [Hextris](#r10s-hextris), [Knight Arena](#arcanecircle-knight-arena), [Live Chat](#arcanecircle-livechat), [Mahjong](#arcanecircle-mah), [MARL](#s427-marl), [MD-XDC](#alr86-md-xdc), [Necrotic Commander](#arcanecircle-necroticcommander), [Pac-1D](#r10s-pac-1d), [PixelSocial](#arcanecircle-pixelsocial), [Poll (DavidSM100)](#davidsm10-poll), [Quiet Bible Reader](#maplediss-quiet-bible-reader), [Quiet Checklists](#maplediss-quiet-checklists), [Radio Station](#amzd-radio-station), [Rainbow](#arcanecircle-rainbow), [Realtime Editor](#durian-realtime-editor), [Ricochlime](#arcanecircle-ricochlime), [SECTOR 13](#arcanecircle-sector13), [Sharer](#davidsm10-sharer), [Snake](#arcanecircle-snake), [So Many Colors!](#durian-colors), [Sondaggio](#freddi301-sondaggio), [Spirit Dungeons](#arcanecircle-spirit-dungeons), [Spoiler App](#useroqqq-spoilerapp), [Stolen Sword](#arcanecircle-stolen-sword), [Sudoku](#arcanecircle-sudoku), [The Cube](#arcanecircle-the-cube), [Tic Tac Toe](#arcanecircle-tictactoe), [Tiny Moments](#durian-moments), [Tower Builder](#r10s-tower-builder), [Treasure Island](#arcanecircle-justgostraight), [Triska Reloaded](#arcanecircle-triska), [Webxdc Creator Studio](#yosvanyalain-creator-studio), [webxdcfishing](#pea-webxdcfishing), [What Time?](#durian-time), [Where Are You All?](#alr86-where-are-you-all), [Wonster](#arcanecircle-wonster)
 
-**Not yet:** [.asc to VCard](#r10s-asc-to-vcard), [AmazingTrack](#arcanecircle-amazingtrack), [Audio Dash](#arcanecircle-audiodash), [Baby Tracker](#baby-tracker), [Bakht](#alr86-bakht), [Balance Fish](#arcanecircle-balancefish), [BetterList](#breisa-betterlist), [Birthday order](#anedroid-birthday-order), [Black Cat on a Hot Tin Roof](#arcanecircle-blackcat), [Breakout 71](#arcanecircle-breakout71), [Brick Bounce](#arcanecircle-arkanoid), [Calc](#webxdc-calc), [Calculator](#nelson9608-calculator-xdc), [Calendar](#webxdc-calendar), [Categories](#alr86-categories), [Checklist](#webxdc-checklist), [Color Pixel](#arcanecircle-pixel), [Coloron](#arcanecircle-coloron), [Congrats!](#r10s-congrats), [Conviu](#bespinas-conviu), [Coup Ahoo](#arcanecircle-coupahoo), [D21 Poll](#jooray-d21poll), [DarticPhone](#alr86-dartic-phone), [Decker](#rtn-decker), [Delta Sudoku](#alr86-sudoku), [DeltaTiddly](#wginolas-deltatiddly), [Divvy Bill](#bespinas-divvy-bill), [Docs browser](#davidsm10-docs-browser), [Don't Miss The Lyrics!](#alr86-dont-miss-the-lyrics), [Draw](#arcanecircle-draw), [Editor](#webxdc-editor), [Event Countdown](#webratte-event-countdown), [Event Planner](#simon-event-planner), [Excalidraw](#excalidraw), [FeatherWiki](#featherwiki), [File Sync](#arcanecircle-filesync), [fSpider](#arcanecircle-fspider), [Fund It!](#grzgrz-fundit), [Get Back Up](#arcanecircle-back-up), [Grocery Board](#ordered-shopping-list), [Guile Hoot Metacircular REPL](#guile-hoot-meta-repl), [Halvsies](#halvsies), [I got time](#webratte-i-got-time), [Idle Necromancer](#arcanecircle-idlenecromancer), [Ignota](#befrost-ignota), [Image Album](#image-album), [Image compressor](#alr86-image-compressor), [IT-Tools](#zalexanninev15-ittools), [KleptoKitty](#arcanecircle-kleptokitty), [meet up](#stbaeumer-meet-up), [Meme Editor](#alr8-meme-editor), [Memory Blocks](#memory-blocks), [Mirkutin](#jloima-mirkutin), [Musa's Quest](#arcanecircle-musasquest), [Muslim Prayer Times](#muslim-prayer-times), [My Swap](#lil5-myswap), [My Wishlist](#sbkaf-wishlist), [Next-Tools](#zalexanninev15-nexttools), [Nowhere](#jooray-nowhere), [Number Knight](#arcanecircle-numberknight), [o mu](#o-mu), [Packabunchas](#r10s-packabunchas), [Pixel](#webxdc-pixel), [Planner](#omidz4t-planner), [Poll (webxdc)](#webxdc-poll), [Pomodoros](#maphouse-pomodoros), [Pong](#webxdc-pong), [Power Crisis](#arcanecircle-power-crisis), [Quake III Arena](#wofwca-quake3), [Quiet Journal](#maplediss-quiet-journal), [Realtime Chat](#realtime-chat), [Realtime Check](#webxdc-realtime-check), [Reversi](#arcanecircle-othello), [River Soundscape](#durian-river), [Ruffle](#arcanecircle-ruffle), [Runekeeper](#arcanecircle-runekeeper), [Scientific Calculator](#mestermim-scientific-calculator), [Scramble](#acbnnick-scramble), [Shared Memo](#webratte-shared-memo), [ShareList](#alr86-share-list), [Shopping List](#hupf-shopping-list), [Skedz](#link2xt-skedz), [Snakes And Ladders](#arcanecircle-snakesandladders), [Split Bill](#durian-splitbill), [Strudel](#strudel-webxdc), [SUB13](#arcanecircle-sub13), [Super Bunny](#arcanecircle-super-bunny), [Super Castle](#arcanecircle-super-castle), [Takuzu](#arcanecircle-takuzu), [Templar's Final Stand](#arcanecircle-templarsfinalstand), [Terraformers](#arcanecircle-terraformers), [Test Webxdc](#webxdc-test), [Text Cards](#arcanecircle-textcards), [The Wandering Wraith](#sbkaf-the-wandering-wraith), [TIC-80](#arcanecircle-tic80), [TimeTracking](#simon-timetracking), [Tiny Yurts](#arcanecircle-tiny-yurts), [To-do list](#durian-todolist), [TOTP](#rtn-totp), [Traero](#ms702-traero), [v86Emu](#ms702-v86emu), [Webxdc Playground](#davidsm10-webxdc-code-playground), [Whack-A-Ninja](#arcanecircle-whack-a-ninja), [Work-Life Balance](#arcanecircle-balance), [Workout Tracker](#tamnguyen-workout-tracker), [Zero-sum Table](#zerosum-table)
+**Not yet:** [.asc to VCard](#r10s-asc-to-vcard), [AmazingTrack](#arcanecircle-amazingtrack), [Audio Dash](#arcanecircle-audiodash), [Baby Tracker](#baby-tracker), [Bakht](#alr86-bakht), [Balance Fish](#arcanecircle-balancefish), [BetterList](#breisa-betterlist), [Birthday order](#anedroid-birthday-order), [Black Cat on a Hot Tin Roof](#arcanecircle-blackcat), [Breakout 71](#arcanecircle-breakout71), [Brick Bounce](#arcanecircle-arkanoid), [Calc](#webxdc-calc), [Calculator](#nelson9608-calculator-xdc), [Calendar](#webxdc-calendar), [Categories](#alr86-categories), [Checklist](#webxdc-checklist), [Color Pixel](#arcanecircle-pixel), [Coloron](#arcanecircle-coloron), [Congrats!](#r10s-congrats), [Conviu](#bespinas-conviu), [Coup Ahoo](#arcanecircle-coupahoo), [D21 Poll](#jooray-d21poll), [DarticPhone](#alr86-dartic-phone), [Decker](#rtn-decker), [Delta Sudoku](#alr86-sudoku), [DeltaTiddly](#wginolas-deltatiddly), [Divvy Bill](#bespinas-divvy-bill), [Docs browser](#davidsm10-docs-browser), [Draw](#arcanecircle-draw), [Editor](#webxdc-editor), [Event Countdown](#webratte-event-countdown), [Event Planner](#simon-event-planner), [Excalidraw](#excalidraw), [FeatherWiki](#featherwiki), [File Sync](#arcanecircle-filesync), [fSpider](#arcanecircle-fspider), [Fund It!](#grzgrz-fundit), [Get Back Up](#arcanecircle-back-up), [Grocery Board](#ordered-shopping-list), [Guile Hoot Metacircular REPL](#guile-hoot-meta-repl), [Halvsies](#halvsies), [I got time](#webratte-i-got-time), [Idle Necromancer](#arcanecircle-idlenecromancer), [Ignota](#befrost-ignota), [Image Album](#image-album), [Image compressor](#alr86-image-compressor), [IT-Tools](#zalexanninev15-ittools), [KleptoKitty](#arcanecircle-kleptokitty), [meet up](#stbaeumer-meet-up), [Meme Editor](#alr8-meme-editor), [Memory Blocks](#memory-blocks), [Mirkutin](#jloima-mirkutin), [Musa's Quest](#arcanecircle-musasquest), [Muslim Prayer Times](#muslim-prayer-times), [My Swap](#lil5-myswap), [My Wishlist](#sbkaf-wishlist), [Next-Tools](#zalexanninev15-nexttools), [Nowhere](#jooray-nowhere), [Number Knight](#arcanecircle-numberknight), [o mu](#o-mu), [Packabunchas](#r10s-packabunchas), [Pixel](#webxdc-pixel), [Planner](#omidz4t-planner), [Poll (webxdc)](#webxdc-poll), [Pomodoros](#maphouse-pomodoros), [Pong](#webxdc-pong), [Power Crisis](#arcanecircle-power-crisis), [Quake III Arena](#wofwca-quake3), [Quiet Journal](#maplediss-quiet-journal), [Realtime Chat](#realtime-chat), [Realtime Check](#webxdc-realtime-check), [Reversi](#arcanecircle-othello), [River Soundscape](#durian-river), [Ruffle](#arcanecircle-ruffle), [Runekeeper](#arcanecircle-runekeeper), [Scientific Calculator](#mestermim-scientific-calculator), [Scramble](#acbnnick-scramble), [Shared Memo](#webratte-shared-memo), [ShareList](#alr86-share-list), [Shopping List](#hupf-shopping-list), [Skedz](#link2xt-skedz), [Snakes And Ladders](#arcanecircle-snakesandladders), [Split Bill](#durian-splitbill), [Strudel](#strudel-webxdc), [SUB13](#arcanecircle-sub13), [Super Bunny](#arcanecircle-super-bunny), [Super Castle](#arcanecircle-super-castle), [Takuzu](#arcanecircle-takuzu), [Templar's Final Stand](#arcanecircle-templarsfinalstand), [Terraformers](#arcanecircle-terraformers), [Test Webxdc](#webxdc-test), [Text Cards](#arcanecircle-textcards), [The Wandering Wraith](#sbkaf-the-wandering-wraith), [TIC-80](#arcanecircle-tic80), [TimeTracking](#simon-timetracking), [Tiny Yurts](#arcanecircle-tiny-yurts), [To-do list](#durian-todolist), [TOTP](#rtn-totp), [Traero](#ms702-traero), [v86Emu](#ms702-v86emu), [Webxdc Playground](#davidsm10-webxdc-code-playground), [Whack-A-Ninja](#arcanecircle-whack-a-ninja), [Work-Life Balance](#arcanecircle-balance), [Workout Tracker](#tamnguyen-workout-tracker), [Zero-sum Table](#zerosum-table)
 
 ## All apps
 
@@ -182,12 +182,11 @@ Progress is not saved, so closing the app starts the whole game over.
 
 **Not yet** · v1.1.2 · [source](https://github.com/breisa/betterlist) · [ask for another look](https://github.com/experintellia/miniapps.chat/issues/new?template=review-my-app.yml&title=Look%20again%3A%20BetterList&app=BetterList)
 
-Looks good, but it posts a chat message for nearly every tap, and members can permanently end up with different lists after concurrent edits.
+Looks good, but members can permanently end up with different lists after concurrent edits.
 
-- **Rules not met:** No big bugs in state sync, Doesn't spam the chat, Easy to tap
+- **Rules not met:** No big bugs in state sync, Easy to tap
 - **Rules not fully met:** Clear about who sees what, Readable
 - **What would help:**
-  - Stop posting a message for every add, check, edit and delete
   - Resolve edits, renames and order the same way for everyone (timestamp plus tie-break, or a CRDT)
   - Bigger checkbox, delete and header tap areas (44 px)
   - More contrast for checked items, the Add button and hints
@@ -359,12 +358,11 @@ Plays well in the chat; only small flaws like slightly small squares and Start b
 
 **Not yet** · v0.0.3, quick check · [source](https://codeberg.org/webxdc/checklist) · [ask for another look](https://github.com/experintellia/miniapps.chat/issues/new?template=review-my-app.yml&title=Look%20again%3A%20Checklist&app=Checklist)
 
-Shares lists well, but posts a chat message for every change, has tiny checkboxes and ignores dark mode.
+Shares lists well, but has tiny checkboxes and ignores dark mode.
 
-- **Rules not met:** Dark mode, Doesn't spam the chat, Readable, Easy to tap
+- **Rules not met:** Dark mode, Readable, Easy to tap
 - **Rules not fully met:** Clear about who sees what
 - **What would help:**
-  - Stop posting a message for every change
   - Enlarge checkboxes and buttons
   - Add dark mode and raise contrast
   - Say that items are shared with the chat
@@ -451,10 +449,9 @@ Shared greeting works well, but the card stays white in dark mode.
 If two people mark a chore done at once, one completion is lost.
 
 - **Rules not met:** No big bugs in state sync
-- **Rules not fully met:** Doesn't spam the chat, Readable, Easy to tap, Clear first screen
+- **Rules not fully met:** Readable, Easy to tap, Clear first screen
 - **What would help:**
   - Store each completion as its own entry so simultaneous ones both survive
-  - Post one chat line per completion
   - Add an empty-state hint
   - Make Done and Details 44 px high with more contrast
 
@@ -672,14 +669,13 @@ A tidy toy: opens at once, crank works by touch and mouse, no problems found.
 
 ### Don't Miss The Lyrics!
 
-**Not yet** · v1.01 · [source](https://github.com/alr-rashidi/dont-miss-the-lyrics-webxdc) · [ask for another look](https://github.com/experintellia/miniapps.chat/issues/new?template=review-my-app.yml&title=Look%20again%3A%20Don%27t%20Miss%20The%20Lyrics%21&app=Don%27t%20Miss%20The%20Lyrics%21)
+**Almost** · v1.01 · [source](https://github.com/alr-rashidi/dont-miss-the-lyrics-webxdc) · [ask for another look](https://github.com/experintellia/miniapps.chat/issues/new?template=review-my-app.yml&title=Look%20again%3A%20Don%27t%20Miss%20The%20Lyrics%21&app=Don%27t%20Miss%20The%20Lyrics%21)
 
-Nice and dark, but a game sent to the chat posts a message for every solved challenge.
+Nice and dark; small texts and buttons, and the win rate always reads 100%.
 
-- **Rules not met:** Doesn't spam the chat
 - **Rules not fully met:** Does what you'd expect in a chat, Readable, Easy to tap, Nothing broken or unfinished
 - **What would help:**
-  - Post one message at the end (with the player's name), not per challenge
+  - Put the player's name in the chat message
   - Count skips and failures in 'Community Win Rate'
   - Raise 10 px tab labels and 26-36 px buttons
 
@@ -736,13 +732,12 @@ Countdowns are shared, but it stays bright in dark mode and form buttons are tin
 
 **Not yet** · v0.0.0, quick check · [source](https://github.com/Simon-Laux/event-planner-webxdc) · [ask for another look](https://github.com/experintellia/miniapps.chat/issues/new?template=review-my-app.yml&title=Look%20again%3A%20Event%20Planner&app=Event%20Planner)
 
-Voting syncs well, but it ignores dark mode and posts a chat message for every vote tap.
+Voting syncs well, but it ignores dark mode.
 
-- **Rules not met:** Dark mode, Doesn't spam the chat
+- **Rules not met:** Dark mode
 - **Rules not fully met:** Readable, Easy to tap
 - **What would help:**
   - Add dark mode
-  - Post one message per poll, not per vote
   - Enlarge buttons
 
 <a id="excalidraw"></a>
@@ -770,10 +765,11 @@ Drawings are lost if you close without tapping Save; auto-save is off by default
 Stays bright white in dark mode; buttons and editor tools are small.
 
 - **Rules not met:** Dark mode
-- **Rules not fully met:** Readable, Easy to tap
+- **Rules not fully met:** Does what you'd expect in a chat, Readable, Easy to tap
 - **What would help:**
   - Add a dark colour scheme
   - Make buttons at least 44px high
+  - Open the changed page when someone taps 'Alice updated …' in the chat (href in sendUpdate)
 
 <a id="arcanecircle-filesync"></a>
 
@@ -1306,12 +1302,11 @@ Longer text pushes the page sideways and cuts off the send button.
 
 **Almost** · 1.1.0 · [source](https://codeberg.org/r10s/pac-1d) · [ask for another look](https://github.com/experintellia/miniapps.chat/issues/new?template=review-my-app.yml&title=Look%20again%3A%20Pac-1D&app=Pac-1D)
 
-Good shared highscore; only small fixes: page can scroll sideways, a chat line every game.
+Good shared highscore; only small fixes: the page can scroll sideways, and new highscores show up late on the title screen.
 
-- **Rules not fully met:** Phone width, No big bugs in state sync, Doesn't spam the chat
+- **Rules not fully met:** Phone width, No big bugs in state sync
 - **What would help:**
   - Hide overflow so the page cannot scroll sideways
-  - Only post to the chat for a new highscore
   - Redraw the highscore on the title screen when it arrives
 
 <a id="r10s-packabunchas"></a>
@@ -1359,6 +1354,7 @@ Strong shared feed; the send button is small and Delete has no confirmation.
   - Ask before Delete
   - Make the comment send button and field 44 px and label the button
   - Darken timestamps and counts
+  - Bonus: open the post when someone taps 'Alice replied to a post' in the chat (href in sendUpdate)
 
 <a id="omidz4t-planner"></a>
 
@@ -1506,6 +1502,7 @@ Every entry is shared with the whole chat, but the app doesn't say so clearly.
 - **What would help:**
   - State clearly that every entry is sent to everyone in the chat
   - Make the type and filter choices 44px buttons
+  - Bonus: open the entry when someone taps its message in the chat (href in sendUpdate)
 
 <a id="amzd-radio-station"></a>
 
@@ -1557,13 +1554,13 @@ Solid chat scoreboard; white Start button text is hard to read, a few small flaw
 
 Stays bright white in dark mode and shows no sender names on messages.
 
-- **Rules not met:** Dark mode
-- **Rules not fully met:** Knows who you are, Doesn't spam the chat, Easy to tap
+- **Rules not met:** Dark mode, Doesn't spam the chat
+- **Rules not fully met:** Knows who you are, Easy to tap
 - **What would help:**
   - Add a dark theme
   - Show who wrote each message
   - Make header and composer buttons 44 px
-  - Check that not every message also posts an info line in the chat
+  - Don't repeat every message in the chat
 
 <a id="webxdc-realtime-check"></a>
 
@@ -1761,15 +1758,16 @@ File sharing works; closing mid-send leaves a stuck entry, and the empty screen 
 
 ### Shopping List
 
-**Not yet** · v1.4, quick check · [source](https://codeberg.org/hupf/shoppinglist-xdc) · [ask for another look](https://github.com/experintellia/miniapps.chat/issues/new?template=review-my-app.yml&title=Look%20again%3A%20Shopping%20List&app=Shopping%20List)
+**Not yet** · v1.4 · [source](https://codeberg.org/hupf/shoppinglist-xdc) · [ask for another look](https://github.com/experintellia/miniapps.chat/issues/new?template=review-my-app.yml&title=Look%20again%3A%20Shopping%20List&app=Shopping%20List)
 
-Posts a chat message for every item added or ticked.
+When two people tick the same item before seeing each other's change, it appears twice.
 
-- **Rules not met:** Doesn't spam the chat
-- **Rules not fully met:** Easy to tap
+- **Rules not met:** No big bugs in state sync
+- **Rules not fully met:** Readable, Easy to tap
 - **What would help:**
-  - Stop posting a chat message for every change
+  - Merge changes to the same item instead of keeping both copies
   - Enlarge the icon buttons and label them
+  - More contrast for ticked items
 
 <a id="link2xt-skedz"></a>
 
@@ -2170,11 +2168,10 @@ A running game is gone after reopening.
 
 **Not yet** · v0.0.9, quick check · [source](https://codeberg.org/jagtalon/checklist) · [ask for another look](https://github.com/experintellia/miniapps.chat/issues/new?template=review-my-app.yml&title=Look%20again%3A%20To-do%20list&app=To-do%20list)
 
-Posts a chat message for every item, and tick boxes are only 20px.
+Tick boxes are only 20px.
 
-- **Rules not met:** Doesn't spam the chat, Easy to tap
+- **Rules not met:** Easy to tap
 - **What would help:**
-  - Don't post a chat message for every change
   - Make the whole row a 44px tick target
 
 <a id="rtn-totp"></a>
@@ -2208,14 +2205,14 @@ Works well with shared highscores; only small readability and labelling issues.
 
 ### Traero
 
-**Not yet** · v0.8.14, quick check · [source](https://github.com/MS702/Traero-webxdc) · [ask for another look](https://github.com/experintellia/miniapps.chat/issues/new?template=review-my-app.yml&title=Look%20again%3A%20Traero&app=Traero)
+**Not yet** · v0.8.14 · [source](https://github.com/MS702/Traero-webxdc) · [ask for another look](https://github.com/experintellia/miniapps.chat/issues/new?template=review-my-app.yml&title=Look%20again%3A%20Traero&app=Traero)
 
-Posts 'updated the list' in the chat for every item change.
+Items added at the same time by two people can be missing for whoever opens the list later.
 
-- **Rules not met:** Doesn't spam the chat
+- **Rules not met:** No big bugs in state sync
 - **Rules not fully met:** Readable, Easy to tap
 - **What would help:**
-  - Don't post a chat message for every change
+  - Read every update on opening, not only the last one
   - Enlarge the menu button and text
 
 <a id="arcanecircle-justgostraight"></a>
