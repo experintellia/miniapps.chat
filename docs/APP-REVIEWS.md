@@ -1790,7 +1790,7 @@ Sharing works, but the favourite heart is only 18 px tall and light-mode text is
 - **What would help:**
   - Make the heart button at least 44 px
   - Raise contrast in light mode
-  - The footer says favourites stay on this device, but likes are shared with everyone; say so on screen
+  - The footer says favourites are saved on this device, but the store listing says likes are shared with everyone; make this clear on screen
 
 <a id="arcanecircle-snake"></a>
 
@@ -2190,7 +2190,7 @@ Posts a chat message for every item, and tick boxes are only 20px.
 
 **Not yet** · v1.1.0, quick check · [source](https://codeberg.org/rtn/totp) · [ask for another look](https://github.com/experintellia/miniapps.chat/issues/new?template=review-my-app.yml&title=Look%20again%3A%20TOTP&app=TOTP)
 
-The add screen doesn't mention that codes are shared with the whole chat; some icons are small.
+The add screen doesn't mention that accounts you add are shared with the whole chat; some icons are small.
 
 - **Rules not met:** Clear about who sees what
 - **Rules not fully met:** Easy to tap

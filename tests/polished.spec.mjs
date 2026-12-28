@@ -66,9 +66,13 @@ test.describe("in the store", () => {
     await expect(page.locator("#new-row .tile", { hasText: "Test Game 8" }).getByRole("img", { name: "Polished" })).toHaveCount(1);
   });
 
+  const result = (r, name = "X") => ({ name, result: r, version: "v1", summary: "Fine.", big: [], small: ["touch"], fixes: [] });
+  const RESULTS = { apps: { "md-docs": result("almost", "MD-Docs"), "data-dealer-casual": result("almost", "Data Dealer") } };
+
   test("review notes show on app pages only once switched on, and stay on", async ({ page }) => {
     const asked = [];
     page.on("request", (r) => { if (r.url().endsWith("/reviews.json")) asked.push(r.url()); });
+    await page.route("**/reviews.json", (r) => r.fulfill({ json: RESULTS }));
     await page.goto("/#app/md-docs");
     await expect(page.locator("#d-name")).toHaveText("MD-Docs");
     await expect(page.locator("#d-review")).toBeHidden();
@@ -96,7 +100,6 @@ test.describe("in the store", () => {
   });
 
   test("review notes follow the badge, also when the results are older", async ({ page }) => {
-    const result = (r) => ({ name: "X", result: r, version: "v1", summary: "Fine.", big: [], small: ["touch"], fixes: [] });
     await page.route("**/reviews.json", (r) => r.fulfill({ json: { apps: { "test-game-8": result("almost"), "test-tool-5": result("badge") } } }));
     await page.addInitScript(() => localStorage.setItem("review-notes", "on"));
     await page.goto("/#app/test-game-8");
@@ -111,7 +114,7 @@ test.describe("in the store", () => {
   test("the switch works when it can't be saved, also while the results are loading", async ({ page }) => {
     let release;
     const loading = new Promise((r) => { release = r; });
-    await page.route("**/reviews.json", async (r) => { await loading; await r.continue(); });
+    await page.route("**/reviews.json", async (r) => { await loading; await r.fulfill({ json: RESULTS }); });
     await page.addInitScript(() => { Storage.prototype.setItem = () => { throw new Error("full"); }; });
     await page.goto("/#app/data-dealer");
     await page.goto("/#polished");

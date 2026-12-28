@@ -36,9 +36,11 @@ def problems(reviews: dict) -> list[str]:
     pins = json.loads((ROOT / "pins.json").read_text())
     pinned = pins.get("apps", pins)
     badges = polished.load_badges()
-    out = [f"{app}: not in pins.json, so not in the store" for app in reviews["apps"] if app not in pinned]
+    out = [f"{app}: not in the store any more, remove its entry from site/reviews.json" for app in reviews["apps"] if app not in pinned]
     out += [f"{app}: has the badge, so its result must be \"badge\"" for app in badges
             if app in reviews["apps"] and reviews["apps"][app]["result"] != "badge"]
+    out += [f"{app}: its result is \"badge\", but it doesn't have the badge" for app, r in reviews["apps"].items()
+            if r["result"] == "badge" and app not in badges]
     for app, r in reviews["apps"].items():
         if r["result"] not in LABELS:
             out.append(f"{app}: unknown result {r['result']!r}")

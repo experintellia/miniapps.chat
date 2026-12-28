@@ -481,7 +481,7 @@ async function fillReview(slot) {
     const result = slot.hasBadge ? "badge" : found && found.result === "badge" ? "ready" : found && found.result;
     const review = found && { ...found, result, ...(slot.hasBadge ? { big: [], small: [] } : {}) };
     if (review && review.result !== "badge" && review.result !== "ready") heading = "What's missing for Polished";
-    content = review ? reviewNotes(slot.dataset.app, review) : [el("p", { class: "muted" }, "This app hasn't been checked for the Polished badge yet.")];
+    content = review ? reviewNotes(slot.dataset.app, review) : [el("p", { class: "muted" }, slot.hasBadge ? "Has the Polished badge." : "This app hasn't been checked for the Polished badge yet.")];
   } catch {
     content = [el("p", { class: "muted" }, "The Polished results couldn't be loaded.")];
   }
