@@ -71,7 +71,7 @@ def markdown(reviews: dict) -> str:
         "",
         "| Result | Apps |",
         "| --- | --- |",
-        *(f"| {LABELS[g]} | {len(a)} |" for g, a in groups.items()),
+        *(f"| {LABELS[g]} | {len(a)} |" for g, a in groups.items() if a),
         "",
     ]
     for g, members in groups.items():

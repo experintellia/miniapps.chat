@@ -15,14 +15,11 @@ The badge asks for a lot. An app without it is a normal app, and many of the app
 
 | Result | Apps |
 | --- | --- |
-| Has the badge | 2 |
-| Looks ready, needs a test on real phones | 2 |
+| Has the badge | 4 |
 | Almost | 49 |
 | Not yet | 107 |
 
-**Has the badge:** [MD-Docs](#md-docs), [Rain Soundscape](#durian-rain)
-
-**Looks ready, needs a test on real phones:** [DOG SPINNER](#arcanecircle-dogspinner), [StackUp!](#arcanecircle-stackup)
+**Has the badge:** [DOG SPINNER](#arcanecircle-dogspinner), [MD-Docs](#md-docs), [Rain Soundscape](#durian-rain), [StackUp!](#arcanecircle-stackup)
 
 **Almost:** [2048](#arcanecircle-2048), [Arcane Dungeon](#arcanecircle-pixel-dungeon), [Back Read](#arcanecircle-backread), [Calendario](#calendario), [Checkers](#davidsm10-checkers), [Chess](#arcanecircle-chess), [Color Lines](#arcanecircle-color-lines), [Crab.Fit](#alr86-crab-fit), [Crashdown](#arcanecircle-crashdown), [Data Dealer](#data-dealer-casual), [Data Dealer HQ](#data-dealer-hq), [dclogin:// generator](#dc09-dclogin), [Four in a Row](#arcanecircle-c4), [Hextris](#r10s-hextris), [Knight Arena](#arcanecircle-knight-arena), [Live Chat](#arcanecircle-livechat), [Mahjong](#arcanecircle-mah), [MARL](#s427-marl), [MD-XDC](#alr86-md-xdc), [Necrotic Commander](#arcanecircle-necroticcommander), [Pac-1D](#r10s-pac-1d), [PixelSocial](#arcanecircle-pixelsocial), [Poll (DavidSM100)](#davidsm10-poll), [Quiet Bible Reader](#maplediss-quiet-bible-reader), [Quiet Checklists](#maplediss-quiet-checklists), [Radio Station](#amzd-radio-station), [Rainbow](#arcanecircle-rainbow), [Realtime Editor](#durian-realtime-editor), [Ricochlime](#arcanecircle-ricochlime), [SECTOR 13](#arcanecircle-sector13), [Sharer](#davidsm10-sharer), [Snake](#arcanecircle-snake), [So Many Colors!](#durian-colors), [Sondaggio](#freddi301-sondaggio), [Spirit Dungeons](#arcanecircle-spirit-dungeons), [Spoiler App](#useroqqq-spoilerapp), [Stolen Sword](#arcanecircle-stolen-sword), [Sudoku](#arcanecircle-sudoku), [The Cube](#arcanecircle-the-cube), [Tic Tac Toe](#arcanecircle-tictactoe), [Tiny Moments](#durian-moments), [Tower Builder](#r10s-tower-builder), [Treasure Island](#arcanecircle-justgostraight), [Triska Reloaded](#arcanecircle-triska), [Webxdc Creator Studio](#yosvanyalain-creator-studio), [webxdcfishing](#pea-webxdcfishing), [What Time?](#durian-time), [Where Are You All?](#alr86-where-are-you-all), [Wonster](#arcanecircle-wonster)
 
@@ -667,7 +664,7 @@ Search results and the search box are only about 26 px high.
 
 ### DOG SPINNER
 
-**Looks ready, needs a test on real phones** · v0.1.0 · [source](https://github.com/ArcaneCircle/dogspinner) · [ask for another look](https://github.com/experintellia/miniapps.chat/issues/new?template=review-my-app.yml&title=Look%20again%3A%20DOG%20SPINNER&app=DOG%20SPINNER)
+**Has the badge** · v0.1.0 · [source](https://github.com/ArcaneCircle/dogspinner) · [ask for another look](https://github.com/experintellia/miniapps.chat/issues/new?template=review-my-app.yml&title=Look%20again%3A%20DOG%20SPINNER&app=DOG%20SPINNER)
 
 A tidy toy: opens at once, crank works by touch and mouse, no problems found.
 
@@ -1902,7 +1899,7 @@ Works well in both themes; small toggle buttons, 12 px hints and a typo remain.
 
 ### StackUp!
 
-**Looks ready, needs a test on real phones** · v1.3.1 · [source](https://github.com/ArcaneCircle/StackUp) · [ask for another look](https://github.com/experintellia/miniapps.chat/issues/new?template=review-my-app.yml&title=Look%20again%3A%20StackUp%21&app=StackUp%21)
+**Has the badge** · v1.3.1 · [source](https://github.com/ArcaneCircle/StackUp) · [ask for another look](https://github.com/experintellia/miniapps.chat/issues/new?template=review-my-app.yml&title=Look%20again%3A%20StackUp%21&app=StackUp%21)
 
 Works well with a shared scoreboard; note the music has no mute button.
 
