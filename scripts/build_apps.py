@@ -52,12 +52,16 @@ API_TAGS = {
 }
 
 
+TIMEOUT_S = 30  # how long a server may stay silent
+silent_hosts: set[str] = set()  # servers that timed out in this run; the other addresses of an app go first
+
+
 def http_get(url: str, accept: str = "application/json") -> bytes:
     req = urllib.request.Request(url, headers={"Accept": accept, "User-Agent": "xdc-store-build"})
     token = os.environ.get("GITHUB_TOKEN")
     if token and url.startswith("https://api.github.com/"):
         req.add_header("Authorization", f"Bearer {token}")
-    with urllib.request.urlopen(req, timeout=120) as res:
+    with urllib.request.urlopen(req, timeout=TIMEOUT_S) as res:
         return res.read()
 
 
@@ -292,11 +296,15 @@ def pinned_file(app_id: str, pin: dict) -> bytes:
         # last resort: the store's own copy from the previous deploy, for when an author deletes a release
         base = os.environ.get("STORE_BASE_URL", "").rstrip("/")
         sources = [*pin["urls"], *([f"{base}/apps/{app_id}.xdc"] if base.startswith("https://") else [])]
+    sources.sort(key=lambda s: urllib.parse.urlsplit(str(s)).hostname in silent_hosts)  # stable: keeps the order otherwise
     for src in sources:
         try:
             data = src.read_bytes() if isinstance(src, pathlib.Path) else http_get(src, accept="application/octet-stream")
         except (OSError, http.client.HTTPException) as e:
             problems.append(f"{src}: {e}")
+            if isinstance(e, TimeoutError) or isinstance(getattr(e, "reason", None), TimeoutError):
+                silent_hosts.add(urllib.parse.urlsplit(str(src)).hostname)
+                print(f"::warning::{src} timed out, so this server is tried last from now on", file=sys.stderr, flush=True)
             continue
         if hashlib.sha256(data).hexdigest() == pin["sha256"]:
             return data

@@ -28,7 +28,7 @@ jobs:
       - name: Fetch the pinned app versions, build apps.json, xdcget-lock.json and the app pages
         run: |
           pip install --quiet pillow==13.0.0
-          python3 scripts/build_apps.py
+          python3 -u scripts/build_apps.py  # -u: shows in the log at once which app it is at
         env:
           GITHUB_TOKEN: ${{ github.token }}
           STORE_BASE_URL: ${{ steps.pages.outputs.base_url }}
