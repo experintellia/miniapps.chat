@@ -47,6 +47,8 @@ file into Delta Chat is much shakier.
 - `scripts/build_apps.py`: fetches the pinned files, writes
   `site/apps.json` and `site/xdcget-lock.json` (the list Delta Chat Desktop's app picker reads), and tags each app by detected webxdc API usage (a first sketch of
   the tagging idea: it shows an API is called, not that the feature is good).
+- `scripts/app_pages.py`: run by the build, writes a small page per app, `site/app/<id>/`, with the app's name, short
+  description and icon for link previews in chats. It sends people on to `#app/<id>`. The share buttons use these links.
 - **Polished badge**: marks apps that look good and integrate cleanly with webxdc. The criteria and how to
   review an app: [docs/POLISHED.md](docs/POLISHED.md). `scripts/check-polished.mjs` runs the automatic checks,
   the reviewer's answers are in `polished/`.
@@ -101,8 +103,8 @@ the app list for Delta Chat Desktop contains full download addresses, which are 
 ### Store name
 
 Set the repository variable `STORE_NAME` (*Settings → Secrets and variables → Actions → Variables*)
-to your store's name. The deploy puts it into the page title, the installed web app and the about
-page. Forks don't copy variables, so each one chooses its own name; without one the store is called
+to your store's name. The deploy puts it into the page title, the installed web app, the about
+page and the link previews of apps. Forks don't copy variables, so each one chooses its own name; without one the store is called
 "xdc store". Re-run the Pages workflow after changing it.
 
 ### Imprint (Impressum)

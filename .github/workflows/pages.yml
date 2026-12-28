@@ -25,13 +25,14 @@ jobs:
           python-version: "3.12"
       - id: pages
         uses: actions/configure-pages@v6
-      - name: Fetch the pinned app versions, build apps.json and xdcget-lock.json
+      - name: Fetch the pinned app versions, build apps.json, xdcget-lock.json and the app pages
         run: |
           pip install --quiet pillow==13.0.0
           python3 scripts/build_apps.py
         env:
           GITHUB_TOKEN: ${{ github.token }}
           STORE_BASE_URL: ${{ steps.pages.outputs.base_url }}
+          STORE_NAME: ${{ vars.STORE_NAME }}
       - name: Store name (from a repository variable, so forks choose their own)
         run: python3 scripts/set_store_name.py
         env:
