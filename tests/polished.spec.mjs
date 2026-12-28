@@ -80,7 +80,6 @@ test.describe("in the store", () => {
     await page.goto("/#app/md-docs");
     await page.reload();
     const notes = page.locator("#d-review");
-    await expect(notes.getByRole("heading")).toHaveText("Polished check"); // it is good enough
     await expect(notes).toContainText("can be wrong");
     await page.goto("/#app/data-dealer");
     await expect(notes.getByRole("heading")).toHaveText("What's missing for Polished");
@@ -102,6 +101,7 @@ test.describe("in the store", () => {
     await page.addInitScript(() => localStorage.setItem("review-notes", "on"));
     await page.goto("/#app/test-game-8");
     const notes = page.locator("#d-review");
+    await expect(notes.getByRole("heading")).toHaveText("Polished check");
     await expect(notes).toContainText("Has the Polished badge");
     await expect(notes).not.toContainText("Rules not fully met");
     await page.goto("/#app/test-tool-5");
