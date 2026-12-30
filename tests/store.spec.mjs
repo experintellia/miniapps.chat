@@ -475,6 +475,16 @@ test.describe("Desktop", () => {
   });
 });
 
+test("an editor's pick opens its app wherever it is tapped, and its shadow isn't cut off", async ({ page }) => {
+  await open(page);
+  const card = page.locator("#hero .hero-card").first();
+  const name = await card.locator("b").innerText();
+  // the shadow reaches 40 px below the card (--shadow: 10px down, 30px blur)
+  expect(await card.evaluate((e) => e.parentElement.getBoundingClientRect().bottom - e.getBoundingClientRect().bottom)).toBeGreaterThanOrEqual(40);
+  await card.click({ position: { x: 60, y: 60 } }); // on the title at the top, not on the bar with the name
+  await expect(page.locator("#detail h1")).toContainText(name);
+});
+
 test("on a phone, category rows keep all apps and there are no arrows", async ({ page }) => {
   await page.route("**/apps.json", async (r) => {
     const data = await (await r.fetch()).json();

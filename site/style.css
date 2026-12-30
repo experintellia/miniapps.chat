@@ -78,8 +78,9 @@ a.get.small { min-width: 64px; padding: 4px 14px; font-size: 13px; }
 /* ---------- hero carousel ---------- */
 .hero { position: relative; padding: 14px 0 4px; }
 .hero-track, .row-track, .shots { overscroll-behavior-x: contain; }
-.hero-track { min-height: 398px; /* one card, so nothing moves when they arrive */ display: flex; gap: 14px; overflow-x: auto; scroll-snap-type: x mandatory;
-  padding: 4px var(--pad) 14px; scroll-padding: 0 var(--pad); scrollbar-width: none; }
+.hero-track { min-height: 442px; /* one card, so nothing moves when they arrive */ display: flex; gap: 14px; overflow-x: auto; scroll-snap-type: x mandatory;
+  /* room for the cards' shadow, which would be cut off here; the margins take the space back */
+  padding: 18px var(--pad) 44px; margin: -14px 0 -30px; scroll-padding: 0 var(--pad); scrollbar-width: none; }
 .hero-track::-webkit-scrollbar, .row-track::-webkit-scrollbar, .shots::-webkit-scrollbar { display: none; }
 .hero-card { position: relative; flex: 0 0 min(86vw, 560px); min-height: 380px;
   display: flex; flex-direction: column; align-items: flex-start; /* grows with larger text */ border-radius: var(--radius-l);
@@ -99,6 +100,8 @@ a.get.small { min-width: 64px; padding: 4px 14px; font-size: 13px; }
 .hero-card.no-shot .hero-title { margin-right: 20px; }
 .hero-foot { position: relative; width: 100%; margin-top: auto; display: flex; align-items: center; gap: 12px;
   padding: 16px 18px; background: rgba(0,0,0,.25); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); }
+/* the foot's blur makes it the box that the name's button covers, so reach up over the picture; the card cuts off the rest */
+.hero-card .open-app::after { top: -2000px; }
 .hero-foot .meta { flex: 1; min-width: 0; }
 .hero-foot b { display: block; font-size: 16px; }
 .hero-foot span { font-size: 13px; opacity: .85; display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
