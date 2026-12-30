@@ -54,7 +54,7 @@ export const NEEDS_UPDATES = ["collaborative", "highscore", "game:turn-based"];
 export const NEEDS_REALTIME = ["realtime", "game:realtime", "live-only"];
 export const SHARES_NOTHING = ["solo", "this-device-only"];
 
-export const LIMITS = { subtitle: 60, description: 1500, tags: 5, screenshots: 5, name: 40 };
+export const LIMITS = { subtitle: 60, description: 1500, before_you_start: 160, tags: 5, screenshots: 5, name: 40 };
 export const ID_RE = /^[a-z0-9][a-z0-9-]{1,48}[a-z0-9]$/;
 const REPO_RE = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 const HOST_RE = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/;
@@ -101,6 +101,7 @@ export function validate(sub, id) {
   str("name", LIMITS.name, false);
   str("subtitle", LIMITS.subtitle, true);
   str("description", LIMITS.description, true);
+  str("before_you_start", LIMITS.before_you_start, false);
   // A licence that lets the store pass the app on, and a promise that the developer may grant it.
   if (sub.license === undefined) errs.push('"license" is required: the SPDX id of the app\'s licence, for example MIT or GPL-3.0-or-later. The app or its source must include that licence\'s file.');
   else if (typeof sub.license !== "string" || sub.license.length > 60 || !LICENSE_RE.test(sub.license))
@@ -134,7 +135,7 @@ export function validate(sub, id) {
 
 /** Field order for the file the submit page writes, so diffs stay readable. */
 export const FIELD_ORDER = ["repo", "forge", "asset", "xdc_url", "upload", "source_code_url", "version", "sha256", "name", "author", "author_url",
-  "subtitle", "description", "category", "tags", "behaviour", "license", "rights_confirmed", "screenshot_urls", "donate", "contact_note", "imported"];
+  "subtitle", "description", "before_you_start", "category", "tags", "behaviour", "license", "rights_confirmed", "screenshot_urls", "donate", "contact_note", "imported"];
 
 export function toFile(sub) {
   const out = {};

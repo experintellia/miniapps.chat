@@ -51,7 +51,7 @@ function aiKey(cfg, dir) {
   const report = JSON.parse(fs.readFileSync(path.join(dir, "report.json"), "utf8"));
   if (!report.sha256) return null;
   const s = report.submission || {};
-  const listing = { name: s.name, subtitle: s.subtitle, description: s.description, category: s.category, behaviour: s.behaviour };
+  const listing = { name: s.name, subtitle: s.subtitle, description: s.description, before_you_start: s.before_you_start, category: s.category, behaviour: s.behaviour };
   return crypto.createHash("sha256").update(JSON.stringify({ xdc: report.sha256, provider: cfg.provider, model: cfg.model, listing })).digest("hex");
 }
 

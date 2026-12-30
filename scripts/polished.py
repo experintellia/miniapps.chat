@@ -54,8 +54,9 @@ def missing(record: dict, criteria: dict) -> list[str]:
             if record["checks"].get(i["id"]) not in (AUTO, REVIEWER, SKIP)]
 
 
-def load_badges() -> dict:
-    """App id -> what the store shows about its badge, for the apps that have earned it."""
+def load_badges(notes: dict | None = None) -> dict:
+    """App id -> what the store shows about its badge, for the apps that have earned it.
+    notes: app id -> its "Before you start" note. A note the reviewer hasn't seen holds the badge back."""
     criteria = load_criteria()
     badges = {}
     for f in sorted(RECORDS.glob("*.json")):
@@ -68,6 +69,9 @@ def load_badges() -> dict:
             print(f"  polished/{f.name}: ignored, {'; '.join(wrong)}", file=sys.stderr)
             continue
         todo = missing(record, criteria)
+        note = (notes or {}).get(f.stem)
+        if note and note != record.get("note") and "right-away" not in todo:
+            todo.append("right-away (its \"Before you start\" note is new or changed)")
         if todo:
             print(f"  polished/{f.name}: no badge yet, open: {', '.join(todo)}")
             continue
@@ -87,12 +91,15 @@ def markdown(criteria: dict) -> str:
         "Polished marks apps that look good **and** integrate cleanly with webxdc. An app gets it when it meets",
         "every criterion below that applies to it. Bonus points are never required. Apps without the badge are",
         "simply normal apps, and updates keep the badge by default.",
+        "",
+        "Want to know what is missing for your app? See [how the apps did](APP-REVIEWS.md).",
     ]
     for s in criteria["sections"]:
         how = "nice to have, not expected" if s.get("bonus") else (
             "checked automatically where possible, otherwise by a reviewer" if s["by"] == "auto" else "checked by a reviewer")
         out += ["", f"## {s['title']}: {how}", ""]
-        out += [f"- **{i['title']}**: {i['text']}" + (" *(if it applies)*" if i.get("may_skip") else "") for i in s["items"]]
+        out += [f"- **{i['title']}**: {i['text']}" + (" *(if it applies)*" if i.get("may_skip") else "")
+                + (f" [{i['link'][0]}]({i['link'][1]})" if i.get("link") else "") for i in s["items"]]
         if s.get("examples"):
             out += ["", "What to expect depends on the app. Some examples:", "", "| Kind of app | Expected in the chat |", "| --- | --- |"]
             out += [f"| {kind} | {expected} |" for kind, expected in s["examples"]]
@@ -116,8 +123,13 @@ def markdown(criteria: dict) -> str:
         '| `"no"` | not met; tell the developer what to fix |',
         "| `null` | not checked yet |",
         "",
+        "`note` is the app's \"Before you start\" note at the time of the review. When someone adds or changes the note,",
+        "the badge pauses until the command has run again and a reviewer has answered \"Works right away\".",
+        "",
         "An update doesn't need a new record. Running the command again for a new version starts the review over.",
         "To take a badge away, delete the file or set a criterion to `\"no\"`.",
+        "",
+        "How to test an app and how to tell the developer what is missing: [REVIEWING.md](REVIEWING.md).",
     ]
     return "\n".join(out) + "\n"
 

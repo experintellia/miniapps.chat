@@ -88,22 +88,6 @@ async function preload(app) {
   }
 }
 
-async function shareApp(app) {
-  if (!preloaded.has(app.id)) {
-    note(`share ${app.id}: not preloaded, fetching now (${(app.size / 1048576).toFixed(1)} MiB)`);
-    await preload(app);
-  }
-  const file = preloaded.get(app.id);
-  if (!file) return;
-  try {
-    note(`share ${app.id}: canShare=${navigator.canShare ? navigator.canShare({ files: [file] }) : "n/a"} type=${file.type}`);
-    await navigator.share({ files: [file] });
-    note(`share ${app.id}: share sheet resolved (a target accepted it; did Delta Chat open?)`);
-  } catch (e) {
-    note(`share ${app.id}: ${e.name}: ${e.message}`);
-  }
-}
-
 // ---------- helpers ----------
 const CATEGORY_LABEL = { game: "Games", organisation: "Lists & Tasks", calendar: "Calendar & Time", office: "Docs & Notes",
   finance: "Finance", poll: "Polls & Decisions", tool: "Utilities", media: "Music & Creative", retro: "Emulators & Retro", dev: "Developer Tools",
@@ -189,9 +173,39 @@ function formatSize(bytes) {
 }
 const capitalize = (t) => (t ? t[0].toUpperCase() + t.slice(1) : t);
 const subtitleOf = (app) => app.subtitle || capitalize(app.description.split(". ")[0]);
-const iconOf = (app) => app.icon || "icons/icon-192.png";
+// Pictures load once they are close to the screen. loading="lazy" starts much earlier in most browsers:
+// on a first visit it fetched nearly every icon of the store.
+const loadedOnce = new Set(); // shown again right away, so lists don't flicker when they are redrawn
+function showImage(img) {
+  loadedOnce.add(img.dataset.src);
+  img.src = img.dataset.src;
+}
+const nearScreen = new IntersectionObserver((entries) => {
+  for (const { isIntersecting, target } of entries) {
+    if (!isIntersecting) continue;
+    nearScreen.unobserve(target);
+    showImage(target);
+  }
+}, { rootMargin: "300px", scrollMargin: "300px" }); // scrollMargin: the same inside the sideways rows, where supported
+function lazyImage(src, attrs) {
+  const img = el("img", { alt: "", "data-src": src, ...attrs });
+  if (loadedOnce.has(src)) showImage(img); else nearScreen.observe(img);
+  return img;
+}
+// thumb: a small copy for lists, made by scripts/build_apps.py
+const iconOf = (app) => app.thumb || app.icon || "icons/icon-192.png";
 function icon(app, size) {
-  return el("img", { class: "icon", src: iconOf(app), alt: "", width: size, height: size, loading: "lazy" });
+  return lazyImage(iconOf(app), { class: "icon", width: size, height: size });
+}
+// The app page shows the original, once it is there. Until then, and offline, the small copy.
+function bigIcon(app, size) {
+  const img = icon(app, size);
+  if (app.thumb && app.icon) {
+    const full = new Image();
+    full.onload = () => { nearScreen.unobserve(img); img.src = app.icon; };
+    full.src = app.icon;
+  }
+  return img;
 }
 
 // Plain link, no `download` attribute: Delta Chat's app picker intercepts navigations to *.xdc.
@@ -254,7 +268,7 @@ function heroCard(app) {
     bg,
     el("span", { class: "hero-label" }, "Editor's pick"),
     el("div", { class: "hero-title" }, subtitleOf(app)),
-    app.screenshots[0] ? el("img", { class: "hero-shot", src: app.screenshots[0], alt: "",
+    app.screenshots[0] ? lazyImage(app.screenshots[0], { class: "hero-shot",
       onerror: (e) => { e.currentTarget.remove(); card.classList.add("no-shot"); } }) : null,
     el("div", { class: "hero-foot" }, icon(app, 52), el("div", { class: "meta" }, openButton(app), catLink(app.category, CATEGORY_LABEL[app.category] || capitalize(app.category))), getButton(app)),
   ].filter(Boolean)); // append() would print a missing screenshot as "null"
@@ -377,7 +391,7 @@ function renderSearch() {
   if (!q) return;
   const words = q.split(/\s+/);
   const hits = allApps.filter((app) => {
-    const hay = [app.name, app.polished ? "polished" : "", app.subtitle, app.description, app.category, CATEGORY_LABEL[app.category], app.author, ...app.tags.map(tagLabel), ...behaviourOf(app).map((b) => BEHAVIOUR[b][2]),
+    const hay = [app.name, app.polished ? "polished" : "", app.subtitle, app.description, app.before_you_start, app.category, CATEGORY_LABEL[app.category], app.author, ...app.tags.map(tagLabel), ...behaviourOf(app).map((b) => BEHAVIOUR[b][2]),
       ...(app.editions || []).flatMap((e) => [e.app.name, e.label])].join(" ").toLowerCase();
     return words.every((w) => hay.includes(w));
   });
@@ -434,16 +448,74 @@ function renderCriteria() {
   $("#polished-criteria").replaceChildren(...criteria.sections.flatMap((s) => [
     el("h3", { class: "about-sub" }, s.title),
     el("p", { class: "muted small" }, s.bonus ? "Nice to have, never required." : s.by === "auto" ? "Checked automatically where possible, otherwise by a reviewer." : "Checked by a reviewer."),
-    el("ul", { class: "menu" }, ...s.items.map((i) => el("li", {}, el("span", {}, el("b", {}, i.title), el("span", { class: "muted" }, i.text, i.may_skip ? " Only if it applies." : ""))))),
+    el("ul", { class: "menu" }, ...s.items.map((i) => el("li", {}, el("span", {}, el("b", {}, i.title), el("span", { class: "muted" }, i.text, i.may_skip ? " Only if it applies." : "",
+      ...(i.link ? [" ", el("a", { class: "linklike", href: i.link[1], target: "_blank", rel: "noopener" }, i.link[0])] : [])))))),
     s.examples ? el("dl", { class: "info examples" }, ...s.examples.map(([kind, what]) => el("div", {}, el("dt", {}, kind), el("dd", {}, what)))) : null,
   ]).filter(Boolean));
+}
+
+// Experimental, off by default: what the review of each app found, on its page. The notes come from
+// reviews.json (also the source of docs/APP-REVIEWS.md) and load only once this is switched on.
+const REVIEW_KEY = "review-notes";
+const REPO = "https://github.com/experintellia/miniapps.chat";
+const REVIEW_RESULT = { badge: "Has the Polished badge", ready: "Looks ready for the badge", almost: "Almost there", "not-yet": "Not ready for the badge yet" };
+let reviews = null; // the running or finished request
+let reviewNotesOn = false; // follows the switch, also when it can't be saved
+try { reviewNotesOn = localStorage.getItem(REVIEW_KEY) === "on"; } catch {}
+function getReviews() {
+  reviews ||= fetch("reviews.json").then((r) => (r.ok ? r.json() : Promise.reject(new Error(r.status))));
+  reviews.catch(() => { reviews = null; }); // the next app page tries again
+  return reviews;
+}
+function reviewSlot(app) {
+  const slot = el("section", { class: "d-section", id: "d-review", "data-app": app.edition || app.id, hidden: "" });
+  slot.hasBadge = !!app.polished;
+  fillReview(slot);
+  return slot;
+}
+async function fillReview(slot) {
+  if (!reviewNotesOn) { slot.hidden = true; return; }
+  let content, heading = "Polished check";
+  try {
+    const found = (await getReviews()).apps[slot.dataset.app];
+    // the store knows best who has the badge, the results may be older
+    const result = slot.hasBadge ? "badge" : found && found.result === "badge" ? "ready" : found && found.result;
+    const review = found && { ...found, result, ...(slot.hasBadge ? { big: {}, small: {} } : {}) };
+    if (review && review.result !== "badge" && review.result !== "ready") heading = "What's missing for Polished";
+    content = review ? reviewNotes(slot.dataset.app, review) : [el("p", { class: "muted" }, slot.hasBadge ? "Has the Polished badge." : "This app hasn't been checked for the Polished badge yet.")];
+  } catch {
+    content = [el("p", { class: "muted" }, "The Polished results couldn't be loaded.")];
+  }
+  if (!reviewNotesOn) return; // switched off while loading
+  slot.replaceChildren(el("h3", {}, heading), ...content);
+  slot.hidden = false;
+}
+function reviewNotes(id, review) {
+  const ask = `${REPO}/issues/new?${new URLSearchParams({ template: "review-my-app.yml", title: `Look again: ${review.name}`, app: review.name })}`;
+  const found = [...Object.values(review.big), ...Object.values(review.small)];
+  return [el("div", { class: "review-notes" },
+    el("p", {}, el("b", {}, REVIEW_RESULT[review.result])),
+    found.length ? el("ul", {}, ...found.map((f) => el("li", {}, f))) : null,
+    el("p", { class: "fineprint" }, `AI tested ${review.version} in a simulator and can be wrong.${review.quick ? " Quick check, there may be more." : ""}`),
+    el("p", { class: "review-links" }, el("a", { href: `${REPO}/blob/main/docs/APP-REVIEWS.md#${id}` }, "Full findings"),
+      el("a", { href: ask }, "Ask for another look")))];
+}
+function setupReviewSwitch() {
+  const input = $("#review-switch");
+  input.checked = reviewNotesOn;
+  input.addEventListener("change", () => {
+    reviewNotesOn = input.checked;
+    try { input.checked ? localStorage.setItem(REVIEW_KEY, "on") : localStorage.removeItem(REVIEW_KEY); } catch {}
+    const slot = $("#d-review"); // an app page may be open behind this one
+    if (slot) fillReview(slot);
+  });
 }
 
 // ---------- detail view ----------
 function renderPolishedApps() {
   const apps = allApps.filter((a) => a.polished);
   const count = apps.length ? `${apps.length} app${apps.length === 1 ? "" : "s"}` : "None yet";
-  $("#polishedapps-count").textContent = apps.length ? `${count} that look good and work well in chats.`
+  $("#polishedapps-count").textContent = apps.length ? `${count} that ${apps.length === 1 ? "looks good and works" : "look good and work"} well in chats.`
     : "No app has the badge yet. It is new, and each app has to be reviewed first.";
   $("#polishedapps-list").replaceChildren(...apps.map((a) => tile(a)));
   $("#polished-all-count").textContent = count;
@@ -459,6 +531,13 @@ function editionPicker(app) {
       ...app.editions.map((e) => el("button", { "aria-pressed": String(e.id === app.edition),
         onclick: () => renderDetail(withEdition(app, e.id)) }, e.label))),
     cur.note ? el("p", { class: "ed-note" }, el("b", {}, `${cur.label}: `), cur.note) : null);
+}
+// the few things that go wrong when people miss them (before_you_start in catalog.json)
+function startNote(app) {
+  if (!app.before_you_start) return null;
+  const ic = el("span", { class: "start-icon", "aria-hidden": "true" });
+  ic.innerHTML = '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.2M12 16.3v.1"/></svg>';
+  return el("section", { class: "start-note" }, ic, el("div", {}, el("h3", {}, "Before you start"), el("p", {}, app.before_you_start)));
 }
 function detailView(app) {
   const stats = el("div", { class: "d-stats" },
@@ -488,10 +567,7 @@ function detailView(app) {
     ? el("div", { class: "chips" }, ...app.tags.map((t) => el("button", { class: "chip",
       onclick: () => CATEGORY_LABEL[t] ? openCategory(t) : (openSearch(), $("#search").value = tagLabel(t).toLowerCase(), renderSearch()) }, tagLabel(t))))
     : null;
-  const shareBtn = shareApi["navigator.share"] && !env.probablyDeltaChatPicker
-    ? el("button", { class: "share-btn", onclick: () => shareApp(app) }, "Share…")
-    : null;
-  if ((shareBtn || IOS_PWA) && app.size < PRELOAD_LIMIT && !preloaded.has(app.id)) preload(app);
+  if (IOS_PWA && app.size < PRELOAD_LIMIT && !preloaded.has(app.id)) preload(app);
   // Only what the rest of the page doesn't show already.
   const info = el("dl", { class: "info" },
     httpsLink(app.source_code_url) ? el("div", {}, el("dt", {}, "Source code"), el("dd", {}, el("a", { href: httpsLink(app.source_version_url) || app.source_code_url, class: "info-link" },
@@ -504,16 +580,18 @@ function detailView(app) {
   );
 
   return [
-    el("div", { class: "d-head" }, icon(app, 118),
+    el("div", { class: "d-head" }, bigIcon(app, 118),
       el("div", { class: "d-title" }, el("h1", { id: "d-name" }, app.name), el("p", {}, subtitleOf(app)), polishedBadge(app),
         app.author ? authorLink(app.author, "d-dev") : null,
-        el("div", { class: "d-actions" }, getButton(app, "solid"), favButton(app), shareBtn))),
+        el("div", { class: "d-actions" }, getButton(app, "solid"), favButton(app), shareButton(app)))),
     editionPicker(app),
     stats,
+    startNote(app),
     shots,
     el("section", { class: "d-section" }, el("p", { class: "d-desc" }, capitalize(app.description)), tags),
     features,
     polishedSection(app),
+    reviewSlot(app),
     info.children.length ? el("section", { class: "d-section" }, el("h3", {}, "Information"), info) : null,
     donateUrl(app.author, app)
       ? el("section", { class: "d-section support" },
@@ -1075,12 +1153,19 @@ for (const b of document.querySelectorAll("[data-close]")) {
   b.addEventListener("click", back);
 }
 
+// index.html has already asked for these files; trying again asks anew
+function getFile(name) {
+  const request = window.early?.[name] || fetch(name, { cache: "no-cache" });
+  if (window.early) delete window.early[name];
+  return request;
+}
 async function loadApps() {
   try {
-    const res = await fetch("apps.json", { cache: "no-cache" });
-    const data = await res.json();
     // the store works without the criteria, only the lists behind the badge are missing then
-    criteria = await fetch("polished.json", { cache: "no-cache" }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+    const gettingCriteria = getFile("polished.json").then((r) => (r.ok ? r.json() : null)).catch(() => null);
+    const res = await getFile("apps.json");
+    const data = await res.json();
+    criteria = await gettingCriteria;
     renderCriteria();
     allApps = groupEditions(data.apps);
     showLoadError(false);
@@ -1098,6 +1183,7 @@ async function loadApps() {
     showLoadError(true);
     note(`apps.json: ${e}`);
   }
+  document.documentElement.classList.remove("loading");
 }
 
 function showLoadError(failed) {
@@ -1212,6 +1298,7 @@ function setupSetup() {
     if (e.target === e.currentTarget && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)) e.currentTarget.close();
   });
   for (const id of ["#open-about", "#p-about"]) $(id).addEventListener("click", () => showSheet("about"));
+  setupReviewSwitch();
   $("#p-polished").addEventListener("click", () => showSheet("polished"));
   for (const id of ["#polished-all", "#cat-polished"]) $(id).addEventListener("click", () => showSheet("polishedapps"));
   $("#polishedapps-about").addEventListener("click", () => showSheet("polished"));
@@ -1219,6 +1306,36 @@ function setupSetup() {
     $("#p-setup-end").hidden = true;
   }
 }
+
+// ---------- share a link to the store or to an app ----------
+// The buttons only show where the browser has a share sheet. Delta Chat's picker counts as one without,
+// because a share sheet isn't reliable inside another app's web view.
+// Apps are shared as a link and not as the file, so that it also helps friends whose messenger
+// can't run them; the file is what Get is for. The link stands at the end of the text and not in `url`: iOS hands
+// those over as two things, and Delta Chat there sends two messages. Messengers find it in the text for their
+// preview (iMessage only at the start or end). The link goes to the app's own small page (scripts/app_pages.py),
+// so that chats preview it with the app's name and icon; that page opens #app/<id> here.
+const canShareLinks = shareApi["navigator.share"] && !env.probablyDeltaChatPicker;
+async function shareLink(title, text, url) {
+  try {
+    await navigator.share({ title, text: `${text}\n${url}` });
+  } catch (e) {
+    note(`share ${url}: ${e.name}: ${e.message}`); // AbortError: closed without sharing
+  }
+}
+const shareStore = () => shareLink(STORE_NAME, "Games, polls, shared lists and other small apps to use together in a chat:", pickerUrl);
+function shareApp(app) {
+  const id = app.edition || app.id; // the edition that is chosen on the page
+  return shareLink(app.name, `${app.name}: ${subtitleOf(app)}`, `${pickerUrl}app/${encodeURIComponent(id)}/`);
+}
+function shareButton(app) {
+  if (!canShareLinks) return null;
+  const b = el("button", { class: "share-btn", "aria-label": `Share ${app.name}`, onclick: () => shareApp(app) });
+  b.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-share"/></svg>';
+  return b;
+}
+for (const id of ["#share-store", "#p-share"]) $(id).addEventListener("click", shareStore);
+$("#share-store").hidden = $("#p-share").closest("li").hidden = !canShareLinks;
 
 // ---------- imprint ----------
 // operator.json is written at deploy time from repository variables (scripts/write_operator.py),
@@ -1405,11 +1522,14 @@ $(".tabbar").addEventListener("click", (e) => {
 }, true);
 // iOS (and Android Chrome) draw the keyboard over the page without shrinking it, so the fixed dock
 // with the search field would sit under the keyboard. The visual viewport is the part still visible:
-// lift the dock by the height the keyboard covers.
+// lift the dock by the height the keyboard covers. Pulling the page down past its top on iOS or zooming in
+// changes the visual viewport as well, so the dock only moves while the search field has the focus.
 function fitDockToKeyboard() {
   const vv = window.visualViewport;
   if (!vv) return;
-  const covered = Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop));
+  const typing = document.activeElement === $("#search");
+  // offsetTop is below 0 while iOS bounces at the top of the page
+  const covered = typing ? Math.round(window.innerHeight - vv.height - Math.max(0, vv.offsetTop)) : 0;
   const kb = covered > 80 ? covered : 0; // ignore small changes such as Safari's toolbar collapsing
   document.documentElement.style.setProperty("--kb", kb + "px");
   document.documentElement.classList.toggle("keyboard", kb > 0);
@@ -1419,10 +1539,32 @@ window.visualViewport?.addEventListener("scroll", fitDockToKeyboard);
 $("#search").addEventListener("blur", () => setTimeout(fitDockToKeyboard, 300));
 setupSetup();
 
+// The installed app follows the phone's text size (see .phone-text in style.css). Large text needs another layout,
+// which CSS can't tell by itself. The observer also notices when the size is changed while the store is open.
+if (document.documentElement.classList.contains("phone-text")) {
+  const probe = el("div", { class: "visually-hidden", "aria-hidden": "true" });
+  probe.style.width = "calc(100px + var(--grow))"; // 100, so that it stays above 0
+  document.body.append(probe);
+  const fitTextSize = () => {
+    const grow = probe.getBoundingClientRect().width - 100;
+    document.documentElement.classList.toggle("large-text", grow >= 5);
+    document.documentElement.classList.toggle("huge-text", grow >= 10);
+  };
+  fitTextSize();
+  new ResizeObserver(fitTextSize).observe(probe);
+}
+
 // Skip the service worker inside Delta Chat's picker: there all requests are
 // proxied by the app, and an offline cache adds nothing but confusion.
 if ("serviceWorker" in navigator && !env.probablyDeltaChatPicker) {
-  navigator.serviceWorker.register("sw.js").catch((e) => note(`service worker failed: ${e}`));
+  // Pictures that came before the service worker was in charge aren't in its offline cache. Asking for them
+  // again puts them there; the browser still has them, so the server only confirms that they are unchanged.
+  navigator.serviceWorker.addEventListener("controllerchange", () => {
+    for (const src of loadedOnce) fetch(src).catch(() => {});
+  });
+  // a moment after the page has loaded: filling the offline cache would compete with the first icons
+  const register = () => setTimeout(() => navigator.serviceWorker.register("sw.js").catch((e) => note(`service worker failed: ${e}`)), 3000);
+  if (document.readyState === "complete") register(); else window.addEventListener("load", register);
 }
 
 renderReport();

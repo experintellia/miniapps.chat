@@ -227,7 +227,7 @@ function checksView(r) {
         Source: sub.repo ? `github.com/${sub.repo}${sub.asset ? ` (${sub.asset})` : ""}` : sub.xdc_url,
         "Source code": sub.source_code_url || r.manifest?.source_code_url,
         Version: r.version, Size: r.size ? `${(r.size / 1024).toFixed(0)} KB` : null,
-        Subtitle: sub.subtitle, Description: sub.description, Category: sub.category,
+        Subtitle: sub.subtitle, Description: sub.description, "Before you start": sub.before_you_start, Category: sub.category,
         Tags: (sub.tags || []).join(", "), Behaviour: (sub.behaviour || []).join(", "), License: sub.license,
         Donate: sub.donate, "Note to reviewers": sub.contact_note,
       }).filter(([, v]) => v).map(([k, v]) => el("tr", {}, el("td", {}, k), el("td", {}, String(v)))))));

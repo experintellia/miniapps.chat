@@ -194,6 +194,8 @@ test("schema rules", () => {
   assert.deepEqual(validate(ok, "abc"), []);
   assert.match(validate({ ...ok, xdc_url: "https://x" }, "abc").join(), /exactly one/);
   assert.match(validate({ ...ok, tags: ["game"] }, "abc").join(), /not allowed/);
+  assert.deepEqual(validate({ ...ok, before_you_start: "Do this first." }, "abc"), []);
+  assert.match(validate({ ...ok, before_you_start: "x".repeat(161) }, "abc").join(), /at most 160/);
   assert.match(validate({ ...ok, extra: 1 }, "abc").join(), /Unknown field/);
 });
 

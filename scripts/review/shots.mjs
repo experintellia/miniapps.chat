@@ -109,7 +109,7 @@ export async function aiShots(cfg, dir) {
       if (!seen.ok) throw new Error(seen.error);
       const img = Buffer.from(seen.img, "base64");
       const reply = parseJson(await ask(cfg, { system: SYSTEM, maxTokens: 4000, parts: [
-        { text: `App: ${sub.name || ""} ${sub.subtitle}\n${sub.description}\nStep ${n + 1} of ${MAX_STEPS}, ${shots.length} captured so far.` },
+        { text: `App: ${sub.name || ""} ${sub.subtitle}\n${sub.description}${sub.before_you_start ? `\nBefore you start: ${sub.before_you_start}` : ""}\nStep ${n + 1} of ${MAX_STEPS}, ${shots.length} captured so far.` },
         { image: img, mime: "image/jpeg" },
         { text: `Interactive elements:\n${seen.elements || "(none found)"}` },
       ] }));

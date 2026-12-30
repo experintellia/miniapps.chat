@@ -165,7 +165,7 @@ from the configured store.
 For each of Android and iOS, on the deployed store:
 
 1. Open in the browser. Copy the report: does `canShare` say yes for any type?
-2. Tap **Share…** on “Grocery Board”. Is Delta Chat in the sheet? Does it arrive as a mini app?
+2. On the platform test page (`#test`), tap **file webxdc+zip** in the share lab. Is Delta Chat in the sheet? Does it arrive as a mini app?
 3. Tap **Get**. Where does the file go? Can you share it from there to Delta Chat?
 4. Install as PWA (Chrome install button / iOS “Add to Home Screen”) and repeat 2 and 3.
 5. In Delta Chat, set *Settings → Advanced → App Picker URL* to the store URL. In a chat open

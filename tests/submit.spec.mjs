@@ -46,6 +46,16 @@ test("offers the pull request only once the file is valid", async ({ page }) => 
   expect(validate(file, "shared-list")).toEqual([]);
 });
 
+test("the Before you start note is optional, goes into the file and survives a reload", async ({ page }) => {
+  await fill(page);
+  await expect(page.locator("#preview")).not.toContainText("before_you_start");
+  await page.getByLabel("Before you start").fill("Send this app to your Saved Messages first.");
+  await expect(page.locator("#preview")).toContainText('"before_you_start": "Send this app to your Saved Messages first."');
+  await expect(page.locator("#problems li")).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByLabel("Before you start")).toHaveValue("Send this app to your Saved Messages first.");
+});
+
 test("asks for the developer profile once, before the first app", async ({ page }) => {
   await page.evaluate(() => localStorage.clear());
   await page.reload();

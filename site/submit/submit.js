@@ -124,7 +124,7 @@ function collect() {
   if (profile?.name) sub.author = profile.name;
   if (profile?.url) sub.author_url = profile.url;
   if (profile?.donate) sub.donate = profile.donate;
-  for (const k of ["license", "contact_note"]) if (get(k)) sub[k] = get(k);
+  for (const k of ["before_you_start", "license", "contact_note"]) if (get(k)) sub[k] = get(k);
   if (f.get("rights_confirmed")) sub.rights_confirmed = true;
   const tags = f.getAll("tags").map(String), behaviour = [...form.querySelectorAll('input[name="behaviour"]:checked')].map((i) => i.value);
   if (tags.length) sub.tags = tags;
@@ -238,7 +238,7 @@ function restore() {
   if (s.name) field("app_name").value = s.name;
   if (s.upload && s.source_code_url) field("upload_source_code_url").value = s.source_code_url;
   if (d.source === "upload" && !SERVICE) field("source").value = "repo";
-  for (const k of ["repo", "asset", "xdc_url", "source_code_url", "subtitle", "description", "category", "license", "contact_note"])
+  for (const k of ["repo", "asset", "xdc_url", "source_code_url", "subtitle", "description", "before_you_start", "category", "license", "contact_note"])
     if (s[k] && field(k)) field(k).value = s[k];
   field("screenshot_urls").value = (s.screenshot_urls || []).join("\n");
   field("rights_confirmed").checked = s.rights_confirmed === true;

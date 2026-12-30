@@ -139,7 +139,7 @@ export async function checkApp(browser, dir, size, { wait = 3000 } = {}) {
       : ask("never uses the messenger's name; skip this if the app doesn't show people"),
     dark: dark.spread < 2 ? ask("the first screen is blank") : dark.mean < 110 ? pass("the first screen is dark in dark mode")
       : /prefers-color-scheme|color-scheme/.test(code) ? ask("the code mentions a dark mode, but the first screen stays bright")
-      : fail("the first screen stays bright in dark mode; a reviewer can accept a game's own artwork"),
+      : fail("the first screen stays bright in dark mode; skip this for a game, or look for a dark theme in the settings"),
     width: !/width\s*=\s*device-width/i.test(light.viewport) ? fail("no viewport meta tag with width=device-width")
       : light.sideways ? fail(`scrolls ${light.sideways} px sideways at 360 px`) : pass("no sideways scrolling at 360 px"),
     manifest: lacks.length ? fail(`missing: ${lacks.join(", ")}`) : pass("name, source link and icon are there"),
@@ -148,18 +148,24 @@ export async function checkApp(browser, dir, size, { wait = 3000 } = {}) {
   return { results, errors: [...new Set([...light.errors, ...dark.errors])] };
 }
 
+/** A "Before you start" note means the app needs special steps, so it counts as "no" until a reviewer makes an exception. */
+export const noteResult = (app) => (app?.before_you_start
+  ? { "right-away": { answer: "no", why: `has a "Before you start" note: ${app.before_you_start}` } } : {});
+
 /**
  * The review record with fresh automatic answers. For the same file, everything a person filled in stays;
- * for a new version the review starts over.
+ * for a new version the review starts over. The record says which "Before you start" note the answer to
+ * right-away is about: once the note is added, changed or removed, that answer is asked again.
  */
-export function makeRecord(previous, { version, sha256, today, results }) {
-  const kept = previous?.sha256 === sha256 ? previous.checks : {};
+export function makeRecord(previous, { version, sha256, today, results, note = null }) {
+  const kept = previous?.sha256 === sha256 ? { ...previous.checks } : {};
+  if ((previous?.note ?? null) !== note) delete kept["right-away"];
   const checks = {};
   for (const s of CRITERIA.sections) for (const { id } of s.items) {
-    const byPerson = ["reviewer", "skip"].includes(kept[id]) || (s.by !== "auto" && kept[id] !== undefined);
+    const byPerson = ["reviewer", "skip"].includes(kept[id]) || (s.by !== "auto" && kept[id] != null);
     checks[id] = byPerson ? kept[id] : results[id]?.answer ?? null;
   }
-  return { version, sha256, reviewed: today, checks };
+  return { version, sha256, ...(note ? { note } : {}), reviewed: today, checks };
 }
 
 export async function checkFile(browser, file, options) {
@@ -189,6 +195,8 @@ async function main() {
   const one = async ({ id, file }) => {
     try {
       const { results, errors } = await checkFile(browser, file);
+      const app = built.find((a) => a.id === id);
+      Object.assign(results, noteResult(app));
       const mark = { auto: "✓", no: "✗" };
       if (all) return console.log(`${Object.values(results).filter((r) => r.answer === "auto").length}/${Object.keys(results).length}  ${id}: ${
         Object.entries(results).filter(([, r]) => r.answer !== "auto").map(([k, r]) => `${mark[r.answer] || "?"} ${k} (${r.why})`).join(", ")}`);
@@ -200,7 +208,8 @@ async function main() {
       const previous = fs.existsSync(out) ? JSON.parse(fs.readFileSync(out, "utf8")) : null;
       const sha256 = crypto.createHash("sha256").update(fs.readFileSync(file)).digest("hex");
       const version = built.find((a) => a.id === id && a.sha256 === sha256)?.version ?? null;
-      const record = makeRecord(previous, { version, sha256, today: new Date().toISOString().slice(0, 10), results });
+      const record = makeRecord(previous, { version, sha256, today: new Date().toISOString().slice(0, 10), results,
+        note: app?.before_you_start ?? null });
       fs.writeFileSync(out, JSON.stringify(record, null, 2) + "\n");
       console.log(`  wrote polished/${id}.json, open: ${Object.keys(record.checks).filter((k) => record.checks[k] === null).join(", ") || "nothing"}`);
     } catch (e) {
