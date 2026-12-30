@@ -2,7 +2,8 @@
 """How each app did in the Polished review: writes the public list docs/APP-REVIEWS.md.
 
 The results are in site/reviews.json. The store shows them on the app pages too, for people who switch
-that on at the end of the Polished page. Don't put security problems or anything about a person in there,
+that on at the end of the Polished page. "big" (rules not met) and "small" (not fully met) say for each rule
+what we found, so that a developer can find the problem; docs/REVIEWING.md says how to write that. Don't put security problems or anything about a person in there,
 the file is public.
 
   python3 scripts/app_reviews.py docs     write docs/APP-REVIEWS.md
@@ -20,6 +21,8 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 REVIEWS = ROOT / "site" / "reviews.json"
 DOC = ROOT / "docs" / "APP-REVIEWS.md"
 REPO = "https://github.com/experintellia/miniapps.chat"
+# words from the reviewer's own notes: the audit tool, screenshot files and test runs
+SHORTHAND = re.compile(r"\b(?:audit|shots?|sweep|\w+\.(?:png|jpg|mjs)|runs?/|(?:two|2) runs)\b", re.I)
 LABELS = {"badge": "Has the badge", "ready": "Looks ready, needs a test on real phones", "almost": "Almost", "not-yet": "Not yet"}
 
 
@@ -29,6 +32,15 @@ def load() -> dict:
 
 def titles() -> dict:
     return {i["id"]: i["title"] for s in polished.load_criteria()["sections"] for i in s["items"]}
+
+
+def vague(found) -> str | None:
+    """Why a finding wouldn't help a developer, as far as a script can tell."""
+    if not isinstance(found, str) or len(found.split()) < 4:
+        return "say in a full sentence what is wrong and where"  # like docs/REVIEWING.md asks
+    if m := SHORTHAND.search(found):
+        return f"{m.group(0)!r} means nothing to the developer"
+    return None
 
 
 def problems(reviews: dict) -> list[str]:
@@ -44,14 +56,26 @@ def problems(reviews: dict) -> list[str]:
     for app, r in reviews["apps"].items():
         if r["result"] not in LABELS:
             out.append(f"{app}: unknown result {r['result']!r}")
-        out += [f"{app}: unknown criterion {c}" for c in r["big"] + r["small"] if c not in known]
+        for level in ("big", "small"):
+            if not isinstance(r[level], dict):
+                out.append(f"{app}: \"{level}\" must say for each rule what we found, like {{\"touch\": \"The Play button is 30 px high.\"}}")
+                continue
+            out += [f"{app}: unknown criterion {c}" for c in r[level] if c not in known]
+            out += [f"{app}, {c}: {why}" for c, found in r[level].items() if (why := vague(found))]
+        out += [f"{app}: {c} is both not met and not fully met" for c in r["big"] if c in r["small"]]
         if (r["result"] == "not-yet") != bool(r["big"]):
             out.append(f"{app}: \"not-yet\" goes with rules that are not met, and only then")
     return out
 
 
+def code(text: str) -> str:
+    """Tags in a text show as code instead of turning into markup."""
+    return re.sub(r"(<[^\s>][^>]*>)", r"`\1`", text)
+
+
 def markdown(reviews: dict) -> str:
     title = titles()
+    rules = [i for s in polished.load_criteria()["sections"] if not s.get("bonus") for i in s["items"]]
     apps = sorted(reviews["apps"].items(), key=lambda a: (a[1]["name"].lower(), a[0]))
     groups = {g: [a for a in apps if a[1]["result"] == g] for g in LABELS}
     out = [
@@ -71,6 +95,15 @@ def markdown(reviews: dict) -> str:
         "- **Not yet** means that at least one rule is not met.",
         "- **Quick check** means we stopped after finding a rule that is not met, so there may be more to fix than listed.",
         "",
+        "Alice, Ben, Cleo and Dan are our made-up test members. Sizes are width x height in CSS pixels. "
+        "Text needs a contrast of about 4.5 (4.5:1), large text 3.",
+        "",
+        "<details><summary>What each rule asks for</summary>",
+        "",
+        *(f"- **{i['title']}**: {i['text']}" for i in rules),
+        "",
+        "</details>",
+        "",
         "| Result | Apps |",
         "| --- | --- |",
         *(f"| {LABELS[g]} | {len(a)} |" for g, a in groups.items() if a),
@@ -87,13 +120,13 @@ def markdown(reviews: dict) -> str:
             about.append(f"[source]({r['source']})")
         about.append(f"[ask for another look]({REPO}/issues/new?template=review-my-app.yml&title=Look%20again%3A%20{name}&app={name})")
         out += [f'<a id="{app}"></a>', "", f"### {r['name']}", "", " · ".join(about), "", r["summary"], ""]
-        if r["big"]:
-            out.append("- **Rules not met:** " + ", ".join(title[c] for c in r["big"]))
-        if r["small"]:
-            out.append("- **Rules not fully met:** " + ", ".join(title[c] for c in r["small"]))
+        for label, level in (("Rules not met", "big"), ("Rules not fully met", "small")):
+            if r[level]:
+                out.append(f"- **{label}:**")
+                out += [f"  - **{title[c]}:** {code(found)}" for c, found in r[level].items()]
         if r["fixes"]:
-            out.append(f"- **{'Ideas' if r['result'] in ('badge', 'ready') else 'What would help'}:**")
-            out += ["  - " + re.sub(r"(<[^>]+>)", r"`\1`", fix) for fix in r["fixes"]]
+            out.append(f"- **{'Ideas' if r['result'] in ('badge', 'ready') else 'Start with'}:**")
+            out += ["  - " + code(fix) for fix in r["fixes"]]
         out.append("")
     return "\n".join(out)
 

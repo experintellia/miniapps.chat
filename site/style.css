@@ -625,6 +625,12 @@ footer .linklike::after, .intro .linklike::after, .policy .linklike::after { con
 .review-notes .ask-again { display: inline-block; padding: 12px 0; margin: -6px 0 -12px; }
 .review-notes ul { margin: 0 0 10px; padding-left: 20px; }
 .review-notes li { margin: 4px 0; }
+.review-notes h4 { margin: 14px 0 4px; font-size: 15px; }
+.review-notes .findings { list-style: none; padding: 0; }
+.review-notes .findings li { padding: 8px 0; margin: 0; }
+.review-notes .findings li + li { border-top: 1px solid var(--line); }
+.review-notes .findings :is(b, span, small) { display: block; }
+.review-notes .findings small { margin-top: 3px; font-size: 13px; }
 .polished-card { display: flex; align-items: center; gap: 14px; width: calc(100% - 2 * var(--pad)); margin: 8px var(--pad) 6px; padding: 14px 16px; border: 0;
   border-radius: 20px; background: color-mix(in srgb, var(--polished) 10%, var(--surface)); color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .polished-card[hidden] { display: none; }

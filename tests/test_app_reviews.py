@@ -15,6 +15,16 @@ class AppReviews(unittest.TestCase):
         self.assertEqual(app_reviews.DOC.read_text(), app_reviews.markdown(app_reviews.load()),
                          "run: python3 scripts/app_reviews.py docs")
 
+    def test_a_finding_must_help_the_developer(self):
+        def found(text):
+            reviews = {"apps": {"md-docs": {"result": "badge", "big": {}, "small": text}}}
+            return app_reviews.problems(reviews)
+        self.assertEqual(found({"touch": "The Play button is 30 px high, on the start screen."}), [])
+        self.assertIn("full sentence", found({"finished": "Shows '1 PARTICIPANTS'."})[0])
+        self.assertIn("full sentence", found({"finished": ""})[0])
+        self.assertIn("means nothing", found({"touch": "The Play button is 30 px high, see shots a2."})[0])
+        self.assertIn("what we found", found(["touch"])[0])  # the old format, only the rule
+
 
 if __name__ == "__main__":
     unittest.main()
