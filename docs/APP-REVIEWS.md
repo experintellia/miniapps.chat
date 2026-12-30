@@ -2343,6 +2343,7 @@ Map poll syncs well, and the dark map, the zoom buttons and pinch to zoom are go
   - Make the map box as tall as the map, or zoom in at the start: on a 360 px wide phone the world map is about 130 px high in a box of 520 px
   - Let one finger scroll the page when it starts on the map: the map now takes every swipe and fills most of a small screen (touch-action: none, new in v1.3)
   - Don't count a changed vote twice in the text under the app in the chat: after one person votes and then picks another region it says '2 Participants', while the app correctly counts 1
+  - Make the borders between regions visible in light mode: they are pale blue on white since v1.3, so neighbours like Austria and Hungary run together
   - Write '1 participant' instead of '1 participants' when only one person has voted
   - Make the Dark/Light button 44 px high (now 33 px)
   - Raise the header's second line and the labels from 11-12 px to 14 px
