@@ -19,6 +19,24 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="xdc store">
+  <!-- Installed on a phone, the store behaves like a native app: its text follows the phone's text size, and in return
+       the page doesn't zoom. Only where the text can follow: iOS has a font for it, Chrome a meta tag since version 146.
+       Everywhere else, and in every browser tab, the page zooms as usual. -->
+  <script>
+    (() => {
+      const ua = navigator.userAgent, root = document.documentElement;
+      if (!navigator.standalone && !matchMedia("(display-mode: standalone)").matches) return;
+      const ios = CSS.supports("font", "-apple-system-body") && navigator.maxTouchPoints > 1;
+      const android = /Android/.test(ua) && /Chrome\/(\d+)/.exec(ua)?.[1] >= 146;
+      if (!ios && !android) return;
+      root.classList.add("phone-text");
+      root.classList.toggle("ios", ios);
+      if (android) document.head.append(Object.assign(document.createElement("meta"), { name: "text-scale", content: "scale" }));
+      document.querySelector("meta[name=viewport]").content += ", maximum-scale=1, user-scalable=no";
+      // iOS may ignore both the line above and touch-action, but not this. The screenshot viewer has its own zoom.
+      document.addEventListener("gesturestart", (e) => e.preventDefault());
+    })();
+  </script>
   <!-- Ask for the catalog right away instead of after the CSS and app.js; loadApps() in app.js picks it up.
        A plain fetch and not <link rel="preload">, which some browsers download twice. -->
   <script>
