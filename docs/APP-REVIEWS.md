@@ -161,7 +161,7 @@ The wheel works, but your typed options are gone every time you reopen it.
 Progress is not saved, so closing the app starts the whole game over.
 
 - **Rules not met:**
-  - **Keeps your data:** Reopening returns to the main menu, and nothing is saved in the code.
+  - **Keeps your data:** Nothing is saved: reopening returns to the main menu.
 - **Rules not fully met:**
   - **Nothing broken or unfinished:** A small dotted graph, which looks like debug output, is drawn in the bottom right corner.
 
@@ -609,7 +609,7 @@ Cancelling an edit with Back still changes your own screen, so members see diffe
   - **Easy to tap:** '< Back' and 'Settings >' are 20 px high and the split checkboxes 18x20, should be 44 px.
   - **Nothing broken or unfinished:** A manual split refuses correct sums, such as 10.10 + 20.20 for 30.30.<br>Floating-point sums are compared exactly. Also, Add in the settings with an empty name creates a user without a name, and a title you are typing there is lost when an update arrives.
 - **Rules not fully met:**
-  - **Readable:** White on purple has a contrast of 3.2 in light mode, should be 4.5.
+  - **Readable:** Amounts, inactive tabs and Save are white on purple, contrast 3.2, should be 4.5.
 
 <a id="davidsm10-docs-browser"></a>
 
@@ -819,7 +819,7 @@ The list syncs well, but when two people reorder the aisles at once, every aisle
 - **Rules not met:**
   - **No big bugs in state sync:** When two people move an aisle and one is offline, every aisle is listed twice.<br>It stays that way, and moving one again adds more copies. ic() deletes the whole order and inserts it again, so two inserts at the same time both stay. Adding the same new group at once also gives it twice.
 - **Rules not fully met:**
-  - **Readable:** In light mode white on green has a contrast of 2.2, should be 4.5.
+  - **Readable:** The Add button and active aisle are white on green, contrast 2.2, should be 4.5.
   - **Easy to tap:** The settings and item menu buttons are 32 px high, Aisles 32 px, List/Columns 30 px, should be 44 px.
 
 <a id="guile-hoot-meta-repl"></a>
@@ -903,7 +903,7 @@ Scores aren't shared or saved, and the page lacks a viewport tag so it renders s
 
 - **Rules not met:**
   - **Does what you'd expect in a chat:** The game counts your score, but never shares it with the chat.
-  - **Keeps your data:** Nothing is stored in the code, and reopening showed a blank selection again.
+  - **Keeps your data:** Nothing is saved: reopening shows a blank selection again.
 - **Rules not fully met:**
   - **Phone width:** There is no viewport meta tag, so on a phone the page is shrunk to about a third.
   - **Readable:** 'START', 'SOL#' and 'FA#' don't fit into their buttons, and the grey hint is dim on black.
@@ -1904,7 +1904,7 @@ A half-solved puzzle is lost when the app is reopened.
 - **Rules not met:**
   - **Keeps your data:** A puzzle you started is gone after reopening, and you get a new one.
 - **Rules not fully met:**
-  - **Readable:** The white '4' and '10' on cyan have a contrast of 2.8, should be 4.5.
+  - **Readable:** The white '4' and '10' on cyan have a contrast of 2.8, should be 3 for large text.
   - **Easy to tap:** Cells of the 10x10 board are about 32 px on a 360 px wide screen, should be 44 px.
   - **Nothing broken or unfinished:** The Scoreboard entry in the menu appears only after the menu is drawn a second time.
 
