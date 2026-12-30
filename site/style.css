@@ -324,7 +324,7 @@ body { padding-bottom: calc(env(safe-area-inset-bottom) + 96px); }
   display: flex; gap: 10px; align-items: center; }
 .tabbar { flex: 1 1 auto; display: flex; padding: 5px; border-radius: 999px; height: 62px; min-width: 62px;
   transition: flex .35s cubic-bezier(.3,.9,.3,1), padding .35s; overflow: hidden; }
-.tabbar button { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
+.tabbar button { flex: 1; padding: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
   border: 0; background: none; color: var(--fg); font-size: min(10.5px + var(--grow), 13px, max(10.5px, 3.3vw)); font-weight: 600; cursor: pointer;
   border-radius: 999px; transition: background .2s, color .2s; min-width: 0; }
 .tabbar span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
@@ -701,6 +701,7 @@ footer .linklike::after, .intro .linklike::after, .policy .linklike::after { con
 .huge-text .feature > div { min-width: 0; overflow-wrap: anywhere; }
 .huge-text :is(.polished-card, .with-gem) { flex-wrap: wrap; }
 .huge-text .polished-card > span:not(.chev) { min-width: 0; overflow-wrap: anywhere; }
+.huge-text :is(.setup-banner > span:nth-child(2), .block-head h2) { min-width: 0; overflow-wrap: anywhere; }
 .huge-text pre { max-height: none; } /* scrolls with the page */
 /* on the narrowest phones Get moves below the text earlier */
 @media (max-width: 360px) {
