@@ -325,7 +325,7 @@ body { padding-bottom: calc(env(safe-area-inset-bottom) + 96px); }
 .tabbar { flex: 1 1 auto; display: flex; padding: 5px; border-radius: 999px; height: 62px; min-width: 62px;
   transition: flex .35s cubic-bezier(.3,.9,.3,1), padding .35s; overflow: hidden; }
 .tabbar button { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
-  border: 0; background: none; color: var(--fg); font-size: min(10.5px + var(--grow), 13px, 3.5vw); font-weight: 600; cursor: pointer;
+  border: 0; background: none; color: var(--fg); font-size: min(10.5px + var(--grow), 13px, max(10.5px, 3.3vw)); font-weight: 600; cursor: pointer;
   border-radius: 999px; transition: background .2s, color .2s; min-width: 0; }
 .tabbar span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .tabbar svg { width: 24px; height: 24px; fill: currentColor; flex: none; }
@@ -665,8 +665,9 @@ footer .linklike::after, .intro .linklike::after, .policy .linklike::after { con
 .large-text .tile-text :is(b, span) { white-space: normal; overflow-wrap: anywhere; }
 .large-text .tile-text > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
 .large-text .hero-foot span { white-space: normal; }
+.large-text .hero-foot b { overflow-wrap: anywhere; }
 .large-text .block-head { flex-wrap: wrap; column-gap: 12px; }
-.huge-text .tile, .huge-text .chart.plain .tile { grid-template-columns: 64px 1fr; align-items: start; }
+.huge-text .tile, .huge-text .chart.plain .tile { grid-template-columns: 64px 1fr; align-items: start; align-content: start; }
 .huge-text .tile .get-wrap { grid-column: 2; flex-direction: row; flex-wrap: wrap; gap: 4px 12px; }
 .huge-text .tile-text > span { -webkit-line-clamp: none; }
 .huge-text .chart { grid-template-columns: minmax(0, 1fr); }
@@ -690,5 +691,19 @@ footer .linklike::after, .intro .linklike::after, .policy .linklike::after { con
 .huge-text .seg { grid-auto-flow: row; }
 .huge-text .support { flex-wrap: wrap; }
 .huge-text :is(.menu, .about, .policy, .imprint, .sheet-body, .popup, .top) { overflow-wrap: break-word; }
-.huge-text :is(.policy, .imprint, #report, .examples dd) a, .huge-text .examples dd { overflow-wrap: anywhere; }
+.huge-text :is(.policy, .imprint, #problem, .examples dd) a, .huge-text .examples :is(dt, dd) { overflow-wrap: anywhere; }
 .huge-text .linklike, .huge-text .author-link { text-align: left; }
+.huge-text .polished-list li { grid-template-columns: 1em minmax(0, 1fr); }
+.huge-text .polished-list li > :nth-child(3) { grid-column: 2; }
+.huge-text :is(.get, .pill-btn) { border-radius: 28px; text-align: center; overflow-wrap: anywhere; min-width: 0; } /* round ends would cut text of several lines */
+.huge-text .popup { padding: 16px; }
+.huge-text .popup .get { padding-inline: 8px; text-transform: none; }
+.huge-text .feature > div { min-width: 0; overflow-wrap: anywhere; }
+.huge-text :is(.polished-card, .with-gem) { flex-wrap: wrap; }
+.huge-text .polished-card > span:not(.chev) { min-width: 0; overflow-wrap: anywhere; }
+.huge-text pre { max-height: none; } /* scrolls with the page */
+/* on the narrowest phones Get moves below the text earlier */
+@media (max-width: 360px) {
+  .large-text .tile, .large-text .chart.plain .tile { grid-template-columns: 64px 1fr; align-items: start; align-content: start; }
+  .large-text .tile .get-wrap { grid-column: 2; flex-direction: row; flex-wrap: wrap; gap: 4px 12px; }
+}

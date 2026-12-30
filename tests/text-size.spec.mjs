@@ -110,22 +110,26 @@ test("the layout adapts when the size changes while the store is open", async ({
   expect((await state(page)).text).toBe("15px"); // at most 1px smaller
 });
 
-for (const px of [22, 32, 52]) {
-  test(`nothing is cut off at the side with ${px}px text`, async ({ page }) => {
+for (const [px, width] of [[22, 390], [32, 390], [52, 390], [22, 320], [52, 320]]) {
+  test(`nothing is cut off at the side with ${px}px text, ${width}px wide`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 780 });
     await installed(page);
-    for (const hash of ["", "#categories", "#category/game", "#profile", "#app/md-docs", "#app/data-dealer", "#polished", "#developer/carol", "#all", "#setup", "#webxdc", "#about", "#terms", "#privacy"]) {
+    await page.route("**/operator.json", (r) => r.fulfill({ json: { name: "Example Org", address: "Example Street 1", email: "hello@store.example" } }));
+    for (const hash of ["", "#categories", "#category/game", "#profile", "#app/md-docs", "#app/data-dealer", "#app/test-game-8", "#polished", "#developer/carol", "#all", "#setup", "#webxdc", "#about", "#terms", "#privacy", "#report"]) {
       await page.goto("about:blank");
       await open(page, hash);
       await setPhoneText(page, px);
       await expect(page.locator("html")).toHaveClass(/large-text/);
+      await page.evaluate(() => document.querySelectorAll("details").forEach((d) => { d.open = true; }));
       const cut = await page.evaluate(() => {
         const sheet = [...document.querySelectorAll(".sheet:not([hidden])")].pop() || document.body;
-        return [...sheet.querySelectorAll("*")].filter((e) => e.checkVisibility() && !e.closest("svg, .visually-hidden, .hero-track, .row-track, .shots")
+        return [...sheet.querySelectorAll("*")].filter((e) => e.checkVisibility() && !e.closest("svg, .visually-hidden, .hero-bg, .hero-card:not(:first-child), .row-track, .shots")
           && [...e.childNodes].some((n) => n.nodeType === 3 && n.data.trim())
           && (e.getBoundingClientRect().right > innerWidth + 1 || (e.clientWidth && getComputedStyle(e).overflowX !== "visible" && e.scrollWidth > e.clientWidth + 2)))
           .map((e) => e.textContent.trim().slice(0, 40));
       });
-      expect(cut, hash).toEqual([]);
+      expect.soft(cut, hash).toEqual([]);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth), hash).toBe(width);
     }
   });
 }
