@@ -91,12 +91,15 @@ def markdown(criteria: dict) -> str:
         "Polished marks apps that look good **and** integrate cleanly with webxdc. An app gets it when it meets",
         "every criterion below that applies to it. Bonus points are never required. Apps without the badge are",
         "simply normal apps, and updates keep the badge by default.",
+        "",
+        "Want to know what is missing for your app? See [how the apps did](APP-REVIEWS.md).",
     ]
     for s in criteria["sections"]:
         how = "nice to have, not expected" if s.get("bonus") else (
             "checked automatically where possible, otherwise by a reviewer" if s["by"] == "auto" else "checked by a reviewer")
         out += ["", f"## {s['title']}: {how}", ""]
-        out += [f"- **{i['title']}**: {i['text']}" + (" *(if it applies)*" if i.get("may_skip") else "") for i in s["items"]]
+        out += [f"- **{i['title']}**: {i['text']}" + (" *(if it applies)*" if i.get("may_skip") else "")
+                + (f" [{i['link'][0]}]({i['link'][1]})" if i.get("link") else "") for i in s["items"]]
         if s.get("examples"):
             out += ["", "What to expect depends on the app. Some examples:", "", "| Kind of app | Expected in the chat |", "| --- | --- |"]
             out += [f"| {kind} | {expected} |" for kind, expected in s["examples"]]
@@ -125,6 +128,8 @@ def markdown(criteria: dict) -> str:
         "",
         "An update doesn't need a new record. Running the command again for a new version starts the review over.",
         "To take a badge away, delete the file or set a criterion to `\"no\"`.",
+        "",
+        "How to test an app and how to tell the developer what is missing: [REVIEWING.md](REVIEWING.md).",
     ]
     return "\n".join(out) + "\n"
 

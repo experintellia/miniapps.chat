@@ -1,0 +1,29 @@
+{
+  "version": "v1.3.1",
+  "sha256": "84cd4b7503ab488aa530757cf37951b26b5c5fe13033800792dad544dd2ff649",
+  "reviewed": "2026-12-28",
+  "checks": {
+    "offline": "auto",
+    "state": "auto",
+    "identity": "auto",
+    "dark": "skip",
+    "width": "auto",
+    "manifest": "auto",
+    "size": "auto",
+    "expected": "reviewer",
+    "sync": "reviewer",
+    "audience": "skip",
+    "spam": "reviewer",
+    "right-away": "reviewer",
+    "mobile": "reviewer",
+    "platforms": "reviewer",
+    "readable": "reviewer",
+    "touch": "reviewer",
+    "first-screen": "reviewer",
+    "finished": "reviewer",
+    "keeps-data": "reviewer",
+    "undo": "reviewer",
+    "long-use": "reviewer",
+    "accessible": "no"
+  }
+}

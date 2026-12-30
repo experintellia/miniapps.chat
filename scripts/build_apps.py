@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the store catalog: site/apps/* and site/apps.json.
+"""Build the store catalog: site/apps/*, site/apps.json and site/app/* (app_pages.py).
 
 Apps come from catalog.json, each at the version and checksum recorded in pins.json
 (scripts/pin_apps.py writes that file). They are served from this site (same origin, so
@@ -12,9 +12,10 @@ greps the bundled code: it can be fooled, and it can't tell whether a feature wo
 It also writes site/xdcget-lock.json, the list format Delta Chat Desktop's app
 picker reads (it appends "xdcget-lock.json" to the configured App Picker URL).
 
-Stdlib only, so it runs in CI without installs.
+Stdlib only, except for Pillow, which makes the small icons for the lists. Without it the
+build still works, and the lists show the original icons.
 Set STORE_BASE_URL to the public URL of site/ (CI does), so the desktop list has absolute
-download URLs.
+download URLs and the app pages absolute addresses, and STORE_NAME to the name of the store.
 """
 import hashlib
 import http.client
@@ -30,7 +31,13 @@ import urllib.request
 import zipfile
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # also when a test loads this file by path
+import app_pages
 import polished
+
+try:
+    from PIL import Image, ImageOps
+except ImportError:
+    Image = None
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 OUT = ROOT / "site" / "apps"
@@ -45,12 +52,16 @@ API_TAGS = {
 }
 
 
+TIMEOUT_S = 30  # how long a server may stay silent
+silent_hosts: set[str] = set()  # servers that timed out in this run; the other addresses of an app go first
+
+
 def http_get(url: str, accept: str = "application/json") -> bytes:
     req = urllib.request.Request(url, headers={"Accept": accept, "User-Agent": "xdc-store-build"})
     token = os.environ.get("GITHUB_TOKEN")
     if token and url.startswith("https://api.github.com/"):
         req.add_header("Authorization", f"Bearer {token}")
-    with urllib.request.urlopen(req, timeout=120) as res:
+    with urllib.request.urlopen(req, timeout=TIMEOUT_S) as res:
         return res.read()
 
 
@@ -88,6 +99,27 @@ def https_url(url) -> str | None:
         return None
 
 
+THUMB_PX = 192  # lists show icons at up to 64 px, phones have up to 3 real pixels for each
+
+
+def make_thumb(icon: bytes) -> bytes | None:
+    """A small WebP copy of an app icon, or None if there is no gain (or no Pillow)."""
+    if Image is None:
+        return None
+    try:
+        with Image.open(io.BytesIO(icon), formats=("PNG", "JPEG", "WEBP", "GIF")) as src:
+            img = ImageOps.exif_transpose(src)
+            profile = img.info.get("icc_profile") if img.mode in ("RGB", "RGBA", "P") else None
+            img = img.convert("RGBA")
+            img.thumbnail((THUMB_PX, THUMB_PX), Image.Resampling.LANCZOS)
+            out = io.BytesIO()
+            img.save(out, "WEBP", quality=82, method=6, icc_profile=profile)
+    except Exception as e:  # icons come from the apps; an odd one is shown as it is
+        print(f"  no small icon: {e}", file=sys.stderr)
+        return None
+    return out.getvalue() if out.tell() < len(icon) else None
+
+
 def write_app(app_id: str, data: bytes, meta: dict) -> dict:
     info = inspect_xdc(data)
     # What was reviewed (or curated in catalog.json) counts. The manifest inside the .xdc is the developer's
@@ -96,11 +128,15 @@ def write_app(app_id: str, data: bytes, meta: dict) -> dict:
     if not source and not meta.get("submitted"):
         source = https_url(info["manifest"].get("source_code_url"))
     (OUT / f"{app_id}.xdc").write_bytes(data)
-    icon_path = None
+    icon_path = thumb_path = None
     if info["icon"]:
         ext, blob = info["icon"]
         icon_path = f"apps/{app_id}.{ext}"
         (OUT / f"{app_id}.{ext}").write_bytes(blob)
+        thumb = make_thumb(blob)
+        if thumb:
+            thumb_path = f"apps/{app_id}.thumb.webp"
+            (OUT / f"{app_id}.thumb.webp").write_bytes(thumb)
     license_path = None
     if (LICENSES / f"{app_id}.txt").exists():
         license_path = f"apps/{app_id}.license.txt"
@@ -134,6 +170,7 @@ def write_app(app_id: str, data: bytes, meta: dict) -> dict:
         "edition": meta.get("edition"),
         "xdc": f"apps/{app_id}.xdc",
         "icon": icon_path,
+        "thumb": thumb_path,  # small copy of the icon for lists; None: use the icon
         "size": len(data),
         "sha256": hashlib.sha256(data).hexdigest(),
     }
@@ -277,11 +314,15 @@ def pinned_file(app_id: str, pin: dict) -> bytes:
         # last resort: the store's own copy from the previous deploy, for when an author deletes a release
         base = os.environ.get("STORE_BASE_URL", "").rstrip("/")
         sources = [*pin["urls"], *([f"{base}/apps/{app_id}.xdc"] if base.startswith("https://") else [])]
+    sources.sort(key=lambda s: urllib.parse.urlsplit(str(s)).hostname in silent_hosts)  # stable: keeps the order otherwise
     for src in sources:
         try:
             data = src.read_bytes() if isinstance(src, pathlib.Path) else http_get(src, accept="application/octet-stream")
         except (OSError, http.client.HTTPException) as e:
             problems.append(f"{src}: {e}")
+            if isinstance(e, TimeoutError) or isinstance(getattr(e, "reason", None), TimeoutError):
+                silent_hosts.add(urllib.parse.urlsplit(str(src)).hostname)
+                print(f"::warning::{src} timed out, so this server is tried last from now on", file=sys.stderr, flush=True)
             continue
         if hashlib.sha256(data).hexdigest() == pin["sha256"]:
             return data
@@ -472,6 +513,8 @@ def load_developers(apps: list[dict]) -> dict:
 
 def main() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
+    if Image is None:
+        print("::warning::Pillow is not installed, so lists will load the full-size icons", file=sys.stderr)
     apps = build_catalog_apps()
     if not apps:
         sys.exit("no apps could be fetched")
@@ -483,6 +526,7 @@ def main() -> None:
         (a for a in apps if not a["featured"]), key=lambda a: a["released_at"] or "", reverse=True)
     (ROOT / "site" / "apps.json").write_text(json.dumps({"apps": apps, "developers": load_developers(apps)}, indent=2) + "\n")
     write_desktop_lock(apps)
+    app_pages.write(apps, ROOT / "site")
 
 
 if __name__ == "__main__":

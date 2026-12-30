@@ -5,12 +5,14 @@ Polished marks apps that look good **and** integrate cleanly with webxdc. An app
 every criterion below that applies to it. Bonus points are never required. Apps without the badge are
 simply normal apps, and updates keep the badge by default.
 
+Want to know what is missing for your app? See [how the apps did](APP-REVIEWS.md).
+
 ## webxdc basics: checked automatically where possible, otherwise by a reviewer
 
 - **Works offline**: Loads and is usable with no network access. No scripts, fonts or images from other servers.
 - **Shares state properly**: An app that is meant to be shared sends updates and replays past ones, so people who join later see the same state. *(if it applies)*
 - **Knows who you are**: Where it shows people, it uses the name from the messenger instead of asking for one. *(if it applies)*
-- **Dark mode**: Follows the device's dark mode, or is dark anyway. A game's own artwork may stay bright, but its menus and plain backgrounds go dark too.
+- **Dark mode**: Follows the device's dark mode, is dark anyway, or has a dark theme in its settings. Games don't need one. *(if it applies)*
 - **Phone width**: No sideways scrolling at 360 px, and a proper viewport meta tag.
 - **Complete manifest**: manifest.toml has a name and a source_code_url, and the app has an icon.
 - **Small enough**: Up to 5 MB passes automatically. For bigger apps a reviewer decides whether the size makes sense for what the app does.
@@ -20,7 +22,7 @@ simply normal apps, and updates keep the badge by default.
 - **Does what you'd expect in a chat**: Going by the type of app and how it presents itself, the chat integration you'd expect is there and works between members. Tools that make sense alone don't need any. *(if it applies)*
 - **No big bugs in state sync**: Everyone ends up with the same state. No changes get lost when two people edit at once or one was offline, nothing is applied twice, and reopening the app or joining late gives the same result. *(if it applies)*
 - **Clear about who sees what**: Synced data goes to the whole chat, so the app says so before you enter something private. Sharing secrets can be the point of an app, but then it has to state that clearly. *(if it applies)*
-- **Doesn't spam the chat**: Posts messages for things that matter, like "game over", not for every move. "Your turn" is fine when it only notifies the player whose turn it is. *(if it applies)*
+- **Doesn't spam the chat**: Leaves only lines in the chat that the others want to know, like "game over", not one for every move. Several messages in a row from one person's app count as one, because Delta Chat shows only the last, so ticking off a list is fine. An app may post each entry when the entry itself is the news, like a baby tracker saying the baby was just fed, or a dice roll. "Your turn" is fine when it only notifies the player whose turn it is. *(if it applies)*
 
 What to expect depends on the app. Some examples:
 
@@ -30,6 +32,7 @@ What to expect depends on the app. Some examples:
 | Turn-based game for several players, like chess | Playable against other people in the chat |
 | Editor (text, whiteboard, spreadsheet) | Content synced with the other people in the chat; realtime is a bonus |
 | Lists, calendar, planning | Everyone sees and edits the same entries |
+| Wiki or other app with many pages, when it posts about one of them | Tapping the message opens that page, because it is hard to find by hand |
 | Poll or decision app | Everyone votes in the same poll and sees the result |
 | Solo tool, like a unit converter | Nothing |
 
@@ -46,6 +49,7 @@ What to expect depends on the app. Some examples:
 
 ## Bonus points: nice to have, not expected
 
+- **Chat messages open the right place**: In apps with several pages or views, like a wiki or a calendar, tapping a chat message opens what it is about. A to-do list or a highscore doesn't need this. [How to do it: href in sendUpdate()](https://webxdc.org/docs/spec/sendUpdate.html)
 - **Hard to wreck for everyone**: "Clear all" or "New game" asks for confirmation or can be undone.
 - **Stays fast after long use**: Still opens quickly after hundreds of changes.
 - **Basic accessibility**: Buttons have labels, and color is never the only signal.
@@ -73,3 +77,5 @@ the badge pauses until the command has run again and a reviewer has answered "Wo
 
 An update doesn't need a new record. Running the command again for a new version starts the review over.
 To take a badge away, delete the file or set a criterion to `"no"`.
+
+How to test an app and how to tell the developer what is missing: [REVIEWING.md](REVIEWING.md).

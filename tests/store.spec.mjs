@@ -1,6 +1,7 @@
 // End-to-end tests for the store page. They run against site/ with tests/fixtures/apps.json.
 import { test, expect, devices } from "@playwright/test";
 import { execFileSync } from "node:child_process";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -130,9 +131,9 @@ test.describe("About pages", () => {
 
 test.describe("Store name", () => {
   // runs the deploy step on a copy of the page
-  function deploy(dir, name) {
+  function deploy(dir, name, base = "") {
     for (const f of ["index.html", "manifest.webmanifest"]) fs.copyFileSync(path.join("site", f), path.join(dir, f));
-    execFileSync("python3", ["scripts/set_store_name.py", dir], { env: { ...process.env, STORE_NAME: name } });
+    execFileSync("python3", ["scripts/set_store_name.py", dir], { env: { ...process.env, STORE_NAME: name, STORE_BASE_URL: base } });
     return { html: fs.readFileSync(path.join(dir, "index.html"), "utf8"),
       manifest: JSON.parse(fs.readFileSync(path.join(dir, "manifest.webmanifest"), "utf8")) };
   }
@@ -148,11 +149,22 @@ test.describe("Store name", () => {
     await expect(page.locator("#about")).toContainText('Tom & "Jo" <apps> is a community-run store');
   });
 
+  test("links to the store preview with its name, address and picture", async ({}, info) => {
+    fs.mkdirSync(path.join(info.outputDir, "app"), { recursive: true });
+    const { html } = deploy(info.outputDir, "My store", "https://social.example/store");
+    expect(html).toContain('<meta property="og:title" content="My store">');
+    expect(html).toContain('<meta property="og:url" content="https://social.example/store/">');
+    expect(html).toContain('<meta property="og:image" content="https://social.example/store/icons/icon-512.png">');
+    fs.writeFileSync(path.join(info.outputDir, "app", "store.jpg"), "");
+    expect(deploy(info.outputDir, "", "https://social.example/store/").html).toContain('content="https://social.example/store/app/store.jpg"');
+  });
+
   test("without STORE_NAME a fork shows the neutral name, not someone else's", async ({}, info) => {
     fs.mkdirSync(info.outputDir, { recursive: true });
     const { html, manifest } = deploy(info.outputDir, "");
     expect(manifest.name).toBe("xdc store");
     expect(html).toContain("<title>xdc store</title>");
+    expect(html).toContain('<meta property="og:image" content="icons/icon-512.png">');
     expect(html.replace(/<[^>]*>/g, "")).not.toContain("miniapps.chat"); // the text; links to the source code may
   });
 });
@@ -493,6 +505,16 @@ test.describe("Desktop", () => {
   });
 });
 
+test("an editor's pick opens its app wherever it is tapped, and its shadow isn't cut off", async ({ page }) => {
+  await open(page);
+  const card = page.locator("#hero .hero-card").first();
+  const name = await card.locator("b").innerText();
+  // the shadow reaches 40 px below the card (--shadow: 10px down, 30px blur)
+  expect(await card.evaluate((e) => e.parentElement.getBoundingClientRect().bottom - e.getBoundingClientRect().bottom)).toBeGreaterThanOrEqual(40);
+  await card.click({ position: { x: 60, y: 60 } }); // on the title at the top, not on the bar with the name
+  await expect(page.locator("#detail h1")).toContainText(name);
+});
+
 test("on a phone, category rows keep all apps and there are no arrows", async ({ page }) => {
   await page.route("**/apps.json", async (r) => {
     const data = await (await r.fetch()).json();
@@ -557,6 +579,29 @@ test("search field stays above the on-screen keyboard", async ({ page }) => {
   await page.evaluate(() => window.__keyboard(0));
   const after = await page.locator("#dock").boundingBox();
   expect(after.y + after.height).toBeGreaterThan(vh - 100);
+});
+
+test("the dock stays put when iOS bounces at the top of the page or the page is zoomed", async ({ page }) => {
+  await page.addInitScript(() => {
+    const vv = new EventTarget();
+    const now = { covered: 0, offsetTop: 0 };
+    Object.defineProperties(vv, { height: { get: () => window.innerHeight - now.covered }, offsetTop: { get: () => now.offsetTop } });
+    Object.defineProperty(window, "visualViewport", { value: vv });
+    window.__viewport = (state) => { Object.assign(now, state); vv.dispatchEvent(new Event("scroll")); };
+  });
+  await open(page);
+  const viewport = async (covered, offsetTop) => {
+    await page.evaluate((state) => window.__viewport(state), { covered, offsetTop });
+    return (await page.locator("#dock").boundingBox()).y;
+  };
+  const rest = await viewport(0, 0);
+  expect(await viewport(0, -150)).toBe(rest); // pulled down past the top
+  expect(await viewport(300, 40)).toBe(rest); // zoomed in
+  await page.click("#search-open");
+  expect(await viewport(0, -150)).toBe(rest);
+  const lifted = await viewport(300, 0);
+  expect(lifted).toBeLessThan(rest - 200);
+  expect(await viewport(300, -150)).toBe(lifted); // bouncing with the keyboard open
 });
 
 test("setup page offers to install the store as a web app, and stops offering once answered", async ({ browser }) => {
@@ -775,4 +820,214 @@ test("the platform test opens from the About page, and Back returns there", asyn
   await page.goBack();
   await expect(page.locator("#about-title")).toBeVisible();
   await expect(page.locator("#test")).toBeHidden();
+});
+
+test.describe("Sharing a link", () => {
+  // a share sheet that works, or is closed or fails with this error
+  const withShare = (page, error) => page.addInitScript((name) => {
+    window.__shared = [];
+    navigator.share = async (data) => { window.__shared.push(data); if (name) throw new DOMException("x", name); };
+  }, error);
+  const shared = (page) => page.evaluate(() => window.__shared);
+  const buttonsHidden = async (page) => {
+    await expect(page.locator("#share-store")).toBeHidden();
+    await page.click("[data-tab=profile]");
+    await expect(page.locator("#p-about")).toBeVisible();
+    await expect(page.locator("#p-share")).toBeHidden();
+    await open(page, "#app/md-docs");
+    await expect(page.locator("#detail .fav-btn")).toBeVisible();
+    await expect(page.locator("#detail .share-btn")).toHaveCount(0);
+  };
+
+  test("opens the share sheet with the store's own link, from Discover and Profile", async ({ page }) => {
+    await withShare(page);
+    await open(page, "#profile");
+    await page.click("#p-share");
+    await page.click("[data-tab=discover]");
+    await page.getByRole("button", { name: "Share this store" }).click();
+    // one text with the link in it: as separate things they become two messages in Delta Chat on iOS
+    const data = { title: "xdc store", text: "Games, polls, shared lists and other small apps to use together in a chat:\nhttp://127.0.0.1:4173/" };
+    await expect.poll(() => shared(page)).toEqual([data, data]);
+  });
+
+  test("closing the share sheet or a failing one breaks nothing", async ({ context }) => {
+    for (const error of ["AbortError", "NotAllowedError"]) {
+      const p = await context.newPage();
+      const errors = [];
+      p.on("pageerror", (e) => errors.push(e));
+      await withShare(p, error);
+      await open(p);
+      await p.click("#share-store");
+      await p.click("#share-store");
+      await expect.poll(async () => (await shared(p)).length).toBe(2);
+      expect(errors).toEqual([]);
+    }
+  });
+
+  test("without a share sheet there are no share buttons", async ({ page }) => {
+    await page.addInitScript(() => { Object.defineProperty(Navigator.prototype, "share", { value: undefined }); });
+    await open(page);
+    await buttonsHidden(page);
+  });
+
+  // the page the build writes for an app (scripts/app_pages.py)
+  const appPage = (id) => execFileSync("python3", ["-c", "import sys; sys.path.insert(0, 'scripts'); import app_pages; print(app_pages.page({'id': sys.argv[1], 'name': 'X', 'subtitle': 'Y'}, None))", id]).toString();
+  const withAppPages = (target) => target.route("**/app/*/", (r) =>
+    r.fulfill({ contentType: "text/html", body: appPage(new URL(r.request().url()).pathname.split("/")[2]) }));
+
+  test("an app page shares the link to that app, with the chosen edition", async ({ page }) => {
+    await withShare(page);
+    await withAppPages(page);
+    await open(page, "#app/md-docs");
+    await page.getByRole("button", { name: "Share MD-Docs" }).click();
+    await expect.poll(() => shared(page)).toEqual([{ title: "MD-Docs", text: "MD-Docs: Write markdown together, live\nhttp://127.0.0.1:4173/app/md-docs/" }]);
+    await open(page, "#app/data-dealer");
+    await page.locator(".seg button", { hasText: "HQ" }).click();
+    await page.click("#detail .share-btn");
+    const url = await page.evaluate(() => window.__shared.at(-1).text.split("\n")[1]);
+    expect(url).toBe("http://127.0.0.1:4173/app/data-dealer-hq/");
+    await open(page, "#profile");
+    await page.goto(url);
+    await expect(page.locator(".seg button", { hasText: "HQ" })).toHaveAttribute("aria-pressed", "true");
+  });
+
+  test("a shared link opens the app, and Back leaves the store again", async ({ page }) => {
+    await withAppPages(page);
+    await page.goto("/style.css"); // where the person came from
+    await page.goto("/app/md-docs/");
+    await expect(detailName(page)).toHaveText("MD-Docs");
+    await expect(page).toHaveURL("http://127.0.0.1:4173/#app/md-docs");
+    await page.goBack();
+    await expect(page).toHaveURL(/style\.css$/);
+  });
+
+  test("a shared link to an app that isn't listed any more opens the store", async ({ page }) => {
+    // GitHub Pages answers with 404.html
+    await page.route("**/app/gone/", (r) => r.fulfill({ status: 404, contentType: "text/html", body: fs.readFileSync("site/404.html") }));
+    await page.goto("/app/gone/");
+    await expect(page).toHaveURL("http://127.0.0.1:4173/");
+    await expect(page.locator("#new-row .tile").first()).toBeVisible();
+  });
+
+  test("Delta Chat's app picker has no share buttons, even with a share sheet", async ({ browser }) => {
+    const context = await browser.newContext({ userAgent: "Mozilla/5.0 (Linux; Android 14; Pixel 8; wv) AppleWebKit/537.36 Chrome/120.0 Mobile Safari/537.36" });
+    const page = await context.newPage();
+    await withShare(page);
+    await open(page);
+    await buttonsHidden(page);
+    await context.close();
+  });
+});
+
+test.describe("Loading", () => {
+  const PNG = fs.readFileSync("site/icons/icon-192.png");
+  // every app gets an icon and a small copy of it; returns the addresses that were asked for
+  async function withIcons(page) {
+    const asked = [];
+    await page.route("**/apps.json", async (r) => {
+      const data = await (await r.fetch()).json();
+      for (const a of data.apps) Object.assign(a, { icon: `apps/${a.id}.png`, thumb: `apps/${a.id}.thumb.webp` });
+      await r.fulfill({ json: data });
+    });
+    await page.route(/\/apps\/.*\.(png|webp)$/, (r) => {
+      asked.push(new URL(r.request().url()).pathname);
+      return r.fulfill({ body: PNG, contentType: "image/png" });
+    });
+    return asked;
+  }
+
+  test("lists use the small icons, the app page the original", async ({ page }) => {
+    const asked = await withIcons(page);
+    await open(page);
+    await expect(page.locator("#hero .icon").first()).toHaveAttribute("src", /\.thumb\.webp$/);
+    expect(asked.filter((p) => p.endsWith(".png"))).toEqual([]);
+    await open(page, "#app/md-docs");
+    await expect(page.locator("#detail .d-head .icon")).toHaveAttribute("src", "apps/md-docs.png");
+  });
+
+  test("the app page keeps the small icon when the original can't be loaded", async ({ page }) => {
+    await withIcons(page);
+    await page.route("**/apps/md-docs.png", (r) => r.abort());
+    await open(page, "#app/md-docs");
+    await expect(page.locator("#detail .d-head .icon")).toHaveAttribute("src", "apps/md-docs.thumb.webp");
+  });
+
+  test("icons load only when they come near the screen", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 400 });
+    await withIcons(page);
+    await open(page);
+    const last = page.locator("#rows .tile .icon").last();
+    await expect(page.locator("#hero .icon").first()).toHaveAttribute("src", /thumb/);
+    await expect(last).not.toHaveAttribute("src");
+    await last.scrollIntoViewIfNeeded();
+    await expect(last).toHaveAttribute("src", /thumb/);
+  });
+
+  test("asks for the catalog once", async ({ page }) => {
+    const asked = [];
+    page.on("request", (r) => { if (/(apps|polished)\.json$/.test(r.url())) asked.push(new URL(r.url()).pathname); });
+    await open(page);
+    expect(asked.sort()).toEqual(["/apps.json", "/polished.json"]);
+  });
+
+  test("the page doesn't jump when the apps arrive", async ({ page }) => {
+    await page.route("**/apps.json", async (r) => { await new Promise((ok) => setTimeout(ok, 500)); await r.continue(); });
+    await page.addInitScript(() => {
+      window.__shift = 0;
+      new PerformanceObserver((l) => { for (const e of l.getEntries()) window.__shift += e.value; }).observe({ type: "layout-shift", buffered: true });
+    });
+    await open(page);
+    await expect(page.locator("#footer")).toBeVisible();
+    await page.waitForTimeout(300);
+    expect(await page.evaluate(() => window.__shift)).toBeLessThan(0.02);
+  });
+
+  test("works offline after a single visit", async ({ browser }) => {
+    const ctx = await browser.newContext({ ...devices["iPhone 14"], serviceWorkers: "allow" });
+    const page = await ctx.newPage();
+    await open(page);
+    await page.evaluate(() => navigator.serviceWorker.ready);
+    await ctx.setOffline(true);
+    await open(page);
+    await expect(page.locator("#load-error")).toBeHidden();
+    await ctx.close();
+  });
+
+  test("a shared app link opens offline too", async ({ browser }) => {
+    const ctx = await browser.newContext({ ...devices["iPhone 14"], serviceWorkers: "allow" });
+    const page = await ctx.newPage();
+    await open(page);
+    await page.evaluate(() => navigator.serviceWorker.ready);
+    await ctx.setOffline(true);
+    await page.goto("/app/md-docs/");
+    await expect(detailName(page)).toHaveText("MD-Docs");
+    await expect(page).toHaveURL("http://127.0.0.1:4173/#app/md-docs");
+    await ctx.close();
+  });
+
+  test("offline, the pictures seen on the first visit are still there", async ({ browser }) => {
+    const ctx = await browser.newContext({ ...devices["iPhone 14"], serviceWorkers: "allow" });
+    const page = await ctx.newPage();
+    // on the context: the service worker's requests don't belong to a page
+    await withIcons(ctx);
+    await open(page);
+    const first = page.locator("#hero .icon").first();
+    await expect(first).toHaveAttribute("src", /thumb/);
+    const src = await first.getAttribute("src");
+    await expect.poll(() => page.evaluate(async (u) => !!(await caches.match(u)), src), { timeout: 10_000 }).toBe(true);
+    await ctx.setOffline(true);
+    await open(page);
+    await expect(first).toHaveJSProperty("naturalWidth", 192);
+    await ctx.close();
+  });
+});
+
+test("the page's security policy allows exactly its own inline scripts", async ({ page }) => {
+  const html = fs.readFileSync(new URL("../site/index.html", import.meta.url), "utf8");
+  const csp = /http-equiv="Content-Security-Policy" content="([^"]+)"/.exec(html)[1];
+  const allowed = csp.match(/'sha256-[^']+'/g) || [];
+  const inline = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => `'sha256-${crypto.createHash("sha256").update(m[1]).digest("base64")}'`);
+  expect(allowed, "update the hashes in the Content-Security-Policy of site/index.html").toEqual(inline);
+  await page.goto("/");
+  expect(await page.evaluate(() => typeof window.early)).toBe("object"); // the inline script ran
 });

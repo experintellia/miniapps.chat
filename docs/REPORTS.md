@@ -10,7 +10,8 @@ whether a free, non-commercial store falls under all of these rules isn't settle
 
 1. **Confirm it** soon, if there is an address to reply to.
 2. **Hide first if it looks serious**: remove the app from `catalog.json` and `pins.json` (and
-   `pinned/<app id>.xdc`, if there is one), then deploy. Keep a private copy of what was there. Don't put
+   `pinned/<app id>.xdc`, if there is one) and its entry from `site/reviews.json` (then run
+   `python3 scripts/app_reviews.py docs`), then deploy. Keep a private copy of what was there. Don't put
    names or accusations into the commit or pull request; "Remove <app>" is enough.
    The old files stay in the public git history. If they contain personal data or malware, that needs cleaning up too.
 3. **Look into it yourself.** Tools can help find things, but a person decides. Remove only what the
@@ -42,7 +43,8 @@ short note on the Discover page for a while, because the terms promise it. There
 
 > We looked into your report about [app]. We decided to [remove it / change … / leave it as it is], because
 > [reason]. [Automated tools were used to … / No automated tools were used.] If you disagree, reply to this
-> email and say what we got wrong, and a person will look at it again. You can also go to court.
+> email and say what we got wrong, and a person will look at it again. Your legal
+> rights, including going to court, are not affected.
 
 **Statement of reasons, to the developer**
 
@@ -53,8 +55,11 @@ short note on the Discover page for a while, because the terms promise it. There
 > - Reason: [the law it breaks, and why] or [the part of our terms of use it breaks, and why].
 > - Automated tools: [not used / used to …].
 >
-> If you disagree, reply to this email and say what we got wrong, and a person will look at it again. You can
-> also go to court. If you fix the problem, tell us and we'll check the new version.
+> If you disagree, reply to this email and say what we got wrong, and a person will look at it again. Your
+> legal rights, including going to court, are not affected. If you fix the problem, tell us and we'll check the new version.
+
+Keep the mention of court in these two emails: the DSA (articles 16(5) and 17(3)(f)) wants people to be told their options for
+redress, and article 17 names courts as one. The terms page doesn't need it.
 
 ## Before submissions, sign-in or reviews open
 

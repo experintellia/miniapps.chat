@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Page not found</title>
+</head>
+<body>
+  <h1>Page not found</h1>
+  <!-- GitHub Pages shows this for any missing address. A shared link to an app that isn't listed any more
+       (app/<id>/) goes on to the store, like the older #app/<id> links do. -->
+  <script>
+    const shared = location.pathname.match(/^(.*\/)app\/([^/]+)\/?$/);
+    if (shared) location.replace(`${shared[1]}#app/${shared[2]}`);
+  </script>
+</body>
+</html>
