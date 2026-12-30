@@ -128,6 +128,8 @@ def markdown(criteria: dict) -> str:
         "",
         "An update doesn't need a new record. Running the command again for a new version starts the review over.",
         "To take a badge away, delete the file or set a criterion to `\"no\"`.",
+        "",
+        "How to test an app and how to tell the developer what is missing: [REVIEWING.md](REVIEWING.md).",
     ]
     return "\n".join(out) + "\n"
 

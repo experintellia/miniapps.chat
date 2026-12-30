@@ -634,7 +634,8 @@ footer .linklike::after, .intro .linklike::after, .policy .linklike::after { con
 .review-notes { padding: 14px; border-radius: 14px; background: var(--surface); font-size: calc(15px + var(--grow)); overflow-wrap: anywhere; }
 .review-notes p { margin: 0 0 8px; }
 .review-notes p:last-child { margin-bottom: 0; }
-.review-notes .ask-again { display: inline-block; padding: 12px 0; margin: -6px 0 -12px; }
+.review-links { display: flex; flex-wrap: wrap; column-gap: 22px; }
+.review-links a { padding: 12px 0; margin: -6px 0 -12px; }
 .review-notes ul { margin: 0 0 10px; padding-left: 20px; }
 .review-notes li { margin: 4px 0; }
 .polished-card { display: flex; align-items: center; gap: 14px; width: calc(100% - 2 * var(--pad)); margin: 8px var(--pad) 6px; padding: 14px 16px; border: 0;

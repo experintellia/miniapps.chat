@@ -50,7 +50,7 @@ file into Delta Chat is much shakier.
 - `scripts/app_pages.py`: run by the build, writes a small page per app, `site/app/<id>/`, with the app's name, short
   description and icon for link previews in chats. It sends people on to `#app/<id>`. The share buttons use these links.
 - **Polished badge**: marks apps that look good and integrate cleanly with webxdc. The criteria and how to
-  review an app: [docs/POLISHED.md](docs/POLISHED.md). `scripts/check-polished.mjs` runs the automatic checks,
+  review an app: [docs/POLISHED.md](docs/POLISHED.md) and [docs/REVIEWING.md](docs/REVIEWING.md). `scripts/check-polished.mjs` runs the automatic checks,
   the reviewer's answers are in `polished/`.
 - `.github/workflows/pages.yml`: builds and deploys `site/` to GitHub Pages on push to `main`.
 

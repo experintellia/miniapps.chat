@@ -480,7 +480,7 @@ async function fillReview(slot) {
     const found = (await getReviews()).apps[slot.dataset.app];
     // the store knows best who has the badge, the results may be older
     const result = slot.hasBadge ? "badge" : found && found.result === "badge" ? "ready" : found && found.result;
-    const review = found && { ...found, result, ...(slot.hasBadge ? { big: [], small: [] } : {}) };
+    const review = found && { ...found, result, ...(slot.hasBadge ? { big: {}, small: {} } : {}) };
     if (review && review.result !== "badge" && review.result !== "ready") heading = "What's missing for Polished";
     content = review ? reviewNotes(slot.dataset.app, review) : [el("p", { class: "muted" }, slot.hasBadge ? "Has the Polished badge." : "This app hasn't been checked for the Polished badge yet.")];
   } catch {
@@ -491,18 +491,14 @@ async function fillReview(slot) {
   slot.hidden = false;
 }
 function reviewNotes(id, review) {
-  const titles = Object.fromEntries((criteria ? criteria.sections : []).flatMap((s) => s.items.map((i) => [i.id, i.title])));
-  const points = (label, ids) => (ids.length ? el("p", {}, el("b", {}, `${label}: `), ids.map((i) => titles[i] || i).join(", ")) : null);
   const ask = `${REPO}/issues/new?${new URLSearchParams({ template: "review-my-app.yml", title: `Look again: ${review.name}`, app: review.name })}`;
+  const found = [...Object.values(review.big), ...Object.values(review.small)];
   return [el("div", { class: "review-notes" },
     el("p", {}, el("b", {}, REVIEW_RESULT[review.result])),
-    el("p", {}, review.summary),
-    points("Rules not met", review.big),
-    points("Rules not fully met", review.small),
-    review.fixes.length ? el("p", {}, el("b", {}, ["badge", "ready"].includes(review.result) ? "Ideas:" : "What would help:")) : null,
-    review.fixes.length ? el("ul", {}, ...review.fixes.map((f) => el("li", {}, f))) : null,
-    el("p", { class: "fineprint" }, `AI tested version ${review.version} in a simulator and can be wrong.${review.quick ? " This was a quick check, so there may be more to fix." : ""}`),
-    el("p", {}, el("a", { class: "ask-again", href: ask }, "Ask for another look")))];
+    found.length ? el("ul", {}, ...found.map((f) => el("li", {}, f))) : null,
+    el("p", { class: "fineprint" }, `AI tested ${review.version} in a simulator and can be wrong.${review.quick ? " Quick check, there may be more." : ""}`),
+    el("p", { class: "review-links" }, el("a", { href: `${REPO}/blob/main/docs/APP-REVIEWS.md#${id}` }, "Full findings"),
+      el("a", { href: ask }, "Ask for another look")))];
 }
 function setupReviewSwitch() {
   const input = $("#review-switch");
