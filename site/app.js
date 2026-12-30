@@ -1538,6 +1538,21 @@ window.visualViewport?.addEventListener("scroll", fitDockToKeyboard);
 $("#search").addEventListener("blur", () => setTimeout(fitDockToKeyboard, 300));
 setupSetup();
 
+// The installed app follows the phone's text size (see .phone-text in style.css). Large text needs another layout,
+// which CSS can't tell by itself. The observer also notices when the size is changed while the store is open.
+if (document.documentElement.classList.contains("phone-text")) {
+  const probe = el("div", { class: "visually-hidden", "aria-hidden": "true" });
+  probe.style.width = "calc(100px + var(--grow))"; // 100, so that it stays above 0
+  document.body.append(probe);
+  const fitTextSize = () => {
+    const grow = probe.getBoundingClientRect().width - 100;
+    document.documentElement.classList.toggle("large-text", grow >= 5);
+    document.documentElement.classList.toggle("huge-text", grow >= 10);
+  };
+  fitTextSize();
+  new ResizeObserver(fitTextSize).observe(probe);
+}
+
 // Skip the service worker inside Delta Chat's picker: there all requests are
 // proxied by the app, and an offline cache adds nothing but confusion.
 if ("serviceWorker" in navigator && !env.probablyDeltaChatPicker) {
