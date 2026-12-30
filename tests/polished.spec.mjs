@@ -66,7 +66,7 @@ test.describe("in the store", () => {
     await expect(page.locator("#new-row .tile", { hasText: "Test Game 8" }).getByRole("img", { name: "Polished" })).toHaveCount(1);
   });
 
-  const result = (r, name = "X") => ({ name, result: r, version: "v1", summary: "Fine.", big: {}, small: { touch: "The Play button is 30 px high." }, fixes: [] });
+  const result = (r, name = "X") => ({ name, result: r, version: "v1", summary: "Fine.", big: {}, small: { touch: "The Play button is 30 px high." } });
   const RESULTS = { apps: { "md-docs": result("almost", "MD-Docs"), "data-dealer-casual": result("almost", "Data Dealer") } };
 
   test("review notes show on app pages only once switched on, and stay on", async ({ page }) => {
@@ -86,9 +86,9 @@ test.describe("in the store", () => {
     const notes = page.locator("#d-review");
     await expect(notes).toContainText("can be wrong");
     await page.goto("/#app/data-dealer");
-    await expect(notes.getByRole("heading", { level: 3 })).toHaveText("What's missing for Polished");
-    await expect(notes).toContainText("Rules not fully met");
-    await expect(notes.locator(".findings li")).toHaveText("Easy to tapThe Play button is 30 px high.Rule: Touch targets of at least 44 px.");
+    await expect(notes.getByRole("heading")).toHaveText("What's missing for Polished");
+    await expect(notes.locator("li")).toHaveText("The Play button is 30 px high.");
+    await expect(notes.getByRole("link", { name: "Full findings" })).toHaveAttribute("href", /APP-REVIEWS\.md#data-dealer-casual$/);
     await page.goto("/#app/md-docs");
     await expect(notes.getByRole("link", { name: "Ask for another look" })).toHaveAttribute("href", /template=review-my-app\.yml&title=Look\+again%3A\+MD-Docs&app=MD-Docs$/);
     await page.goto("/#app/test-tool-5");
@@ -107,7 +107,7 @@ test.describe("in the store", () => {
     const notes = page.locator("#d-review");
     await expect(notes.getByRole("heading")).toHaveText("Polished check");
     await expect(notes).toContainText("Has the Polished badge");
-    await expect(notes).not.toContainText("Rules not fully met");
+    await expect(notes).not.toContainText("The Play button");
     await page.goto("/#app/test-tool-5");
     await expect(notes).toContainText("Looks ready for the badge");
   });

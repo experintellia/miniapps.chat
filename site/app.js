@@ -491,21 +491,14 @@ async function fillReview(slot) {
   slot.hidden = false;
 }
 function reviewNotes(id, review) {
-  const rules = Object.fromEntries((criteria ? criteria.sections : []).flatMap((s) => s.items.map((i) => [i.id, i])));
-  // each rule with what was found, and what it asks for (the first sentence is the gist)
-  const points = (label, found) => (Object.keys(found).length ? [el("h4", {}, label), el("ul", { class: "findings" },
-    ...Object.entries(found).map(([id, text]) => el("li", {}, el("b", {}, rules[id] ? rules[id].title : id), el("span", {}, text),
-      rules[id] ? el("small", { class: "muted" }, `Rule: ${rules[id].text.split(/(?<=\.)\s/)[0]}`) : null)))] : []);
   const ask = `${REPO}/issues/new?${new URLSearchParams({ template: "review-my-app.yml", title: `Look again: ${review.name}`, app: review.name })}`;
+  const found = [...Object.values(review.big), ...Object.values(review.small)];
   return [el("div", { class: "review-notes" },
     el("p", {}, el("b", {}, REVIEW_RESULT[review.result])),
-    el("p", {}, review.summary),
-    ...points("Rules not met", review.big),
-    ...points("Rules not fully met", review.small),
-    review.fixes.length ? el("h4", {}, ["badge", "ready"].includes(review.result) ? "Ideas" : "Start with") : null,
-    review.fixes.length ? el("ul", {}, ...review.fixes.map((f) => el("li", {}, f))) : null,
-    el("p", { class: "fineprint" }, `AI tested version ${review.version} in a simulator and can be wrong. Alice, Ben, Cleo and Dan are made-up test members. Sizes are in CSS pixels, and text needs a contrast of about 4.5.${review.quick ? " This was a quick check, so there may be more to fix." : ""}`),
-    el("p", {}, el("a", { class: "ask-again", href: ask }, "Ask for another look")))];
+    found.length ? el("ul", {}, ...found.map((f) => el("li", {}, f))) : null,
+    el("p", { class: "fineprint" }, `AI tested ${review.version} in a simulator and can be wrong.${review.quick ? " Quick check, there may be more." : ""}`),
+    el("p", { class: "review-links" }, el("a", { href: `${REPO}/blob/main/docs/APP-REVIEWS.md#${id}` }, "Full findings"),
+      el("a", { href: ask }, "Ask for another look")))];
 }
 function setupReviewSwitch() {
   const input = $("#review-switch");
