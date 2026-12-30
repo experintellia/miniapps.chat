@@ -1026,7 +1026,7 @@ test("the page's security policy allows exactly its own inline scripts", async (
   const html = fs.readFileSync(new URL("../site/index.html", import.meta.url), "utf8");
   const csp = /http-equiv="Content-Security-Policy" content="([^"]+)"/.exec(html)[1];
   const allowed = csp.match(/'sha256-[^']+'/g) || [];
-  const inline = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => `'sha256-${crypto.createHash("sha256").update(m[1]).digest("base64")}'`);
+  const inline = [...html.matchAll(/<script\b(?![^>]*\bsrc\s*=)[^>]*>([\s\S]*?)<\/script\s*>/gi)].map((m) => `'sha256-${crypto.createHash("sha256").update(m[1]).digest("base64")}'`);
   expect(allowed, "update the hashes in the Content-Security-Policy of site/index.html").toEqual(inline);
   await page.goto("/");
   expect(await page.evaluate(() => typeof window.early)).toBe("object"); // the inline script ran
