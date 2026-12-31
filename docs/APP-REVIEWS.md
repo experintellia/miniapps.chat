@@ -146,8 +146,8 @@ Shared scoreboard works; answer buttons are a bit small.
 Wheel and number picker work well. Tapping a result in the chat opens it and lets you spin the same options.
 
 - **Ideas:**
-  - On iPhones the wheel is 30 px too tall, so it isn't round
-  - On iPhones the language button is empty, because its icon has no size
+  - On an iPhone SE the wheel is 30 px too tall, so it isn't round
+  - On an iPhone SE the language button is empty, because its icon has no size
   - On iPhones an empty space stays below the page after using the keyboard
   - Optional: place the wheel and the options side by side in landscape
 
