@@ -1,7 +1,7 @@
 <!-- Generated from site/reviews.json by `python3 scripts/app_reviews.py docs`. Edit that file, not this one. -->
 # Polished results for developers
 
-We checked the 160 apps in the store against the criteria of the [Polished badge](POLISHED.md) between 23 and 30 December 2026. This page is for developers who want to know what to fix.
+We checked the 160 apps in the store against the criteria of the [Polished badge](POLISHED.md) between 23 and 31 December 2026. This page is for developers who want to know what to fix.
 
 > [!IMPORTANT]
 > **AI did these tests, in a simulator, and it can be wrong.** It did not use real phones, and nobody has checked every finding by hand.
@@ -17,14 +17,11 @@ The badge asks for a lot. An app without it is a normal app, and many of the app
 
 | Result | Apps |
 | --- | --- |
-| Has the badge | 4 |
-| Looks ready, needs a test on real phones | 1 |
+| Has the badge | 5 |
 | Almost | 51 |
 | Not yet | 104 |
 
-**Has the badge:** [DOG SPINNER](#arcanecircle-dogspinner), [MD-Docs](#md-docs), [Rain Soundscape](#durian-rain), [StackUp!](#arcanecircle-stackup)
-
-**Looks ready, needs a test on real phones:** [Bakht](#alr86-bakht)
+**Has the badge:** [Bakht](#alr86-bakht), [DOG SPINNER](#arcanecircle-dogspinner), [MD-Docs](#md-docs), [Rain Soundscape](#durian-rain), [StackUp!](#arcanecircle-stackup)
 
 **Almost:** [2048](#arcanecircle-2048), [3D Dice Box](#sbkaf-dice-box), [Arcane Dungeon](#arcanecircle-pixel-dungeon), [Back Read](#arcanecircle-backread), [Calendario](#calendario), [Checkers](#davidsm10-checkers), [Chess](#arcanecircle-chess), [Color Lines](#arcanecircle-color-lines), [Crab.Fit](#alr86-crab-fit), [Crashdown](#arcanecircle-crashdown), [Data Dealer](#data-dealer-casual), [Data Dealer HQ](#data-dealer-hq), [dclogin:// generator](#dc09-dclogin), [Don't Miss The Lyrics!](#alr86-dont-miss-the-lyrics), [Four in a Row](#arcanecircle-c4), [Hextris](#r10s-hextris), [Knight Arena](#arcanecircle-knight-arena), [Live Chat](#arcanecircle-livechat), [Mahjong](#arcanecircle-mah), [MARL](#s427-marl), [MD-XDC](#alr86-md-xdc), [Necrotic Commander](#arcanecircle-necroticcommander), [Pac-1D](#r10s-pac-1d), [PixelSocial](#arcanecircle-pixelsocial), [Poll (DavidSM100)](#davidsm10-poll), [Quiet Bible Reader](#maplediss-quiet-bible-reader), [Quiet Checklists](#maplediss-quiet-checklists), [Radio Station](#amzd-radio-station), [Rainbow](#arcanecircle-rainbow), [Realtime Editor](#durian-realtime-editor), [Ricochlime](#arcanecircle-ricochlime), [SECTOR 13](#arcanecircle-sector13), [Sharer](#davidsm10-sharer), [Snake](#arcanecircle-snake), [So Many Colors!](#durian-colors), [Sondaggio](#freddi301-sondaggio), [Spirit Dungeons](#arcanecircle-spirit-dungeons), [Spoiler App](#useroqqq-spoilerapp), [Stolen Sword](#arcanecircle-stolen-sword), [Sudoku](#arcanecircle-sudoku), [The Cube](#arcanecircle-the-cube), [Tic Tac Toe](#arcanecircle-tictactoe), [Tiny Moments](#durian-moments), [Tower Builder](#r10s-tower-builder), [Treasure Island](#arcanecircle-justgostraight), [Triska Reloaded](#arcanecircle-triska), [Webxdc Creator Studio](#yosvanyalain-creator-studio), [webxdcfishing](#pea-webxdcfishing), [What Time?](#durian-time), [Where Are You All?](#alr86-where-are-you-all), [Wonster](#arcanecircle-wonster)
 
@@ -144,10 +141,15 @@ Shared scoreboard works; answer buttons are a bit small.
 
 ### Bakht
 
-**Looks ready, needs a test on real phones** · v1.22 · [source](https://github.com/alr-rashidi/Bakht-webxdc/) · [ask for another look](https://github.com/experintellia/miniapps.chat/issues/new?template=review-my-app.yml&title=Look%20again%3A%20Bakht&app=Bakht)
+**Has the badge** · v1.22 · [source](https://github.com/alr-rashidi/Bakht-webxdc/) · [ask for another look](https://github.com/experintellia/miniapps.chat/issues/new?template=review-my-app.yml&title=Look%20again%3A%20Bakht&app=Bakht)
 
-Wheel, number picker and shared results all work, and we found no problems left.
+Wheel and number picker work well. Tapping a result in the chat opens it and lets you spin the same options.
 
+- **Ideas:**
+  - On an iPhone SE the wheel is 30 px too tall, so it isn't round
+  - On an iPhone SE the language button is empty, because its icon has no size
+  - On iPhones an empty space stays below the page after using the keyboard
+  - Optional: place the wheel and the options side by side in landscape
 
 <a id="arcanecircle-balancefish"></a>
 
