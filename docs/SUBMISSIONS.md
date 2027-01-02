@@ -72,7 +72,7 @@ The published store only has this page when the repository variable `SUBMISSIONS
 The form is the same in two places: in the store as a static page, and on the service at `/developer/submit` for
 people who signed in (see [SERVER.md](SERVER.md#developer-pages)). Profile → Submit an app says "Soon" and doesn't link to it until submissions
 are open. Before the first app it asks for the **developer
-profile** (name required; profile and donation links optional), kept in the browser. Release sources (GitHub, Codeberg) are the recommended ones. Guided fields with explanations, live validation
+profile** (name required; profile and donation links optional), kept in the browser. Releases on GitHub or one of the store's [Forgejo servers](#forgejo-servers) are the recommended source. Guided fields with explanations, live validation
 with the same rules CI uses (`site/submit/schema.js`), and the chat behaviours with the exact labels and icons the
 store shows on app pages, grouped, with different options for apps and games. Two ways to send it:
 
@@ -89,6 +89,28 @@ link to it, go through [PRIVACY.md](PRIVACY.md), which also switches on the subm
 
 Self-hosted stores point the page at their repository with the `xdcstore-repo` and `xdcstore-branch`
 meta tags in `site/submit/index.html`, and at their service with `xdcstore-service`.
+
+### Forgejo servers
+
+The store reads releases from GitHub and from the Forgejo (or Gitea) servers on a list that whoever runs it extends:
+`forgejo_servers` in the data repository's `store.json`. Without it, that's only Codeberg.
+
+```json
+{ "format": 1, "forgejo_servers": ["codeberg.org", "git.example"] }
+```
+
+Host names only: the server has to answer on https at its own host name, without a port or a folder. The store calls its public
+API (`/api/v1/repos/…`), so the repositories have to be public. Add a server only if you trust whoever runs it: the scripts
+ask it every day, and its answers decide which files are offered for review. What the store ships is still pinned to
+the checksum of the reviewed file.
+
+The list counts everywhere: the submit page names these servers and follows a pasted repository link, the checks refuse a
+`forge` that isn't on it, and the release watcher and the xdcget import read no others. If you take a server off the list,
+its approved apps stay in the store at their reviewed version, so the build still downloads them from there, but they
+get no updates. `check_data.py` names them, so that you can move them to another source or remove them.
+
+Someone whose app is on another server has two ways, and the submit page says so: send a direct link to the `.xdc`
+(`xdc_url`, and each update by hand), or open an issue in the data repository and ask for the server to be added.
 
 ## 2. Checks in CI (`submission.yml`, `scripts/review/`)
 
@@ -137,6 +159,9 @@ that for local runs). Two jobs:
   then in the ai job an AI agent that uses the app
   for a few steps (types sample text, adds items, starts a game) and picks screens that show it in use.
   Without an AI token: the first screen.
+
+With the data on a Forgejo server, [`docs/forgejo/submission.yml`](forgejo/submission.yml) does the same there; its top says what
+differs, and [SELF-HOSTING.md](SELF-HOSTING.md#data-on-forgejo) how to set it up.
 
 The output is a **review bundle** (`index.json`, then per app `report.json`, `ai-report.json`,
 `screenshots.json`, `polished.json`, `screenshots/`, `files/`, `app.xdc`), uploaded as the artifact
@@ -229,7 +254,7 @@ reviewed `.xdc` (its `sha256`, and the release tag as `version`) and the approve
 (`screenshots/<app id>/`), plus the Polished checklist if the reviewer filled it in, then merges, and comments on the pull request. Everything is pinned to the
 reviewed commit, so a later push can't slip through. For pull requests from the repository itself the
 commit goes on their branch; forks can't be pushed to, so their reviewed commit is copied to a
-`review/pr-<n>` branch, gets the commit there and is merged from it (GitHub then shows the pull request as
+`review/pr-<n>` branch, gets the commit there and is merged from it (the forge then shows the pull request as
 merged) and the branch is deleted. A pull request that also changes files outside `catalog/` (checked
 against the forge's list of changed files, not the bundle) can't be approved here; it needs a normal code
 review. The same goes for one that changes, removes or renames files of an app that isn't part of the
@@ -248,7 +273,7 @@ side-by-side diff of each one. Minified code is marked; its diff says little, bu
 still says a lot. Above the files, a table shows the old and new value of every listing field that changed,
 and a warning appears when the source, author or donation link did. The store's screenshots stay unless the reviewer picks new ones.
 
-Apps from **GitHub or Codeberg releases** update by themselves: the **release watcher**
+Apps from **releases on GitHub or one of the store's [Forgejo servers](#forgejo-servers)** update by themselves: the **release watcher**
 (`release-watch.yml`, `scripts/review/watch-releases.mjs`; daily) looks for a newer
 release of every pinned app and opens an update pull request that moves `version` to the new tag, then
 starts the checks on it. This works while submissions from outside are closed, and without AI access (the AI
@@ -320,7 +345,7 @@ are not taken over as they are: each one comes in as its own pull request and is
 `xdcget-import.yml` runs `scripts/review/import-xdcget.mjs`, which reads
 `xdcget-lock.json` and, newest first, opens a pull request per app that the store doesn't have yet, branch
 `import/xdcget/<app id>`, label `xdcget-import`. The file is prefilled from what xdcget knows (name, its
-one-line description, the release on GitHub or Codeberg, the developer from the repo owner, screenshots from
+one-line description, the release on GitHub or a listed Forgejo server, the developer from the repo owner, screenshots from
 the README) and from our earlier hand-picked entry in `catalog.json`, and marked `"imported": "xdcget"`.
 The pull request lists what still needs a human.
 

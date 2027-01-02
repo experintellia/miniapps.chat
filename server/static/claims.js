@@ -72,7 +72,7 @@ function claim(c) {
   const [ic, name] = title(c.app_id);
   const row = el("li", { class: "person" }, ic, el("div", {}, el("b", {}, name), " ", c.proof === "submission" ? el("span", { class: "badge warn" }, "Not proven") : null, el("p", { class: "muted small" }, who(c)),
     el("p", { class: "muted small" }, `${PROOF[c.proof] || c.proof} ${c.source.replace("https://", "")} · ${day(c.created_at)}`), el("p", { class: "warn", role: "alert" })),
-  el("button", { class: "btn danger", "aria-label": `Take ${name} away from ${c.name || "this account"}`, onclick: async () => {
+  el("button", { class: "btn danger", "aria-label": `Take away ${name} from ${c.name || "this account"}`, onclick: async () => {
     if (!await sure(`Take ${name} away?`, `${c.name || "This account"} doesn't see its numbers anymore and can't send changes. From then on, nobody gets this app without a reviewer.`, "Take away")) return;
     run(row, "Taken away", () => api(`/api/claims/${c.user_id}/${encodeURIComponent(c.app_id)}`, { method: "DELETE" }));
   } }, "Take away"));

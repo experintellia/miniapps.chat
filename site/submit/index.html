@@ -11,6 +11,9 @@
 <!-- The store's service (server/). When set, this page points to the same form there (/developer/submit), where
      developers sign in, can also upload the .xdc, and the service opens the pull request; empty = GitHub only. -->
 <meta name="xdcstore-service" content="">
+<!-- The Forgejo servers the store reads releases from, besides GitHub, with spaces between them. The deploy fills in
+     "forgejo_servers" from the data repository's store.json. -->
+<meta name="xdcstore-forgejo-servers" content="codeberg.org">
 <!-- "service" when the service itself shows this page; parts with data-mode are for one of the two. -->
 <meta name="xdcstore-mode" content="static">
 <title>Submit an app · xdc store</title>
@@ -57,7 +60,7 @@
       <p class="hint" style="margin:0">Before your first app: how you show up in the store, on every app you submit. You fill this in once; only the name is required.</p>
       <label>Developer name <small>Your name, handle or team.</small>
         <input name="dev_name" maxlength="60" required autocomplete="nickname" placeholder="Ada"></label>
-      <label>Profile link <small>Optional: your GitHub or Codeberg profile, website or Fediverse account.</small>
+      <label>Profile link <small>Optional: your GitHub or Forgejo profile, website or Fediverse account.</small>
         <input name="dev_url" type="url" autocomplete="url" placeholder="https://github.com/you"></label>
       <label>Donation link <small>Optional; a Donate button on all your apps.</small>
         <input name="dev_donate" type="url" placeholder="https://liberapay.com/you"></label>
@@ -81,21 +84,26 @@
           <span><span class="t"><b>GitHub releases</b> <em class="rec">Recommended</em></span>
           <small>Publish a release and the update comes to the store by itself, through a quick review.</small></span></label>
         <label class="source-card"><input type="radio" name="source" value="codeberg">
-          <span><span class="t"><b>Codeberg releases</b> <em class="rec">Recommended</em></span>
-          <small>The same for Codeberg (and other Forgejo or Gitea hosts).</small></span></label>
+          <span><span class="t"><b id="forgejo-title">Codeberg releases</b> <em class="rec">Recommended</em></span>
+          <small id="forgejo-hint"></small></span></label>
         <label class="source-card"><input type="radio" name="source" value="url">
           <span><b>A direct link to the .xdc</b>
-          <small>For other hosts. You send each update yourself.</small></span></label>
+          <small>For any other server. You send each update yourself.</small></span></label>
         <label class="source-card" id="source-upload" hidden><input type="radio" name="source" value="upload">
           <span><b>Upload the .xdc</b>
           <small>If it has no public repository. You upload each update yourself.</small></span></label>
       </div>
       <div data-source="repo codeberg">
-        <label><span data-source="repo">GitHub repository</span><span data-source="codeberg" hidden>Codeberg repository</span>
+        <label><span data-source="repo">GitHub repository</span><span data-source="codeberg" hidden><span id="forgejo-repo">Codeberg</span> repository</span>
           <small>The store watches its releases. Each new release with an .xdc becomes an update for review; after approval it's in the store.</small>
           <input name="repo" aria-required="true" placeholder="your-name/your-app" autocomplete="off"></label>
-        <label data-source="codeberg" hidden>Host <small>codeberg.org, or another Forgejo/Gitea server.</small>
-          <input name="forge" value="codeberg.org" autocomplete="off"></label>
+        <div data-source="codeberg" class="forge" hidden>
+          <label id="forge-row">Server <select name="forge"></select></label>
+          <div class="hint" id="forge-help"><p>This store reads releases from <span id="forge-list">codeberg.org</span>. If your app is on
+              another Forgejo server, ask the store to add it, or send a link to the .xdc and each update yourself.</p>
+            <p><a class="link" id="ask-server" target="_blank" rel="noopener">Ask to add a server</a>
+              <button type="button" class="link" id="use-link">Use a direct link</button></p></div>
+        </div>
         <label>Release file name <small>Only if a release has more than one .xdc.</small>
           <input name="asset" placeholder="my-app.xdc" autocomplete="off"></label>
       </div>
