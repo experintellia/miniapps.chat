@@ -2586,6 +2586,7 @@ function drawLists() {
   $("#lists-all").hidden = !lists?.length;
   $("#lists-new").hidden = lists === null;
   drawListPick();
+  introduceLists();
   if (!(nav.sheet in LIST_SHEETS)) return;
   // deleted on another device, or signed out
   if (!fillList(nav)) {
@@ -2698,7 +2699,21 @@ $("#la-search").addEventListener("input", () => {
   drawListAdd(l);
   say(`${appCount($("#la-apps").querySelectorAll("button").length)} found`, 600);
 });
-$("#p-lists-row").addEventListener("click", () => { showSheet("lists"); if (!lists) queueLists(loadLists); });
+$("#p-lists-row").addEventListener("click", () => { showSheet("lists"); if (!lists) queueLists(loadLists); introduceLists(); });
+// What lists are for: by itself the first time the overview is open, unless there are lists already, and from its "?"
+const INTRO_KEY = "xs_lists_intro";
+let listsIntroduced = false;
+try { listsIntroduced = !!localStorage.getItem(INTRO_KEY); } catch {}
+function introduceLists() {
+  if (!listsIntroduced && nav.sheet === "lists" && lists?.length === 0 && !$("dialog[open]")) openListsIntro();
+}
+function openListsIntro() {
+  listsIntroduced = true;
+  try { localStorage.setItem(INTRO_KEY, "1"); } catch {}
+  $("#lists-intro").showModal();
+}
+$("#lists-help").addEventListener("click", openListsIntro);
+$("#li-done").addEventListener("click", () => $("#lists-intro").close());
 for (const b of document.querySelectorAll("[data-done]")) b.addEventListener("click", back);
 $("#list-edit").addEventListener("click", () => go({ tab: nav.tab, sheet: "listedit", list: nav.list }));
 $("#list-add").addEventListener("click", () => go({ tab: nav.tab, sheet: "listadd", list: nav.list }));

@@ -8,9 +8,10 @@ const PORT = 8361, STORE = 4193, MASTODON = 8362;
 const phone = { ...devices["iPhone 14"], defaultBrowserType: undefined, serviceWorkers: "block", bypassCSP: true };
 let svc, store, devicesMade = 0;
 
-async function device(browser, username) {
+async function device(browser, username, { newcomer = false } = {}) {
   const context = await browser.newContext(phone), address = `192.0.2.${++devicesMade}`;
   await context.route(`${svc.base}/auth/**`, (r) => r.continue({ headers: { ...r.request().headers(), "x-forwarded-for": address } }));
+  if (!newcomer) await context.addInitScript(() => localStorage.setItem("xs_lists_intro", "1"));
   const page = await context.newPage();
   page.errors = [];
   page.on("pageerror", (e) => page.errors.push(e.message));
@@ -24,6 +25,7 @@ async function device(browser, username) {
   await page.waitForFunction(() => typeof lists !== "undefined" && lists !== null && typeof live !== "undefined" && live && !liveTimer);
   return page;
 }
+const sendFrom = (page, name) => page.evaluate((n) => sendList("/api/lists", { method: "POST", body: { name: n } }), name);
 const idle = (page) => page.evaluate(async () => { await listWork; });
 const saved = (page) => page.evaluate(async () => { await listWork; return (await svc("/api/lists")).lists.map(({ id, ...l }) => l); });
 const names = (page, box) => page.locator(`${box} li b`).allTextContents();
@@ -190,6 +192,36 @@ test.describe("your own app lists", () => {
     answer();
     expect((await saved(page))[0].apps).toEqual(["md-docs"]);
     expect(page.errors).toEqual([]);
+  });
+
+  test("the introduction: by itself the first time, then from the question mark", async ({ browser }) => {
+    const page = await device(browser, "newcomer", { newcomer: true }), intro = page.locator("#lists-intro");
+    await page.click("#p-lists-row");
+    await expect(intro).toBeVisible();
+    await sound(page);
+    await page.click("#li-done");
+    await expect(intro).toBeHidden();
+    await page.reload();
+    await page.waitForFunction(() => listsKnown !== null);
+    await expect(page.locator("#lists-new")).toBeVisible();
+    await expect(intro).toBeHidden();
+    await page.click("#lists-help");
+    await expect(intro).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.locator("#lists-help")).toBeFocused();
+    await sound(page);
+    // signed out the button is there too
+    const out = await device(browser, null, { newcomer: true });
+    await out.evaluate(() => { location.hash = "#lists"; });
+    await out.click("#lists-help");
+    await expect(out.locator("#lists-intro")).toBeVisible();
+    // somebody who has lists knows them already
+    await sendFrom(page, "Trip");
+    const second = await device(browser, "newcomer", { newcomer: true });
+    await second.click("#p-lists-row");
+    await expect(second.locator("#lists-all li")).toHaveCount(1);
+    await expect(second.locator("#lists-intro")).toBeHidden();
+    expect([...page.errors, ...out.errors, ...second.errors]).toEqual([]);
   });
 
   test("signed out: the button asks to sign in, and an app that left the store is named", async ({ browser }) => {

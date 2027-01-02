@@ -71,6 +71,7 @@
   <svg hidden aria-hidden="true">
     <symbol id="i-star" viewBox="0 0 24 24"><path d="m12 17.27 4.15 2.51c.76.46 1.69-.22 1.49-1.08l-1.1-4.72 3.67-3.18c.67-.58.31-1.68-.57-1.75l-4.83-.41-1.89-4.46c-.34-.81-1.5-.81-1.84 0L9.19 8.63l-4.83.41c-.88.07-1.24 1.17-.57 1.75l3.67 3.18-1.1 4.72c-.2.86.73 1.54 1.49 1.08l4.15-2.5z"/></symbol>
     <symbol id="i-chat" viewBox="0 0 24 24"><path d="M20 2H4c-1.1 0-1.99.9-1.99 2L2 22l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zM7 9h10c.55 0 1 .45 1 1s-.45 1-1 1H7c-.55 0-1-.45-1-1s.45-1 1-1zm6 5H7c-.55 0-1-.45-1-1s.45-1 1-1h6c.55 0 1 .45 1 1s-.45 1-1 1zm4-6H7c-.55 0-1-.45-1-1s.45-1 1-1h10c.55 0 1 .45 1 1s-.45 1-1 1z"/></symbol>
+    <symbol id="i-people" viewBox="0 0 24 24"><path d="M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5s-3 1.34-3 3 1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z"/></symbol>
     <symbol id="i-list-add" viewBox="0 0 24 24"><path d="M4 6h11v2H4zm0 5h11v2H4zm0 5h7v2H4zm13-3h2v3h3v2h-3v3h-2v-3h-3v-2h3z"/></symbol>
     <symbol id="i-list" viewBox="0 0 24 24"><path d="M4 10.5c-.83 0-1.5.67-1.5 1.5s.67 1.5 1.5 1.5 1.5-.67 1.5-1.5-.67-1.5-1.5-1.5zm0-6c-.83 0-1.5.67-1.5 1.5S3.17 7.5 4 7.5 5.5 6.83 5.5 6 4.83 4.5 4 4.5zm0 12c-.83 0-1.5.68-1.5 1.5s.68 1.5 1.5 1.5 1.5-.68 1.5-1.5-.67-1.5-1.5-1.5zM8 19h12c.55 0 1-.45 1-1s-.45-1-1-1H8c-.55 0-1 .45-1 1s.45 1 1 1zm0-6h12c.55 0 1-.45 1-1s-.45-1-1-1H8c-.55 0-1 .45-1 1s.45 1 1 1zM7 6c0 .55.45 1 1 1h12c.55 0 1-.45 1-1s-.45-1-1-1H8c-.55 0-1 .45-1 1z"/></symbol>
     <symbol id="i-upload" viewBox="0 0 24 24"><path d="M10 16h4c.55 0 1-.45 1-1v-5h1.59c.89 0 1.34-1.08.71-1.71L12.71 3.7a.996.996 0 0 0-1.41 0L6.71 8.29c-.63.63-.19 1.71.7 1.71H9v5c0 .55.45 1 1 1zm-4 2h12c.55 0 1 .45 1 1s-.45 1-1 1H6c-.55 0-1-.45-1-1s.45-1 1-1z"/></symbol>
@@ -512,7 +513,7 @@
 
   <!-- People's own app lists: all of them, one, changing it, and adding apps to it -->
   <div id="lists" class="sheet" role="dialog" aria-modal="true" aria-labelledby="lists-title" hidden>
-    <div class="sheet-bar"><button class="back" data-close aria-label="Back">‹ Back</button></div>
+    <div class="sheet-bar"><button class="back" data-close aria-label="Back">‹ Back</button><button type="button" class="help-btn glass" id="lists-help" aria-label="What lists are for" aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.6 9a3.4 3.4 0 1 1 5.2 2.9c-1.1.7-1.8 1.3-1.8 2.6M12 18.4v.01"/></svg></button></div>
     <div class="sheet-body pad account-sheet">
       <h2 id="lists-title" class="big">Your lists</h2>
       <div class="signed-out">
@@ -572,6 +573,17 @@
     <ul id="lp-lists" role="list"></ul>
     <button type="button" class="linklike lp-new" id="lp-new">New list</button>
     <div class="popup-buttons"><button type="button" class="get solid" id="lp-done">Done</button></div>
+  </dialog>
+  <dialog id="lists-intro" class="popup" aria-labelledby="li-title">
+    <h2 id="li-title" tabindex="-1" autofocus>Your own app lists</h2>
+    <p>Collect apps that belong together, in your own order.</p>
+    <ul class="intro-rows" role="list">
+      <li><span class="mi violet" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#i-list"/></svg></span><span><b>Your own collections</b><span class="muted">Games for the train, tools for work, or apps to try later.</span></span></li>
+      <li><span class="mi amber" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#i-heart"/></svg></span><span><b>For children or grandparents</b><span class="muted">Pick the few apps that suit them, so you have them ready.</span></span></li>
+      <li><span class="mi teal" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#i-people"/></svg></span><span><b>For a group</b><span class="muted">Keep what your family or club likes to use together.</span></span></li>
+    </ul>
+    <p class="popup-note">To add an app, tap <svg class="inline-icon" viewBox="0 0 24 24" role="img" aria-label="Add to a list"><use href="#i-list-add"/></svg> on its page. Only you can see your lists.</p>
+    <div class="popup-buttons"><button type="button" class="get solid" id="li-done">Got it</button></div>
   </dialog>
   <dialog id="list-new" class="popup" aria-labelledby="ln-title">
     <form id="ln-form" novalidate>
@@ -952,7 +964,7 @@
         tap them; those sites have their own privacy policies.</p>
 
       <h3>On your device</h3>
-      <p>Favourites, and whether you switched on “Show what's missing for Polished”, are saved in your browser's local storage. In a browser, a service worker keeps a copy of the store's pages
+      <p>Favourites, whether you switched on “Show what's missing for Polished”, and whether you've seen the introduction to app lists are saved in your browser's local storage. In a browser, a service worker keeps a copy of the store's pages
         and catalog so the store also works offline. This is needed for features you use<span data-policy="no-accounts"> and is never sent anywhere</span>
         (§ 25(2) TDDDG).<span data-policy="accounts" hidden> None of it is sent anywhere, except your favourites while you are signed in and sync them.</span> Clearing this site's data in your browser removes it. The Platform test report stays on your device
         unless you copy it yourself.</p>
