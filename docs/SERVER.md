@@ -235,6 +235,21 @@ them to `/login`, they land on `/account` instead, which says that they have no 
 `XDCSTORE_REVIEWERS` or `XDCSTORE_MODERATORS`. A sign-in from a store whose address isn't listed leaves a warning with that address in
 the log.
 
+**With a typed code:** inside Delta Chat on an iPhone, the browser can't bring a sign-in back to the store
+([why](delta-chat-xdc-handling.md#signing-in-there)). There the store asks for a sign-in itself and the person types a six-digit code into it
+(`server/src/login/handoff.rs`):
+
+1. `POST /api/signin` with `{"kind": "deltachat"}` or `{"kind": "fediverse", "instance": "…"}` answers `{"secret", "url"}`. The store opens the
+   `url` and keeps the `secret`, which is never part of the link.
+2. Delta Chat: the `url` is the bot's invite link, and the bot sends its code into the chat. The service talks to the bot in the place of a
+   browser. Fediverse: the person signs in in the browser and lands on `/auth/code`, which shows a code once they ask for it.
+3. `POST /api/signin/finish` with `{"secret", "code"}` answers `{"token"}`, a store token. A wrong code gets 403 with `tries_left`, the same
+   answer as when nobody used the link yet, and a sign-in that is over gets 410.
+
+Such a link can be passed on, but whoever opens it only gets a code that works together with the secret, so the person who sent it
+would also have to be told the code. Five tries, one use, 15 minutes to sign in and 10 minutes for a code of `/auth/code`. They are
+only in memory, so a restart ends the open ones.
+
 Against links that sign somebody in without their wish, `/auth/session` only answers a listed store, next to the tab's own random value and only for
 the service's cookie. Logins that end on the service's own pages only start from its `/login` (a value in its forms and in a `SameSite=Strict`
 cookie); any other link to `/auth/…` without `return_to` leads to `/login`.

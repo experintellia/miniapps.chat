@@ -20,6 +20,17 @@ fn callback_url(st: &crate::AppState) -> String {
     format!("{}/auth/deltachat/callback", st.cfg.base_url())
 }
 
+/// The loginbot's page for the login `state`.
+pub(super) fn authorize_url(st: &crate::AppState, state: &str) -> Result<String> {
+    let dc = st.cfg.deltachat.as_ref().context("not configured")?;
+    Ok(format!(
+        "{}/authorize?response_type=code&client_id={}&redirect_uri={}&state={state}",
+        dc.url,
+        super::urlencode(&dc.client_id),
+        super::urlencode(&callback_url(st))
+    ))
+}
+
 /// GET /auth/deltachat: on to the loginbot's page with the QR code.
 pub async fn start(st: S, ip: ClientIp, headers: HeaderMap, q: Q) -> Response {
     let ret = parse_return(&st, &q);
@@ -102,7 +113,10 @@ pub async fn callback(st: S, headers: HeaderMap, Query(cb): Query<Callback>) -> 
 }
 
 /// Swap the code for the key fingerprint and the profile name.
-async fn fingerprint(st: &crate::AppState, code: &str) -> Result<(String, String, bool)> {
+pub(super) async fn fingerprint(
+    st: &crate::AppState,
+    code: &str,
+) -> Result<(String, String, bool)> {
     let dc = st.cfg.deltachat.as_ref().context("not configured")?;
     let res = reqwest::Client::builder()
         .timeout(Duration::from_secs(10))

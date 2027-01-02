@@ -1767,7 +1767,7 @@ async function svc(path, { method = "GET", body, token } = {}) {
   const res = await fetch(SERVICE + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
   if (res.status === 401) { if (storeToken() === t) setStoreToken(null); const e = new Error("Please sign in again."); e.status = 401; throw e; }
   const data = res.status === 204 ? {} : await res.json().catch(() => ({}));
-  if (!res.ok) { const e = new Error(data.error || `HTTP ${res.status}`); e.status = res.status; throw e; }
+  if (!res.ok) { const e = new Error(data.error || `HTTP ${res.status}`); e.status = res.status; e.data = data; throw e; }
   return data;
 }
 // Coming back from a login: the token (or an error) is in the fragment, which no server ever sees.
@@ -1812,9 +1812,103 @@ function openSignIn(why, after = null) {
   $("#signin-error").textContent = loginError || "";
   loginError = null;
   try { $("#si-instance").value = localStorage.getItem("xs_instance") || ""; } catch {}
+  drawSignIn();
   showSheet("signin");
 }
+// Inside Delta Chat on an iPhone, every address but the store's opens in the browser, and the sign-in can't come back
+// from there. So the store starts it itself, keeps its secret, and the person types the code they get in the browser or
+// in the chat with the sign-in bot (server/src/login/handoff.rs). It is kept in local storage, because Delta Chat closes
+// the store meanwhile: { secret, url, kind, at, back, after }.
+const OPEN_SIGNIN_KEY = "xs_signin";
+function openSignInLeft() {
+  try {
+    const o = JSON.parse(localStorage.getItem(OPEN_SIGNIN_KEY));
+    if (o && Date.now() - o.at < 25 * 60_000) return o; // longer than the service keeps it, which has the last word
+    localStorage.removeItem(OPEN_SIGNIN_KEY);
+  } catch {}
+  return null;
+}
+function keepSignIn(o) { try { o ? localStorage.setItem(OPEN_SIGNIN_KEY, JSON.stringify(o)) : localStorage.removeItem(OPEN_SIGNIN_KEY); } catch {} }
+function drawSignIn() {
+  const open = env.iosWebView ? openSignInLeft() : null;
+  $("#si-android").hidden = !env.androidWebView;
+  $("#si-browser").href = location.origin + location.pathname;
+  $("#si-start").hidden = env.androidWebView || !!open;
+  $("#si-code").hidden = !open;
+  if (env.iosWebView) $("#si-dc-how").textContent = "Opens your browser, then a chat that sends you a code.";
+  if (!open) return;
+  $("#si-code-open").href = open.url;
+  const steps = open.kind === "deltachat"
+    ? ["In the browser, tap the button that opens Delta Chat.", "Join the group to get a code in the chat.", "Open the apps again and type the code here."]
+    : ["Sign in in the browser and tap “Show my code”.", "Come back here and type it."];
+  $("#si-code-steps").replaceChildren(...steps.map((t) => el("li", {}, t)));
+}
+function signInError(text) {
+  $("#signin-error").hidden = !text;
+  $("#signin-error").textContent = text || "";
+}
+async function startCodeLogin(kind, instance) {
+  const buttons = [$("#si-dc"), $("#si-fedi button")];
+  const after = afterSignIn, back = signinFrom;
+  signInError("");
+  for (const b of buttons) b.disabled = true;
+  try {
+    if (instance) try { localStorage.setItem("xs_instance", instance); } catch {}
+    const { secret, url } = await svc("/api/signin", { method: "POST", body: { kind, ...(instance && { instance }) } });
+    keepSignIn({ secret, url, kind, at: Date.now(), back, after });
+    $("#si-digits").value = "";
+    drawSignIn();
+    say("Type the code here once you have it.");
+    location.href = url; // opens the browser; the store stays where it is
+  } catch (e) { signInError(e.status ? e.message : "That didn't work. Please check your connection and try again."); }
+  for (const b of buttons) b.disabled = false;
+}
+// The code in what somebody typed or pasted: with spaces, or the bot's whole message
+function codeIn(text) {
+  const m = text.match(/(?:^|\D)(\d{3})[\s-]?(\d{3})(?!\d)/);
+  return m ? m[1] + m[2] : text.replace(/\D/g, "");
+}
+$("#si-digits").addEventListener("paste", (e) => {
+  const code = codeIn(e.clipboardData?.getData("text") || "");
+  if (code.length !== 6) return;
+  e.preventDefault();
+  e.target.value = code;
+});
+$("#si-code").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const open = openSignInLeft(), code = codeIn($("#si-digits").value), send = $("#si-code-send");
+  signInError("");
+  if (!open) { drawSignIn(); return signInError("This sign-in has expired. Please start again."); }
+  if (code.length !== 6) return signInError("The code has 6 digits.");
+  send.disabled = true;
+  try {
+    const { token } = await svc("/api/signin/finish", { method: "POST", body: { secret: open.secret, code } });
+    keepSignIn(null);
+    try {
+      if (storeToken()) localStorage.setItem("xs_fav_previous", storeToken()); // as in takeLoginFragment
+      if (open.after?.rating) sessionStorage.setItem("xs_pending_rating", JSON.stringify(open.after.rating));
+      if (open.after?.write) sessionStorage.setItem("xs_pending_write", open.after.write);
+    } catch {}
+    setStoreToken(token);
+    // from here on like after coming back from a sign-in in the browser
+    history.replaceState(null, "", location.pathname + location.search + (open.back || "#profile"));
+    location.reload();
+  } catch (e) {
+    if (e.status === 410 || (e.status === 403 && e.data?.tries_left === 0)) { keepSignIn(null); drawSignIn(); }
+    signInError(e.status ? e.message : "That didn't work. Please check your connection and try again.");
+    if (!$("#si-code").hidden) $("#si-digits").select();
+  }
+  send.disabled = false;
+});
+$("#si-code-again").addEventListener("click", () => { keepSignIn(null); signInError(""); drawSignIn(); $("#si-dc").focus(); });
+// opened again in the middle of it: straight to the code
+if (env.iosWebView && SERVICE && !storeToken() && openSignInLeft()) setTimeout(() => {
+  const open = openSignInLeft();
+  openSignIn(undefined, open?.after);
+  signinFrom = open?.back || "";
+}, 0);
 function startLogin(kind, instance) {
+  if (env.iosWebView) return kind === "session" ? openSignIn() : startCodeLogin(kind, instance);
   const nonce = [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("");
   try {
     sessionStorage.setItem("xs_nonce", nonce);
@@ -2183,8 +2277,8 @@ function drawFavNote() {
   const where = $("#fav-where"), row = $("#fav-sync");
   let text = "Only on this device", action = null;
   if (SERVICE && !storeToken()) {
-    // not in the picker: the way back from signing in leads to the browser (docs/delta-chat-xdc-handling.md)
-    if (!env.probablyDeltaChatPicker) action = favAccount() ? "Sign in again" : "Sign in";
+    // not inside Delta Chat on Android, where signing in can't work (docs/delta-chat-xdc-handling.md)
+    if (!env.androidWebView) action = favAccount() ? "Sign in again" : "Sign in";
   } else if (favError) text = "Not synced right now";
   else if (me && favSyncSeen()) text = "Synced";
   const settings = !!me && favSyncSeen() !== null;

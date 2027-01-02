@@ -10,10 +10,11 @@
 //! A login started from the store returns to the store with a store token in the URL fragment
 //! (fragments never reach a server log or a Referer), next to the random value (`nonce`) the store made when
 //! the login started, so the store only takes a token it asked for. A login started on this service's own pages
-//! sets a cookie instead.
+//! sets a cookie instead. Where nothing can return to the store, people type a code (`handoff.rs`).
 
 pub mod deltachat;
 pub mod fediverse;
+pub mod handoff;
 pub mod net;
 
 use crate::AppState;
@@ -47,6 +48,8 @@ pub enum Return {
     Store(String, String),
     /// A path on this service: gets a cookie.
     Page(String),
+    /// A store that can't be returned to (see `handoff`): the page with the code for it.
+    Code(String),
 }
 
 #[derive(Clone, Debug)]
@@ -165,6 +168,8 @@ pub struct StartQuery {
     pub nonce: Option<String>,
     /// Fediverse only: the server, as people type it.
     pub instance: Option<String>,
+    /// Fediverse only, instead of return_to: the id of a login that ends with a code (see `handoff`).
+    pub handoff: Option<String>,
     /// Without return_to: the value our /login page put into its forms and into START_COOKIE.
     pub start: Option<String>,
 }
@@ -207,6 +212,9 @@ pub fn not_started_here(ret: &Return, headers: &HeaderMap, q: &StartQuery) -> Op
 
 /// Where a login may return to. Anything not allowed falls back to this service's start page.
 pub fn parse_return(st: &AppState, q: &StartQuery) -> Return {
+    if let Some(id) = &q.handoff {
+        return Return::Code(id.clone());
+    }
     if let Some(r) = q.return_to.as_deref()
         && let Ok(mut u) = reqwest::Url::parse(r)
         && st
@@ -260,6 +268,7 @@ pub fn fail(ret: &Return, msg: &str) -> Response {
         Return::Store(u, nonce) => {
             Redirect::to(&format!("{u}#xs_error={enc}&n={nonce}")).into_response()
         }
+        Return::Code(_) => handoff::failed(msg),
         // in a cookie, not in the address: otherwise a link could make our sign-in page say anything
         Return::Page(p) => (
             [(
@@ -338,6 +347,7 @@ fn finish_in(st: &AppState, p: &Profile, ret: &Return, bound: bool, browser: &st
             Ok(token) => Redirect::to(&format!("{url}#xs_token={token}&n={nonce}")).into_response(),
             Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
         },
+        Return::Code(id) => handoff::hand_over(st, id, user),
         Return::Page(_) if !bound && user.role != Role::User => fail(
             ret,
             "Reviewers and moderators can't use this kind of sign-in, because it isn't safe enough for these tools. Please sign in with a Fediverse account on a Mastodon-type server (Mastodon, Pleroma, Akkoma, GoToSocial, Pixelfed), or with Delta Chat where this server's login bot confirms the sign-in.",

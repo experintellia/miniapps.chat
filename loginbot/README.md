@@ -18,6 +18,8 @@ This folder builds a container image of it:
   4. The bot forgets people some days after their last sign-in.
   5. The message with the code names the address of the sign-in page, and only 1000 sign-ins can be open at
      once.
+  7. The message says that the code can also go into the store inside Delta Chat, where the service passes it on to
+     the bot (see "a typed code" in `docs/SERVER.md`).
 - `static/` is our sign-in page.
 - `entrypoint.sh` writes the bot's config file from environment variables.
 
