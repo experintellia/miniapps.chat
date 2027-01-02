@@ -10,7 +10,7 @@ import zlib from "node:zlib";
 import { readZip, safeName } from "../scripts/review/zip.mjs";
 import { inspect, parseManifest, checkSubmission, diffFiles, curatedIds, listingChanges, oddManifestLines } from "../scripts/review/check.mjs";
 import { validate } from "../site/submit/schema.js";
-import { parseJson, aiConfig } from "../scripts/review/ai.mjs";
+import { parseJson, aiConfig, refreshIdentityToken, FEDERATION_AUDIENCE } from "../scripts/review/ai.mjs";
 import { comment, plain } from "../scripts/review/ai-comment.mjs";
 import { driverEnv } from "../scripts/review/shots.mjs";
 
@@ -204,6 +204,13 @@ test("AI config and replies", () => {
   assert.equal(aiConfig({ AI_API_KEY: "k" }).model, "claude-opus-5-5");
   assert.throws(() => aiConfig({ AI_PROVIDER: "openai", AI_API_KEY: "k" }), /AI_MODEL/);
   assert.equal(aiConfig({ AI_PROVIDER: "openai", AI_API_KEY: "k", AI_MODEL: "m", AI_BASE_URL: "https://h/v1" }).baseURL, "https://h/v1");
+  // Anthropic without a key: Workload Identity Federation, when its IDs and an identity token source are set
+  const fed = { ANTHROPIC_FEDERATION_RULE_ID: "fdrl_x", ANTHROPIC_ORGANIZATION_ID: "00000000-0000-0000-0000-000000000000", ANTHROPIC_IDENTITY_TOKEN_FILE: "/tmp/jwt" };
+  assert.deepEqual([aiConfig(fed).enabled, aiConfig(fed).auth], [true, "federation"]);
+  assert.equal(aiConfig({ ...fed, AI_API_KEY: "k" }).auth, "key");
+  assert.equal(aiConfig({ ...fed, AI_PROVIDER: "openai", AI_MODEL: "m" }).enabled, false);
+  assert.equal(aiConfig({ ANTHROPIC_FEDERATION_RULE_ID: "fdrl_x" }).enabled, false);
+  assert.throws(() => aiConfig({ ...fed, ANTHROPIC_IDENTITY_TOKEN_FILE: "" }), /IDENTITY_TOKEN/);
   assert.deepEqual(parseJson('Sure:\n```json\n{"a": "}", "b": {"c": 1}}\n```'), { a: "}", b: { c: 1 } });
 });
 
@@ -241,8 +248,24 @@ test("AI comment is plain text: no mentions, links, images or HTML", () => {
   assert.equal(plain("a\nb"), "a b");
 });
 
+test("in GitHub Actions a fresh identity token for Anthropic is written before each request", async () => {
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "jwt-")), "t");
+  const env = { ANTHROPIC_IDENTITY_TOKEN_FILE: file, ACTIONS_ID_TOKEN_REQUEST_URL: "https://token.actions.example/x?api-version=2.0", ACTIONS_ID_TOKEN_REQUEST_TOKEN: "rt" };
+  let asked;
+  const ok = await refreshIdentityToken(env, async (url, init) => { asked = { url: String(url), auth: init.headers.authorization }; return { ok: true, json: async () => ({ value: "jwt-1" }) }; });
+  assert.equal(ok, true);
+  assert.equal(fs.readFileSync(file, "utf8"), "jwt-1");
+  assert.equal(new URL(asked.url).searchParams.get("audience"), FEDERATION_AUDIENCE);
+  assert.equal(new URL(asked.url).searchParams.get("api-version"), "2.0");
+  assert.equal(asked.auth, "Bearer rt");
+  await assert.rejects(refreshIdentityToken(env, async () => ({ ok: false, status: 403 })), /id-token: write/);
+  // outside Actions nothing is fetched
+  assert.equal(await refreshIdentityToken({ ANTHROPIC_IDENTITY_TOKEN_FILE: file }, () => assert.fail("fetched")), false);
+});
+
 test("the app's driver process gets no secrets", () => {
-  const env = driverEnv({ PATH: "/bin", HOME: "/h", AI_API_KEY: "sk", GITHUB_TOKEN: "t", ACTIONS_RUNTIME_TOKEN: "r" });
+  const env = driverEnv({ PATH: "/bin", HOME: "/h", AI_API_KEY: "sk", GITHUB_TOKEN: "t", ACTIONS_RUNTIME_TOKEN: "r",
+    ACTIONS_ID_TOKEN_REQUEST_URL: "https://token.actions.example/x", ACTIONS_ID_TOKEN_REQUEST_TOKEN: "rt", ANTHROPIC_FEDERATION_RULE_ID: "fdrl_x", ANTHROPIC_IDENTITY_TOKEN_FILE: "/tmp/jwt" });
   assert.deepEqual(env, { PATH: "/bin", HOME: "/h" });
 });
 
