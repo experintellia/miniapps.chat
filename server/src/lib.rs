@@ -279,8 +279,8 @@ async fn links_host_guard(
         return next.run(req).await;
     }
     match req.uri().path() {
-        "/" => match st.cfg.store_origins.first() {
-            Some(store) => Redirect::to(store).into_response(),
+        "/" => match st.cfg.store_base() {
+            Some(store) => Redirect::to(&format!("{store}/")).into_response(),
             None => StatusCode::NOT_FOUND.into_response(),
         },
         p if p.starts_with("/list/")
@@ -906,6 +906,11 @@ async fn review_page(
 #[derive(serde::Deserialize)]
 struct LoginQuery {
     next: Option<String>,
+}
+
+/// The origin of an address, for a page's policy.
+fn origin_of(url: &str) -> String {
+    reqwest::Url::parse(url).map_or_else(|_| url.to_string(), |u| u.origin().ascii_serialization())
 }
 
 fn esc(s: &str) -> String {

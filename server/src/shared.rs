@@ -76,10 +76,10 @@ const PAGE: &str = include_str!("../../site/list/index.html");
 pub const SCRIPT: &str = include_str!("../../site/list/list.js");
 
 fn page_from(html: &str, store: &str) -> (String, String) {
-    let store = crate::esc(store);
+    let (store, origin) = (crate::esc(store), crate::esc(&crate::origin_of(store)));
     // also in the page itself, as the picker on Android drops our headers
     let csp = format!(
-        "default-src 'none'; script-src 'self'; style-src {store} 'unsafe-inline'; img-src {store} data:; \
+        "default-src 'none'; script-src 'self'; style-src {origin} 'unsafe-inline'; img-src {origin} data:; \
          connect-src 'self' https: http://127.0.0.1:* http://localhost:*; form-action 'self'; base-uri 'none'"
     );
     let start = "<meta http-equiv=\"Content-Security-Policy\" content=\"";
@@ -101,10 +101,10 @@ fn page_from(html: &str, store: &str) -> (String, String) {
 
 /// GET /list/{key}: the page, whatever the key. It then asks for the list and says if there is none.
 pub async fn page(State(st): S) -> Response {
-    let Some(store) = st.cfg.store_origins.first() else {
+    let Some(store) = st.cfg.store_base() else {
         return err(StatusCode::NOT_FOUND, GONE);
     };
-    let (html, csp) = page_from(PAGE, store);
+    let (html, csp) = page_from(PAGE, &store);
     let headers = [
         (header::CONTENT_SECURITY_POLICY, csp),
         (header::X_CONTENT_TYPE_OPTIONS, "nosniff".into()),
@@ -295,6 +295,10 @@ mod tests {
         assert!(html.contains("href=\"https://store.example/list/list.css\""));
         assert!(html.contains("name=\"xdcstore-store\" content=\"https://store.example\""));
         assert!(html.contains(csp.trim_end_matches("; frame-ancestors 'none'")));
+        // a store in a subfolder
+        let (html, csp) = page_from(PAGE, "https://store.example/apps");
+        assert!(html.contains("href=\"https://store.example/apps/list/list.css\""));
+        assert!(csp.contains("style-src https://store.example 'unsafe-inline'"));
     }
 
     #[test]

@@ -39,7 +39,7 @@ GITHUB_WEBHOOK_SECRET=... XDCSTORE_DATA=/var/lib/xdcstore \
 | `XDCSTORE_EXPORT_SECS` | `300` | how often to write it, when something changed |
 | `XDCSTORE_EXPORT_HOOK` | | shell command run in the export folder after each export, e.g. an rsync or CDN upload; retried next round if it fails |
 | `XDCSTORE_DELETE_UNUSED_DAYS` | `730` | accounts nobody signed in to for this many days are deleted, once a day, as if their owner had deleted them; `0` keeps them |
-| `XDCSTORE_APPS` | `<first store origin>/apps.json` | the store's `apps.json` (URL or file path); only apps listed there can be rated, and it turns on [download counts](#download-counts). Unset with no store origin: any app id can be rated, no downloads are counted |
+| `XDCSTORE_APPS` | `<first store origin>/apps.json` | the store's `apps.json` (URL or file path; for a store in a subfolder set the URL, which also tells where the store's pages are); only apps listed there can be rated, and it turns on [download counts](#download-counts). Unset with no store origin: any app id can be rated, no downloads are counted |
 | `XDCSTORE_INSECURE_FEDIVERSE` | | tests only: Fediverse login over plain http to local mock servers |
 | `XDCSTORE_FORGE` | `github` | which forge adapter: `github`, `forgejo` or `local` |
 | `XDCSTORE_MONACO_DIR` | | serve the code editor from here (`monaco-editor/min`) instead of the copy the service fetches from jsDelivr once and checks against known hashes |

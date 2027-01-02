@@ -189,6 +189,7 @@ test.describe("one store address", () => {
     expect(page.url()).toBe(`${own}#app/md-docs`);
     await page.reload();
     await expect(page.locator("#d-name")).toHaveText("MD-Docs");
+    expect(await page.evaluate(() => findApp("md-docs").license_text)).toBe(`${shop.base}/apps/md-docs.license.txt`);
     await page.goBack();
     await expect(hearts(page)).toHaveCount(1);
     expect(await page.evaluate(() => [pickerUrl, location.pathname.startsWith("/my/"), !!navigator.serviceWorker?.controller])).toEqual([`${shop.base}/`, true, false]);
@@ -217,6 +218,22 @@ test.describe("one store address", () => {
     expect(report).toContain(`store: ${shop.base}/ at a personal address`);
     expect(report).not.toContain(own.split("/").pop());
 
+    // signing out there lasts after a reload; opening the address anew shows the favourites again
+    const out = await iphone.context().newPage();
+    await out.goto(own);
+    await out.waitForFunction(() => typeof favSync !== "undefined" && favSync === true);
+    await out.evaluate(() => signOut());
+    await out.waitForFunction(() => !storeToken() && !my);
+    await out.reload();
+    await out.waitForFunction(() => allApps.length > 0);
+    expect(await out.evaluate(() => my)).toBe(null);
+    await expect(out.locator("#my-row")).toBeHidden();
+    await out.close();
+    const again = await iphone.context().newPage();
+    await again.goto(own);
+    await expect(hearts(again)).toHaveCount(1);
+    await again.close();
+
     // signed in, a prepared link may send a token to the store's page, and never to a list, where somebody else writes the texts
     const team = await iphone.context().newPage();
     await signInMastodon(team, service, { username: "ann", display_name: "Ann" }, "/account");
@@ -234,7 +251,8 @@ test.describe("one store address", () => {
 
   test("Desktop uses the same address, and the service's own host shows no page for it", async () => {
     const list = await fetch(`${own}/xdcget-lock.json`);
-    expect(list.status).not.toBe(404);
+    expect(list.status).toBe(200);
+    expect((await list.json()).filter((a) => a.name.startsWith("♥")).map((a) => a.app_id)).toEqual(["md-docs"]);
     expect((await fetch(own.replace(LINKS, service.base))).status).toBe(404);
     expect((await fetch(`${LINKS}/login`)).status).toBe(404);
   });

@@ -83,13 +83,13 @@ pub async fn page(State(st): S, headers: HeaderMap) -> Response {
     if !host.is_some_and(|h| st.cfg.is_links_host(h)) {
         return err(StatusCode::NOT_FOUND, "There is no page here.");
     }
-    let (Some(store), Some(html)) = (st.cfg.store_origins.first(), st.catalog.page().await) else {
+    let (Some(store), Some(html)) = (st.cfg.store_base(), st.catalog.page().await) else {
         return err(
             StatusCode::SERVICE_UNAVAILABLE,
             "The store can't be loaded right now. Please try again in a minute.",
         );
     };
-    let Some((html, csp)) = store_page(&html, store) else {
+    let Some((html, csp)) = store_page(&html, &store) else {
         tracing::error!("the store's page has no Content-Security-Policy, so it isn't shown");
         return err(
             StatusCode::SERVICE_UNAVAILABLE,
@@ -112,14 +112,14 @@ pub async fn page(State(st): S, headers: HeaderMap) -> Response {
 /// The store's page for another address than the store's: what it loads comes from the store, and `data-store` tells its
 /// scripts where that is. Also gives its policy for a header. None if the page has none.
 fn store_page(html: &str, store: &str) -> Option<(String, String)> {
-    let store = crate::esc(store);
+    let (store, origin) = (crate::esc(store), crate::esc(&crate::origin_of(store)));
     let start = "<meta http-equiv=\"Content-Security-Policy\" content=\"";
     let (before, rest) = html.split_once(start)?;
     let (csp, after) = rest.split_once('"')?;
     let csp = ["default-src", "script-src", "style-src", "img-src"]
         .iter()
         .fold(csp.to_string(), |c, d| {
-            c.replace(&format!("{d} 'self'"), &format!("{d} {store}"))
+            c.replace(&format!("{d} 'self'"), &format!("{d} {origin}"))
         });
     // a browser may keep scripts for a while, and they have to fit this page
     let version = &auth::hash(html)[..12];
@@ -239,6 +239,9 @@ mod tests {
         assert!(html.contains("href=\"#i-share\"") && !html.contains("rel=\"manifest\""));
         assert!(csp.contains("script-src https://store.example 'sha256-"));
         assert!(csp.contains("connect-src 'self' https:"));
+        let (html, csp) = store_page(page, "https://store.example/apps").unwrap();
+        assert!(html.contains("<script src=\"https://store.example/apps/app.js?"));
+        assert!(csp.contains("script-src https://store.example 'sha256-"));
         assert!(store_page("<html><head></head></html>", "https://store.example").is_none());
     }
 

@@ -16,6 +16,11 @@ http.createServer((req, res) => {
   if (p.endsWith("/")) p += "index.html";
   // the catalog, app files and screenshots come from tests/fixtures, everything else from site/
   const fixtures = path.join(here, "fixtures");
+  if (p === "/xdcget-lock.json") { // the build writes it
+    const { apps } = JSON.parse(fs.readFileSync(path.join(fixtures, "apps.json"), "utf8"));
+    res.writeHead(200, { "content-type": TYPES[".json"], "access-control-allow-origin": "*" });
+    return res.end(JSON.stringify(apps.map((a) => ({ app_id: a.id, name: a.name, date: "2026-01-02T03:04:05Z", description: a.subtitle || a.name }))));
+  }
   const file = /^\/(apps\.json$|apps\/|screenshots\/)/.test(p) ? path.join(fixtures, p) : path.join(site, p);
   if (!file.startsWith(site) && !file.startsWith(fixtures)) { res.writeHead(403); return res.end(); }
   if (!fs.existsSync(file) || fs.statSync(file).isDirectory()) { res.writeHead(404); return res.end(); }

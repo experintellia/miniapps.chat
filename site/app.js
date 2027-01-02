@@ -773,11 +773,13 @@ function setFavs(ids) {
 // send them to an account. Signed in here, the account's own list counts. The key goes out of the address right away,
 // so that it isn't in anything that is shared. In the path it has to stay, and what is shared has the store's address.
 const MY_KEY = "xs_my"; // { key, apps }: shown until the service has answered, and when it doesn't
+const LEFT_KEY = "xs_my_left"; // the address in the path that somebody signed out at
 let my = null;
 (function takeAddress() {
   const inPath = elsewhere && location.pathname.match(/\/my\/([0-9a-f]{64})\/?$/)?.[1];
   const key = inPath || location.hash.match(/^#my=([0-9a-f]{64})$/)?.[1];
   try {
+    if (inPath && sessionStorage.getItem(LEFT_KEY) === inPath) return; // signed out here, and only reloaded since
     if (key) sessionStorage.setItem(MY_KEY, key);
     const mine = key || sessionStorage.getItem(MY_KEY); // after a reload
     if (!mine) return;
@@ -1374,7 +1376,7 @@ for (const b of document.querySelectorAll("[data-close]")) {
 // the addresses in apps.json are relative to the store
 function fromStore(app) {
   const full = (path) => path && new URL(path, pickerUrl).href;
-  for (const k of ["xdc", "icon", "thumb"]) app[k] = full(app[k]);
+  for (const k of ["xdc", "icon", "thumb", "license_text"]) app[k] = full(app[k]);
   app.screenshots = (app.screenshots || []).map(full);
 }
 function getFile(name) {
@@ -2743,7 +2745,8 @@ $("#list-add").addEventListener("click", () => go({ tab: nav.tab, sheet: "listad
 
 // ----- sharing a list: a link that opens it as a small store of its own (site/list/, server/src/shared.rs) -----
 // one link for browsers, for Delta Chat's app picker on phones, and on a computer
-const listUrl = (l) => `${linksAt || SERVICE}/list/${l.link}`;
+// (a service from before that doesn't say what links begin with, and has no page there)
+const listUrl = (l) => (linksAt ? `${linksAt}/list/${l.link}` : `${pickerUrl}list/#${l.link}`);
 function drawShare(l, opening) {
   const on = !!l.link && !l.blocked;
   if (opening || !on) $("#ls-confirm").hidden = true;
@@ -2888,6 +2891,8 @@ async function loadMy() {
 loadMy();
 // Signing out: the next person here must not find the favourites again through an address
 function forgetMy() {
+  const inPath = elsewhere && location.pathname.split("/")[2];
+  try { if (inPath) sessionStorage.setItem(LEFT_KEY, inPath); } catch {}
   my = address = null;
   try { sessionStorage.removeItem(MY_KEY); localStorage.removeItem(MY_KEY); } catch {}
   drawAddress();

@@ -143,16 +143,31 @@ impl Catalog {
         st.1.clone()
     }
 
-    /// The store's `index.html`. None: it couldn't be loaded yet.
+    /// The store's `index.html`. None: it couldn't be loaded yet. While a new copy is on its way, which can take long
+    /// when the store hangs, the others get the last one.
     pub async fn page(&self) -> Option<Arc<str>> {
         let mut st = self.page.lock().await;
         let wait = if st.1.is_some() { PAGE_FRESH } else { RETRY };
-        if st.0.is_none_or(|t| t.elapsed() >= wait) {
-            st.0 = Some(Instant::now());
-            match self.file("index.html").await {
-                Ok(b) => st.1 = Some(String::from_utf8_lossy(&b).into()),
-                Err(e) => tracing::warn!("the store's page: {e:#}"),
-            }
+        if st.0.is_some_and(|t| t.elapsed() < wait) {
+            return st.1.clone();
+        }
+        st.0 = Some(Instant::now());
+        // without a copy, they wait for the first answer, and don't each ask again after it
+        let waiting = if st.1.is_some() {
+            drop(st);
+            None
+        } else {
+            Some(st)
+        };
+        let new = self.file("index.html").await;
+        let mut st = match waiting {
+            Some(st) => st,
+            None => self.page.lock().await,
+        };
+        st.0 = Some(Instant::now());
+        match new {
+            Ok(b) => st.1 = Some(String::from_utf8_lossy(&b).into()),
+            Err(e) => tracing::warn!("the store's page: {e:#}"),
         }
         st.1.clone()
     }

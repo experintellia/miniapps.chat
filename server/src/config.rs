@@ -351,6 +351,19 @@ impl Config {
             .unwrap_or_else(|| format!("http://{}", self.listen))
     }
 
+    /// Where the store is, without a last slash. Origins say nothing about a store in a subfolder, but the address of its
+    /// app list does.
+    pub fn store_base(&self) -> Option<String> {
+        let apps = self.apps_source.as_deref().and_then(|a| {
+            let origin = reqwest::Url::parse(a).ok()?.origin().ascii_serialization();
+            let (folder, _) = a.split(['?', '#']).next()?.rsplit_once('/')?;
+            self.store_origins
+                .contains(&origin)
+                .then(|| folder.to_string())
+        });
+        apps.or_else(|| self.store_origins.first().cloned())
+    }
+
     /// What links that people send around begin with.
     pub fn links_base(&self) -> String {
         self.links_url.clone().unwrap_or_else(|| self.base_url())
@@ -415,6 +428,12 @@ fn host_name(host: &str) -> String {
 fn links_url(links: Option<String>, public: Option<String>) -> Result<Option<String>> {
     let Some(links) = links else { return Ok(None) };
     let links = links.trim().trim_end_matches('/').to_ascii_lowercase();
+    // browsers leave these out of an origin
+    let links = match links.split_once("://") {
+        Some(("https", h)) => format!("https://{}", h.trim_end_matches(":443")),
+        Some(("http", h)) => format!("http://{}", h.trim_end_matches(":80")),
+        _ => links,
+    };
     let host = links
         .strip_prefix("https://")
         .or_else(|| links.strip_prefix("http://"))
@@ -561,11 +580,15 @@ mod tests {
         let ok = url("https://My.store.example/").unwrap();
         assert_eq!(ok.as_deref(), Some("https://my.store.example"));
         assert_eq!(url("https://api.store.example").unwrap(), None);
+        assert_eq!(url("https://api.store.example:443").unwrap(), None);
+        let port = url("https://my.store.example:443").unwrap();
+        assert_eq!(port.as_deref(), Some("https://my.store.example"));
         for bad in [
             "my.store.example",
             "https://",
             "https://a.example/list",
             "https://api.store.example:444",
+            "http://api.store.example",
         ] {
             assert!(url(bad).is_err(), "{bad}");
         }
