@@ -14,6 +14,8 @@ quoted() {
 : "${LOGINBOT_CLIENT_ID:=store}"
 : "${LOGINBOT_LOG_LEVEL:=warn}"
 : "${LOGINBOT_SITE_NAME:=$(printf '%s' "${LOGINBOT_REDIRECT_URI:-}" | cut -d/ -f3)}"
+: "${LOGINBOT_FORGET_AFTER_DAYS:=30}"
+case $LOGINBOT_FORGET_AFTER_DAYS in *[!0-9]*) echo "LOGINBOT_FORGET_AFTER_DAYS must be a number" >&2; exit 1 ;; esac
 email=$(quoted LOGINBOT_EMAIL)
 password=$(quoted LOGINBOT_PASSWORD)
 client_id=$(quoted LOGINBOT_CLIENT_ID)
@@ -34,6 +36,7 @@ shadow_domain = "loginbot.invalid"
 static_dir = "/static"
 log_level = $log_level
 site_name = $site_name
+forget_after_days = $LOGINBOT_FORGET_AFTER_DAYS
 
 [oauth]
 client_id = $client_id

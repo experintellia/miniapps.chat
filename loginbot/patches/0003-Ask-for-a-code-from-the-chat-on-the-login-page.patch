@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Sat, 2 Jan 2027 04:11:33 +0000
-Subject: [PATCH 3/3] Ask for a code from the chat on the login page
+Subject: [PATCH 3/4] Ask for a code from the chat on the login page
 
 As soon as somebody has joined the group, the bot sends a 6-digit code there,
 which has to be typed on the login page. There are 5 tries within 15 minutes.

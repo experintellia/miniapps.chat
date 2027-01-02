@@ -1,0 +1,229 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 2 Jan 2027 04:16:39 +0000
+Subject: [PATCH 4/4] Forget people who don't sign in anymore
+
+With forget_after_days set, chats, name, address and key of people are deleted
+that many days after they were last in touch. Their identity stays the same
+when they come back, because it is their key.
+---
+ Cargo.lock          |  1 +
+ Cargo.toml          |  1 +
+ example_config.toml |  2 ++
+ src/lib.rs          | 86 ++++++++++++++++++++++++++++++++++++++++++++-
+ tests/login_flow.rs | 35 +++++++++++++++++-
+ 5 files changed, 123 insertions(+), 2 deletions(-)
+
+diff --git a/Cargo.lock b/Cargo.lock
+index 00f4285..c52d168 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -1261,6 +1261,7 @@ dependencies = [
+  "log",
+  "mime",
+  "reqwest",
++ "rusqlite",
+  "serde",
+  "serde_json",
+  "sled",
+diff --git a/Cargo.toml b/Cargo.toml
+index 4491db3..f22d10d 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -7,6 +7,7 @@ license = "MPL-2.0-or-later"
+ [dependencies]
+ anyhow = "1.0.70"
+ deltachat = { git = "https://github.com/chatmail/core", tag = "v2.48.0" }
++rusqlite = "0.37" # the version of deltachat
+ serde = { version = "1.0.159", features = ["serde_derive"] }
+ sled = "0.34.7"
+ axum = { version = "0.7", features = ["form", "query", "json", "http1", "tokio"] }
+diff --git a/example_config.toml b/example_config.toml
+index cc703fa..1393d1f 100644
+--- a/example_config.toml
++++ b/example_config.toml
+@@ -10,6 +10,8 @@ static_dir = "./static/"
+ log_level = "warn"
+ # name of the site people sign in to, shown in the chat
+ # site_name = "forum.example.org"
++# forget people this many days after their last sign-in, by default never
++# forget_after_days = 30
+ 
+ [oauth]
+ 
+diff --git a/src/lib.rs b/src/lib.rs
+index 15315be..21f4c48 100644
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -49,6 +49,7 @@ use deltachat::qr::set_config_from_qr;
+ use deltachat::qr_code_generator::get_securejoin_qr_svg;
+ use deltachat::securejoin::get_securejoin_qr;
+ use deltachat::EventType;
++use rusqlite::{Connection, TransactionBehavior};
+ use serde_json::{json, Value};
+ 
+ use axum::{
+@@ -93,6 +94,9 @@ pub struct BotConfig {
+     /// Name of the site people sign in to, shown in the chat. Defaults to
+     /// the host of the redirect URI.
+     pub site_name: Option<String>,
++    /// Days after which people who don't sign in anymore are forgotten.
++    /// Unset keeps them.
++    pub forget_after_days: Option<u32>,
+     /// Tracing log level string (e.g. `"info"`). Defaults to `WARN`.
+     pub log_level: Option<String>,
+ }
+@@ -397,12 +401,92 @@ async fn watch_joins(state: AppState) {
+     }
+ }
+ 
++/// Forgets people who have not been in touch for `days`: their chats with
++/// the bot, name, address and key. Groups nobody has joined go too.
++///
++/// Signing in again works as before, because the identity is the key of the
++/// person, which they bring along.
++pub async fn forget_inactive(context: &Context, days: u32) -> Result<(), Error> {
++    let cutoff = now()?.saturating_sub(u64::from(days).saturating_mul(24 * 60 * 60));
++    let cutoff = i64::try_from(cutoff)?;
++    let path = context.get_dbfile().to_path_buf();
++
++    let chats: Vec<u32> = with_db(path.clone(), move |db| {
++        // Ids up to 9 are special.
++        db.prepare(
++            "SELECT id FROM chats WHERE id>9 AND created_timestamp<?1 AND NOT EXISTS
++             (SELECT 1 FROM msgs WHERE chat_id=chats.id AND timestamp>=?1)",
++        )?
++        .query_map([cutoff], |row| row.get(0))?
++        .collect()
++    })
++    .await?;
++    for &id in &chats {
++        ChatId::new(id).delete(context).await?;
++    }
++
++    // Core hides contacts instead of deleting them in some cases, and never
++    // deletes keys and who got them, so this can't go through its API.
++    let contacts = with_db(path, move |db| {
++        let transaction = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
++        let inactive =
++            "id>9 AND last_seen<?1 AND id NOT IN (SELECT contact_id FROM chats_contacts)";
++        transaction.execute(
++            &format!(
++                "DELETE FROM public_keys WHERE fingerprint IN
++                 (SELECT fingerprint FROM contacts WHERE fingerprint!='' AND {inactive})"
++            ),
++            [cutoff],
++        )?;
++        let count =
++            transaction.execute(&format!("DELETE FROM contacts WHERE {inactive}"), [cutoff])?;
++        transaction.execute(
++            "DELETE FROM gossip_timestamp WHERE chat_id NOT IN (SELECT id FROM chats)",
++            [],
++        )?;
++        transaction.commit()?;
++        Ok(count)
++    })
++    .await?;
++    log::info!("Forgot {} chats and {contacts} contacts.", chats.len());
++    Ok(())
++}
++
++/// Runs `f` with a connection of its own to the database of the account.
++async fn with_db<T: Send + 'static>(
++    path: PathBuf,
++    f: impl FnOnce(&mut Connection) -> rusqlite::Result<T> + Send + 'static,
++) -> Result<T, Error> {
++    tokio::task::spawn_blocking(move || {
++        let mut db = Connection::open(path)?;
++        db.busy_timeout(Duration::from_secs(60))?;
++        // Overwrite what is deleted, as core does.
++        db.pragma_update(None, "secure_delete", true)?;
++        Ok(f(&mut db)?)
++    })
++    .await?
++}
++
++/// Forgets inactive people every hour.
++async fn forget_regularly(context: Context, days: u32) {
++    let mut interval = tokio::time::interval(Duration::from_secs(60 * 60));
++    loop {
++        interval.tick().await;
++        if let Err(err) = forget_inactive(&context, days).await {
++            log::error!("Could not forget inactive people: {err:#}");
++        }
++    }
++}
++
+ /// Build the Axum [`Router`] with all loginbot HTTP handlers attached.
+ ///
+ /// `static_dir` is the filesystem path served at `/` for static assets.
+-/// Must be called in a Tokio runtime, where it also starts [`watch_joins`].
++/// Must be called in a Tokio runtime, where it also starts the background tasks.
+ pub fn build_router(state: AppState, static_dir: PathBuf) -> Router {
+     tokio::spawn(watch_joins(state.clone()));
++    if let Some(days) = state.config.forget_after_days {
++        tokio::spawn(forget_regularly(state.dc_context.clone(), days));
++    }
+     let store = MemoryStore::default();
+     let session_layer =
+         SessionManagerLayer::new(store).with_expiry(tower_sessions::Expiry::OnInactivity(
+diff --git a/tests/login_flow.rs b/tests/login_flow.rs
+index 54ab5a9..4791d78 100644
+--- a/tests/login_flow.rs
++++ b/tests/login_flow.rs
+@@ -19,7 +19,7 @@ use deltachat::context::ContextBuilder;
+ use deltachat::message::Message;
+ use deltachat::securejoin::{get_securejoin_qr, join_securejoin};
+ use deltachat_loginbot::{
+-    build_router, seal_legacy_map, AppState, Attempts, BotConfig, OAuthConfig,
++    build_router, forget_inactive, seal_legacy_map, AppState, Attempts, BotConfig, OAuthConfig,
+ };
+ use reqwest::redirect::Policy;
+ 
+@@ -260,6 +260,7 @@ async fn test_full_login_flow() -> Result<()> {
+             },
+             static_dir: Some(static_dir.clone()),
+             site_name: Some("forum.example.org".into()),
++            forget_after_days: None,
+             log_level: None,
+         },
+         attempts: Attempts::default(),
+@@ -378,6 +379,38 @@ async fn test_full_login_flow() -> Result<()> {
+         "sealing again adopted an address"
+     );
+ 
++    // Forgetting people who have not signed in for a while.
++    log::info!("--- Forgetting ---");
++    let stored = |what: &str| -> Result<bool> {
++        let mut found = false;
++        for file in ["bot.db", "bot.db-wal"] {
++            let data = std::fs::read(dir.path().join(file)).unwrap_or_default();
++            found |= data
++                .windows(what.len())
++                .any(|w| w.eq_ignore_ascii_case(what.as_bytes()));
++        }
++        Ok(found)
++    };
++    forget_inactive(&bot_ctx, 30).await?;
++    assert!(stored(&newcomer_addr)?, "forgotten too early");
++    // Pretend that the newcomer was here 31 days ago.
++    let conn = rusqlite::Connection::open(dir.path().join("bot.db"))?;
++    conn.busy_timeout(Duration::from_secs(10))?;
++    conn.execute_batch(&format!(
++        "CREATE TEMP TABLE c AS SELECT chat_id FROM chats_contacts WHERE contact_id IN
++           (SELECT id FROM contacts WHERE addr='{newcomer_addr}');
++         UPDATE chats SET created_timestamp=created_timestamp-2678400 WHERE id IN c;
++         UPDATE msgs SET timestamp=timestamp-2678400 WHERE chat_id IN c;
++         UPDATE contacts SET last_seen=last_seen-2678400 WHERE addr='{newcomer_addr}';"
++    ))?;
++    forget_inactive(&bot_ctx, 30).await?;
++    conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))?;
++    assert!(!stored(&newcomer_addr)?, "address still there");
++    assert!(!stored(&newcomer_fingerprint)?, "fingerprint still there");
++    assert!(stored(&user_addr)?, "forgot somebody active");
++    let info = login(&base_url, &client2, &newcomer_ctx, "back").await?;
++    assert_eq!(info["id"], newcomer_fingerprint, "identity changed");
++
+     // Cleanup
+     bot_ctx.stop_io().await;
+     user_ctx.stop_io().await;

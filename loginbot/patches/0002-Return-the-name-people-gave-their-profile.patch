@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Sat, 2 Jan 2027 03:58:40 +0000
-Subject: [PATCH 2/3] Return the name people gave their profile
+Subject: [PATCH 2/4] Return the name people gave their profile
 
 get_name() is the name the bot itself has given a contact, which is always
 empty. Don't use get_display_name(): without a name it returns the address.
