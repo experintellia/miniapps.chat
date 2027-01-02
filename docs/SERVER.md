@@ -315,7 +315,8 @@ only list so far; the top of `live.rs` says what another one needs.
   signs out.
 - **Without it** (an older service, too many connections, a proxy in the way) the store tries again after 1 to 128 seconds, at a
   random time, and looks for changes when it comes back to the screen.
-- **Limits:** 10 per account, `XDCSTORE_LIVE_MAX` overall. Above that the answer is 503.
+- **Limits:** 10 per account, 40 per network address (an IPv6 address counts as its /64 network), `XDCSTORE_LIVE_MAX` overall. Above
+  that the answer is 503. Addresses are only in memory, and only while the connection is open.
 - **Cost:** in a local test, 5000 open connections took 60 MB of memory and half a percent of one processor core in the service.
   Each one sends a few bytes and reads one row every 25 seconds.
 - **The proxy** in front must pass on answers as they come and allow 25 seconds of silence. Caddy and nginx do with their normal settings. Each connection
