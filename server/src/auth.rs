@@ -22,7 +22,7 @@ use sha2::{Digest, Sha256};
 use std::sync::Arc;
 
 pub const COOKIE: &str = "xs_session";
-const COOKIE_TTL: i64 = 30 * 24 * 3600;
+pub const COOKIE_TTL: i64 = 30 * 24 * 3600;
 /// How long the team pages stay open after a passkey was used.
 const PASSKEY_TTL: i64 = 12 * 3600;
 /// How recent the passkey, or the sign-in, must be for what changes who gets in.
@@ -147,17 +147,27 @@ fn within(at: Option<i64>, secs: i64) -> bool {
 }
 
 impl Session {
-    /// A passkey was used in this session in the last few minutes.
+    /// A passkey for the team pages was used in this session in the last few minutes.
     pub fn passkey_recent(&self) -> bool {
-        within(self.passkey_at, RECENT)
+        self.passkey_recent_plus(0)
+    }
+    /// With `extra` seconds on top, for the answer to a question asked in time.
+    pub fn passkey_recent_plus(&self, extra: i64) -> bool {
+        self.passkey_team && within(self.passkey_at, RECENT + extra)
+    }
+    /// The same with any passkey of the account, also one from before its role.
+    pub fn any_passkey_recent(&self, extra: i64) -> bool {
+        within(self.passkey_at, RECENT + extra)
     }
     pub fn passkey_ok(&self) -> bool {
-        within(self.passkey_at, PASSKEY_TTL)
+        self.passkey_team && within(self.passkey_at, PASSKEY_TTL)
     }
-    /// A full sign-in on this service's own pages, in the last few minutes: not one that came from the store,
-    /// and not one that can't prove which browser it belongs to.
+    /// A full sign-in on this service's own pages, in the last few minutes: with Delta Chat or the Fediverse, not one
+    /// that came from the store, and not one that can't prove which browser it belongs to (MiAuth).
     pub fn just_signed_in(&self, extra: i64) -> bool {
-        self.kind == SessionKind::Cookie && now() - self.created_at < RECENT + extra
+        self.kind == SessionKind::Cookie
+            && !self.by_passkey
+            && now() - self.created_at < RECENT + extra
     }
     pub fn backup_recent(&self, extra: i64) -> bool {
         within(self.backup_at, RECENT + extra)
@@ -192,7 +202,8 @@ pub fn team(state: &AppState, headers: &HeaderMap) -> Team {
     if !state.cfg.staff_passkeys {
         return match (s.user.role, s.kind, s.from_store) {
             (Role::User, ..) | (_, SessionKind::LimitedCookie, false) => Team::NoRole,
-            (_, SessionKind::Cookie, _) => Team::In(Box::new(s)),
+            // not with a passkey from before the role
+            (_, SessionKind::Cookie, _) if !s.by_passkey || s.passkey_team => Team::In(Box::new(s)),
             // from the store: it needs the sign-in of these pages
             _ => Team::SignedOut,
         };
@@ -204,7 +215,7 @@ pub fn team(state: &AppState, headers: &HeaderMap) -> Team {
         return Team::In(Box::new(s));
     }
     match state.db.passkeys(s.user.id) {
-        Ok(p) if p.is_empty() => Team::Add,
+        Ok(p) if !p.iter().any(|k| k.team) => Team::Add,
         _ => Team::Confirm,
     }
 }
@@ -401,7 +412,10 @@ pub async fn delete_me(
     let team = stored != Some(Role::User) || st.cfg.configured_role(&u.identity).is_some();
     if st.cfg.staff_passkeys
         && team
-        && st.db.passkeys(u.id).map_or(true, |p| !p.is_empty())
+        && st
+            .db
+            .passkeys(u.id)
+            .map_or(true, |p| p.iter().any(|k| k.team))
         && !(bearer_token(&headers).is_none()
             && cookie_session(&st, &headers).is_some_and(|s| s.passkey_recent()))
     {

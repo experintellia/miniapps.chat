@@ -121,6 +121,7 @@ body.auth main > .muted { margin: 0 0 18px; font-size: 16px; }
 .auth-head h2 { margin: 0; font-size: 17px; }
 .auth-logo { flex: none; width: 40px; height: 40px; border-radius: 10px; background: var(--solid); display: grid; place-items: center; }
 .auth-logo.fedi { background: #7c3aed; }
+.auth-logo.key { background: #4b5563; }
 .auth-logo svg { width: 26px; height: 26px; fill: #fff; }
 .auth-row { display: flex; gap: 8px; }
 .auth-row input { flex: 1; min-width: 0; font-size: 16px; padding: 12px 14px; border-radius: 14px; }
