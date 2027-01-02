@@ -1,12 +1,16 @@
-// The small store behind the link of an app list (<store>/list/#<key>): only the apps somebody chose, for children,
-// grandparents, a group. No search, no sign-in, and no way into the whole store. It saves nothing on the device.
+// The small store behind the link of an app list: only the apps somebody chose, for children, grandparents, a group.
+// The service shows it at <service>/list/<key>, which also works in Delta Chat Desktop (server/src/shared.rs). Links from
+// before that, <store>/list/#<key>, show the same page from the store.
+// No search, no sign-in, and no way into the whole store. It saves nothing on the device.
 // Like the store itself it has to work in Delta Chat's app picker (docs/delta-chat-xdc-handling.md): one page, Get is a
 // plain link to the .xdc, and every other address opens the browser.
 "use strict";
 
 const $ = (sel) => document.querySelector(sel);
-const STORE = new URL("../", location.href); // the addresses in apps.json are relative to the store
-const SERVICE = $('meta[name="xdcstore-service"]').content.trim().replace(/\/+$/, "");
+const meta = (name) => $(`meta[name="${name}"]`).content.trim().replace(/\/+$/, "");
+const onService = !!meta("xdcstore-store");
+const STORE = new URL(onService ? `${meta("xdcstore-store")}/` : "../", location.href); // the addresses in apps.json are relative to the store
+const SERVICE = onService ? location.origin : meta("xdcstore-service");
 const ua = navigator.userAgent;
 const androidWebView = /Android/i.test(ua) && /; wv\)/.test(ua);
 if (androidWebView) document.documentElement.classList.add("android-picker"); // see style.css
@@ -21,7 +25,8 @@ let loadedAt = 0;
 let catalog = null;
 let operator = {};
 
-function keyInAddress() { return location.hash.match(/^#([0-9a-f]{32})$/)?.[1] || null; }
+function keyInAddress() { return (onService ? location.pathname.match(/\/list\/([0-9a-f]{32})\/?$/) : location.hash.match(/^#([0-9a-f]{32})$/))?.[1] || null; }
+const link = () => list?.link || `${SERVICE}/list/${key}`; // the one that works everywhere
 // Texts come from other people, so they only ever go into the page as text
 function el(tag, attrs = {}, ...kids) {
   const e = document.createElement(tag);
@@ -162,17 +167,17 @@ const pages = {
     ];
   },
   help() {
-    const shown = el("code", { class: "address" }, location.href);
+    const shown = el("code", { class: "address" }, link());
     return [
       backButton(),
       el("h1", { tabindex: "-1" }, "How to use these apps"),
       el("p", {}, "They run inside a chat, so that everyone in it can take part. You need a messenger for that, such as Delta Chat."),
       el("ol", { class: "steps" },
         el("li", {}, "In Delta Chat, open ", el("b", {}, "Settings → Advanced → App Picker URL"), " and put in this address:", shown,
-          el("button", { class: "big soft", onclick: (e) => copy(location.href, e.currentTarget, shown) }, "Copy the address")),
+          el("button", { class: "big soft", onclick: (e) => copy(link(), e.currentTarget, shown) }, "Copy the address")),
         el("li", {}, "Open a chat and choose to attach an ", el("b", {}, "App"), ". This list opens."),
         el("li", {}, "Tap ", el("b", {}, "Get"), " and send the app to the chat.")),
-      el("p", { class: "small" }, "On a computer, tap Get here and drag the file into a chat."),
+      el("p", { class: "small" }, "The address works on phones and computers. On a computer you can also tap Get here and drag the file into a chat."),
     ];
   },
   report() {
@@ -181,7 +186,7 @@ const pages = {
     const head = [backButton(), el("h1", { tabindex: "-1" }, "Report this list")];
     // Delta Chat on Android can only fetch things. Any other address opens the browser there.
     if (androidWebView) return [...head, el("p", {}, "That doesn't work inside Delta Chat. It works in your browser."),
-      el("a", { class: "big", href: `${location.pathname}?report#${key}` }, "Open the browser"), write];
+      el("a", { class: "big", href: `${location.pathname}?report${location.hash}` }, "Open the browser"), write];
     const problem = el("p", { class: "si-error", role: "alert" });
     const form = el("form", { onsubmit: async (e) => {
       e.preventDefault();
@@ -256,6 +261,8 @@ async function copy(text, button, shown) {
 }
 
 // ---------- going back and forth: the address stays the same, so that the link can be copied from every page ----------
+// Sign-ins don't end here. If one ever did, its token must not stay in the address, which people share
+if (/^#xs_/.test(location.hash)) history.replaceState(null, "", location.pathname + location.search);
 let now = history.state?.page ? history.state : { page: "list", d: 0 };
 function render({ focus = true, y = 0 } = {}) {
   const page = state === "ok" || !["app", "report"].includes(now.page) ? now.page : "list";

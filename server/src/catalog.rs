@@ -18,6 +18,8 @@ use tokio::sync::Mutex;
 
 /// How long a loaded list is used before it is loaded again.
 const FRESH: Duration = Duration::from_secs(600);
+/// The same for the store's page: it has to fit its scripts, which browsers get from the store.
+const PAGE_FRESH: Duration = Duration::from_secs(60);
 /// How soon to try again when the list couldn't be loaded.
 const RETRY: Duration = Duration::from_secs(10);
 
@@ -28,6 +30,8 @@ pub struct Catalog {
     reviews: Mutex<(Option<Instant>, Value)>,
     /// The store's list for Delta Chat Desktop.
     desktop: Mutex<Kept>,
+    /// The store's page.
+    page: Mutex<(Option<Instant>, Option<Arc<str>>)>,
 }
 
 /// What the team pages show of an app instead of its id.
@@ -74,6 +78,7 @@ impl Catalog {
             state: Mutex::default(),
             reviews: Mutex::default(),
             desktop: Mutex::default(),
+            page: Mutex::default(),
         }
     }
 
@@ -134,6 +139,35 @@ impl Catalog {
                 Ok(list) => st.1 = Some(Arc::new(list)),
                 Err(e) => tracing::warn!("list for Delta Chat Desktop: {e:#}"),
             }
+        }
+        st.1.clone()
+    }
+
+    /// The store's `index.html`. None: it couldn't be loaded yet. While a new copy is on its way, which can take long
+    /// when the store hangs, the others get the last one.
+    pub async fn page(&self) -> Option<Arc<str>> {
+        let mut st = self.page.lock().await;
+        let wait = if st.1.is_some() { PAGE_FRESH } else { RETRY };
+        if st.0.is_some_and(|t| t.elapsed() < wait) {
+            return st.1.clone();
+        }
+        st.0 = Some(Instant::now());
+        // without a copy, they wait for the first answer, and don't each ask again after it
+        let waiting = if st.1.is_some() {
+            drop(st);
+            None
+        } else {
+            Some(st)
+        };
+        let new = self.file("index.html").await;
+        let mut st = match waiting {
+            Some(st) => st,
+            None => self.page.lock().await,
+        };
+        st.0 = Some(Instant::now());
+        match new {
+            Ok(b) => st.1 = Some(String::from_utf8_lossy(&b).into()),
+            Err(e) => tracing::warn!("the store's page: {e:#}"),
         }
         st.1.clone()
     }

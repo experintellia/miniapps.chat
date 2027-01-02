@@ -12,6 +12,7 @@ COPY server/static static
 # built into the binary too (include_str!, relative to server/src); files from outside server/ must also be
 # listed under "paths" in service-image.yml, or changing them doesn't deploy the service
 COPY site/submit /site/submit
+COPY site/list /site/list
 COPY site/polished.json /site/polished.json
 # COPY keeps the files' old times, so touch them or cargo keeps the placeholder build
 RUN touch src/main.rs src/lib.rs && cargo build --release --locked && cp target/release/xdcstore /xdcstore

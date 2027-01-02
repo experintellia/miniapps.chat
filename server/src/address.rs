@@ -6,9 +6,15 @@
 //! saved as it is, so the store can show the address again. Somebody with an old backup could therefore read later
 //! favourites and lists too, until the key is replaced; backups are kept for 7 days.
 //!
-//! - Phones open `<store>/#my=<key>`. What is after the # never reaches the store's server; the store asks us.
-//! - Desktop gets `<service>/my/<key>` and adds `/xdcget-lock.json`, so there the key is part of the path. `log_request`
-//!   leaves it out of our log.
+//! The address is `<links>/my/<key>` for everything, if this service has a host for links (XDCSTORE_LINKS_URL). A page opened
+//! there is the store's own, with scripts, styles and pictures from the store (`page`). Delta Chat Desktop adds
+//! `/xdcget-lock.json`. The store's scripts must not run next to the team pages, so without such a host there are two:
+//!
+//! - Phones open `<store>/#my=<key>`. What is after the # never reaches the store's server; the store asks us. Addresses
+//!   like that work in any case.
+//! - Desktop gets `<service>/my/<key>`.
+//!
+//! In both the key can be part of the path. `log_request` leaves it out of our log, and the page sends no referrer.
 
 use crate::AppState;
 use crate::auth::{self, SignedIn};
@@ -16,8 +22,8 @@ use crate::lists::List;
 use crate::ratings::err;
 use axum::Json;
 use axum::extract::{Path, State};
-use axum::http::{StatusCode, header};
-use axum::response::{IntoResponse, Response};
+use axum::http::{HeaderMap, StatusCode, header};
+use axum::response::{Html, IntoResponse, Response};
 use serde_json::{Value, json};
 use std::sync::Arc;
 
@@ -25,8 +31,9 @@ type S = State<Arc<AppState>>;
 
 const GONE: &str = "This address doesn't work anymore.";
 
-fn shown(key: Option<String>) -> Response {
-    let body = Json(json!({ "key": key }));
+fn shown(st: &AppState, key: Option<String>) -> Response {
+    let link = (key.as_ref().zip(st.cfg.links_url.as_ref())).map(|(k, l)| format!("{l}/my/{k}"));
+    let body = Json(json!({ "key": key, "link": link }));
     ([(header::CACHE_CONTROL, "no-store")], body).into_response()
 }
 
@@ -38,15 +45,15 @@ fn save(st: &AppState, user_id: i64, key: Option<String>) -> Response {
         );
     }
     match st.db.set_address_key(user_id, key.as_deref()) {
-        Ok(()) => shown(key),
+        Ok(()) => shown(st, key),
         Err(e) => err(StatusCode::INTERNAL_SERVER_ERROR, e),
     }
 }
 
-/// GET /api/address: {"key": "…"} or {"key": null}
+/// GET /api/address: {"key": "…", "link": "https://…"}, both null if there is none. No link: this service has no host for it
 pub async fn get(State(st): S, SignedIn(u): SignedIn) -> Response {
     match st.db.address_key(u.id) {
-        Ok(key) => shown(key),
+        Ok(key) => shown(&st, key),
         Err(e) => err(StatusCode::INTERNAL_SERVER_ERROR, e),
     }
 }
@@ -68,6 +75,90 @@ fn shows(st: &AppState, key: &str) -> Result<(Vec<String>, Vec<List>), Response>
         Ok(None) => Err(err(StatusCode::NOT_FOUND, GONE)),
         Err(e) => Err(err(StatusCode::INTERNAL_SERVER_ERROR, e)),
     }
+}
+
+/// GET /my/{key} on the host for links: the store, whatever the key. It then asks for what the key shows.
+pub async fn page(State(st): S, headers: HeaderMap) -> Response {
+    let host = headers.get(header::HOST).and_then(|h| h.to_str().ok());
+    if !host.is_some_and(|h| st.cfg.is_links_host(h)) {
+        return err(StatusCode::NOT_FOUND, "There is no page here.");
+    }
+    let (Some(store), Some(html)) = (st.cfg.store_base(), st.catalog.page().await) else {
+        return err(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "The store can't be loaded right now. Please try again in a minute.",
+        );
+    };
+    let Some((html, csp)) = store_page(&html, &store) else {
+        tracing::error!("the store's page has no Content-Security-Policy, so it isn't shown");
+        return err(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "The store can't be shown here.",
+        );
+    };
+    let headers = [
+        (header::CONTENT_SECURITY_POLICY, csp),
+        (header::X_CONTENT_TYPE_OPTIONS, "nosniff".into()),
+        (header::REFERRER_POLICY, "no-referrer".into()), // the key is in the address
+        (header::CACHE_CONTROL, "no-cache".into()),
+        (
+            header::HeaderName::from_static("x-robots-tag"),
+            "noindex".into(),
+        ),
+    ];
+    (headers, Html(html)).into_response()
+}
+
+/// The store's page for another address than the store's: what it loads comes from the store, and `data-store` tells its
+/// scripts where that is. Also gives its policy for a header. None if the page has none.
+fn store_page(html: &str, store: &str) -> Option<(String, String)> {
+    let (store, origin) = (crate::esc(store), crate::esc(&crate::origin_of(store)));
+    let start = "<meta http-equiv=\"Content-Security-Policy\" content=\"";
+    let (before, rest) = html.split_once(start)?;
+    let (csp, after) = rest.split_once('"')?;
+    let csp = ["default-src", "script-src", "style-src", "img-src"]
+        .iter()
+        .fold(csp.to_string(), |c, d| {
+            c.replace(&format!("{d} 'self'"), &format!("{d} {origin}"))
+        });
+    // a browser may keep scripts for a while, and they have to fit this page
+    let version = &auth::hash(html)[..12];
+    let html = format!("{before}{start}{csp}\"{after}")
+        .replacen("<html", &format!("<html data-store=\"{store}/\""), 1)
+        // the picker on Android drops our headers
+        .replacen(
+            "<head>",
+            "<head>\n  <meta name=\"referrer\" content=\"no-referrer\">",
+            1,
+        )
+        .replace("<link rel=\"manifest\" href=\"manifest.webmanifest\">", "")
+        .replace("src=\"app.js\"", &format!("src=\"app.js?{version}\""))
+        .replace(
+            "href=\"style.css\"",
+            &format!("href=\"style.css?{version}\""),
+        );
+    let html = full_addresses(
+        &full_addresses(&html, " src=\"", &store),
+        " href=\"",
+        &store,
+    );
+    Some((html, format!("{csp}; frame-ancestors 'none'")))
+}
+
+/// Puts the store's address in front of the relative ones in an attribute.
+fn full_addresses(html: &str, attribute: &str, store: &str) -> String {
+    let mut parts = html.split(attribute);
+    let mut out = parts.next().unwrap_or_default().to_string();
+    for part in parts {
+        let value = part.split('"').next().unwrap_or_default();
+        out.push_str(attribute);
+        if !value.is_empty() && !value.starts_with(['#', '/']) && !value.contains(':') {
+            out.push_str(store);
+            out.push('/');
+        }
+        out.push_str(part);
+    }
+    out
 }
 
 /// GET /my/{key}/favourites.json: {"apps": ["md-docs", …], "lists": [{"id": 1, "name": "…", "note": "", "apps": […]}]},
@@ -137,6 +228,22 @@ fn on_top(all: &[Value], favs: &[String], now: chrono::DateTime<chrono::Utc>) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_page_comes_from_the_store() {
+        let page = include_str!("../../site/index.html");
+        let (html, csp) = store_page(page, "https://store.example").unwrap();
+        assert!(html.contains("<html data-store=\"https://store.example/\" lang="));
+        assert!(html.contains("<script src=\"https://store.example/app.js?"));
+        assert!(html.contains("href=\"https://store.example/style.css?"));
+        assert!(html.contains("href=\"#i-share\"") && !html.contains("rel=\"manifest\""));
+        assert!(csp.contains("script-src https://store.example 'sha256-"));
+        assert!(csp.contains("connect-src 'self' https:"));
+        let (html, csp) = store_page(page, "https://store.example/apps").unwrap();
+        assert!(html.contains("<script src=\"https://store.example/apps/app.js?"));
+        assert!(csp.contains("script-src https://store.example 'sha256-"));
+        assert!(store_page("<html><head></head></html>", "https://store.example").is_none());
+    }
 
     #[test]
     fn desktop_shows_favourites_first() {
