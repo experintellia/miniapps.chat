@@ -64,6 +64,7 @@ jobs:
           STORE_CONTACT_LANGUAGES: ${{ vars.STORE_CONTACT_LANGUAGES }}
           STORE_DMCA_URL: ${{ vars.STORE_DMCA_URL }}
           STORE_DMCA_EMAIL: ${{ vars.STORE_DMCA_EMAIL }}
+          STORE_DOWNLOADS_URL: ${{ vars.STORE_DOWNLOADS_URL }}
           STORE_SERVICE_HOST: ${{ vars.STORE_SERVICE_HOST }}
           STORE_AI_PROVIDER: ${{ vars.STORE_AI_PROVIDER }}
       - name: Let Chromium use its sandbox (Ubuntu blocks the user namespaces it needs)
