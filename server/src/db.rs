@@ -828,29 +828,34 @@ impl Db {
         )?)
     }
 
-    /// Links that need no reviewer, because they were public before. Nothing waits then anymore.
+    /// Links that need no reviewer, because they were public before: what is left of `owner`'s public ones, which stay
+    /// theirs also when somebody else of the account takes one away. What `user_id` sent waits no more.
     pub fn set_links(
         &self,
         user_id: i64,
         account: &str,
+        owner: Option<i64>,
         website: &str,
         donate: &str,
     ) -> Result<()> {
         let mut c = self.0.lock().unwrap();
         let tx = c.transaction()?;
-        only_links_of(&tx, user_id, account)?;
-        tx.execute(
-            "DELETE FROM developer_links WHERE user_id = ?1 AND account = ?2",
-            params![user_id, account],
-        )?;
-        if !website.is_empty() || !donate.is_empty() {
+        if let Some(owner) = owner {
             tx.execute(
-                &format!(
-                    "INSERT INTO developer_links (user_id, account, website, donate, live_at) SELECT ?1, ?2, ?3, ?4, ?5 {ACCOUNT_EXISTS}"
-                ),
-                params![user_id, account, website, donate, now()],
+                "UPDATE developer_links SET website = ?3, donate = ?4, live_at = CASE WHEN ?3 = '' AND ?4 = '' THEN NULL ELSE live_at END
+                 WHERE user_id = ?1 AND account = ?2 AND live_at IS NOT NULL",
+                params![owner, account, website, donate],
             )?;
         }
+        tx.execute(
+            "UPDATE developer_links SET new_website = '', new_donate = '', sent_at = NULL, note = '', declined_at = NULL
+             WHERE user_id = ?1 AND account = ?2",
+            params![user_id, account],
+        )?;
+        tx.execute(
+            "DELETE FROM developer_links WHERE account = ?1 AND live_at IS NULL AND sent_at IS NULL AND declined_at IS NULL",
+            [account],
+        )?;
         tx.commit()?;
         Ok(())
     }
@@ -3702,13 +3707,26 @@ mod tests {
                 .unwrap()
         );
         assert_eq!(public(&db)[0].1, "https://b.example/");
-        db.set_links(a, page, "", "https://give.example/").unwrap();
+        // somebody else of the account takes back what they sent, then takes one link away: the rest stays b's
+        db.send_links(a, page, "https://d.example/", "").unwrap();
+        db.set_links(
+            a,
+            page,
+            Some(b),
+            "https://b.example/",
+            "https://give.example/",
+        )
+        .unwrap();
+        assert_eq!(db.links_waiting().unwrap(), 0);
+        assert_eq!(public(&db)[0].0, b);
+        db.set_links(a, page, Some(b), "", "https://give.example/")
+            .unwrap();
         assert_eq!(
             public(&db),
-            [(a, String::new(), "https://give.example/".to_string())]
+            [(b, String::new(), "https://give.example/".to_string())]
         );
         assert!(
-            db.remove_links(a, page, ("", "https://give.example/"), "")
+            db.remove_links(b, page, ("", "https://give.example/"), "")
                 .unwrap()
         );
         assert!(public(&db).is_empty());

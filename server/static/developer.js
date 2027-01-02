@@ -304,8 +304,8 @@ function claimApp(d, a) {
   const head = [back("/developer/claim", "Another app"), el("div", { class: "head" }, icon(a.icon, "l"), el("div", {}, el("h1", {}, `Claim ${a.name}`),
     a.source ? el("p", { class: "sm" }, a.source.replace("https://", "")) : null))];
   if (!a.host) return show(`Claim ${a.name}`, ...head, ask);
-  const beside = d.apps.filter((x) => x.id !== a.id && x.host === a.host && `${x.owner}/${x.repo}`.toLowerCase() === `${a.owner}/${a.repo}`.toLowerCase()).length;
-  const others = d.apps.filter((x) => x.id !== a.id && x.host === a.host && x.owner.toLowerCase() === a.owner.toLowerCase()).length;
+  const beside = d.apps.filter((x) => !x.mine && x.id !== a.id && x.host === a.host && `${x.owner}/${x.repo}`.toLowerCase() === `${a.owner}/${a.repo}`.toLowerCase()).length;
+  const others = d.apps.filter((x) => !x.mine && x.id !== a.id && x.host === a.host && x.owner.toLowerCase() === a.owner.toLowerCase()).length;
   let way = "profile";
   const code = (text) => el("div", { class: "codebox" }, el("code", {}, text), copyButton(text));
   const opt = (value, title, ...kids) => {

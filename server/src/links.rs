@@ -40,12 +40,17 @@ fn is_proof(proof: &str) -> bool {
     matches!(proof, "profile" | "reviewer")
 }
 
-/// (user, account) for everybody who may set an account's links.
+/// (user, account) for everybody who may set an account's links. An app can move to another account, and its old
+/// developer didn't prove that one: so a proof from a description only counts for the account it was found in.
 fn proven(apps: &Apps, claims: &[Claim]) -> HashSet<(i64, String)> {
     claims
         .iter()
         .filter(|c| is_proof(&c.proof))
-        .filter_map(|c| Some((c.user_id, account_of(&apps.get(&c.app_id)?.data)?.0)))
+        .filter_map(|c| {
+            let account = account_of(&apps.get(&c.app_id)?.data)?.0;
+            let same = c.proof != "profile" || c.source.to_lowercase() == account;
+            same.then_some((c.user_id, account))
+        })
         .collect()
 }
 
@@ -188,11 +193,12 @@ pub async fn put(
         return Err(too_much());
     }
     let all = st.db.links().map_err(api)?;
-    let now = live(&all, &may, &c.account).map(|l| (l.website.as_str(), l.donate.as_str()));
-    let (w, d) = now.unwrap_or_default();
+    let now = live(&all, &may, &c.account);
+    let (w, d) = now.map_or(("", ""), |l| (&l.website, &l.donate));
     let known = (website.is_empty() || website == w) && (donate.is_empty() || donate == d);
     if known {
-        st.db.set_links(u.id, &c.account, &website, &donate)
+        st.db
+            .set_links(u.id, &c.account, now.map(|l| l.user_id), &website, &donate)
     } else {
         st.db.send_links(u.id, &c.account, &website, &donate)
     }
@@ -318,6 +324,35 @@ mod tests {
         ] {
             assert_eq!(of(bad), None, "{bad}");
         }
+    }
+
+    #[test]
+    fn an_app_that_moved_proves_nothing_about_its_new_account() {
+        let app = crate::catalog::parse(
+            br#"{"apps": [{"id": "list", "source_code_url": "https://github.com/New/list"}]}"#,
+        );
+        let apps = Arc::new(app.unwrap());
+        let claim = |user_id, proof: &str, source: &str| Claim {
+            app_id: "list".into(),
+            user_id,
+            name: String::new(),
+            identity: String::new(),
+            proof: proof.into(),
+            source: source.into(),
+            created_at: 0,
+        };
+        let may = proven(
+            &apps,
+            &[
+                claim(1, "profile", "github.com/old"),
+                claim(2, "profile", "github.com/New"),
+                claim(3, "repository", "https://github.com/New/list"),
+                claim(4, "reviewer", ""),
+            ],
+        );
+        let mut who: Vec<i64> = may.iter().map(|(u, _)| *u).collect();
+        who.sort();
+        assert_eq!(who, [2, 4]);
     }
 
     #[test]

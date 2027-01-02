@@ -407,7 +407,7 @@ pub async fn start(
         .claim_code(u.id, CODE_LIFE, &new_code())
         .map_err(api)?;
     // an app that somebody sent can still be proven, which is worth more, and one that a file proved can be proven
-    // again with the whole account (see links.rs); the page doesn't offer that by itself
+    // again with the whole account, or after it moved to another one (see links.rs); the page doesn't offer that by itself
     let mine = st.db.owned(u.id).map_err(api)?;
     let asked = st.db.my_claim_requests(u.id).map_err(api)?;
     let asked: Vec<String> = asked
@@ -418,18 +418,16 @@ pub async fn start(
     let mut list: Vec<Value> = apps
         .iter()
         .filter(|(id, a)| {
-            !mine.iter().any(|(m, proof)| {
-                m == *id
-                    && (!["submission", "repository"].contains(&proof.as_str())
-                        || Source::of(a).is_none())
-            })
+            !mine
+                .iter()
+                .any(|(m, proof)| m == *id && (proof == "reviewer" || Source::of(a).is_none()))
         })
         .map(|(id, a)| match Source::of(a) {
             Some(s) => {
                 let mut v = claimable(a, &s, &st, id);
                 v["mine"] = mine
                     .iter()
-                    .any(|(m, p)| m == id && p == "repository")
+                    .any(|(m, p)| m == id && p != "submission")
                     .into();
                 v
             }
