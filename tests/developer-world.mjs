@@ -11,6 +11,8 @@ const ICONS = {
   "plant-diary": svg("#d8f0d0", '<path d="M20 42h24l-3 13H23z" fill="#b5653a"/><path d="M32 42V22" stroke="#2f7d3b" stroke-width="3"/><path d="M32 30c-12 1-15-6-15-12 9 0 15 3 15 12zM32 25c0-9 6-13 15-13 0 9-5 14-15 13z" fill="#3f9d4c"/>'),
   "tile-tangle": svg("#2b2d6e", '<rect x="12" y="12" width="18" height="18" rx="4" fill="#ffb53d"/><rect x="34" y="12" width="18" height="18" rx="4" fill="#ff6f61"/><rect x="12" y="34" width="18" height="18" rx="4" fill="#5ec8c0"/><rect x="36" y="37" width="18" height="18" rx="4" fill="#f4f4fb" transform="rotate(14 45 46)"/>'),
   "bell-box": svg("#fde3d3", '<path d="M32 14a13 13 0 0 1 13 13v10l4 6H15l4-6V27a13 13 0 0 1 13-13zm-5 32h10a5 5 0 0 1-10 0z" fill="#d1495b"/>'),
+  "far-away": svg("#123a4a", '<circle cx="46" cy="18" r="5" fill="#ffe08a"/><path d="M6 52l16-24 10 14 7-9 19 19z" fill="#7fc4b8"/>'),
+  "old-garden": svg("#efe6c8", '<path d="M16 54V24h32v30z" fill="#8a9a5b"/><path d="M26 54V38h12v16z" fill="#efe6c8"/>'),
 };
 export const SHA = "ab".repeat(32);
 const app = (id, name, source, over = {}) => ({ id, name, subtitle: `${name} for your chat`, description: `${name}, together with everyone in the chat.`, category: "organisation",

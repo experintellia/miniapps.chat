@@ -219,7 +219,7 @@ fieldset.reject legend + * { clear: both; }
   .top #me { font-size: 13px; }
   .top .to-store ~ .brand { display: none; }
   .top nav { order: 1; width: 100%; }
-  .top nav a { flex: 1; padding: 6px 4px; }
+  .top nav a { flex: 1 1 auto; padding: 6px 4px; font-size: 14px; }
   main { padding: 16px; }
   .tabs { margin-inline: -16px; padding-inline: 16px; }
   .card { padding: 14px; }
@@ -325,3 +325,5 @@ table.counts tbody th { font-weight: 600; }
 .versions h3 { margin: 0 0 4px; font-size: 13px; }
 .own-mark { justify-self: start; align-self: start; margin: 0; background: color-mix(in srgb, #7c3aed 16%, transparent); color: light-dark(#6d28d9, #c4b5fd); }
 @media (max-width: 640px) { .versions { grid-template-columns: minmax(0, 1fr); } }
+/* four team pages on the smallest phones */
+@media (max-width: 370px) { .top nav a { padding: 6px 1px; font-size: 12.5px; } }

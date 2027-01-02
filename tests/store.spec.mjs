@@ -877,6 +877,7 @@ test.describe("Privacy policy", () => {
     await page.click("[data-tab=profile]");
     await expect(page.locator("#p-signin-soon")).toBeVisible();
     await expect(signIn).toBeDisabled();
+    await expect(page.locator("#p-dev")).toBeHidden();
     await page.goto("/#privacy");
     await expect(policy(page)).toContainText("No accounts, no cookies", { useInnerText: true });
     await expect(policy(page)).not.toContainText("Delete my account", { useInnerText: true });
@@ -890,6 +891,8 @@ test.describe("Privacy policy", () => {
     await page.click("[data-tab=profile]");
     await expect(page.locator("#p-signin-soon")).toBeHidden();
     await expect(signIn).toBeEnabled();
+    await expect(page.locator("#p-dev-link")).toHaveAttribute("href", "https://api.store.example/developer");
+    await expect(page.locator("#p-dev")).toBeVisible();
     // and off again
     await page.goto("/?beta=0#profile");
     await page.click("[data-tab=profile]");
