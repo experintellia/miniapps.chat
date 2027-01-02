@@ -59,6 +59,55 @@ fn list(name: &str) -> Vec<String> {
         .collect()
 }
 
+/// XDCSTORE_REVIEWERS / _MODERATORS, each entry in the form logins produce. Entries that can't be an
+/// identity are left out with a warning, so a typo doesn't pass silently.
+fn identities(name: &str) -> Vec<String> {
+    list(name)
+        .into_iter()
+        .filter_map(|e| {
+            let n = normalize_identity(&e);
+            if n.is_none() {
+                tracing::warn!(
+                    "{name}: {e:?} is not an identity; use dc:<key fingerprint> or fedi:@name@server"
+                );
+            } else if e.starts_with("dc:") {
+                tracing::warn!(
+                    "{name}: Delta Chat accounts can't open the staff tools; use a Fediverse account on a Mastodon-type server"
+                );
+            }
+            n
+        })
+        .collect()
+}
+
+/// One spelling per identity: `dc:` plus the fingerprint in capitals without spaces (as the bot's log
+/// or Delta Chat shows it, in any case), `fedi:@name@server` in lower case (both are case-insensitive
+/// on the servers). None for anything else.
+pub fn normalize_identity(s: &str) -> Option<String> {
+    let s = s.trim();
+    if let Some(f) = s.strip_prefix("dc:") {
+        let f: String = f
+            .chars()
+            .filter(|c| !c.is_whitespace() && *c != ':')
+            .collect::<String>()
+            .to_ascii_uppercase();
+        let ok = (f.len() == 40 || f.len() == 64) && f.bytes().all(|b| b.is_ascii_hexdigit());
+        return ok.then(|| format!("dc:{f}"));
+    }
+    let rest = s.strip_prefix("fedi:")?;
+    let rest = rest.strip_prefix('@').unwrap_or(rest).to_ascii_lowercase();
+    let (user, server) = rest.split_once('@')?;
+    let user_ok = !user.is_empty()
+        && user
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'-'));
+    let server_ok = !server.is_empty()
+        && server
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b':'));
+    (user_ok && server_ok).then(|| format!("fedi:@{user}@{server}"))
+}
+
 fn origins(name: &str) -> Vec<String> {
     list(name)
         .into_iter()
@@ -90,8 +139,8 @@ impl Config {
                 ),
             },
             fediverse: var("XDCSTORE_FEDIVERSE").is_none_or(|v| v != "0"),
-            reviewers: list("XDCSTORE_REVIEWERS"),
-            moderators: list("XDCSTORE_MODERATORS"),
+            reviewers: identities("XDCSTORE_REVIEWERS"),
+            moderators: identities("XDCSTORE_MODERATORS"),
             store_origins: origins("XDCSTORE_STORE_ORIGINS"),
             insecure_fediverse: var("XDCSTORE_INSECURE_FEDIVERSE").is_some_and(|v| v == "1"),
             monaco_dir: var("XDCSTORE_MONACO_DIR").map(PathBuf::from),
@@ -112,9 +161,10 @@ impl Config {
 
     /// The role configuration gives `identity`, if any.
     pub fn configured_role(&self, identity: &str) -> Option<Role> {
-        if self.reviewers.iter().any(|i| i == identity) {
+        let identity = normalize_identity(identity)?;
+        if self.reviewers.contains(&identity) {
             Some(Role::Reviewer)
-        } else if self.moderators.iter().any(|i| i == identity) {
+        } else if self.moderators.contains(&identity) {
             Some(Role::Moderator)
         } else {
             None
@@ -170,5 +220,40 @@ pub fn forge_from_env() -> Result<Arc<dyn Forge>> {
             Ok(Arc::new(local::Local::new(dir.into())))
         }
         other => bail!("unknown XDCSTORE_FORGE {other:?} (github or local)"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn identities_match_however_they_are_written() {
+        let f = "dc:8A1D2C3B4E5F60718293A4B5C6D7E8F901234567";
+        for w in [
+            f,
+            "dc:8a1d2c3b4e5f60718293a4b5c6d7e8f901234567",
+            " dc:8A1D 2C3B 4E5F 6071 8293  A4B5 C6D7 E8F9 0123 4567 ",
+        ] {
+            assert_eq!(normalize_identity(w).as_deref(), Some(f), "{w:?}");
+        }
+        let m = "fedi:@simon@fediverse.example";
+        for w in [
+            m,
+            "fedi:@Simon@Fediverse.Example",
+            "fedi:simon@fediverse.example",
+        ] {
+            assert_eq!(normalize_identity(w).as_deref(), Some(m), "{w:?}");
+        }
+        for bad in [
+            "simon@fediverse.example",
+            "dc:123",
+            "dc:simon@relay.example",
+            "fedi:@simon",
+            "fedi:@si mon@x.example",
+            "",
+        ] {
+            assert_eq!(normalize_identity(bad), None, "{bad:?}");
+        }
     }
 }

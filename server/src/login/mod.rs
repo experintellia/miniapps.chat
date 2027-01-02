@@ -206,7 +206,8 @@ pub fn local_path(n: &str) -> Option<&str> {
 
 /// Send someone back with an error to show.
 pub fn fail(ret: &Return, msg: &str) -> Response {
-    tracing::info!("login failed: {msg}");
+    // not the message: it can name the person's server, which for a one-person server names the person
+    tracing::info!("a login failed");
     let enc = urlencode(msg);
     match ret {
         Return::Store(u, nonce) => {
@@ -266,7 +267,7 @@ pub fn finish(st: &AppState, p: &Profile, ret: &Return, bound: bool) -> Response
         },
         Return::Page(_) if !bound && user.role != Role::User => fail(
             ret,
-            "Reviewers and moderators can't sign in from a Misskey-type server, because its sign-in isn't safe enough for these tools. Please use an account on another server or Delta Chat.",
+            "Reviewers and moderators can't use this kind of sign-in, because it isn't safe enough for these tools. Please sign in with a Fediverse account on a Mastodon-type server (Mastodon, Pleroma, Akkoma, GoToSocial, Pixelfed).",
         ),
         Return::Page(path) => match auth::start_session(
             st,

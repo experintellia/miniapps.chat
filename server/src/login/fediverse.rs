@@ -22,6 +22,19 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 const APP_NAME: &str = "xdc store";
+/// Apps registered on a server are registered again after this many seconds (30 days), so a server
+/// that forgot ours (reset, moved, admin cleanup) works again without anyone editing the database.
+const APP_MAX_AGE: i64 = 30 * 86_400;
+
+/// The server doesn't know the app we registered there (`invalid_client`).
+#[derive(Debug)]
+struct UnknownApp;
+impl std::fmt::Display for UnknownApp {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str("the server forgot this store. Please try again.")
+    }
+}
+impl std::error::Error for UnknownApp {}
 
 /// Misskey and the forks that kept its API (and MiAuth).
 const MISSKEY: &[&str] = &[
@@ -129,7 +142,7 @@ async fn start_flow(
     } else {
         "read:accounts"
     };
-    let (client_id, client_secret) = match st.db.fedi_app(&inst.0, &callback)? {
+    let (client_id, client_secret) = match st.db.fedi_app(&inst.0, &callback, APP_MAX_AGE)? {
         Some(app) => app,
         None => {
             let (by_ip, by_domain) = (&st.limits.fedi_apps, &st.limits.fedi_app_domains);
@@ -207,10 +220,7 @@ pub async fn callback(
         Flow::DeltaChat => return fail(&p.ret, "Wrong sign-in."),
     };
     if instance.0 != from {
-        tracing::warn!(
-            "login mix-up: started with {}, came back from {from:?}",
-            instance.0
-        );
+        tracing::warn!("login mix-up: the answer came from another server");
         return fail(
             &p.ret,
             "The answer came from another server than the one you signed in with. If somebody sent you a sign-in link, don't use it; start again here.",
@@ -265,10 +275,17 @@ pub async fn callback(
                 bound,
             )
         }
-        Err(e) => fail(
-            &p.ret,
-            &format!("Couldn't read your account: {}", friendly(&e)),
-        ),
+        Err(e) => {
+            if let (Some(UnknownApp), Flow::Mastodon { client_id, .. }) =
+                (e.downcast_ref::<UnknownApp>(), &p.flow)
+            {
+                let _ = st.db.forget_fedi_app(&instance.0, client_id);
+            }
+            fail(
+                &p.ret,
+                &format!("Couldn't read your account: {}", friendly(&e)),
+            )
+        }
     }
 }
 
@@ -301,10 +318,12 @@ fn ts(v: &Value) -> Option<i64> {
 
 fn username(v: &Value) -> Result<String> {
     let u = v.as_str().context("no username")?;
+    // what Mastodon, Misskey and friends allow: ASCII letters, digits and _ . -
     if u.is_empty()
         || u.len() > 100
-        || u.contains(['@', '/', ':'])
-        || u.chars().any(char::is_whitespace)
+        || !u
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'-'))
     {
         bail!("unexpected username");
     }
@@ -312,7 +331,10 @@ fn username(v: &Value) -> Result<String> {
 }
 
 fn clip(s: &str, n: usize) -> String {
-    s.chars().filter(|c| !c.is_control()).take(n).collect()
+    s.chars()
+        .filter(|c| crate::shown_char(*c))
+        .take(n)
+        .collect()
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -326,21 +348,26 @@ async fn mastodon_account(
     code: &str,
 ) -> Result<Account> {
     let (c, base) = net::client_for(inst, insecure).await?;
-    let tok = net::json(
-        c.post(format!("{base}/oauth/token"))
-            .form(&[
-                ("grant_type", "authorization_code"),
-                ("code", code),
-                ("client_id", client_id),
-                ("client_secret", client_secret),
-                ("redirect_uri", redirect_uri),
-                ("scope", scope),
-            ])
-            .send()
-            .await?
-            .error_for_status()?,
-    )
-    .await?;
+    let res = c
+        .post(format!("{base}/oauth/token"))
+        .form(&[
+            ("grant_type", "authorization_code"),
+            ("code", code),
+            ("client_id", client_id),
+            ("client_secret", client_secret),
+            ("redirect_uri", redirect_uri),
+            ("scope", scope),
+        ])
+        .send()
+        .await?;
+    if res.status() == reqwest::StatusCode::UNAUTHORIZED {
+        let v = net::json(res).await.unwrap_or_default();
+        if v["error"].as_str() == Some("invalid_client") {
+            return Err(UnknownApp.into());
+        }
+        bail!("the server said 401.");
+    }
+    let tok = net::json(res.error_for_status()?).await?;
     let token = tok["access_token"].as_str().context("no access token")?;
     let me = net::json(
         c.get(format!("{base}/api/v1/accounts/verify_credentials"))
@@ -409,12 +436,17 @@ mod tests {
     #[test]
     fn usernames_are_checked() {
         assert!(username(&json!("ann")).is_ok());
+        assert!(username(&json!("Ann_B.c-1")).is_ok());
+        assert_eq!(clip("x\u{202E}y\u{2066}z", 10), "xyz");
         for bad in [
             json!("a@b"),
             json!(""),
             json!("a b"),
             json!(null),
             json!("../x"),
+            json!("a\u{202E}b"),
+            json!("аnn"),
+            json!("a<i>"),
         ] {
             assert!(username(&bad).is_err(), "{bad}");
         }

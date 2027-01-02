@@ -93,6 +93,13 @@ style-src 'self' 'unsafe-inline'; font-src 'self' data:; \
 img-src 'self' data: blob:; frame-src 'self'; worker-src 'self' blob: data:; connect-src 'self'; \
 frame-ancestors 'none'; form-action 'self'; base-uri 'none'";
 
+/// Characters that may be shown from someone else's text (names, reviews): no control characters and none
+/// of the marks that turn text around (U+202E and friends), which could make one name look like another.
+pub fn shown_char(c: char) -> bool {
+    !c.is_control()
+        && !matches!(c, '\u{200E}' | '\u{200F}' | '\u{061C}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}')
+}
+
 pub fn router(state: Arc<AppState>) -> Router {
     Router::new()
         .route("/", get(|| async { Redirect::to("/review") }))

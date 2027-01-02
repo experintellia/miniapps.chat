@@ -13,7 +13,9 @@ test.describe("login", () => {
 
   test.beforeAll(async () => {
     svc = await startService({ port: PORT, mockPorts: { mastodon: 8202, misskey: 8203, loginbot: 8204 },
-      env: { XDCSTORE_TRUST_PROXY: "1", XDCSTORE_STORE_ORIGINS: `http://127.0.0.1:${STORE}`, XDCSTORE_MODERATORS: "fedi:@mo@127.0.0.1:8202", XDCSTORE_REVIEWERS: "fedi:@rey@127.0.0.1:8203" } });
+      env: { XDCSTORE_TRUST_PROXY: "1", XDCSTORE_STORE_ORIGINS: `http://127.0.0.1:${STORE}`, XDCSTORE_MODERATORS: "fedi:@Mo@127.0.0.1:8202",
+        // written the way people copy them: a fingerprint in lower case with spaces
+        XDCSTORE_REVIEWERS: "fedi:@rey@127.0.0.1:8203,dc:cccc cccc cccc cccc cccc cccc cccc cccc cccc cccc" } });
     store = await startStore({ port: STORE, service: svc.base });
   });
   test.afterAll(async () => { store?.stop(); await svc?.stop(); });
@@ -185,8 +187,64 @@ test.describe("login", () => {
       // a reviewer is turned away
       await svc.mocks.asMisskey({ username: "rey" });
       const res = await request.get(`${svc.base}/auth/fediverse?instance=${svc.mocks.misskey}&next=/review`);
-      expect(await res.text()).toContain("sign in from a Misskey-type server");
+      expect(await res.text()).toContain("can't use this kind of sign-in");
       expect((await request.get(`${svc.base}/api/submissions`)).status()).toBe(401);
+    });
+
+    test.describe("with fresh sign-in limits", () => {
+    test.use({ extraHTTPHeaders: { "x-forwarded-for": "192.0.2.10" } });
+
+    test("Delta Chat logins never open the staff tools", async ({ request }) => {
+      // the bot's invite link can be passed on, so whoever scans it may not be the person at this browser
+      await svc.mocks.asDeltaChat({ id: "C".repeat(40), username: "Rey on Delta Chat" });
+      const res = await request.get(`${svc.base}/auth/deltachat?next=/review`);
+      expect(await res.text()).toContain("can't use this kind of sign-in");
+      expect((await request.get(`${svc.base}/api/submissions`)).status()).toBe(401);
+      // from the store it's an ordinary store session, though the config (in another spelling) names the key
+      const s = await request.get(`${svc.base}/auth/deltachat?return_to=${encodeURIComponent(`${store.base}/`)}&nonce=n1`, { maxRedirects: 0 });
+      const cb = (await request.get(s.headers().location, { maxRedirects: 0 })).headers().location;
+      const token = (await request.get(cb, { maxRedirects: 0 })).headers().location.match(/xs_token=([0-9a-f]+)/)[1];
+      const me = await (await request.get(`${svc.base}/api/me`, { headers: { authorization: `Bearer ${token}` } })).json();
+      expect(me).toMatchObject({ identity: `dc:${"C".repeat(40)}`, role: "reviewer" });
+      expect((await request.get(`${svc.base}/api/submissions`, { headers: { authorization: `Bearer ${token}` } })).status()).toBe(401);
+      await svc.mocks.asDeltaChat({ id: "8A1D2C3B4E5F60718293A4B5C6D7E8F901234567", username: "Simon" });
+    });
+
+    test("a Delta Chat code works only once", async ({ request }) => {
+      // the owner signs in; the callback address (with the code) ends up somewhere others can read it
+      const owner = await newRequest.newContext();
+      const start = await owner.get(`${svc.base}/auth/deltachat?next=/account`, { maxRedirects: 0 });
+      const cb = (await owner.get(start.headers().location, { maxRedirects: 0 })).headers().location;
+      await owner.get(cb);
+      expect((await (await owner.get(`${svc.base}/api/me`)).json()).name).toBe("Simon");
+      await owner.dispose();
+      // someone else starts a login and puts the old code into their own callback
+      const code = new URL(cb).searchParams.get("code");
+      const res = await request.get(`${svc.base}/auth/deltachat?next=/account`, { maxRedirects: 0 });
+      const state = new URL(res.headers().location).searchParams.get("state");
+      const again = await request.get(`${svc.base}/auth/deltachat/callback?state=${state}&code=${code}`);
+      expect(await again.text()).toContain("already used");
+      expect((await request.get(`${svc.base}/api/me`)).status()).toBe(401);
+    });
+
+    test("a server that forgot our app gets a new registration", async ({ request }) => {
+      // its own service: registrations per server are limited, and the tests above used them up
+      const own = await startService({ port: 8206, mockPorts: { mastodon: 8207, misskey: 8208, loginbot: 8209 } });
+      try {
+        const signIn = () => request.get(`${own.base}/auth/fediverse?instance=${own.mocks.mastodon}&next=/account`);
+        const apps = async () => (await (await request.get(`http://${own.mocks.mastodon}/_stats`)).json()).apps;
+        await signIn();
+        expect(await apps()).toBe(1);
+        await request.post(`${own.base}/logout`);
+        await request.post(`http://${own.mocks.mastodon}/_forget`);
+        expect(await (await signIn()).text()).toContain("forgot this store");
+        // the next try registers again and works
+        await signIn();
+        expect((await (await request.get(`${own.base}/api/me`)).json()).identity).toBe("fedi:@ann@127.0.0.1:8207");
+        expect(await apps()).toBe(2);
+      } finally { await own.stop(); }
+    });
+
     });
 
     test("the store only takes a token it asked for", async ({ page, request }) => {

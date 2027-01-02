@@ -25,7 +25,7 @@ GITHUB_WEBHOOK_SECRET=... XDCSTORE_DATA=/var/lib/xdcstore \
 | `XDCSTORE_PUBLIC_URL` | | e.g. `https://review.apps.slothful.chat`; with https, cookies are `Secure` |
 | `XDCSTORE_DATA` | `data` | SQLite database and cached review bundles |
 | `XDCSTORE_STORE_ORIGINS` | | comma-separated origins of the store; a login started there returns there with a store token |
-| `XDCSTORE_REVIEWERS` | | comma-separated login identities that get the reviewer role, e.g. `dc:8A1D…` or `fedi:@simon@fediverse.example` |
+| `XDCSTORE_REVIEWERS` | | comma-separated login identities that get the reviewer role, e.g. `fedi:@simon@fediverse.example`; use an account on a Mastodon-type server, because only those can open the staff tools (see below) |
 | `XDCSTORE_MODERATORS` | | the same for the moderator role |
 | `XDCSTORE_DELTACHAT_URL` | | base URL of a deltachat-loginbot; with `_CLIENT_ID` and `_CLIENT_SECRET` turns on Delta Chat login |
 | `XDCSTORE_FEDIVERSE` | on | `0` turns Fediverse login off |
@@ -96,16 +96,20 @@ Nobody has a password here. People sign in with:
   `redirect_uri = <XDCSTORE_PUBLIC_URL>/auth/deltachat/callback`, and its `client_id` / `client_secret`
   go into `XDCSTORE_DELTACHAT_CLIENT_ID` / `_SECRET`. The identity is the OpenPGP key fingerprint
   (`dc:<fingerprint>`, from the bot's `info.id`), not an email address, so a profile with several relays
-  is one person.
+  is one person. Each code the bot hands out is taken once; the bot itself would accept it again.
+  The bot's invite link can be passed on, and whoever opens it signs in the browser that started the
+  login, so a tricked person could confirm somebody else's login. Like MiAuth ones below, these logins
+  can rate and review but never open the staff tools.
 - **a Fediverse account**. The service asks the server what it runs (NodeInfo), then:
   - Mastodon, Pleroma/Akkoma, GoToSocial, Pixelfed and other Mastodon-API servers: OAuth. The app is
     registered on that server the first time someone from there signs in (`POST /api/v1/apps`, scope
-    `read:accounts`) and kept in the `fedi_apps` table. The access token is used once to read the
+    `read:accounts`) and kept in the `fedi_apps` table. It is registered again after 30 days, or at once
+    when the server says it doesn't know it (`invalid_client`). The access token is used once to read the
     account, then revoked.
   - Misskey, Sharkey, Firefish, Iceshrimp and other forks: MiAuth with `read:account`. MiAuth can't tell
     whether the person who confirmed is the one whose browser gets signed in, so a tricked person could
     confirm somebody else's login. These logins can rate and review but never open the staff tools; use an
-    account elsewhere for `XDCSTORE_REVIEWERS` and `XDCSTORE_MODERATORS`.
+    account on a Mastodon-type server for `XDCSTORE_REVIEWERS` and `XDCSTORE_MODERATORS`.
   - Every server has its own callback address (`/auth/fediverse/callback/<server>`), so a hostile server
     can't get hold of a code that another server issued.
   - Identity `fedi:@name@server`. The server name people type is checked: a public host name only,
@@ -126,7 +130,9 @@ Roles: **user** (everyone), **moderator** (written reviews), **reviewer** (app s
 everything a moderator can do). Give them with `XDCSTORE_REVIEWERS` / `XDCSTORE_MODERATORS`; a role from
 configuration is applied at each login and at startup, so taking someone off those lists (and restarting)
 takes the role away again, open sessions included. A role given by hand (`set_role`) stays until changed
-by hand; configuration wins for anyone it lists.
+by hand; configuration wins for anyone it lists. Entries are compared the way logins write them
+(fingerprints in capitals without spaces, Fediverse handles in lower case), so `dc:8a1d 2c3b …` or
+`fedi:@Simon@Fediverse.Example` work too; an entry that is neither is skipped with a warning in the log.
 
 A login is tied to the browser that started it (an `xs_login` cookie, `Path=/auth`, 15 minutes), so
 nobody can sign someone else in to their own account by sending them a callback link. Where to go
