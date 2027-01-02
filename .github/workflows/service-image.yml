@@ -19,6 +19,95 @@ on:
   workflow_dispatch:
     inputs:
       deploy:
+        description: Deploy the new image to the server after building it
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: service-image
+  cancel-in-progress: false
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-24.04-arm # native, so the Rust build needs no emulation
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      image: ${{ steps.name.outputs.image }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - id: name
+        env:
+          SERVICE_IMAGE: ${{ vars.SERVICE_IMAGE }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          image="${SERVICE_IMAGE:-ghcr.io/${OWNER}/miniapps-api}"
+          echo "image=${image,,}" >> "$GITHUB_OUTPUT"
+      - name: Log in to the registry
+        env:
+          TOKEN: ${{ github.token }}
+          ACTOR: ${{ github.actor }}
+        run: echo "$TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
+      - name: Build and push (by digest; the merge job tags it)
+        env:
+          IMAGE: ${{ steps.name.outputs.image }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          docker buildx create --use
+          docker buildx build -f server/Dockerfile --platform "linux/$ARCH" \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --output "type=image,name=$IMAGE,push-by-digest=true,name-canonical=true,push=true" \
+            --metadata-file meta.json .
+          mkdir -p digests
+          jq -r '."containerimage.digest"' meta.json > "digests/$ARCH"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: digest-${{ matrix.arch }}
+          path: digests/${{ matrix.arch }}
+          retention-days: 1
+
+  merge:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: digest-*
+          path: digests
+          merge-multiple: true
+      - name: One tag for both architectures
+        env:
+          TOKEN: ${{ github.token }}
+          ACTOR: ${{ github.actor }}
+          IMAGE: ${{ needs.build.outputs.image }}
+        run: |
+          echo "$TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
+          docker buildx create --use
+          docker buildx imagetools create -t "$IMAGE:$GITHUB_SHA" -t "$IMAGE:latest" \
+            "$IMAGE@$(cat digests/amd64)" "$IMAGE@$(cat digests/arm64)"
+          digest=$(docker buildx imagetools inspect "$IMAGE:$GITHUB_SHA" --format '{{json .Manifest}}' | jq -r .digest)
+          echo "Pushed $IMAGE:$GITHUB_SHA ($digest)" >> "$GITHUB_STEP_SUMMARY"
+
+  deploy:
     needs: merge
     # only what is on the default branch gets deployed, even though a manual run can start from any branch
     if: inputs.deploy && vars.DEPLOY_HOST != '' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
