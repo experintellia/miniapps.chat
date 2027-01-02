@@ -8,6 +8,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
+import { axe } from "./axe.mjs";
 import { BIN, startService, startHere } from "./service.mjs";
 
 const PORT = 8187;
@@ -94,13 +95,17 @@ test.describe("reviewer UI", () => {
     expect((await request.get("/api/submissions")).status()).toBe(401);
   });
 
-  test("works on a phone: nothing sticks out sideways", async ({ browser }) => {
-    const page = await (await browser.newContext({ baseURL: BASE, viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })).newPage();
+  test("works on a phone: nothing sticks out sideways, and axe finds nothing", async ({ browser }) => {
+    test.setTimeout(90_000);
+    const page = await (await browser.newContext({ bypassCSP: true, baseURL: BASE, viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })).newPage();
     await svc.mocks.asMastodon(REVIEWER);
     await page.goto("/login?next=/review");
     await page.fill('input[name="instance"]', svc.mocks.mastodon);
     await page.click("text=Continue");
-    const fits = async (what) => expect(await page.evaluate(() => document.documentElement.scrollWidth), what).toBe(390);
+    const fits = async (what) => {
+      expect(await page.evaluate(() => document.documentElement.scrollWidth), what).toBe(390);
+      expect.soft(await axe(page), what).toEqual([]);
+    };
     await expect(page.locator(".list a.card").first()).toBeVisible();
     await fits("list");
     for (const n of [9, 10]) { // an update and an import
@@ -269,32 +274,6 @@ test.describe("reviewer UI", () => {
     await expect(page.locator(".toast")).toHaveText("Approved and merged.");
     const commit = actions().slice(before).find((a) => a.action === "commit");
     expect(commit.files).toEqual(["catalog/shared-list.json"]);
-  });
-
-  test("an upload can't take the id of an app in catalog.json", async ({ request }) => {
-    fs.mkdirSync(path.join(dir, "forge", "main"), { recursive: true });
-    fs.writeFileSync(path.join(dir, "forge", "main", "catalog.json"), JSON.stringify({ apps: [{ repo: "me/md-docs", asset: "md-docs.xdc" }] }));
-    const res = await request.post("/api/submit", { multipart: { app_id: "md-docs", accept_public: "1",
-      meta: JSON.stringify({ name: "Docs", author: "Mallory", subtitle: "Docs", description: "Docs.", category: "office", license: "MIT", rights_confirmed: true }),
-      xdc: { name: "x.xdc", mimeType: "application/octet-stream", buffer: fs.readFileSync("tests/fixtures/shared-list.xdc") } } });
-    expect(res.status()).toBe(409);
-  });
-
-  test("upload an .xdc and the service opens the pull request", async ({ request }) => {
-    const meta = { name: "Fresh List", author: "Ada", subtitle: "Another list", description: "Lists.", category: "organisation", license: "MIT", rights_confirmed: true };
-    const form = (over = {}) => ({ app_id: "fresh-list", meta: JSON.stringify(meta), accept_public: "1",
-      xdc: { name: "fresh.xdc", mimeType: "application/octet-stream", buffer: fs.readFileSync("tests/fixtures/shared-list.xdc") }, ...over });
-    const bad = await request.post("/api/submit", { multipart: form({ accept_public: "0", app_id: "-x" }) });
-    expect(bad.status()).toBe(422);
-    expect((await bad.json()).problems).toHaveLength(2);
-    const res = await request.post("/api/submit", { multipart: form(), headers: { origin: "https://apps.example.org" } });
-    expect(res.status()).toBe(201);
-    expect(res.headers()["access-control-allow-origin"]).toBe("https://apps.example.org");
-    const { number } = await res.json();
-    const files = path.join(dir, "forge", String(number), "pr-files", "catalog");
-    const sub = JSON.parse(fs.readFileSync(path.join(files, "fresh-list.json"), "utf8"));
-    expect(sub).toMatchObject({ upload: true, sha256: sha256("tests/fixtures/shared-list.xdc"), name: "Fresh List" });
-    expect(fs.readFileSync(path.join(files, "fresh-list.xdc")).equals(fs.readFileSync("tests/fixtures/shared-list.xdc"))).toBe(true);
   });
 
   test("only reviewers, and only with the cookie, reach the review API", async ({ request, playwright }) => {

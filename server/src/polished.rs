@@ -112,6 +112,14 @@ pub fn record(
     })
 }
 
+/// The name of a criterion, such as "Dark mode".
+pub fn title(id: &str) -> Option<&'static str> {
+    CRITERIA
+        .iter()
+        .find(|c| c.id == id)
+        .map(|c| c.title.as_str())
+}
+
 /// A Unix time as a UTC date, 2026-12-31 (Howard Hinnant's civil_from_days).
 pub fn date(unix: i64) -> String {
     let z = unix.div_euclid(86400) + 719_468;

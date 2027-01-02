@@ -4,10 +4,19 @@
 
 use crate::forge::{Bundle, Forge, PullRequest};
 use anyhow::{Result, anyhow, bail};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, LazyLock, Mutex};
 
 /// Holds the forge's id of the bundle in a cached folder.
 const ID_FILE: &str = ".bundle-id";
+
+/// One fetch at a time per pull request; who waited finds the folder.
+static BUSY: LazyLock<Mutex<HashMap<u64, Arc<tokio::sync::Mutex<()>>>>> =
+    LazyLock::new(Mutex::default);
+
+/// How many heads of a pull request keep their bundle: the newest, and the one a reviewer may still have open.
+const KEEP: usize = 2;
 
 /// The folder holding the bundle for this PR's current head, fetching and unpacking it if needed.
 /// None when CI hasn't produced one (yet). With `refresh`, a cached bundle is replaced when CI has made
@@ -27,6 +36,12 @@ pub async fn ensure(
     let dir = data_dir
         .join("bundles")
         .join(format!("{}-{}", pr.number, pr.head_sha));
+    let turn = {
+        let mut busy = BUSY.lock().unwrap();
+        busy.retain(|_, m| Arc::strong_count(m) > 1);
+        busy.entry(pr.number).or_default().clone()
+    };
+    let _turn = turn.lock().await;
     if dir.join("index.json").exists() {
         check_commit(&dir, pr)?;
         let newer = refresh
@@ -42,21 +57,62 @@ pub async fn ensure(
         None => Ok(None),
         Some(Bundle::Dir(d)) => Ok(Some(d)),
         Some(Bundle::Zip { id, bytes }) => {
-            // a name of its own, in case the submission is opened twice at once
-            let tmp = dir.with_extension(format!("{:x}.partial", rand::random::<u64>()));
-            // the artifact's name only carries 12 characters of the commit; the bundle names all of it
-            let unpacked = unzip(&bytes, &tmp)
-                .and_then(|()| check_commit(&tmp, pr))
-                .and_then(|()| Ok(std::fs::write(tmp.join(ID_FILE), id)?));
-            if let Err(e) = unpacked {
-                let _ = std::fs::remove_dir_all(&tmp);
-                return Err(e);
-            }
-            let _ = std::fs::remove_dir_all(&dir);
-            std::fs::rename(&tmp, &dir)?;
+            let (all, pr) = (data_dir.join("bundles"), pr.clone());
+            let dir = tokio::task::spawn_blocking(move || -> Result<PathBuf> {
+                let tmp = dir.with_extension(format!("{:x}.partial", rand::random::<u64>()));
+                // the artifact's name only carries 12 characters of the commit; the bundle names all of it
+                let unpacked = unzip(&bytes, &tmp)
+                    .and_then(|()| check_commit(&tmp, &pr))
+                    .and_then(|()| Ok(std::fs::write(tmp.join(ID_FILE), id)?));
+                if let Err(e) = unpacked {
+                    let _ = std::fs::remove_dir_all(&tmp);
+                    return Err(e);
+                }
+                let _ = std::fs::remove_dir_all(&dir);
+                std::fs::rename(&tmp, &dir)?;
+                keep_newest(&all, pr.number);
+                Ok(dir)
+            })
+            .await??;
             Ok(Some(dir))
         }
     }
+}
+
+/// The cached folders: (pull request, folder), newest first.
+fn cached(all: &Path) -> Vec<(u64, PathBuf)> {
+    let mut found: Vec<_> = std::fs::read_dir(all)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| {
+            let n = e.file_name().to_str()?.split_once('-')?.0.parse().ok()?;
+            Some((e.metadata().ok()?.modified().ok()?, n, e.path()))
+        })
+        .collect();
+    found.sort_by_key(|f| std::cmp::Reverse(f.0));
+    found.into_iter().map(|(_, n, p)| (n, p)).collect()
+}
+
+fn keep_newest(all: &Path, number: u64) {
+    for (_, old) in cached(all)
+        .into_iter()
+        .filter(|(n, _)| *n == number)
+        .skip(KEEP)
+    {
+        let _ = std::fs::remove_dir_all(old);
+    }
+}
+
+/// Drop the bundles of pull requests that `over` says are over.
+pub async fn drop_old(data_dir: &Path, over: impl Fn(u64) -> bool + Send + 'static) {
+    let all = data_dir.join("bundles");
+    let _ = tokio::task::spawn_blocking(move || {
+        for (_, old) in cached(&all).into_iter().filter(|(n, _)| over(*n)) {
+            let _ = std::fs::remove_dir_all(old);
+        }
+    })
+    .await;
 }
 
 /// The forge's id of the bundle in this folder, or "" if it has none.
@@ -180,6 +236,33 @@ mod tests {
         // a cached folder whose content is about another commit is refused too
         std::fs::write(dir.join("index.json"), "{\"head_sha\":\"x\"}").unwrap();
         assert!(ensure(&forge, &data, &pr(&reviewed), false).await.is_err());
+        std::fs::remove_dir_all(data).unwrap();
+    }
+
+    #[tokio::test]
+    async fn old_bundles_go_away() {
+        let data = tempdir();
+        let all = data.join("bundles");
+        for (i, name) in ["7-a", "7-b", "7-c", "70-a", "8-a"].iter().enumerate() {
+            std::fs::create_dir_all(all.join(name)).unwrap();
+            let at = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(i as u64);
+            std::fs::File::open(all.join(name))
+                .unwrap()
+                .set_modified(at)
+                .unwrap();
+        }
+        let left = || {
+            let mut l: Vec<_> = cached(&all)
+                .iter()
+                .map(|c| c.1.file_name().unwrap().to_str().unwrap().to_string())
+                .collect();
+            l.sort();
+            l
+        };
+        keep_newest(&all, 7);
+        assert_eq!(left(), ["7-b", "7-c", "70-a", "8-a"]);
+        drop_old(&data, |n| n == 7).await;
+        assert_eq!(left(), ["70-a", "8-a"]);
         std::fs::remove_dir_all(data).unwrap();
     }
 

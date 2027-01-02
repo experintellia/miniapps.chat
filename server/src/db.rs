@@ -4,6 +4,7 @@
 use anyhow::Result;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::Mutex;
 
@@ -209,6 +210,56 @@ CREATE TABLE IF NOT EXISTS downloads (
   count INTEGER NOT NULL,
   PRIMARY KEY (app_id, day)
 ) WITHOUT ROWID;
+-- Who may manage an app on the developer pages, and how they showed that it is theirs (see claims.rs).
+CREATE TABLE IF NOT EXISTS app_owners (
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  app_id TEXT NOT NULL,
+  proof TEXT NOT NULL CHECK (proof IN ('profile', 'repository', 'reviewer', 'submission')),
+  -- where the proof was found, such as github.com/owner/repo
+  source TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (user_id, app_id)
+);
+CREATE INDEX IF NOT EXISTS app_owners_app ON app_owners(app_id);
+-- The code each account has to place with its source code. One at a time, for a week.
+CREATE TABLE IF NOT EXISTS claim_codes (
+  user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  code TEXT NOT NULL,
+  expires_at INTEGER NOT NULL
+);
+-- Claims a reviewer has to decide, because there was no automatic proof.
+CREATE TABLE IF NOT EXISTS claim_requests (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  app_id TEXT NOT NULL,
+  note TEXT NOT NULL,
+  state TEXT NOT NULL DEFAULT 'open' CHECK (state IN ('open', 'granted', 'declined')),
+  -- asked again after a no
+  again INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL,
+  UNIQUE (user_id, app_id)
+);
+-- Apps where a reviewer ended a claim. From then on only a reviewer gives them to anybody, also after the account
+-- was deleted, so this names no account.
+CREATE TABLE IF NOT EXISTS claims_closed (app_id TEXT PRIMARY KEY, at INTEGER NOT NULL) WITHOUT ROWID;
+-- The accounts they were taken from.
+CREATE TABLE IF NOT EXISTS claims_taken (
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  app_id TEXT NOT NULL,
+  PRIMARY KEY (user_id, app_id)
+);
+-- Which account sent which pull request. state is 'open' until the forge says otherwise.
+CREATE TABLE IF NOT EXISTS submissions (
+  pr INTEGER PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  app_id TEXT NOT NULL,
+  name TEXT NOT NULL,
+  is_update INTEGER NOT NULL,
+  state TEXT NOT NULL DEFAULT 'open' CHECK (state IN ('open', 'merged', 'closed', 'withdrawn')),
+  created_at INTEGER NOT NULL,
+  url TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS submissions_user ON submissions(user_id);
 ";
 
 fn kind_str(k: SessionKind) -> &'static str {
@@ -250,6 +301,8 @@ const ADDED_COLUMNS: &[(&str, &str, &str)] = &[
     ("users", "nickname", "TEXT"),
     ("users", "favourites_sync", "INTEGER NOT NULL DEFAULT 1"),
     ("reports", "resolved_at", "INTEGER"),
+    // the name an app was registered under; '' (from before this column) means "register again"
+    ("fedi_apps", "client_name", "TEXT NOT NULL DEFAULT ''"),
     // sessions from before store tokens were all cookie sessions
     ("sessions", "kind", "TEXT NOT NULL DEFAULT 'cookie'"),
     // the browser a session was started in (auth::BROWSER), so signing out on one side ends the other too
@@ -267,7 +320,21 @@ const ADDED_COLUMNS: &[(&str, &str, &str)] = &[
     // why the shown version was taken down while an edit waited (the author sees it)
     ("reviews", "down_reason", "TEXT"),
     ("reviews", "down_note", "TEXT"),
+    ("claim_requests", "again", "INTEGER NOT NULL DEFAULT 0"),
+    ("submissions", "url", "TEXT NOT NULL DEFAULT ''"),
 ];
+
+/// What the developer pages keep about an account.
+const DEVELOPER_TABLES: &[&str] = &[
+    "app_owners",
+    "claim_codes",
+    "claim_requests",
+    "claims_taken",
+    "submissions",
+];
+/// For INSERT … SELECT …: nothing is kept for an account that was deleted meanwhile (?1).
+const ACCOUNT_EXISTS: &str =
+    "WHERE EXISTS (SELECT 1 FROM users WHERE id = ?1 AND identity NOT LIKE 'deleted:%')";
 
 fn migrate(c: &Connection) -> Result<()> {
     let mut new_pub = false;
@@ -307,6 +374,13 @@ fn migrate(c: &Connection) -> Result<()> {
            (SELECT 'Delta Chat ' || substr(identity, 4, 8) FROM users WHERE users.id = reviews.user_id AND identity LIKE 'dc:%');
          UPDATE users SET name = '' WHERE identity LIKE 'dc:%' AND name = 'Delta Chat ' || substr(identity, 4, 8);",
     )?;
+    // what arrived while its account was being deleted
+    for table in DEVELOPER_TABLES {
+        c.execute(
+            &format!("DELETE FROM {table} WHERE user_id IN (SELECT id FROM users WHERE identity LIKE 'deleted:%')"),
+            [],
+        )?;
+    }
     Ok(())
 }
 
@@ -438,18 +512,20 @@ impl Db {
         Ok(n == 1)
     }
 
-    /// The app registered on a server, unless it is older than `max_age` seconds: servers may forget
-    /// apps, so they are registered again now and then.
+    /// The app registered on a server as `name`, unless it is older than `max_age` seconds: servers may forget
+    /// apps, so they are registered again now and then. Also after the store was renamed, because servers show
+    /// the name people registered with.
     pub fn fedi_app(
         &self,
         instance: &str,
         redirect_uri: &str,
+        name: &str,
         max_age: i64,
     ) -> Result<Option<(String, String)>> {
         let c = self.0.lock().unwrap();
         Ok(c.query_row(
-            "SELECT client_id, client_secret FROM fedi_apps WHERE instance = ?1 AND redirect_uri = ?2 AND created_at > ?3",
-            params![instance, redirect_uri, now() - max_age],
+            "SELECT client_id, client_secret FROM fedi_apps WHERE instance = ?1 AND redirect_uri = ?2 AND created_at > ?3 AND client_name = ?4",
+            params![instance, redirect_uri, now() - max_age, name],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )
         .optional()?)
@@ -468,13 +544,14 @@ impl Db {
         &self,
         instance: &str,
         redirect_uri: &str,
+        name: &str,
         id: &str,
         secret: &str,
     ) -> Result<()> {
         self.0.lock().unwrap().execute(
-            "INSERT OR REPLACE INTO fedi_apps (instance, redirect_uri, client_id, client_secret, created_at)
-             VALUES (?1, ?2, ?3, ?4, ?5)",
-            params![instance, redirect_uri, id, secret, now()],
+            "INSERT OR REPLACE INTO fedi_apps (instance, redirect_uri, client_id, client_secret, created_at, client_name)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![instance, redirect_uri, id, secret, now(), name],
         )?;
         Ok(())
     }
@@ -616,6 +693,391 @@ impl Db {
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+}
+
+/// Somebody who may manage an app, for reviewers.
+#[derive(Serialize)]
+pub struct Claim {
+    pub app_id: String,
+    pub user_id: i64,
+    pub name: String,
+    pub identity: String,
+    pub proof: String,
+    pub source: String,
+    pub created_at: i64,
+}
+
+/// A claim that waits for a reviewer.
+#[derive(Serialize)]
+pub struct ClaimRequest {
+    pub id: i64,
+    pub app_id: String,
+    pub user_id: i64,
+    pub name: String,
+    pub identity: String,
+    pub note: String,
+    pub created_at: i64,
+    /// A reviewer said no to an earlier request of this account for the app.
+    pub declined_before: bool,
+    /// A reviewer took the app away from this account, or from anybody.
+    pub taken_from_them: bool,
+    pub taken_before: bool,
+}
+
+/// A pull request the store opened for an account.
+#[derive(Clone, Debug, Serialize)]
+pub struct Submission {
+    pub pr: u64,
+    #[serde(skip)]
+    pub user_id: i64,
+    pub app_id: String,
+    pub name: String,
+    pub is_update: bool,
+    /// open, merged, closed or withdrawn
+    pub state: String,
+    pub created_at: i64,
+    /// Its public page.
+    pub url: String,
+}
+
+fn submission_row(r: &rusqlite::Row) -> rusqlite::Result<Submission> {
+    Ok(Submission {
+        pr: r.get::<_, i64>(0)? as u64,
+        user_id: r.get(1)?,
+        app_id: r.get(2)?,
+        name: r.get(3)?,
+        is_update: r.get(4)?,
+        state: r.get(5)?,
+        created_at: r.get(6)?,
+        url: r.get(7)?,
+    })
+}
+const SUBMISSION_COLS: &str = "pr, user_id, app_id, name, is_update, state, created_at, url";
+
+/// Makes the account a manager of the app. A proof from the source replaces a weaker reason.
+fn own(c: &Connection, user_id: i64, app: &str, proof: &str, source: &str) -> Result<()> {
+    c.execute(
+        &format!(
+            "INSERT INTO app_owners (user_id, app_id, proof, source, created_at) SELECT ?1, ?2, ?3, ?4, ?5 {ACCOUNT_EXISTS}
+             ON CONFLICT(user_id, app_id) DO UPDATE SET proof = ?3, source = ?4
+               WHERE ?3 IN ('profile', 'repository')"
+        ),
+        params![user_id, app, proof, source, now()],
+    )?;
+    // no reviewer has to look at it anymore, and nobody needs the note
+    c.execute(
+        "UPDATE claim_requests SET state = 'granted', note = '' WHERE user_id = ?1 AND app_id = ?2",
+        params![user_id, app],
+    )?;
+    Ok(())
+}
+
+/// Claims of `app` from before `sent`, when no app had this id.
+fn forget_app(c: &Connection, app: &str, sent: i64) -> Result<()> {
+    for table in ["app_owners", "claim_requests"] {
+        c.execute(
+            &format!("DELETE FROM {table} WHERE app_id = ?1 AND created_at <= ?2"),
+            params![app, sent],
+        )?;
+    }
+    for table in ["claims_taken", "claims_closed"] {
+        c.execute(&format!("DELETE FROM {table} WHERE app_id = ?1"), [app])?;
+    }
+    Ok(())
+}
+
+fn claim_closed(c: &Connection, app: &str) -> Result<bool> {
+    Ok(c.query_row(
+        "SELECT EXISTS (SELECT 1 FROM claims_closed WHERE app_id = ?1)",
+        [app],
+        |r| r.get(0),
+    )?)
+}
+
+/// Developers: who manages which app, and who sent which submission (see developer.rs and claims.rs).
+impl Db {
+    /// The code `user_id` has to place, made by `fresh` when there is none or it ran out. With its end.
+    pub fn claim_code(&self, user_id: i64, life: i64, fresh: &str) -> Result<(String, i64)> {
+        let c = self.0.lock().unwrap();
+        c.execute(
+            &format!(
+                "INSERT INTO claim_codes (user_id, code, expires_at) SELECT ?1, ?2, ?3 {ACCOUNT_EXISTS}
+                 ON CONFLICT(user_id) DO UPDATE SET code = ?2, expires_at = ?3 WHERE expires_at <= ?4"
+            ),
+            params![user_id, fresh, now() + life, now()],
+        )?;
+        Ok(c.query_row(
+            "SELECT code, expires_at FROM claim_codes WHERE user_id = ?1",
+            [user_id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?)
+    }
+
+    /// A claim with a proof from the app's source. False if only a reviewer can give this app to anybody.
+    pub fn add_owner(&self, user_id: i64, app: &str, proof: &str, source: &str) -> Result<bool> {
+        let c = self.0.lock().unwrap();
+        if claim_closed(&c, app)? {
+            return Ok(false);
+        }
+        own(&c, user_id, app, proof, source)?;
+        Ok(true)
+    }
+
+    /// True if there was such a claim.
+    pub fn remove_owner(&self, user_id: i64, app: &str) -> Result<bool> {
+        Ok(self.0.lock().unwrap().execute(
+            "DELETE FROM app_owners WHERE user_id = ?1 AND app_id = ?2",
+            params![user_id, app],
+        )? > 0)
+    }
+
+    /// A reviewer ends a claim. Nobody can claim the app without a reviewer from then on. False if there was none.
+    pub fn take_away(&self, user_id: i64, app: &str) -> Result<bool> {
+        let mut c = self.0.lock().unwrap();
+        let tx = c.transaction()?;
+        let gone = tx.execute(
+            "DELETE FROM app_owners WHERE user_id = ?1 AND app_id = ?2",
+            params![user_id, app],
+        )?;
+        if gone == 0 {
+            return Ok(false);
+        }
+        tx.execute(
+            "INSERT OR IGNORE INTO claims_taken (user_id, app_id) VALUES (?1, ?2)",
+            params![user_id, app],
+        )?;
+        tx.execute(
+            "INSERT OR REPLACE INTO claims_closed (app_id, at) VALUES (?1, ?2)",
+            params![app, now()],
+        )?;
+        tx.commit()?;
+        Ok(true)
+    }
+
+    /// Apps that only a reviewer gives to anybody.
+    pub fn closed_claims(&self) -> Result<Vec<String>> {
+        let c = self.0.lock().unwrap();
+        let mut st = c.prepare("SELECT app_id FROM claims_closed")?;
+        let rows = st.query_map([], |r| r.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// (app, proof) of everything this account manages.
+    pub fn owned(&self, user_id: i64) -> Result<Vec<(String, String)>> {
+        let c = self.0.lock().unwrap();
+        let mut st = c.prepare("SELECT app_id, proof FROM app_owners WHERE user_id = ?1")?;
+        let rows = st.query_map([user_id], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn owned_apps(&self, user_id: i64) -> Result<Vec<String>> {
+        let c = self.0.lock().unwrap();
+        let mut st =
+            c.prepare("SELECT app_id FROM app_owners WHERE user_id = ?1 ORDER BY app_id")?;
+        let rows = st.query_map([user_id], |r| r.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Every claim, newest first.
+    pub fn claims(&self) -> Result<Vec<Claim>> {
+        let c = self.0.lock().unwrap();
+        let mut st = c.prepare(
+            "SELECT o.app_id, u.id, u.name, u.identity, o.proof, o.source, o.created_at
+             FROM app_owners o JOIN users u ON u.id = o.user_id ORDER BY o.created_at DESC, o.app_id",
+        )?;
+        let rows = st.query_map([], |r| {
+            Ok(Claim {
+                app_id: r.get(0)?,
+                user_id: r.get(1)?,
+                name: r.get(2)?,
+                identity: r.get(3)?,
+                proof: r.get(4)?,
+                source: r.get(5)?,
+                created_at: r.get(6)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Ask a reviewer for an app. Asking again after a no opens the request again.
+    pub fn ask_claim(&self, user_id: i64, app: &str, note: &str) -> Result<()> {
+        self.0.lock().unwrap().execute(
+            &format!(
+                "INSERT INTO claim_requests (user_id, app_id, note, created_at) SELECT ?1, ?2, ?3, ?4 {ACCOUNT_EXISTS}
+                 ON CONFLICT(user_id, app_id) DO UPDATE SET note = ?3, created_at = ?4, state = 'open',
+                   again = again OR state = 'declined'"
+            ),
+            params![user_id, app, note, now()],
+        )?;
+        Ok(())
+    }
+
+    /// (app, state) of the requests of one account that weren't granted.
+    pub fn my_claim_requests(&self, user_id: i64) -> Result<Vec<(String, String)>> {
+        let c = self.0.lock().unwrap();
+        let mut st = c.prepare(
+            "SELECT app_id, state FROM claim_requests WHERE user_id = ?1 AND state != 'granted' ORDER BY id",
+        )?;
+        let rows = st.query_map([user_id], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn open_claim_requests(&self) -> Result<Vec<ClaimRequest>> {
+        let c = self.0.lock().unwrap();
+        let mut st = c.prepare(
+            "SELECT q.id, q.app_id, u.id, u.name, u.identity, q.note, q.created_at, q.again,
+               EXISTS (SELECT 1 FROM claims_taken t WHERE t.user_id = q.user_id AND t.app_id = q.app_id),
+               EXISTS (SELECT 1 FROM claims_closed t WHERE t.app_id = q.app_id)
+             FROM claim_requests q JOIN users u ON u.id = q.user_id WHERE q.state = 'open' ORDER BY q.created_at",
+        )?;
+        let rows = st.query_map([], |r| {
+            Ok(ClaimRequest {
+                id: r.get(0)?,
+                app_id: r.get(1)?,
+                user_id: r.get(2)?,
+                name: r.get(3)?,
+                identity: r.get(4)?,
+                note: r.get(5)?,
+                created_at: r.get(6)?,
+                declined_before: r.get(7)?,
+                taken_from_them: r.get(8)?,
+                taken_before: r.get(9)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Decide an open request: (account, app), or None if it isn't open anymore. The note goes with the decision.
+    pub fn decide_claim(&self, id: i64, grant: bool) -> Result<Option<(i64, String)>> {
+        let mut c = self.0.lock().unwrap();
+        let tx = c.transaction()?;
+        let found: Option<(i64, String)> = tx
+            .query_row(
+                "UPDATE claim_requests SET state = ?2, note = '' WHERE id = ?1 AND state = 'open' RETURNING user_id, app_id",
+                params![id, if grant { "granted" } else { "declined" }],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?;
+        if let Some((user, app)) = found.as_ref().filter(|_| grant) {
+            tx.execute(
+                "DELETE FROM claims_taken WHERE user_id = ?1 AND app_id = ?2",
+                params![user, app],
+            )?;
+            own(&tx, *user, app, "reviewer", "")?;
+        }
+        tx.commit()?;
+        Ok(found)
+    }
+
+    pub fn add_submission(&self, s: &Submission) -> Result<()> {
+        self.0.lock().unwrap().execute(
+            &format!(
+                "INSERT OR REPLACE INTO submissions (user_id, pr, app_id, name, is_update, state, created_at, url)
+                 SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8 {ACCOUNT_EXISTS}"
+            ),
+            params![s.user_id, s.pr as i64, s.app_id, s.name, s.is_update, s.state, s.created_at, s.url],
+        )?;
+        Ok(())
+    }
+
+    /// An open submission was merged, closed or withdrawn. Whoever sent a new app manages it from then on, and
+    /// nobody who managed an earlier app with the same id does. This happens once, so giving an app up or losing it
+    /// lasts. Nothing happens for pull requests that weren't sent from the developer pages.
+    pub fn settle_submission(&self, pr: u64, state: &str) -> Result<()> {
+        let mut c = self.0.lock().unwrap();
+        let tx = c.transaction()?;
+        let found: Option<(i64, String, bool, i64)> = tx
+            .query_row(
+                "UPDATE submissions SET state = ?2 WHERE pr = ?1 AND state = 'open' RETURNING user_id, app_id, is_update, created_at",
+                params![pr as i64, state],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            )
+            .optional()?;
+        if let Some((user, app, false, sent)) = found
+            && state == "merged"
+        {
+            // noticed late: that app left the store, and somebody else uses its id now
+            let reused: bool = tx.query_row(
+                "SELECT EXISTS (SELECT 1 FROM submissions WHERE app_id = ?1 AND pr > ?2 AND is_update = 0
+                   AND user_id != ?3 AND state IN ('open', 'merged'))",
+                params![app, pr as i64, user],
+                |r| r.get(0),
+            )?;
+            // or a reviewer already had to decide about the app since
+            let closed: bool = tx.query_row(
+                "SELECT EXISTS (SELECT 1 FROM claims_closed WHERE app_id = ?1 AND at > ?2)",
+                params![app, sent],
+                |r| r.get(0),
+            )?;
+            if !reused && !closed {
+                forget_app(&tx, &app, sent)?;
+                own(&tx, user, &app, "submission", &format!("#{pr}"))?;
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Was `pr` sent from the developer pages, and is it still open as far as we know?
+    pub fn is_open_submission(&self, pr: u64) -> Result<bool> {
+        Ok(self.0.lock().unwrap().query_row(
+            "SELECT EXISTS (SELECT 1 FROM submissions WHERE pr = ?1 AND state = 'open')",
+            [pr as i64],
+            |r| r.get(0),
+        )?)
+    }
+
+    /// A new app got an id that an earlier one had: what people had to do with that one is over.
+    pub fn new_app(&self, app: &str) -> Result<()> {
+        let mut c = self.0.lock().unwrap();
+        let tx = c.transaction()?;
+        forget_app(&tx, app, now())?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// The submissions of one account, newest first.
+    pub fn submissions(&self, user_id: i64) -> Result<Vec<Submission>> {
+        let c = self.0.lock().unwrap();
+        let mut st = c.prepare(&format!(
+            "SELECT {SUBMISSION_COLS} FROM submissions WHERE user_id = ?1 ORDER BY created_at DESC, pr DESC"
+        ))?;
+        let rows = st.query_map([user_id], submission_row)?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Submission `pr`, if this account sent it.
+    pub fn submission(&self, pr: u64, user_id: i64) -> Result<Option<Submission>> {
+        Ok(self
+            .0
+            .lock()
+            .unwrap()
+            .query_row(
+                &format!(
+                    "SELECT {SUBMISSION_COLS} FROM submissions WHERE pr = ?1 AND user_id = ?2"
+                ),
+                params![pr as i64, user_id],
+                submission_row,
+            )
+            .optional()?)
+    }
+
+    /// Downloads of one app per day, after day `after`, and in total.
+    pub fn app_downloads(&self, app: &str, after: i64) -> Result<(Vec<(i64, i64)>, i64)> {
+        let c = self.0.lock().unwrap();
+        let mut st = c.prepare(
+            "SELECT day, count FROM downloads WHERE app_id = ?1 AND day > ?2 ORDER BY day",
+        )?;
+        let days = st
+            .query_map(params![app, after], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()?;
+        let total = c.query_row(
+            "SELECT COALESCE(SUM(count), 0) FROM downloads WHERE app_id = ?1",
+            [app],
+            |r| r.get(0),
+        )?;
+        Ok((days, total))
     }
 }
 
@@ -952,6 +1414,45 @@ pub struct QueuedReview {
     pub public_at: Option<i64>,
     /// The moderator's own review.
     pub own: bool,
+    /// For moderators only, never in the store or shown to the author.
+    pub signals: Signals,
+}
+
+/// Signs of spam that only show across several reviews. Hints for moderators: nothing is decided by them,
+/// and they never leave the moderation queue.
+#[derive(Serialize, Default, Clone, Debug, PartialEq, Eq)]
+pub struct Signals {
+    /// Other reviews with the same text by the same person.
+    pub same_text_own: usize,
+    /// Other people who sent the same text.
+    pub same_text_people: usize,
+    /// How many young accounts from the author's Fediverse server wrote reviews lately, when that is many.
+    pub server_new_accounts: usize,
+}
+
+const DAY: i64 = 86400;
+/// How far back reviews are compared for `Signals`.
+const SIGNAL_DAYS: i64 = 30;
+/// Texts shorter than this (in letters) are only compared within one account: many people write "Great app".
+const SAME_TEXT_MIN: usize = 20;
+/// From how many young accounts on one server it is worth a mark.
+const SERVER_NEW_ACCOUNTS: usize = 3;
+/// How many waiting reviews of one person the queue lists at once; the rest come with `Db::waiting_of`.
+pub const WAITING_PER_PERSON: i64 = 5;
+
+/// What is compared to find the same text again: only the letters, in lower case, so other spacing,
+/// punctuation or a counter at the end make no difference. A text without letters is compared as it is.
+fn same_text_key(body: &str) -> String {
+    let key: String = body
+        .chars()
+        .filter(|c| c.is_alphabetic())
+        .flat_map(char::to_lowercase)
+        .collect();
+    if key.is_empty() {
+        body.trim().into()
+    } else {
+        key
+    }
 }
 
 #[derive(Serialize)]
@@ -973,6 +1474,8 @@ pub struct Author {
     pub rejected: i64,
     /// "Helpful" votes they gave on others' reviews (a sign of a real, reading person).
     pub helpful_given: i64,
+    /// How many of their reviews wait, also those this answer leaves out.
+    pub waiting: i64,
 }
 
 /// What became of a moderator's decision.
@@ -1011,6 +1514,216 @@ pub fn clean_text(s: &str, max: usize) -> String {
         out.push('\n');
     }
     out.trim_end().chars().take(max).collect()
+}
+
+/// `Db::moderate` inside a transaction. It changes nothing unless it returns Done.
+#[allow(clippy::too_many_arguments)]
+fn moderate_in(
+    tx: &Connection,
+    id: i64,
+    moderator: i64,
+    seen: i64,
+    approve: bool,
+    public: bool,
+    (reviewer, alone): (bool, bool),
+    reason: Option<&str>,
+    note: Option<&str>,
+) -> Result<Moderated> {
+    let Some((author, updated_at, status, pub_at, reports)) = tx
+        .query_row(
+            "SELECT user_id, updated_at, status, pub_at,
+               (SELECT COUNT(*) FROM reports p WHERE p.review_id = reviews.id AND p.resolved_at IS NULL)
+             FROM reviews WHERE id = ?1",
+            [id],
+            |r| {
+                Ok((
+                    r.get::<_, i64>(0)?,
+                    r.get::<_, i64>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, Option<i64>>(3)?,
+                    r.get::<_, i64>(4)?,
+                ))
+            },
+        )
+        .optional()?
+    else {
+        return Ok(Moderated::NotFound);
+    };
+    let on_public = public && status != "approved";
+    if author == moderator && !alone && (!reviewer || on_public || reports > 0) {
+        return Ok(Moderated::Own);
+    }
+    let current = if on_public { pub_at } else { Some(updated_at) };
+    if current != Some(seen) {
+        return Ok(Moderated::Changed);
+    }
+    let t = now();
+    // what Undo puts back
+    tx.execute(
+        "UPDATE reviews SET undo_status = status, undo_body = pub_body, undo_name = pub_name, undo_at = pub_at,
+           undo_reason = reason, undo_note = note, moderated_by = ?2, moderated_at = ?3 WHERE id = ?1",
+        params![id, moderator, t],
+    )?;
+    let (done, close_reports) = match (on_public, approve) {
+        (true, true) => ("kept", true),
+        (true, false) => {
+            tx.execute(
+                "UPDATE reviews SET pub_body = NULL, pub_name = NULL, pub_at = NULL, down_reason = ?2, down_note = ?3
+                 WHERE id = ?1",
+                params![id, reason, note],
+            )?;
+            ("taken-down", true)
+        }
+        (false, true) => {
+            tx.execute(
+                "UPDATE reviews SET status = 'approved', reason = NULL, note = ?2, down_reason = NULL, down_note = NULL,
+                   pub_body = body, pub_name = author_name, pub_at = updated_at WHERE id = ?1",
+                params![id, note],
+            )?;
+            ("approved", true)
+        }
+        (false, false) => {
+            let was_public = status == "approved";
+            tx.execute(
+                "UPDATE reviews SET status = 'rejected', reason = ?2, note = ?3 WHERE id = ?1",
+                params![id, reason, note],
+            )?;
+            if was_public {
+                tx.execute(
+                    "UPDATE reviews SET pub_body = NULL, pub_name = NULL, pub_at = NULL WHERE id = ?1",
+                    [id],
+                )?;
+            }
+            // an edit turned down: the version the store shows stays, and so do reports about it
+            ("rejected", was_public || pub_at.is_none())
+        }
+    };
+    if close_reports {
+        tx.execute(
+            "UPDATE reports SET resolved_at = ?2 WHERE review_id = ?1 AND resolved_at IS NULL",
+            params![id, t],
+        )?;
+    }
+    Ok(Moderated::Done(done))
+}
+
+/// `Db::reopen` inside a transaction. It changes nothing unless it returns Done.
+fn reopen_in(
+    tx: &Connection,
+    id: i64,
+    moderator: i64,
+    seen: i64,
+    (reviewer, alone): (bool, bool),
+) -> Result<Moderated> {
+    let Some((author, updated_at, by, at, undo, undo_at)) = tx
+        .query_row(
+            "SELECT user_id, updated_at, moderated_by, moderated_at, undo_status, undo_at FROM reviews WHERE id = ?1",
+            [id],
+            |r| {
+                Ok((
+                    r.get::<_, i64>(0)?,
+                    r.get::<_, i64>(1)?,
+                    r.get::<_, Option<i64>>(2)?,
+                    r.get::<_, Option<i64>>(3)?,
+                    r.get::<_, Option<String>>(4)?,
+                    r.get::<_, Option<i64>>(5)?,
+                ))
+            },
+        )
+        .optional()?
+    else {
+        return Ok(Moderated::NotFound);
+    };
+    if author == moderator && !alone && !reviewer {
+        return Ok(Moderated::Own);
+    }
+    let same = updated_at == seen || undo_at == Some(seen);
+    let (Some(at), true) = (at, same && by == Some(moderator)) else {
+        return Ok(Moderated::Changed);
+    };
+    let reopened = tx.execute(
+        "UPDATE reports SET resolved_at = NULL WHERE review_id = ?1 AND resolved_at = ?2",
+        params![id, at],
+    )?;
+    let status = match undo {
+        Some(s) => {
+            tx.execute(
+                "UPDATE reviews SET status = undo_status, pub_body = undo_body, pub_name = undo_name,
+                   pub_at = undo_at, reason = undo_reason, note = undo_note, down_reason = NULL, down_note = NULL
+                 WHERE id = ?1",
+                [id],
+            )?;
+            s
+        }
+        // decided before undo_status existed: published with the reports, else waiting
+        None if reopened > 0 => {
+            tx.execute(
+                "UPDATE reviews SET status = 'approved', reason = NULL, note = NULL,
+                   pub_body = body, pub_name = author_name, pub_at = updated_at WHERE id = ?1",
+                [id],
+            )?;
+            "approved".into()
+        }
+        None => {
+            tx.execute(
+                "UPDATE reviews SET status = 'pending', reason = NULL, note = NULL,
+                   pub_body = NULL, pub_name = NULL, pub_at = NULL WHERE id = ?1",
+                [id],
+            )?;
+            "pending".into()
+        }
+    };
+    // nothing left to undo: a second Undo finds no decision of this moderator
+    tx.execute(
+        "UPDATE reviews SET moderated_by = NULL, moderated_at = NULL, undo_status = NULL, undo_body = NULL,
+           undo_name = NULL, undo_at = NULL, undo_reason = NULL, undo_note = NULL WHERE id = ?1",
+        [id],
+    )?;
+    Ok(Moderated::Done(match status.as_str() {
+        "approved" => "approved",
+        "rejected" => "rejected",
+        _ => "pending",
+    }))
+}
+
+/// Fill in `signals` by comparing with everything written in the last SIGNAL_DAYS.
+fn add_signals(c: &Connection, list: &mut [QueuedReview]) -> Result<()> {
+    let since = now() - SIGNAL_DAYS * DAY;
+    let mut texts: HashMap<String, HashMap<i64, usize>> = HashMap::new(); // text -> author -> how often
+    let mut young: HashMap<String, HashSet<i64>> = HashMap::new(); // server -> its young accounts
+    // a server that doesn't tell an account's age: since when it is known here
+    let mut st = c.prepare(
+        "SELECT v.user_id, v.body, u.instance, COALESCE(u.account_created_at, u.created_at) > ?1
+         FROM reviews v JOIN users u ON u.id = v.user_id WHERE v.updated_at > ?1 OR v.status = 'pending'",
+    )?;
+    let mut rows = st.query([since])?;
+    while let Some(r) = rows.next()? {
+        let user: i64 = r.get(0)?;
+        *texts
+            .entry(same_text_key(&r.get::<_, String>(1)?))
+            .or_default()
+            .entry(user)
+            .or_default() += 1;
+        let instance: String = r.get(2)?;
+        if r.get(3)? && !instance.is_empty() && instance != "deltachat" {
+            young.entry(instance).or_default().insert(user);
+        }
+    }
+    for q in list {
+        let key = same_text_key(&q.body);
+        if let Some(by) = texts.get(&key) {
+            q.signals.same_text_own = by.get(&q.author.id).map_or(0, |n| n - 1);
+            if key.chars().count() >= SAME_TEXT_MIN {
+                q.signals.same_text_people = by.keys().filter(|id| **id != q.author.id).count();
+            }
+        }
+        // only on the young accounts themselves, not on everybody from that server
+        q.signals.server_new_accounts = young
+            .get(&q.author.instance)
+            .filter(|ids| ids.contains(&q.author.id) && ids.len() >= SERVER_NEW_ACCOUNTS)
+            .map_or(0, HashSet::len);
+    }
+    Ok(())
 }
 
 impl Db {
@@ -1135,11 +1848,32 @@ impl Db {
         Ok(out)
     }
 
-    /// Reviews to moderate: waiting (oldest first), published with open reports, or decided (newest first).
+    /// Reviews to moderate: waiting (by person, who waits longest first), published with open reports, or decided
+    /// (newest first). Of each person at most WAITING_PER_PERSON waiting reviews, so nobody can fill the list.
     pub fn queue(&self, which: Queue, limit: i64, me: i64) -> Result<Vec<QueuedReview>> {
+        self.queued(which, None, limit, me)
+    }
+
+    /// All waiting reviews of one person, oldest first.
+    pub fn waiting_of(&self, user_id: i64, limit: i64, me: i64) -> Result<Vec<QueuedReview>> {
+        self.queued(Queue::Waiting, Some(user_id), limit, me)
+    }
+
+    fn queued(
+        &self,
+        which: Queue,
+        of: Option<i64>,
+        limit: i64,
+        me: i64,
+    ) -> Result<Vec<QueuedReview>> {
         let c = self.0.lock().unwrap();
         let filter = match which {
-            Queue::Waiting => "v.status = 'pending' ORDER BY v.updated_at ASC",
+            Queue::Waiting if of.is_some() => {
+                "v.status = 'pending' ORDER BY v.updated_at, v.id"
+            }
+            Queue::Waiting => {
+                "v.status = 'pending' AND w.nth <= ?4 ORDER BY w.first, v.user_id, w.nth"
+            }
             Queue::Reported => {
                 "v.pub_body IS NOT NULL AND EXISTS (SELECT 1 FROM reports p WHERE p.review_id = v.id AND p.resolved_at IS NULL)
                  ORDER BY v.updated_at ASC"
@@ -1156,14 +1890,19 @@ impl Db {
                (SELECT COUNT(*) FROM helpful h WHERE h.user_id = u.id),
                (SELECT COUNT(*) FROM helpful h WHERE h.review_id = v.id), u.name,
                CASE WHEN v.status != 'approved' THEN v.pub_body END, u.id = ?2,
-               CASE WHEN v.status != 'approved' THEN v.pub_at END
-             FROM reviews v JOIN users u ON u.id = v.user_id
+               CASE WHEN v.status != 'approved' THEN v.pub_at END,
+               (SELECT COUNT(*) FROM reviews x WHERE x.user_id = u.id AND x.status = 'pending')
+             FROM reviews v
+             LEFT JOIN (SELECT id, ROW_NUMBER() OVER (PARTITION BY user_id ORDER BY updated_at, id) AS nth,
+                          MIN(updated_at) OVER (PARTITION BY user_id) AS first
+                        FROM reviews WHERE status = 'pending') w ON w.id = v.id
+             JOIN users u ON u.id = v.user_id
              LEFT JOIN users m ON m.id = v.moderated_by
              LEFT JOIN ratings r ON r.user_id = v.user_id AND r.app_id = v.app_id
-             WHERE {filter} LIMIT ?1"
+             WHERE (?3 IS NULL OR v.user_id = ?3) AND ?4 > 0 AND {filter} LIMIT ?1"
         ))?;
         let mut list = st
-            .query_map([limit, me], |r| {
+            .query_map(params![limit, me, of, WAITING_PER_PERSON], |r| {
                 Ok(QueuedReview {
                     id: r.get(0)?,
                     app_id: r.get(1)?,
@@ -1188,12 +1927,14 @@ impl Db {
                         approved: r.get(17)?,
                         rejected: r.get(18)?,
                         helpful_given: r.get(19)?,
+                        waiting: r.get(25)?,
                     },
                     helpful: r.get(20)?,
                     reports: vec![],
                     public_body: r.get(22)?,
                     own: r.get(23)?,
                     public_at: r.get(24)?,
+                    signals: Signals::default(),
                 })
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -1204,6 +1945,9 @@ impl Db {
             q.reports = rep
                 .query_map([q.id], |r| Ok((r.get(0)?, r.get(1)?)))?
                 .collect::<rusqlite::Result<_>>()?;
+        }
+        if which != Queue::Decided && !list.is_empty() {
+            add_signals(&c, &mut list)?;
         }
         Ok(list)
     }
@@ -1242,83 +1986,92 @@ impl Db {
     ) -> Result<Moderated> {
         let mut c = self.0.lock().unwrap();
         let tx = c.transaction()?;
-        let Some((author, updated_at, status, pub_at, reports)) = tx
-            .query_row(
-                "SELECT user_id, updated_at, status, pub_at,
-                   (SELECT COUNT(*) FROM reports p WHERE p.review_id = reviews.id AND p.resolved_at IS NULL)
-                 FROM reviews WHERE id = ?1",
-                [id],
-                |r| {
-                    Ok((
-                        r.get::<_, i64>(0)?,
-                        r.get::<_, i64>(1)?,
-                        r.get::<_, String>(2)?,
-                        r.get::<_, Option<i64>>(3)?,
-                        r.get::<_, i64>(4)?,
-                    ))
-                },
-            )
-            .optional()?
-        else {
-            return Ok(Moderated::NotFound);
-        };
-        let on_public = public && status != "approved";
-        if author == moderator && !alone && (!reviewer || on_public || reports > 0) {
-            return Ok(Moderated::Own);
-        }
-        let current = if on_public { pub_at } else { Some(updated_at) };
-        if current != Some(seen) {
-            return Ok(Moderated::Changed);
-        }
-        let t = now();
-        // what Undo puts back
-        tx.execute(
-            "UPDATE reviews SET undo_status = status, undo_body = pub_body, undo_name = pub_name, undo_at = pub_at,
-               undo_reason = reason, undo_note = note, moderated_by = ?2, moderated_at = ?3 WHERE id = ?1",
-            params![id, moderator, t],
+        let done = moderate_in(
+            &tx,
+            id,
+            moderator,
+            seen,
+            approve,
+            public,
+            (reviewer, alone),
+            reason,
+            note,
         )?;
-        let (done, close_reports) = match (on_public, approve) {
-            (true, true) => ("kept", true),
-            (true, false) => {
-                tx.execute(
-                    "UPDATE reviews SET pub_body = NULL, pub_name = NULL, pub_at = NULL, down_reason = ?2, down_note = ?3
-                     WHERE id = ?1",
-                    params![id, reason, note],
-                )?;
-                ("taken-down", true)
+        tx.commit()?;
+        Ok(done)
+    }
+
+    /// Turn down several waiting reviews of one person at once: all of `seen` (number and updated_at) that still
+    /// wait with the text the moderator saw. Those edited, deleted or decided meanwhile are left alone.
+    /// The numbers of the ones turned down; versions the store shows stay, as with a single decision.
+    pub fn reject_waiting(
+        &self,
+        author: i64,
+        seen: &[(i64, i64)],
+        moderator: i64,
+        own: (bool, bool),
+        reason: &str,
+        note: Option<&str>,
+    ) -> Result<Vec<i64>> {
+        let mut c = self.0.lock().unwrap();
+        let tx = c.transaction()?;
+        let mut done = vec![];
+        for &(id, at) in seen {
+            // another moderator may have published it since, which doesn't change updated_at
+            let waits = tx
+                .query_row(
+                    "SELECT 1 FROM reviews WHERE id = ?1 AND user_id = ?2 AND status = 'pending'",
+                    [id, author],
+                    |_| Ok(()),
+                )
+                .optional()?
+                .is_some();
+            if waits
+                && let Moderated::Done(_) = moderate_in(
+                    &tx,
+                    id,
+                    moderator,
+                    at,
+                    false,
+                    false,
+                    own,
+                    Some(reason),
+                    note,
+                )?
+            {
+                done.push(id);
             }
-            (false, true) => {
-                tx.execute(
-                    "UPDATE reviews SET status = 'approved', reason = NULL, note = ?2, down_reason = NULL, down_note = NULL,
-                       pub_body = body, pub_name = author_name, pub_at = updated_at WHERE id = ?1",
-                    params![id, note],
-                )?;
-                ("approved", true)
-            }
-            (false, false) => {
-                let was_public = status == "approved";
-                tx.execute(
-                    "UPDATE reviews SET status = 'rejected', reason = ?2, note = ?3 WHERE id = ?1",
-                    params![id, reason, note],
-                )?;
-                if was_public {
-                    tx.execute(
-                        "UPDATE reviews SET pub_body = NULL, pub_name = NULL, pub_at = NULL WHERE id = ?1",
-                        [id],
-                    )?;
-                }
-                // an edit turned down: the version the store shows stays, and so do reports about it
-                ("rejected", was_public || pub_at.is_none())
-            }
-        };
-        if close_reports {
-            tx.execute(
-                "UPDATE reports SET resolved_at = ?2 WHERE review_id = ?1 AND resolved_at IS NULL",
-                params![id, t],
-            )?;
         }
         tx.commit()?;
-        Ok(Moderated::Done(done))
+        Ok(done)
+    }
+
+    /// Undo for `reject_waiting`: what `reopen` does, for each of them. The numbers of those that wait again.
+    pub fn reopen_rejected(
+        &self,
+        author: i64,
+        seen: &[(i64, i64)],
+        moderator: i64,
+        own: (bool, bool),
+    ) -> Result<Vec<i64>> {
+        let mut c = self.0.lock().unwrap();
+        let tx = c.transaction()?;
+        let mut done = vec![];
+        for &(id, at) in seen {
+            let rejected = tx
+                .query_row(
+                    "SELECT 1 FROM reviews WHERE id = ?1 AND user_id = ?2 AND status = 'rejected' AND undo_status = 'pending'",
+                    [id, author],
+                    |_| Ok(()),
+                )
+                .optional()?
+                .is_some();
+            if rejected && let Moderated::Done(_) = reopen_in(&tx, id, moderator, at, own)? {
+                done.push(id);
+            }
+        }
+        tx.commit()?;
+        Ok(done)
     }
 
     /// Undo this moderator's last decision on a review: its status, reason and the version the store showed come
@@ -1333,76 +2086,9 @@ impl Db {
     ) -> Result<Moderated> {
         let mut c = self.0.lock().unwrap();
         let tx = c.transaction()?;
-        let Some((author, updated_at, by, at, undo, undo_at)) = tx
-            .query_row(
-                "SELECT user_id, updated_at, moderated_by, moderated_at, undo_status, undo_at FROM reviews WHERE id = ?1",
-                [id],
-                |r| {
-                    Ok((
-                        r.get::<_, i64>(0)?,
-                        r.get::<_, i64>(1)?,
-                        r.get::<_, Option<i64>>(2)?,
-                        r.get::<_, Option<i64>>(3)?,
-                        r.get::<_, Option<String>>(4)?,
-                        r.get::<_, Option<i64>>(5)?,
-                    ))
-                },
-            )
-            .optional()?
-        else {
-            return Ok(Moderated::NotFound);
-        };
-        if author == moderator && !alone && !reviewer {
-            return Ok(Moderated::Own);
-        }
-        let same = updated_at == seen || undo_at == Some(seen);
-        let (Some(at), true) = (at, same && by == Some(moderator)) else {
-            return Ok(Moderated::Changed);
-        };
-        let reopened = tx.execute(
-            "UPDATE reports SET resolved_at = NULL WHERE review_id = ?1 AND resolved_at = ?2",
-            params![id, at],
-        )?;
-        let status = match undo {
-            Some(s) => {
-                tx.execute(
-                    "UPDATE reviews SET status = undo_status, pub_body = undo_body, pub_name = undo_name,
-                       pub_at = undo_at, reason = undo_reason, note = undo_note, down_reason = NULL, down_note = NULL
-                     WHERE id = ?1",
-                    [id],
-                )?;
-                s
-            }
-            // decided before undo_status existed: published with the reports, else waiting
-            None if reopened > 0 => {
-                tx.execute(
-                    "UPDATE reviews SET status = 'approved', reason = NULL, note = NULL,
-                       pub_body = body, pub_name = author_name, pub_at = updated_at WHERE id = ?1",
-                    [id],
-                )?;
-                "approved".into()
-            }
-            None => {
-                tx.execute(
-                    "UPDATE reviews SET status = 'pending', reason = NULL, note = NULL,
-                       pub_body = NULL, pub_name = NULL, pub_at = NULL WHERE id = ?1",
-                    [id],
-                )?;
-                "pending".into()
-            }
-        };
-        // nothing left to undo: a second Undo finds no decision of this moderator
-        tx.execute(
-            "UPDATE reviews SET moderated_by = NULL, moderated_at = NULL, undo_status = NULL, undo_body = NULL,
-               undo_name = NULL, undo_at = NULL, undo_reason = NULL, undo_note = NULL WHERE id = ?1",
-            [id],
-        )?;
+        let done = reopen_in(&tx, id, moderator, seen, (reviewer, alone))?;
         tx.commit()?;
-        Ok(Moderated::Done(match status.as_str() {
-            "approved" => "approved",
-            "rejected" => "rejected",
-            _ => "pending",
-        }))
+        Ok(done)
     }
 
     /// How many other accounts may moderate (reviewers and moderators).
@@ -1444,6 +2130,13 @@ impl Db {
         )?;
         tx.execute("DELETE FROM reviews WHERE user_id = ?1", [user_id])?;
         tx.execute("DELETE FROM ratings WHERE user_id = ?1", [user_id])?;
+        // apps stay listed without an owner; the public pull requests stay too
+        for table in DEVELOPER_TABLES {
+            tx.execute(
+                &format!("DELETE FROM {table} WHERE user_id = ?1"),
+                [user_id],
+            )?;
+        }
         tx.execute("DELETE FROM favourites WHERE user_id = ?1", [user_id])?;
         tx.execute("DELETE FROM sessions WHERE user_id = ?1", [user_id])?;
         tx.execute(
@@ -1673,18 +2366,36 @@ mod tests {
     #[test]
     fn old_app_registrations_are_renewed() {
         let db = Db::memory().unwrap();
-        db.save_fedi_app("social.example", "cb", "id1", "s1")
+        db.save_fedi_app("social.example", "cb", "My store", "id1", "s1")
             .unwrap();
-        assert!(db.fedi_app("social.example", "cb", 3600).unwrap().is_some());
+        assert!(
+            db.fedi_app("social.example", "cb", "My store", 3600)
+                .unwrap()
+                .is_some()
+        );
         db.0.lock()
             .unwrap()
             .execute("UPDATE fedi_apps SET created_at = created_at - 7200", [])
             .unwrap();
-        assert!(db.fedi_app("social.example", "cb", 3600).unwrap().is_none());
-        db.save_fedi_app("social.example", "cb", "id2", "s2")
+        assert!(
+            db.fedi_app("social.example", "cb", "My store", 3600)
+                .unwrap()
+                .is_none()
+        );
+        db.save_fedi_app("social.example", "cb", "My store", "id2", "s2")
             .unwrap();
+        // a renamed store registers again, under its new name
+        assert!(
+            db.fedi_app("social.example", "cb", "New name", 3600)
+                .unwrap()
+                .is_none()
+        );
         db.forget_fedi_app("social.example", "id2").unwrap();
-        assert!(db.fedi_app("social.example", "cb", 3600).unwrap().is_none());
+        assert!(
+            db.fedi_app("social.example", "cb", "My store", 3600)
+                .unwrap()
+                .is_none()
+        );
     }
 
     #[test]
@@ -2119,6 +2830,23 @@ mod tests {
     }
 
     #[test]
+    fn developer_tables_of_an_earlier_build_get_their_new_columns() {
+        let c = Connection::open_in_memory().unwrap();
+        c.execute_batch(SCHEMA).unwrap();
+        c.execute_batch(
+            "ALTER TABLE claim_requests DROP COLUMN again; ALTER TABLE submissions DROP COLUMN url;",
+        )
+        .unwrap();
+        let db = Db::init(c).unwrap();
+        let ada = db
+            .upsert_user("fedi:@ada@social.example", "Ada", Role::User)
+            .unwrap();
+        db.ask_claim(ada.id, "ada-list", "Mine.").unwrap();
+        assert_eq!(db.my_claim_requests(ada.id).unwrap().len(), 1);
+        assert!(db.submissions(ada.id).unwrap().is_empty());
+    }
+
+    #[test]
     fn own_reviews_only_when_allowed() {
         let db = Db::memory().unwrap();
         let rv = db
@@ -2485,6 +3213,148 @@ mod tests {
     }
 
     #[test]
+    fn nobody_can_fill_the_queue_and_all_of_one_person_can_be_rejected() {
+        let db = Db::memory().unwrap();
+        let user = |n: &str, role| {
+            db.upsert_user(&format!("fedi:@{n}@fediverse.example"), n, role)
+                .unwrap()
+        };
+        let (s, a, m, m2) = (
+            user("s", Role::User),
+            user("a", Role::User),
+            user("m", Role::Moderator),
+            user("n", Role::Moderator),
+        );
+        for i in 0..250 {
+            db.save_review(s.id, &format!("app-{i}"), &format!("Buy it {i}"))
+                .unwrap();
+        }
+        db.save_review(a.id, "md-docs", "Good for lists").unwrap();
+        // a is still listed, and the list says how many there are
+        let list = db.queue(Queue::Waiting, 200, m.id).unwrap();
+        assert_eq!(list.len() as i64, WAITING_PER_PERSON + 1);
+        assert_eq!(list[0].author.waiting, 250);
+        assert_eq!(list.last().unwrap().author.id, a.id);
+        let all = db.waiting_of(s.id, 1000, m.id).unwrap();
+        assert_eq!(all.len(), 250);
+        assert!(all.iter().all(|r| r.author.id == s.id));
+        let mut seen: Vec<_> = all.iter().map(|r| (r.id, r.updated_at)).collect();
+        // meanwhile: one edited, one published by somebody else (its updated_at stays), and a's slipped in
+        db.save_review(s.id, "app-0", "A new text").unwrap();
+        db.moderate(
+            seen[1].0,
+            m2.id,
+            seen[1].1,
+            true,
+            false,
+            (false, false),
+            None,
+            None,
+        )
+        .unwrap();
+        let other = list.last().unwrap();
+        seen.push((other.id, other.updated_at));
+        let done = db
+            .reject_waiting(s.id, &seen, m.id, (false, false), "spam", Some("No ads"))
+            .unwrap();
+        assert_eq!(done.len(), 248);
+        assert_eq!(db.queue_counts().unwrap(), (2, 0)); // the edited one and a's
+        assert_eq!(db.public_reviews().unwrap().len(), 1);
+        let mine = db.my_reviews(s.id).unwrap();
+        let r = mine.iter().find(|r| r.app_id == "app-7").unwrap();
+        assert_eq!(
+            (r.status.as_str(), r.reason.as_deref(), r.note.as_deref()),
+            ("rejected", Some("spam"), Some("No ads"))
+        );
+        // undo: only by who did it, and not those edited since
+        assert!(
+            db.reopen_rejected(s.id, &seen, m2.id, (false, false))
+                .unwrap()
+                .is_empty()
+        );
+        db.save_review(s.id, "app-7", "Once more").unwrap();
+        assert_eq!(
+            db.reopen_rejected(s.id, &seen, m.id, (false, false))
+                .unwrap()
+                .len(),
+            247
+        );
+        assert_eq!(db.queue_counts().unwrap(), (250, 0));
+        assert_eq!(db.public_reviews().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn rejecting_all_keeps_published_versions_and_own_reviews() {
+        let db = Db::memory().unwrap();
+        let m = db
+            .upsert_user("fedi:@m@social.example", "M", Role::Moderator)
+            .unwrap();
+        let a = db
+            .upsert_user("fedi:@a@social.example", "A", Role::User)
+            .unwrap();
+        let id = db.save_review(a.id, "md-docs", "Good").unwrap();
+        let at = db.my_reviews(a.id).unwrap()[0].updated_at;
+        db.moderate(id, m.id, at, true, false, (false, false), None, None)
+            .unwrap();
+        db.save_review(a.id, "md-docs", "Buy it").unwrap();
+        db.save_review(m.id, "md-docs", "Mine").unwrap();
+        let reject = |who: i64| {
+            let seen: Vec<_> = db
+                .waiting_of(who, 1000, m.id)
+                .unwrap()
+                .iter()
+                .map(|r| (r.id, r.updated_at))
+                .collect();
+            db.reject_waiting(who, &seen, m.id, (false, false), "spam", None)
+                .unwrap()
+                .len()
+        };
+        assert_eq!(reject(a.id), 1);
+        assert_eq!(db.public_reviews().unwrap()[0].1[0].body, "Good");
+        assert_eq!(reject(m.id), 0);
+    }
+
+    #[test]
+    fn signals_mark_repeated_texts_and_many_new_accounts() {
+        let db = Db::memory().unwrap();
+        let login = |n: &str, server: &str, age_days: i64| {
+            db.login_user(
+                &Profile {
+                    identity: &format!("fedi:@{n}@{server}"),
+                    name: n,
+                    instance: server,
+                    account_created_at: Some(now() - age_days * DAY),
+                    post_count: Some(1),
+                },
+                Role::User,
+            )
+            .unwrap()
+            .id
+        };
+        let write = |u, app: &str, text: &str| db.save_review(u, app, text).unwrap();
+        let old = login("old", "fediverse.example", 900);
+        let (x, y, z) = (
+            login("x", "fediverse.example", 2),
+            login("y", "fediverse.example", 2),
+            login("z", "social.example", 2),
+        );
+        write(old, "md-docs", "Great app!");
+        write(x, "md-docs", "Visit my page for the best offers (1)");
+        write(x, "halvsies", "visit my page for  the best offers, 2");
+        write(y, "md-docs", "Visit my page for the best offers!!!");
+        write(z, "md-docs", "great app");
+        let of = |u: i64| db.waiting_of(u, 10, 0).unwrap()[0].signals.clone();
+        assert_eq!(of(old), Signals::default(), "short texts repeat by chance");
+        assert_eq!(of(z), Signals::default());
+        assert_eq!((of(x).same_text_own, of(x).same_text_people), (1, 1));
+        assert_eq!((of(y).same_text_own, of(y).same_text_people), (0, 1));
+        assert_eq!(of(x).server_new_accounts, 0, "two are not many");
+        write(login("w", "fediverse.example", 2), "md-docs", "Hm, no");
+        assert_eq!(of(x).server_new_accounts, 3);
+        assert_eq!(of(old).server_new_accounts, 0);
+    }
+
+    #[test]
     fn text_is_cleaned() {
         assert_eq!(clean_text("  a\r\n\n\n\nb\u{7}c  ", 100), "a\n\nbc");
         assert_eq!(clean_text("abcdef", 3), "abc");
@@ -2515,5 +3385,122 @@ mod tests {
             (u.instance.as_str(), u.account_created_at, u.post_count),
             ("fediverse.example", Some(100), Some(5))
         );
+    }
+
+    fn account(db: &Db, name: &str) -> i64 {
+        db.upsert_user(&format!("fedi:@{name}@fediverse.example"), name, Role::User)
+            .unwrap()
+            .id
+    }
+
+    fn sent(pr: u64, user_id: i64, app: &str, is_update: bool) -> Submission {
+        Submission {
+            pr,
+            user_id,
+            app_id: app.into(),
+            name: app.into(),
+            is_update,
+            state: "open".into(),
+            created_at: now(),
+            url: String::new(),
+        }
+    }
+
+    #[test]
+    fn an_app_taken_away_needs_a_reviewer() {
+        let db = Db::memory().unwrap();
+        let (a, b) = (account(&db, "a"), account(&db, "b"));
+        assert!(db.add_owner(a, "list", "profile", "x").unwrap());
+        assert!(db.take_away(a, "list").unwrap());
+        assert!(!db.take_away(a, "list").unwrap());
+        // not by another account either, or after the first one is gone
+        assert!(!db.add_owner(b, "list", "profile", "x").unwrap());
+        db.delete_account(a).unwrap();
+        let again = account(&db, "a");
+        assert!(!db.add_owner(again, "list", "profile", "x").unwrap());
+        db.ask_claim(again, "list", "It is mine.").unwrap();
+        let q = &db.open_claim_requests().unwrap()[0];
+        assert!(q.taken_before && !q.taken_from_them && !q.declined_before);
+        db.decide_claim(q.id, false).unwrap();
+        db.ask_claim(again, "list", "Really.").unwrap();
+        let q = &db.open_claim_requests().unwrap()[0];
+        assert!(q.declined_before);
+        assert!(db.decide_claim(q.id, true).unwrap().is_some());
+        assert_eq!(db.owned_apps(again).unwrap(), ["list"]);
+        let notes: i64 =
+            db.0.lock()
+                .unwrap()
+                .query_row(
+                    "SELECT COUNT(*) FROM claim_requests WHERE note != ''",
+                    [],
+                    |r| r.get(0),
+                )
+                .unwrap();
+        assert_eq!(notes, 0, "a note goes with the decision");
+    }
+
+    #[test]
+    fn a_reused_id_belongs_to_who_sent_it_last() {
+        let db = Db::memory().unwrap();
+        let (a, b) = (account(&db, "a"), account(&db, "b"));
+        db.add_submission(&sent(1, a, "list", false)).unwrap();
+        db.settle_submission(1, "merged").unwrap();
+        assert_eq!(db.owned_apps(a).unwrap(), ["list"]);
+        // it left the store, and somebody else used the id
+        db.add_submission(&sent(2, b, "list", false)).unwrap();
+        db.settle_submission(2, "merged").unwrap();
+        assert!(db.owned_apps(a).unwrap().is_empty());
+        assert_eq!(db.owned_apps(b).unwrap(), ["list"]);
+        // the first merge is only noticed after the second
+        db.add_submission(&sent(3, a, "note", false)).unwrap();
+        db.add_submission(&sent(4, b, "note", false)).unwrap();
+        db.settle_submission(4, "merged").unwrap();
+        db.settle_submission(3, "merged").unwrap();
+        assert!(db.owned_apps(a).unwrap().is_empty());
+        // a change doesn't bring back an app that was given up
+        db.add_submission(&sent(5, b, "list", true)).unwrap();
+        db.remove_owner(b, "list").unwrap();
+        db.settle_submission(5, "merged").unwrap();
+        assert_eq!(db.owned_apps(b).unwrap(), ["note"]);
+    }
+
+    #[test]
+    fn a_proof_replaces_a_weaker_reason() {
+        let db = Db::memory().unwrap();
+        let a = account(&db, "a");
+        db.add_submission(&sent(1, a, "list", false)).unwrap();
+        db.settle_submission(1, "merged").unwrap();
+        db.add_owner(a, "list", "repository", "x").unwrap();
+        assert_eq!(
+            db.owned(a).unwrap(),
+            [("list".to_string(), "repository".to_string())]
+        );
+    }
+
+    #[test]
+    fn nothing_is_kept_for_a_deleted_account() {
+        let db = Db::memory().unwrap();
+        let a = account(&db, "a");
+        db.delete_account(a).unwrap();
+        db.add_owner(a, "list", "profile", "x").unwrap();
+        db.ask_claim(a, "list", "Mine.").unwrap();
+        db.add_submission(&sent(1, a, "list", false)).unwrap();
+        assert!(db.claim_code(a, 60, "code").is_err());
+        assert!(db.owned_apps(a).unwrap().is_empty());
+        assert!(db.open_claim_requests().unwrap().is_empty());
+        assert!(db.submissions(a).unwrap().is_empty());
+    }
+
+    #[test]
+    fn claim_codes_run_out() {
+        let db = Db::memory().unwrap();
+        let a = account(&db, "a");
+        assert_eq!(db.claim_code(a, 60, "one").unwrap().0, "one");
+        assert_eq!(db.claim_code(a, 60, "two").unwrap().0, "one");
+        db.0.lock()
+            .unwrap()
+            .execute("UPDATE claim_codes SET expires_at = ?1", [now()])
+            .unwrap();
+        assert_eq!(db.claim_code(a, 60, "two").unwrap().0, "two");
     }
 }
