@@ -693,7 +693,7 @@ test.describe("developer pages", () => {
 
 test("a new version of an app in the store is compared with the one there", async ({ page }) => {
   test.skip(!BIN, "set XDCSTORE_BIN");
-  const shop = await startWorld({ port: PORT + 30, side: PORT + 31, mockPorts: { mastodon: PORT + 32, misskey: PORT + 37, loginbot: PORT + 38 }, xdcs: { "plant-diary": XDC } });
+  const shop = await startWorld({ port: 8400, side: 8401, mockPorts: { mastodon: 8402, misskey: 8403, loginbot: 8404 }, xdcs: { "plant-diary": XDC } });
   try {
     const at = (p) => `${shop.base}${p}`, v2 = fs.readFileSync("tests/fixtures/shared-list-v2.xdc");
     await signInMastodon(page, shop, ADA, "/developer");
