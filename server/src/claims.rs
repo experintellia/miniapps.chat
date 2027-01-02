@@ -585,25 +585,44 @@ pub async fn claim(
         let (id, a, known) = (id.clone(), a.clone(), *id == c.app || proven(id));
         let host = &host;
         lookups.push(async move {
-            let ok = known || host.has_listed_release(&s, &a).await.unwrap_or(false);
-            ok.then_some((id, a, s))
+            let ok = match known {
+                true => Some(true),
+                false => host.has_listed_release(&s, &a).await.ok(),
+            };
+            (id, a, s, ok)
         });
     }
     let found: Vec<_> = stream::iter(lookups).buffer_unordered(6).collect().await;
-    let mut got = vec![];
-    for (id, a, s) in found.into_iter().flatten() {
+    let (mut got, mut unsure, mut left) = (vec![], vec![], vec![]);
+    for (id, a, s, ok) in found {
+        match ok {
+            Some(true) => {}
+            Some(false) => {
+                left.push(a.name);
+                continue;
+            }
+            None => {
+                unsure.push(a.name);
+                continue;
+            }
+        }
         let what = if profile { s.account() } else { s.url() };
         if st.db.add_owner(u.id, &id, proof, &what).map_err(api)? {
             got.push((id, a.name));
         }
     }
     got.sort();
+    unsure.sort();
+    left.sort();
     tracing::info!("{} app(s) claimed by {proof}", got.len());
     let got: Vec<Value> = got
         .iter()
         .map(|(id, n)| json!({ "id": id, "name": n }))
         .collect();
-    Ok(Json(json!({ "claimed": got })))
+    // the rest from the same place: no answer from the host, and ones whose release isn't what the store has
+    Ok(Json(
+        json!({ "claimed": got, "unsure": unsure, "left": left }),
+    ))
 }
 
 #[derive(Deserialize)]

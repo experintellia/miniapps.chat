@@ -79,7 +79,9 @@ test.describe("developer pages", () => {
     delete w.hosts.assets[asset];
     // the other apps that come with it need the same proof
     w.hosts.assets["github.com/example/tile-tangle"] = { created_at: "2026-12-30T00:00:00Z" };
-    expect((await (await claim("plant-diary")).json()).claimed.map((a) => a.id)).toEqual(["plant-diary"]);
+    const some = await (await claim("plant-diary")).json();
+    expect(some.claimed.map((a) => a.id)).toEqual(["plant-diary"]);
+    expect(some.left, "and it says what is missing").toContain("Tile Tangle");
     delete w.hosts.assets["github.com/example/tile-tangle"];
     expect((await page.request.delete("/api/dev/apps/plant-diary", { headers: H })).status()).toBe(204);
     expect((await claim("old-garden")).status(), "the app that was picked isn't an exception").toBe(409);
@@ -125,7 +127,7 @@ test.describe("developer pages", () => {
     const { code } = await (await page.request.get("/api/dev/claim")).json();
     w.hosts.bio["codeberg.org/example-org"] = code;
     const res = await page.request.post("/api/dev/claim", { headers: H, data: { app: "bell-box", way: "profile" } });
-    expect(await res.json()).toEqual({ claimed: [{ id: "bell-box", name: "Bell Box" }] });
+    expect(await res.json()).toEqual({ claimed: [{ id: "bell-box", name: "Bell Box" }], unsure: [], left: [] });
   });
 
   test("a reviewer decides the rest and can take claims away", async ({ page }) => {
@@ -236,6 +238,10 @@ test.describe("developer pages", () => {
     await expect(page.locator(".ver").first()).toContainText("Sent by you");
     await expect(page.locator("text=Change the store page")).toHaveCount(0); // one at a time
 
+    // what Ada said about herself is there for the next app, and only for her
+    await page.goto("/developer/submit");
+    await expect(page.locator("#dev-shown")).toHaveText("Ada");
+
     // not without the app, not with somebody else's source, and never with the service's own fields
     const change = (over) => ({ ...SUB, repo: "example/tile-tangle", ...over });
     await signInMastodon(page, w, EVE, "/developer");
@@ -308,6 +314,13 @@ test.describe("developer pages", () => {
     await page.fill('input[name="license"]', "MIT");
     await page.check('input[name="rights_confirmed"]');
     await page.check('input[name="accept_public"]');
+    // somebody else signed in in another tab: nothing goes out in their name
+    const other = await page.context().newPage();
+    await signInMastodon(other, w, EVE, "/developer");
+    await page.click("#upload");
+    await expect(page.locator("#upload-status")).toContainText("Another account is signed in");
+    await signInMastodon(other, w, { username: "sam", display_name: "Sam" }, "/developer");
+    await other.close();
     await page.click("#upload");
     await expect(page).toHaveURL(/\/developer\/submission\/3$/);
     expect(w.opened(3).branch).toMatch(/^submission\/soup-poll-[0-9a-f]{8}$/);
@@ -449,7 +462,7 @@ test.describe("developer pages", () => {
 
 test("nobody can send anything until the service opens it", async ({ page }) => {
   test.skip(!BIN, "set XDCSTORE_BIN");
-  const closed = await startWorld({ port: PORT + 10, side: PORT + 11, mockPorts: { mastodon: PORT + 12, loginbot: PORT + 13 }, env: { XDCSTORE_SUBMIT: "" } });
+  const closed = await startWorld({ port: PORT + 10, side: PORT + 11, mockPorts: { mastodon: PORT + 12, misskey: PORT + 14, loginbot: PORT + 13 }, env: { XDCSTORE_SUBMIT: "" } });
   try {
     await signInMastodon(page, closed, ADA, "/developer");
     await expect(page.locator(".btn", { hasText: "Submit an app" })).toContainText("Soon");
@@ -459,4 +472,18 @@ test("nobody can send anything until the service opens it", async ({ page }) => 
     await expect(page.locator("#closed")).toContainText("aren't open yet");
     await expect(page.locator("#form")).toBeHidden();
   } finally { await closed.stop(); }
+});
+
+test("only reviewers can send something while the service tries it out", async ({ page }) => {
+  test.skip(!BIN, "set XDCSTORE_BIN");
+  const trial = await startWorld({ port: PORT + 70, side: PORT + 71, mockPorts: { mastodon: PORT + 72, misskey: PORT + 73, loginbot: PORT + 74 }, env: { XDCSTORE_SUBMIT: "reviewers" } });
+  try {
+    const send = () => page.request.post(`${trial.base}/api/dev/submissions`, form("soup-poll", SUB));
+    await signInMastodon(page, trial, ADA, "/developer");
+    await expect(page.locator(".btn", { hasText: "Submit an app" })).toContainText("Soon");
+    expect((await send()).status()).toBe(404);
+    await signInMastodon(page, trial, RITA, "/developer");
+    await expect(page.locator("main").getByRole("link", { name: "Submit an app" })).toBeVisible();
+    expect((await send()).status()).toBe(201);
+  } finally { await trial.stop(); }
 });
