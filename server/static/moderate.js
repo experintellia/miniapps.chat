@@ -104,21 +104,33 @@ const FLAG = "m14.4 6-.24-1.2c-.09-.46-.5-.8-.98-.8H6c-.55 0-1 .45-1 1v15c0 .55.
 const PEN = "M3 17.46v3.04c0 .28.22.5.5.5h3.04c.13 0 .26-.05.35-.15L17.81 9.94l-3.75-3.75L3.15 17.1c-.1.1-.15.22-.15.36zM20.71 7.04a.996.996 0 0 0 0-1.41l-2.34-2.34a.996.996 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z";
 
 // ---------- reviews ----------
-/** What deserves a closer look before deciding. Hints only: nothing is decided by them. */
-function warnings(r) {
-  const a = r.author, t = r.body;
-  const email = /[^\s@]+@[^\s@]+\.[a-z]{2,}/i;
+const times = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+// What deserves a closer look before deciding. Hints only, for moderators only: nothing is decided by them.
+/** ... in one review's text, also compared with other reviews. */
+function textWarnings(r) {
+  const t = r.body, s = r.signals || {};
+  const email = /[^\s@]+@[^\s@]+\.[a-z]{2,}/gi;
   return [
-    /https?:\/\/|\bwww\./i.test(t) && "Has a link",
-    email.test(t) && "Has an email address",
+    /https?:\/\/|\bwww\.|\b[a-z0-9-]{2,}\.(com|net|org|info|biz|shop|store|online|site|xyz|top|club|live|link|io|co|me|ly|gg|ru|cn|de|eu|uk)\b/i.test(t.replace(email, " ")) && "Has a link",
+    t.search(email) >= 0 && "Has an email address",
     /\+?\d[\d ()/-]{7,}\d/.test(t) && "Has a long number",
+    s.same_text_own && `Same text in ${times(s.same_text_own, "other review")} by them`,
+    s.same_text_people && `Same text from ${times(s.same_text_people, "other person", "other people")}`,
+  ].filter(Boolean);
+}
+/** ... about who wrote it. */
+function authorWarnings(r) {
+  const a = r.author, s = r.signals || {};
+  return [
     a.name_warning && "Name looks official",
     a.account_created_at != null && Date.now() / 1000 - a.account_created_at < 30 * DAY && `Account ${age(a.account_created_at)}`,
-    a.post_count != null && a.post_count < 5 && (a.post_count === 1 ? "Only 1 post" : a.post_count ? `Only ${a.post_count} posts` : "No posts"),
+    a.post_count != null && a.post_count < 5 && (a.post_count ? `Only ${times(a.post_count, "post")}` : "No posts"),
+    s.server_new_accounts && `${s.server_new_accounts} new accounts from ${serverOf(a.instance)}`,
     a.rejected && `${a.rejected} of ${a.reviews} reviews not published`,
   ].filter(Boolean);
 }
-function authorLine(a) {
+const warningList = (warn) => (warn.length ? el("ul", { class: "warnings", "aria-label": "Look closer" }, ...[...new Set(warn)].map((w) => el("li", {}, w))) : null);
+function authorFacts(a) {
   const facts = [
     // a chosen name (or Anonymous): the account behind it, which only moderators see
     a.account_name !== a.name ? (a.account_name ? `account name: ${a.account_name}` : "account has no name") : null,
@@ -128,9 +140,9 @@ function authorLine(a) {
     a.reviews <= 1 ? "first review" : `${a.reviews} reviews, ${a.approved} published`,
     a.helpful_given ? `gave ${a.helpful_given} helpful vote${a.helpful_given === 1 ? "" : "s"}` : null,
   ];
-  return el("div", { class: "author" }, el("p", {}, el("b", {}, a.name), " ", el("span", { class: "muted" }, handleOf(a.identity))),
-    el("p", { class: "muted facts" }, facts.filter(Boolean).join(" · ")));
+  return el("p", { class: "muted facts" }, facts.filter(Boolean).join(" · "));
 }
+const authorLine = (a) => el("div", { class: "author" }, el("p", {}, el("b", {}, a.name), " ", el("span", { class: "muted" }, handleOf(a.identity))), authorFacts(a));
 // only where a list mixes them: everything in Waiting waits, everything in Reported is published
 function statusBadge(r) {
   if (tab !== "decided") return null;
@@ -176,9 +188,28 @@ function editView(from, to) {
     el("section", {}, el("h3", {}, "In the store now"), el("p", { class: "body" }, from)),
     el("section", { class: "new" }, el("h3", {}, "The edit"), el("p", { class: "body" }, to)));
 }
-function reviewCard(r) {
+/** The step after "Don't publish…" or "Reject all…": a reason, a note, and the button that does it. Rejecting is its
+ * own step, so the reasons can't be read as reasons for publishing. */
+function rejectForm({ key, legend, label, describedby, reason, note, cancel, submit }) {
+  const why = el("p", { class: "why-error", role: "alert", id: `why-error-${key}` });
+  const list = el("div", { class: "reasons", role: "radiogroup", "aria-label": "Reason", "aria-describedby": why.id, onchange: () => { why.textContent = ""; } },
+    ...reasons.map((x) => el("label", { class: "reason" }, el("input", { type: "radio", name: `why-${key}`, value: x, checked: reason === x || null }), REASON[x] || x)));
+  const text = el("textarea", { placeholder: "Note to the author (optional)", maxlength: "500", rows: "2", "aria-label": "Note to the author" });
+  text.value = note || "";
+  const title = el("legend", {}, legend);
+  const go = el("button", { class: "btn danger solid", "aria-describedby": describedby, onclick: () => {
+    const picked = list.querySelector("input:checked")?.value;
+    if (!picked) { why.textContent = "Pick a reason first."; return list.querySelector("input")?.focus(); }
+    submit(picked, text.value || undefined);
+  } }, label);
+  const form = el("fieldset", { class: "reject", hidden: "" }, title, list, why, text,
+    el("div", { class: "mactions" }, el("button", { class: "btn", onclick: cancel }, "Cancel"), go));
+  return { form, title, go, open() { form.hidden = false; list.querySelector("input:checked, input")?.focus(); } };
+}
+/** One review to decide on. In a person's group (`group`) the group says who wrote it, and hears about each decision. */
+function reviewCard(r, group = null) {
   const titleId = `review-${r.id}`, name = appName(r.app_id);
-  const title = el("h2", { class: "visually-hidden", id: titleId, tabindex: "-1" }, `${name}, review by ${r.author.name}`);
+  const title = el(group ? "h3" : "h2", { class: "mtitle visually-hidden", id: titleId, tabindex: "-1" }, `${name}, review by ${r.author.name}`);
   const card = el("article", { class: "card mcard", "data-id": r.id, "aria-labelledby": titleId });
   // from Reported, about the version the store shows, also while an edit of it waits
   const onPublic = tab === "reported" && !!r.public_body;
@@ -187,24 +218,14 @@ function reviewCard(r) {
   const published = r.status === "approved" || onPublic, reported = r.reports.length > 0;
   // what the decision is about, as this page saw it: the shown version's time from the reported list
   const seen = onPublic ? r.public_at : r.updated_at;
-  // Rejecting is its own step: the reasons only appear after "Don't publish…" is pressed,
-  // so they can't be read as reasons for publishing.
-  const reasonName = `why-${r.id}`;
-  const why = el("p", { class: "why-error", role: "alert", id: `why-error-${r.id}` });
-  const reasonList = el("div", { class: "reasons", role: "radiogroup", "aria-label": "Reason", "aria-describedby": why.id, onchange: () => { why.textContent = ""; } },
-    ...reasons.map((x) => el("label", { class: "reason" }, el("input", { type: "radio", name: reasonName, value: x, checked: r.reason === x || null }), REASON[x] || x)));
-  const note = el("textarea", { placeholder: "Note to the author (optional)", maxlength: "500", rows: "2", "aria-label": "Note to the author" });
-  note.value = r.note || "";
-  const picked = () => reasonList.querySelector("input:checked")?.value || "";
   let busy = false; // a second tap while the first one is on its way
-  const decide = async (action) => {
-    if (action === "reject" && !picked()) { why.textContent = "Pick a reason first."; return reasonList.querySelector("input")?.focus(); }
+  const decide = async (action, reason, note) => {
     if (busy) return;
     busy = true;
     try {
       // updated_at: the server refuses if the author edited the review since this page loaded it
       await api(`/api/moderation/reviews/${r.id}`, action === "reject"
-        ? { action, updated_at: seen, reason: picked(), note: note.value || undefined, public: onPublic }
+        ? { action, updated_at: seen, reason, note, public: onPublic }
         : { action, updated_at: seen, public: onPublic });
       const done = action === "approve" ? (published ? "Kept published." : "Published.")
         : published ? "Taken down." : edit ? "Edit not published. The earlier version stays in the store." : "Not published.";
@@ -214,6 +235,7 @@ function reviewCard(r) {
       undoButton.focus({ preventScroll: true });
       say(done);
       refreshCounts();
+      group?.decided(r.id);
     } catch (e) { failed(e); } finally { busy = false; }
   };
   // Undo puts the review back where it was: waiting, or published with its reports open
@@ -221,30 +243,28 @@ function reviewCard(r) {
     try {
       const { status } = await api(`/api/moderation/reviews/${r.id}`, { action: "reopen", updated_at: seen });
       const again = reviewCard({ ...r, status: ["approved", "rejected", "pending"].includes(status) ? status : r.status,
-        reason: null, note: null, moderated_by: status === "pending" ? null : r.moderated_by });
+        reason: null, note: null, moderated_by: status === "pending" ? null : r.moderated_by }, group);
       card.replaceWith(again);
-      again.querySelector("h2").focus({ preventScroll: true });
+      again.querySelector(".mtitle").focus({ preventScroll: true });
       toast(status === "pending" ? "Back in Waiting." : "Back in Reported.");
       refreshCounts();
+      group?.reopened(r.id);
     } catch (e) { failed(e); }
   };
   // reviewers may decide on their own reviews, moderators not; reports about your own review are for others
   // (unless nobody else can moderate)
   const own = !!r.own, ownAllowed = alone || (me?.role === "reviewer" && !onPublic && !reported);
   const rejectLabel = published ? "Take down" : r.status === "rejected" ? "Change reason" : "Don't publish";
-  const rejectPanel = el("fieldset", { class: "reject", hidden: "" },
-    el("legend", {}, published ? "Why take it down?" : "Why not publish it?"),
-    reasonList, why, note,
-    el("div", { class: "mactions" },
-      el("button", { class: "btn", onclick: () => { rejectPanel.hidden = true; actions.hidden = false; actions.firstElementChild.focus(); } }, "Cancel"),
-      el("button", { class: "btn danger solid", "aria-describedby": titleId, onclick: () => decide("reject") }, rejectLabel)));
+  const reject = rejectForm({ key: r.id, legend: published ? "Why take it down?" : "Why not publish it?", label: rejectLabel, describedby: titleId,
+    reason: r.reason, note: r.note, submit: (reason, note) => decide("reject", reason, note),
+    cancel: () => { reject.form.hidden = true; actions.hidden = false; actions.firstElementChild.focus(); } });
   // the same order everywhere: no on the left, yes on the right
   const actions = el("div", { class: "mactions" },
     el("button", { class: "btn danger", "aria-describedby": titleId,
-      onclick: () => { actions.hidden = true; rejectPanel.hidden = false; reasonList.querySelector("input:checked, input")?.focus(); } }, `${rejectLabel}…`),
+      onclick: () => { actions.hidden = true; reject.open(); } }, `${rejectLabel}…`),
     // published and not reported: there is nothing to keep
     published && !reported ? null : el("button", { class: "btn primary", "aria-describedby": titleId, onclick: () => decide("approve") }, published ? "Keep published" : "Publish"));
-  const warn = warnings({ ...r, body: text });
+  const warn = [...textWarnings({ ...r, body: text }), ...(group ? [] : authorWarnings(r))];
   card.append(title, ...[
     el("div", { class: "mhead" }, appIcon(r.app_id), el("div", {},
       store ? el("a", { class: "app", href: `${store}/#app/${encodeURIComponent(r.app_id)}`, target: "_blank", rel: "noopener" }, name) : el("b", { class: "app" }, name),
@@ -255,15 +275,119 @@ function reviewCard(r) {
       : "Edit of a published review. The store shows the earlier version until this one is published.")) : null,
     onPublic ? el("p", { class: "edit-note" }, symbol(PEN), el("span", {}, "The store shows this version. An edit of it waits in Waiting.")) : null,
     edit ? editView(r.public_body, r.body) : el("p", { class: "body" }, text),
-    warn.length ? el("ul", { class: "warnings", "aria-label": "Look closer" }, ...warn.map((w) => el("li", {}, w))) : null,
-    authorLine(r.author),
+    warningList(warn),
+    !group ? authorLine(r.author) : r.author.name !== group.name ? el("p", { class: "muted small" }, "Written as ", el("b", {}, r.author.name)) : null,
     r.moderated_by && r.status !== "pending" || r.reason || r.helpful ? el("p", { class: "muted small" }, [
       r.moderated_by && r.status !== "pending" && `${published ? "Published" : "Not published"} by ${r.moderated_by}, ${ago(r.moderated_at)}`,
       r.reason && `Reason: ${REASON[r.reason] || r.reason}`, r.note && `Note: ${r.note}`,
       r.helpful && `${r.helpful} found it helpful`].filter(Boolean).join(" · ")) : null,
-    ...(own && !ownAllowed ? [el("p", { class: "own" }, onPublic || reported ? "Reports about your own review are for another moderator." : "This is your own review. Another moderator decides on it.")] : [actions, rejectPanel]),
+    ...(own && !ownAllowed ? [el("p", { class: "own" }, onPublic || reported ? "Reports about your own review are for another moderator." : "This is your own review. Another moderator decides on it.")] : [actions, reject.form]),
   ].filter(Boolean));
   return card;
+}
+
+// ---------- several waiting reviews of one person ----------
+/** One row for everything a person has waiting, so nobody can bury the others. `some` is the first few of them;
+ * all are loaded before they can be read or rejected together. */
+function personGroup(some) {
+  const first = some[0], a = first.author, key = `person-${a.id}`, titleId = key;
+  const who = { name: a.name, decided: (id) => { waiting.delete(id); update(); }, reopened: (id) => { waiting.add(id); update(); } };
+  let all = null, busy = false;
+  const waiting = new Set(); // of `all`, what nobody decided on yet
+  const left = () => (all ? waiting.size : a.waiting);
+  const own = !!first.own, mayReject = !own || alone || me?.role === "reviewer";
+
+  const sum = el("p", { class: "muted" }), marks = el("div", { class: "marks" });
+  const list = el("div", { class: "glist", id: `${key}-list`, hidden: "" });
+  const icons = el("div", { class: "gapps", "aria-hidden": "true" });
+  const toggle = el("button", { class: "btn", "aria-expanded": "false", "aria-controls": list.id, "aria-describedby": titleId, onclick: () => open(list.hidden) });
+  const rejectAll = el("button", { class: "btn danger", "aria-describedby": titleId, onclick: async () => {
+    if (!await open(true) || !waiting.size) return;
+    actions.hidden = true;
+    reject.open();
+  } });
+  const actions = el("div", { class: "mactions" }, mayReject ? rejectAll : null, toggle);
+  const reject = rejectForm({ key, legend: "", label: "", describedby: titleId, submit: (reason, note) => send(reason, note),
+    cancel: () => { reject.form.hidden = true; actions.hidden = false; rejectAll.focus(); } });
+  const box = el("article", { class: "card pgroup", "data-person": a.id, "aria-labelledby": titleId },
+    el("div", { class: "ghead" }, el("div", {}, el("h2", { id: titleId, tabindex: "-1" }, a.name), el("p", { class: "muted small" }, handleOf(a.identity)), sum), icons),
+    own ? el("p", { class: "badge own-mark" }, "Your own reviews") : null, marks, authorFacts(a), actions, reject.form, list);
+
+  function update() {
+    const n = left(), known = all || some;
+    sum.textContent = n ? `${times(n, "review")} waiting, the oldest from ${ago(first.updated_at)}` : "Everything decided";
+    icons.replaceChildren(...known.slice(0, 4).map((r) => appIcon(r.app_id)), ...((all?.length ?? a.waiting) > 4 ? [el("span", { class: "more" }, `+${(all?.length ?? a.waiting) - 4}`)] : []));
+    marks.replaceChildren(...[warningList([...authorWarnings(first), ...known.flatMap(textWarnings)])].filter(Boolean));
+    toggle.textContent = list.hidden ? "Show reviews" : "Hide reviews";
+    toggle.setAttribute("aria-expanded", String(!list.hidden));
+    rejectAll.textContent = `Reject all ${n}…`;
+    rejectAll.hidden = !n;
+    reject.title.textContent = `Why reject ${n === 1 ? "this review" : `all ${n} reviews`}?`;
+    reject.go.textContent = n === 1 ? "Reject it" : `Reject all ${n}`;
+    if (!n && !reject.form.hidden) { reject.form.hidden = true; actions.hidden = false; }
+  }
+  /** Show or hide the reviews. True once they are there. */
+  async function open(on) {
+    if (on && !all) {
+      if (busy) return false;
+      busy = true;
+      try {
+        all = await waitingOf(a.id);
+        for (const r of all) waiting.add(r.id);
+        list.replaceChildren(...all.map((r) => reviewCard(r, who)));
+      } catch (e) { failed(e); return false; } finally { busy = false; }
+    }
+    list.hidden = !on;
+    update();
+    return true;
+  }
+  async function send(reason, note) {
+    if (busy) return;
+    busy = true;
+    try {
+      // only what this page showed, with the updated_at it showed: the server leaves out what changed since
+      const seen = all.filter((r) => waiting.has(r.id)).map((r) => ({ id: r.id, updated_at: r.updated_at }));
+      const { done } = await api(`/api/moderation/users/${a.id}/reviews`, { action: "reject", reviews: seen, reason, note });
+      const missed = seen.length - done.length;
+      const text = `${times(done.length, "review")} not published.`;
+      const more = missed ? `${times(missed, "review")} changed meanwhile or can't be decided by you, and ${missed === 1 ? "was" : "were"} left alone.` : "";
+      const undo = el("button", { class: "btn", "aria-describedby": titleId, onclick: () => undoAll(seen.filter((r) => done.includes(r.id))) }, "Undo");
+      const again = el("button", { class: "btn", onclick: () => show() }, "Reload");
+      box.classList.add("decided");
+      box.replaceChildren(el("h2", { class: "visually-hidden", id: titleId, tabindex: "-1" }, `Reviews by ${a.name}`),
+        el("p", { class: "done" }, done.length ? el("b", {}, text) : null, " ", el("span", { class: "muted" }, `by ${a.name}`), more ? el("span", { class: "missed" }, more) : null),
+        el("div", { class: "row" }, missed ? again : null, done.length ? undo : null));
+      (done.length ? undo : again).focus({ preventScroll: true });
+      box.scrollIntoView({ block: "nearest" });
+      say([done.length && text, more].filter(Boolean).join(" "));
+      refreshCounts();
+    } catch (e) { failed(e); } finally { busy = false; }
+  }
+  async function undoAll(seen) {
+    if (busy) return;
+    busy = true;
+    try {
+      const { done } = await api(`/api/moderation/users/${a.id}/reviews`, { action: "reopen", reviews: seen });
+      const now = await waitingOf(a.id);
+      const missed = seen.length - done.length;
+      toast(`${times(done.length, "review")} back in Waiting.${missed ? ` ${times(missed, "review")} changed since.` : ""}`);
+      refreshCounts();
+      if (!now.length) return show();
+      const fresh = waitingCards(now)[0];
+      box.replaceWith(fresh);
+      fresh.querySelector("h2").focus({ preventScroll: true });
+    } catch (e) { failed(e); } finally { busy = false; }
+  }
+  update();
+  return box;
+}
+const waitingOf = async (id) => (await api(`/api/moderation/queue?status=waiting&user=${id}`)).reviews;
+/** The waiting list: a card for a single review, one row for a person with several. The server sends each person's
+ * reviews one after the other. */
+function waitingCards(reviews) {
+  const people = new Map();
+  for (const r of reviews) people.set(r.author.id, [...(people.get(r.author.id) || []), r]);
+  return [...people.values()].map((rs) => (rs[0].author.waiting > 1 ? personGroup(rs) : reviewCard(rs[0])));
 }
 
 // ---------- votes ----------
@@ -358,7 +482,12 @@ async function show() {
     drawTabs();
     const empty = { waiting: "Nothing waiting. New reviews show up here before anyone else sees them.",
       reported: "No reports. Published reviews that readers report show up here.", decided: "Nothing decided yet." }[tab];
-    body.replaceChildren(...(data.reviews.length ? data.reviews.map(reviewCard) : [el("p", { class: "muted empty" }, empty)]));
+    const cards = tab === "waiting" ? waitingCards(data.reviews) : data.reviews.map((r) => reviewCard(r));
+    // the server sends a limited list; whoever isn't on it comes up as the first ones are decided
+    const listed = new Map(data.reviews.map((r) => [r.author.id, r.author.waiting]));
+    const hidden = tab === "waiting" ? counts.waiting - [...listed.values()].reduce((a, b) => a + b, 0) : 0;
+    body.replaceChildren(...(cards.length ? cards : [el("p", { class: "muted empty" }, empty)]),
+      ...(hidden > 0 ? [el("p", { class: "muted" }, `${times(hidden, "more review")} by other people. Reload once these are decided.`)] : []));
   } catch (e) {
     body.replaceChildren(el("p", { class: "warn" }, e.message));
   }

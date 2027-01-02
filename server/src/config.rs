@@ -2,7 +2,7 @@
 //! Nothing here assumes a domain: the public URL is whatever XDCSTORE_PUBLIC_URL says.
 
 use crate::db::Role;
-use crate::forge::{Forge, github, local};
+use crate::forge::{Forge, forgejo, github, local};
 use anyhow::{Context, Result, bail};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -46,9 +46,9 @@ pub struct Config {
     /// Serve the Monaco editor from this local directory (the package's min/vs folder) instead of the
     /// jsDelivr CDN, for instances that don't want a third-party CDN.
     pub monaco_dir: Option<PathBuf>,
-    /// XDCSTORE_SUBMIT=1 lets signed-in people send apps and changes on the developer pages; the service opens
-    /// the pull request for them. Off by default.
-    pub submit_enabled: bool,
+    /// XDCSTORE_SUBMIT: who may send apps and changes on the developer pages; the service opens the pull request
+    /// for them. Nobody by default.
+    pub submit: Submit,
     /// XDCSTORE_SANDBOX_DOMAIN, e.g. sandbox.example.net: the emulator then runs each chat member on its
     /// own subdomain of it (a wildcard DNS record and certificate), so apps get real storage that survives
     /// a reload. Unset = every member runs in an opaque origin on this service's own host, with storage
@@ -239,6 +239,39 @@ fn store_name(name: Option<String>, origins: &[String]) -> String {
         .unwrap_or_else(|| "xdc store".into())
 }
 
+/// Who may send apps from the developer pages.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Submit {
+    Nobody,
+    /// To try it before it opens.
+    Reviewers,
+    Everyone,
+}
+
+impl Submit {
+    fn parse(v: Option<&str>) -> Self {
+        match v.map(str::trim) {
+            Some("1") => Self::Everyone,
+            Some("reviewers") => Self::Reviewers,
+            None | Some("" | "0") => Self::Nobody,
+            Some(other) => {
+                tracing::warn!(
+                    "XDCSTORE_SUBMIT={other} is unknown, so nobody can send apps (use 1 or reviewers)"
+                );
+                Self::Nobody
+            }
+        }
+    }
+
+    pub fn allows(self, role: Role) -> bool {
+        match self {
+            Self::Nobody => false,
+            Self::Reviewers => role == Role::Reviewer,
+            Self::Everyone => true,
+        }
+    }
+}
+
 impl Config {
     pub fn from_env() -> Result<Self> {
         let data_dir: PathBuf = var("XDCSTORE_DATA")
@@ -287,7 +320,7 @@ impl Config {
             claim_api: var("XDCSTORE_TEST_CLAIM_API")
                 .filter(|_| var("XDCSTORE_INSECURE_FEDIVERSE").is_some_and(|v| v == "1")),
             monaco_dir: var("XDCSTORE_MONACO_DIR").map(PathBuf::from),
-            submit_enabled: var("XDCSTORE_SUBMIT").is_some_and(|v| v == "1"),
+            submit: Submit::parse(var("XDCSTORE_SUBMIT").as_deref()),
             sandbox_domain: var("XDCSTORE_SANDBOX_DOMAIN")
                 .map(|v| SandboxDomain::parse(&v))
                 .transpose()?,
@@ -324,7 +357,7 @@ impl Config {
     }
 }
 
-/// Pick the forge adapter. XDCSTORE_FORGE = github (default) | local. New adapters get a branch here.
+/// Pick the forge adapter. XDCSTORE_FORGE = github (default) | forgejo | local. New adapters get a branch here.
 pub fn forge_from_env() -> Result<Arc<dyn Forge>> {
     match var("XDCSTORE_FORGE").as_deref().unwrap_or("github") {
         "github" => {
@@ -360,18 +393,44 @@ pub fn forge_from_env() -> Result<Arc<dyn Forge>> {
                 var("GITHUB_WEBHOOK_SECRET"),
             )?))
         }
+        "forgejo" => {
+            let need = |name: &str, what: &str| {
+                var(name).with_context(|| format!("{name} ({what}) is required"))
+            };
+            Ok(Arc::new(forgejo::Forgejo::new(
+                &need(
+                    "FORGEJO_URL",
+                    "address of the Forgejo server, e.g. https://forge.example",
+                )?,
+                &need("FORGEJO_REPO", "owner/name of the data repository")?,
+                var("FORGEJO_BRANCH").unwrap_or_else(|| "main".into()),
+                need("FORGEJO_TOKEN", "access token of the store's bot account")?,
+                var("FORGEJO_WEBHOOK_SECRET"),
+            )?))
+        }
         "local" => {
             let dir = var("XDCSTORE_LOCAL_DIR")
                 .context("XDCSTORE_LOCAL_DIR is required for the local forge")?;
             Ok(Arc::new(local::Local::new(dir.into())))
         }
-        other => bail!("unknown XDCSTORE_FORGE {other:?} (github or local)"),
+        other => bail!("unknown XDCSTORE_FORGE {other:?} (github, forgejo or local)"),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn who_may_send_apps() {
+        let may = |v, r| Submit::parse(v).allows(r);
+        for closed in [None, Some(""), Some("0"), Some("yes"), Some("reviewer")] {
+            assert!(!may(closed, Role::Reviewer), "{closed:?}");
+        }
+        assert!(may(Some("reviewers"), Role::Reviewer));
+        assert!(!may(Some("reviewers"), Role::Moderator) && !may(Some("reviewers"), Role::User));
+        assert!(may(Some("1"), Role::User));
+    }
 
     #[test]
     fn identities_match_however_they_are_written() {

@@ -497,7 +497,9 @@ function renderCriteria() {
 // reviews.json (also the source of APP-REVIEWS.md in the data repository) and load only once this is switched on.
 const REVIEW_KEY = "review-notes";
 // the repository with the app data; the deploy fills in the one this store is built from
-const DATA_REPO = `https://github.com/${document.querySelector('meta[name="xdcstore-repo"]').content}`;
+// owner/name on GitHub, or the full address on a Forgejo server (scripts/set_store_name.py)
+const DATA_REPO = new URL(document.querySelector('meta[name="xdcstore-repo"]').content, "https://github.com/").href;
+const DATA_FILES = `${DATA_REPO}/${DATA_REPO.startsWith("https://github.com/") ? "blob" : "src/branch"}/main`;
 const REVIEW_RESULT = { badge: "Has the Polished badge", ready: "Looks ready for the badge", almost: "Almost there", "not-yet": "Not ready for the badge yet" };
 let reviews = null; // the running or finished request
 let reviewNotesOn = false; // follows the switch, also when it can't be saved
@@ -537,7 +539,7 @@ function reviewNotes(id, review) {
     el("p", {}, el("b", {}, REVIEW_RESULT[review.result])),
     found.length ? el("ul", {}, ...found.map((f) => el("li", {}, f))) : null,
     el("p", { class: "fineprint" }, `AI tested ${review.version} in a simulator and can be wrong.${review.quick ? " Quick check, there may be more." : ""}`),
-    el("p", { class: "review-links" }, el("a", { href: `${DATA_REPO}/blob/main/APP-REVIEWS.md#${id}` }, "Full findings"),
+    el("p", { class: "review-links" }, el("a", { href: `${DATA_FILES}/APP-REVIEWS.md#${id}` }, "Full findings"),
       el("a", { href: ask }, "Ask for another look")))];
 }
 function setupReviewSwitch() {
@@ -1767,8 +1769,8 @@ const chevron = () => el("span", { class: "chev", "aria-hidden": "true" }, "›"
 // Who is signed in. The icon is the service they signed in with: the store shows no avatars.
 function drawIdentity(iconBox, text) {
   const fedi = !!me.handle;
-  iconBox.className = fedi ? "mi violet" : "mi logo";
-  iconBox.replaceChildren(fedi ? useIcon("i-at").firstChild : el("img", { src: "messengers/deltachat.png", alt: "" }));
+  iconBox.className = fedi ? "mi violet" : "mi blue";
+  iconBox.replaceChildren(useIcon(fedi ? "i-fediverse" : "i-chatmail").firstChild);
   text.replaceChildren(el("b", {}, me.name || "Your Delta Chat account"), el("span", { class: "muted" }, me.handle || "Signed in with Delta Chat"));
 }
 function renderAccount() {

@@ -178,6 +178,27 @@ test.describe("Store name", () => {
     expect(await page.evaluate(() => DATA_REPO)).toBe("https://github.com/ada/my-apps");
   });
 
+  test("links to the app data on a Forgejo server", async ({ page }, info) => {
+    fs.mkdirSync(path.join(info.outputDir, "submit"), { recursive: true });
+    for (const f of ["index.html", "submit/index.html", "manifest.webmanifest"]) fs.copyFileSync(`site/${f}`, path.join(info.outputDir, f));
+    const run = (DATA_SERVER_URL) => execFileSync("python3", ["scripts/set_store_name.py", info.outputDir], { env: { ...process.env, DATA_REPO: "ada/my-apps", DATA_SERVER_URL }, stdio: "pipe" });
+    expect(() => run('https://x"><script>')).toThrow(/DATA_SERVER_URL/);
+    expect(() => run("http://forge.example")).toThrow(/DATA_SERVER_URL/);
+    run("https://forge.example/");
+    const read = (f) => fs.readFileSync(path.join(info.outputDir, f), "utf8");
+    for (const f of ["index.html", "submit/index.html"]) expect(read(f)).not.toMatch(/github\.com\/(ada|https)|miniapps\.chat-data/);
+    await page.route("http://127.0.0.1:4173/", (r) => r.fulfill({ contentType: "text/html", body: read("index.html") }));
+    await open(page, "#polished");
+    await expect(page.locator("#polished-results")).toHaveAttribute("href", "https://forge.example/ada/my-apps/src/branch/main/APP-REVIEWS.md");
+    expect(await page.evaluate(() => [DATA_REPO, DATA_FILES])).toEqual(["https://forge.example/ada/my-apps", "https://forge.example/ada/my-apps/src/branch/main"]);
+    // the "new file" page that takes the finished submission is GitHub's
+    await page.route("http://127.0.0.1:4173/submit/", (r) => r.fulfill({ contentType: "text/html", body: read("submit/index.html") }));
+    await page.goto("/submit/");
+    await expect(page.locator("#copy")).toHaveCount(1);
+    await expect(page.locator("#open-pr")).toBeHidden();
+    await expect(page.locator("#ask-server")).toHaveAttribute("href", /^https:\/\/forge\.example\/ada\/my-apps\/issues\/new\?/);
+  });
+
   test("the submit page lists the Forgejo servers of the store's data", async ({}, info) => {
     const data = path.join(info.outputDir, "data"), page = path.join(info.outputDir, "submit", "index.html");
     for (const d of [data, path.dirname(page)]) fs.mkdirSync(d, { recursive: true });

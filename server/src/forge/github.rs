@@ -482,7 +482,7 @@ impl Forge for GitHub {
         Ok(())
     }
 
-    async fn merge_branch(&self, branch: &str, message: &str) -> Result<()> {
+    async fn merge_branch(&self, _pr: &PullRequest, branch: &str, message: &str) -> Result<()> {
         self.call(
             reqwest::Method::POST,
             "merges",
@@ -549,7 +549,7 @@ impl Forge for GitHub {
 }
 
 /// A pull request from the API's pull request object and its list of changed files.
-fn parse_pr(v: &Value, files: &[Value], repo: &str, branch: &str) -> PullRequest {
+pub(super) fn parse_pr(v: &Value, files: &[Value], repo: &str, branch: &str) -> PullRequest {
     let names = || files.iter().filter_map(|f| f["filename"].as_str());
     // a rename touches its old path too: moving site/app.js to catalog/x.json deletes site/app.js
     let mut touched: Vec<String> = files

@@ -107,12 +107,14 @@ when a host couldn't be reached: `python3 scripts/pin_apps.py --licenses [app id
 
 What the store lists is in a repository of its own, so that a pull request for an app can never change the
 store's code. Its README says what is where: `catalog.json`, `pins.json`, `reviews.json`, `catalog/`, `pinned/`,
-`licenses/`, `polished/` and `screenshots/`, plus a `store.json` with `{ "format": 1 }`. All scripts look for a
+`licenses/`, `polished/` and `screenshots/`, plus a `store.json` with `{ "format": 1 }` and, if the
+store has its own icon, an `icon.png`. All scripts look for a
 checkout of it in `data/` (ignored by git), or in the folder named by the environment variable `STORE_DATA`.
 
 The Pages workflow gets it from the repository named by the repository variable `DATA_REPO`, for example
 `experintellia/miniapps.chat-data`, and fails without that variable. `.github/workflows/catalog-check.yml` looks once an
-hour whether the data changed and deploys the store if so.
+hour whether the data changed and deploys the store if so. If the data is on a Forgejo server, `DATA_SERVER_URL` names it
+([how](docs/SELF-HOSTING.md#data-on-forgejo)).
 
 The build treats the data as untrusted: it stops at symbolic links, odd names and anything but pictures in
 `screenshots/`. `python3 scripts/check_data.py` checks that the data fits together (pins, licences, badges,

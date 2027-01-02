@@ -183,11 +183,7 @@ fn page_csp(cfg: &config::Config) -> String {
     if let Some(d) = &cfg.sandbox_domain {
         csp = csp.replace("frame-src 'self'", &format!("frame-src {}", d.csp_source()));
     }
-    // the app icons come from the store
-    if let Some(store) = cfg.store_origins.first() {
-        csp = csp.replace("img-src 'self'", &format!("img-src 'self' {store}"));
-    }
-    csp
+    allow_store_pictures(cfg, &csp)
 }
 
 /// On the sandbox domain only the emulator's files are served: apps under review never get the review
@@ -279,6 +275,10 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/api/moderation/apps", get(reviews::apps))
         .route("/api/moderation/reviews/{id}", post(reviews::decide))
         .route("/api/moderation/users", get(reviews::users))
+        .route(
+            "/api/moderation/users/{id}/reviews",
+            post(reviews::decide_all),
+        )
         .route("/api/moderation/users/{id}/role", post(reviews::set_role))
         .route("/moderate", get(moderate_page))
         .route(
@@ -496,8 +496,32 @@ fn asset(ct: &'static str, body: &'static str) -> Response {
 const LOGIN_CSP: &str = "default-src 'self'; style-src 'self'; img-src 'self' data:; \
 frame-ancestors 'none'; base-uri 'none'";
 
+/// The page with the store's icon for the browser tab, when the store's address is known. So a store with
+/// its own icon has it here too.
+fn with_icon(cfg: &config::Config, html: &str) -> String {
+    match cfg.store_origins.first() {
+        Some(o) => html.replacen(
+            "</head>",
+            &format!(
+                "<link rel=\"icon\" href=\"{}/icons/favicon.png\">\n</head>",
+                esc(o)
+            ),
+            1,
+        ),
+        None => html.to_string(),
+    }
+}
+
+/// Pictures may also come from the store: the app icons and the store's own.
+fn allow_store_pictures(cfg: &config::Config, csp: &str) -> String {
+    match cfg.store_origins.first() {
+        Some(store) => csp.replace("img-src 'self'", &format!("img-src 'self' {store}")),
+        None => csp.to_string(),
+    }
+}
+
 fn page(st: &AppState, html: String) -> Response {
-    page_with(named(st, html), page_csp(&st.cfg))
+    page_with(named(st, with_icon(&st.cfg, &html)), page_csp(&st.cfg))
 }
 
 /// Puts the store's own name into a page (static/*.html never name one store).
@@ -563,14 +587,14 @@ async fn login_page(
         " disabled title=\"Not set up on this server (XDCSTORE_DELTACHAT_URL)\""
     };
     let mut res = page_with(
-        named(&st, LOGIN_HTML.into())
+        named(&st, with_icon(&st.cfg, LOGIN_HTML))
             .replace("__NOTE__", &note)
             .replace("__NEXT__", &esc(&next))
             .replace("__START__", &start)
             .replace("__DC__", dc)
             .replace("__FEDI__", if st.cfg.fediverse { "" } else { " hidden" })
             .replace("__PRIVACY__", &privacy_link(&st.cfg)),
-        LOGIN_CSP.into(),
+        allow_store_pictures(&st.cfg, LOGIN_CSP),
     );
     let clear = header::HeaderValue::from_static(login::CLEAR_ERROR);
     res.headers_mut().insert(header::SET_COOKIE, clear);

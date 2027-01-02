@@ -159,14 +159,31 @@ main.mod { max-width: 760px; }
 .warnings li { padding: 3px 10px; border-radius: 999px; background: color-mix(in srgb, var(--warn) 14%, transparent); color: var(--warn); font-size: 13px; font-weight: 600; }
 .small { font-size: 13px; margin: 0; }
 .author { padding-top: 12px; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
-.author .facts { font-size: 14px; }
+.facts { font-size: 14px; }
 .own { padding: 10px 12px; border-radius: 12px; background: var(--bg); }
 /* two equal buttons, big enough for a thumb */
 .mactions { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 10px; }
 .mactions .btn { min-height: 46px; border: 0; border-radius: 14px; background: color-mix(in srgb, var(--fg) 8%, transparent); }
 .mactions .btn.primary { background: var(--solid); }
 .mcard.decided { grid-template-columns: auto 1fr auto; align-items: center; }
-.mcard.decided h2 { position: absolute; }
+.mcard.decided .mtitle { position: absolute; }
+/* everything one person has waiting: a row that opens */
+.pgroup { display: grid; gap: 12px; margin-bottom: 14px; border-radius: 20px; }
+.pgroup p { margin: 0; }
+.ghead { display: flex; gap: 12px; align-items: center; }
+.ghead > div:first-child { flex: 1; min-width: 0; }
+.ghead h2 { margin: 0; font-size: 17px; overflow-wrap: anywhere; }
+.gapps { display: flex; align-items: center; }
+.gapps .app-icon-s { width: 34px; height: 34px; box-shadow: 0 0 0 2px var(--surface); }
+.gapps .app-icon-s + .app-icon-s { margin-left: -12px; }
+.gapps .more { margin-left: 6px; color: var(--muted); font-size: 13px; font-weight: 600; }
+.marks:empty { display: none; }
+.glist { display: grid; }
+.glist .mcard { margin: 0; padding: 16px 0; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: none; box-shadow: none; }
+.glist .mcard:last-child { padding-bottom: 0; }
+.pgroup.decided { grid-template-columns: 1fr auto; align-items: center; }
+.pgroup.decided .done b { color: var(--bad); }
+.pgroup .missed { display: block; margin-top: 4px; }
 .mcard.decided.yes .done b { color: var(--ok); }
 .mcard.decided.no .done b { color: var(--bad); }
 fieldset.reject { display: grid; gap: 12px; margin: 0; padding: 12px 0 0; border: 0; border-top: 1px solid var(--line); min-width: 0; }

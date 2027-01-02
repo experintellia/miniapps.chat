@@ -274,11 +274,14 @@ function claimApp(d, a) {
   show(`Claim ${a.name}`, ...head, el("p", { class: "lead" }, "Show that its source code is yours, in one of two ways:"), form, done,
     action("Check now", "btn primary big wide", async () => {
       try {
-        const { claimed } = await api("/api/dev/claim", { method: "POST", body: { app: a.id, way } });
+        const { claimed, unsure = [], left = [] } = await api("/api/dev/claim", { method: "POST", body: { app: a.id, way } });
         const names = claimed.map((c) => c.name);
+        const some = (list) => list.slice(0, 12).join(", ") + (list.length > 12 ? ` and ${list.length - 12} more` : "");
         show("Claimed", el("section", { class: "card done" }, el("span", { class: "dot ok big", "aria-hidden": "true" }, "✓"), el("h1", { tabindex: "-1" }, claimed.length === 1 ? `${names[0]} is yours` : `${claimed.length} apps are yours`),
-          claimed.length > 1 ? el("p", {}, names.slice(0, 12).join(", ") + (names.length > 12 ? ` and ${names.length - 12} more` : "")) : null,
-          el("p", { class: "sm" }, "You can take the code out again now."),
+          claimed.length > 1 ? el("p", {}, some(names)) : null,
+          unsure.length ? el("p", {}, el("b", {}, "Not checked: "), `${some(unsure)}. The server with the source code didn't answer. Leave the code there and claim again in a few minutes.`) : null,
+          left.length ? el("p", {}, el("b", {}, "Not claimed: "), `${some(left)}. The version in the store isn't in the releases, as the file it was then. Claim ${left.length === 1 ? "it" : "them"} one by one to ask a reviewer.`) : null,
+          unsure.length ? null : el("p", { class: "sm" }, "You can take the code out again now."),
           el("a", { class: "btn primary", href: claimed.length === 1 ? `/developer/app/${encodeURIComponent(claimed[0].id)}` : "/developer" }, claimed.length === 1 ? "See your app" : "See your apps")));
         $("h1").focus();
       } catch (e) {

@@ -38,16 +38,20 @@ GITHUB_WEBHOOK_SECRET=... XDCSTORE_DATA=/var/lib/xdcstore \
 | `XDCSTORE_DELETE_UNUSED_DAYS` | `730` | accounts nobody signed in to for this many days are deleted, once a day, as if their owner had deleted them; `0` keeps them |
 | `XDCSTORE_APPS` | `<first store origin>/apps.json` | the store's `apps.json` (URL or file path); only apps listed there can be rated, and it turns on [download counts](#download-counts). Unset with no store origin: any app id can be rated, no downloads are counted |
 | `XDCSTORE_INSECURE_FEDIVERSE` | | tests only: Fediverse login over plain http to local mock servers |
-| `XDCSTORE_FORGE` | `github` | which forge adapter: `github` or `local` |
+| `XDCSTORE_FORGE` | `github` | which forge adapter: `github`, `forgejo` or `local` |
 | `XDCSTORE_MONACO_DIR` | | serve the code editor from here (`monaco-editor/min`) instead of the copy the service fetches from jsDelivr once and checks against known hashes |
 | `XDCSTORE_LOCAL_DIR` | | for `local`: folder of review bundles, one per pull request number |
-| `XDCSTORE_SUBMIT` | | `1` lets developers send new apps and changes of their apps from `/developer` (the service opens the pull request) |
+| `XDCSTORE_SUBMIT` | | who can send new apps and changes of their apps from `/developer` (the service opens the pull request): `reviewers`, or `1` for everyone who can sign in. Empty: nobody |
 | `XDCSTORE_SANDBOX_DOMAIN` | | optional, e.g. `sandbox.example.net`: run each emulator member on its own subdomain of this **separate** domain, so apps get real storage (see [The emulator's sandbox domain](#the-emulators-sandbox-domain)) |
 | `XDCSTORE_TRUST_PROXY` | | `1` behind a reverse proxy: take the client address for rate limits from `X-Forwarded-For` |
 | `GITHUB_REPO`, `GITHUB_BRANCH` | `main` | the repository with the app data |
 | `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY` or `_FILE` | | the GitHub App |
 | `GITHUB_WEBHOOK_SECRET` | | the app's webhook secret |
 | `GITHUB_TOKEN` | | development only, instead of an app |
+| `FORGEJO_URL` | | for `forgejo`: address of the server, e.g. `https://forge.example` |
+| `FORGEJO_REPO`, `FORGEJO_BRANCH` | `main` | the repository with the app data there, `owner/name` |
+| `FORGEJO_TOKEN` | | access token of the store's bot account, see [Forgejo](#forgejo) |
+| `FORGEJO_WEBHOOK_SECRET` | | the webhook's secret |
 
 On a VPS (a small Hetzner one is plenty): a system user, the binary, a systemd unit with these variables
 in an `EnvironmentFile`, and Caddy for TLS (`review.store.example { reverse_proxy 127.0.0.1:8080 }`).
@@ -162,7 +166,8 @@ ones to `main/`.
 Rate limits (in memory only, nothing is stored): starting a sign-in, 20 per client and 2000 overall per
 15 minutes; registering the app on a Fediverse server we haven't seen, 5 per client, 3 per domain and 500
 overall per hour; submissions, 5 per account per hour, 10 per client and 50 overall per day, with at most
-5 open ones per account; sending the form at all, 40 per account and 60 per client per hour; changes to an open submission, 30 per
+5 open ones per account; sending the form at all, 40 per account and 60 per client per hour, and 2 files at the same time per account and per
+client (10 overall; one that sends nothing for 20 seconds is dropped); changes to an open submission, 30 per
 account and 100 overall per hour; claims, 20 per account, 40 per client and 300 overall per hour; questions to reviewers about an app,
 10 per account and 20 per client per day; questions to the forge for the developer pages, 120 per account and 600 overall per hour;
 the developer pages' API, 600 requests per client per hour.
@@ -241,8 +246,8 @@ from the repository variable `STORE_SERVICE_URL` (with `STORE_SERVICE_HOST`; see
 repository itself, and every fork, stays unconnected. Sign-in, ratings and reviews then show for everyone. While
 `<meta name="xdcstore-beta" content="on">` (the default), only the way to submit an app is a beta: it only shows in a
 browser that opened the store with `?beta=1`, and stays on there until `?beta=0`. Empty the meta tag to show it to
-everyone. The beta only hides the buttons: anyone who knows the parameter can join, and the service takes uploads
-from whoever it lets in (`XDCSTORE_SUBMIT`), beta or not.
+everyone. The beta only hides the buttons, and anyone who knows the parameter can join. Who can really send apps is up to
+`XDCSTORE_SUBMIT`: set it to `reviewers` to try it first.
 
 ## Ratings and the static export
 
@@ -343,6 +348,14 @@ The moderation page is `/moderate` (moderators and reviewers, cookie sign-in):
 - **Waiting**: new and edited reviews, oldest first. Each shows the stars, the app, the text and the
   author: server, account age, post count and their earlier reviews here, with young accounts, few posts
   and earlier rejections highlighted. Publish, or don't publish with a reason and an optional note.
+  Someone with several waiting reviews gets one row that opens, and the list holds only the first few of each
+  person (`?user=<id>` has them all), so nobody can bury the others. "Reject all" turns down what that person
+  has waiting, with one reason and one Undo (`POST /api/moderation/users/{id}/reviews` with `{"action":
+  "reject"|"reopen", "reviews": [{"id", "updated_at"}], "reason"?, "note"?}`); it answers with the numbers it
+  was `done` for and leaves alone what was edited or decided since the page loaded it.
+  Marks also point out links, the same text sent again, and many young accounts from one Fediverse server
+  (`signals` in the queue, `add_signals` in db.rs). They are hints for moderators: nothing is decided by them,
+  and neither the store, the public files nor the author's own list has them.
 - **Reported**: shown reviews with open reports. Keep published (closes the reports) or take down. While an
   edit of it waits, the card is about the shown version (`"public": true`, with its `public_at` as
   `updated_at`), and the edit stays in Waiting; an edit shows what changed from the shown version.
@@ -368,7 +381,7 @@ open it). The store's profile links to it as "Your apps", while `xdcstore-beta` 
 - **Claim an app** (`/developer/claim`), for apps that are in the store already, see below.
 - **Submissions**: each with its steps (sent, checked, reviewed, in the store), the problems the checks found, the reviewer's
   answer, and buttons to change it, check it again or withdraw it. This comes from the pull request and its review bundle.
-- **Submit an app** or change a store page, with `XDCSTORE_SUBMIT=1`: the form of `site/submit/`.
+- **Submit an app** or change a store page, for those whom `XDCSTORE_SUBMIT` lets in: the form of `site/submit/`.
 
 What the pages show comes from `XDCSTORE_APPS` and the files next to it. Download numbers are only shown to the app's
 developer and to reviewers.
@@ -386,7 +399,7 @@ The claim counts at once, and the code can be removed afterwards. Names of delet
 service also checks that the repository is older than the version in the store, and that the release of that version still has the
 store's file: uploaded when the version came out, with the same checksum (or the same size, where the host tells no checksum). For the account
 description, the account has to be older too, and the repository has to belong to it today (it may have been renamed or given
-away). Every app that the claim covers is checked like this; the ones that fail are left out. If the chosen one
+away). Every app that the claim covers is checked like this; the ones that fail are left out, and the page names them. If the chosen one
 fails, or the source is somewhere else, the developer can **ask a reviewer** with a note.
 
 Reviewers see requests and all claims at `/claims`, and can confirm, decline and end them. After a reviewer took an app away, nobody
@@ -447,8 +460,23 @@ matches what the store does. Set the date under "Last updated" in `site/index.ht
 All forge access goes through the `Forge` trait (`server/src/forge/mod.rs`): list submissions, read a pull
 request and its review bundle, open/update/comment on/merge a pull request, commit to a branch, create,
 merge and delete branches, read a file, verify webhooks.
-It is an interface on purpose, so people can write an adapter for their forge or extend it. Only GitHub
-(and `local` for development) exist today; Forgejo/Gitea with a bot token and GitLab are planned.
+It is an interface on purpose, so people can write an adapter for their forge or extend it. There are adapters
+for GitHub, for Forgejo and, for development, `local`.
+
+### Another forge
+
+An adapter is one file that implements the trait, plus a branch in `forge_from_env` (`config.rs`). `forgejo.rs`
+is the one to start from. What it has to get right, because approving relies on it:
+
+- **The list of changed files** is complete, with both names of a renamed file, or says that something is missing.
+- **`same_repo`** is only true for a branch that needed write access. Checks and server trust those more.
+- **Commits and merges are tied to the reviewed commit**: if somebody pushed since, they fail.
+- **Review bundles** only count when they come from the submission workflow as the default branch has it. Anything a
+  pull request can change, such as its own workflow files, could upload a bundle with the right name.
+- **`merge_branch`** leaves the fork's pull request merged or closed, not open.
+
+The checks (`scripts/review/`) read the pull request too, through `scripts/review/forge.mjs`, and need a workflow
+for that forge's CI.
 
 ## GitHub App
 
@@ -477,3 +505,18 @@ Then install it on the repository with the app data and no other, generate a pri
 Permissions are used for: reading pull requests and CI artifacts (the review bundles); contents write for
 opening upload pull requests, committing the pinned file and screenshots to the pull request's branch,
 `review/pr-<n>` branches for forks, and merging; commenting.
+
+## Forgejo
+
+[SELF-HOSTING.md](SELF-HOSTING.md#data-on-forgejo) has the setup. How it differs from GitHub:
+
+- **A bot account** instead of an app. Its token (`write:repository`, `write:issue`) doesn't expire and reaches every
+  repository the bot can write to, so the bot is a collaborator of the data repository only. It could change workflows,
+  which the GitHub App can't; the protected default branch prevents that.
+- **Forks**: Forgejo merges only pull requests, so for `review/pr-<n>` the service opens one of its own, merges it at once
+  and marks the developer's as "manually merged". If the repository doesn't allow that, it is closed instead. The
+  approval comment says what happened.
+- **Pull requests without a branch** (pushed to `refs/for/main`) count as a fork's, although Forgejo says that they come
+  from the repository itself.
+- **Commits**: the API can't be told which commit to build on. The service compares the parent afterwards, and doesn't merge
+  if somebody pushed in between.
