@@ -14,7 +14,7 @@ Setting up a whole store, from the fork to this service: [SELF-HOSTING.md](SELF-
 ```sh
 cd server
 cargo build --release
-XDCSTORE_PUBLIC_URL=https://review.apps.slothful.chat XDCSTORE_STORE_ORIGINS=https://apps.slothful.chat \
+XDCSTORE_PUBLIC_URL=https://review.store.example XDCSTORE_STORE_ORIGINS=https://store.example \
 XDCSTORE_REVIEWERS=fedi:@you@your.server \
 GITHUB_REPO=owner/catalog-repo GITHUB_APP_ID=123456 GITHUB_APP_PRIVATE_KEY_FILE=/etc/xdcstore/app.pem \
 GITHUB_WEBHOOK_SECRET=... XDCSTORE_DATA=/var/lib/xdcstore \
@@ -160,7 +160,7 @@ Nobody has a password here. People sign in with:
 
 - **Delta Chat**, through a [deltachat-loginbot](https://github.com/deltachat-bot/deltachat-loginbot)
   (an OAuth2 provider; run one, or use one somebody runs for you). This repository keeps its own copy in
-  `loginbot/`; how to run it is in [loginbot/README.md](../loginbot/README.md). The bot keeps the profile
+  `loginbot/`; how to run it is in `loginbot/README.md`. The bot keeps the profile
   name, mail address, key and login chat of everyone who signs in, and its messages go through its mail
   provider, so name it in your privacy policy. Its config gets
   `redirect_uri = <XDCSTORE_PUBLIC_URL>/auth/deltachat/callback`, and its `client_id` / `client_secret`
