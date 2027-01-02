@@ -160,10 +160,10 @@ ones to `main/`.
 
 Rate limits (in memory only, nothing is stored): starting a sign-in, 20 per client and 2000 overall per
 15 minutes; registering the app on a Fediverse server we haven't seen, 5 per client, 3 per domain and 500
-overall per hour; submissions, 5 per account per hour, 10 per client and 50 overall per day, with at most
-5 open ones per account; sending the form at all, 40 per account and 60 per client per hour, and 2 files at the same time per account and per
+overall per hour; submissions, 5 per account per hour and 10 per client per day, with at most
+5 open or waiting ones per account (how many can wait in all: [SUBMISSIONS.md](SUBMISSIONS.md#a-first-look-before-anything-is-public)); sending the form at all, 40 per account and 60 per client per hour, and 2 files at the same time per account and per
 client (10 overall; one that sends nothing for 20 seconds is dropped); changes to an open submission, 30 per
-account and 100 overall per hour; claims, 20 per account, 40 per client and 300 overall per hour; questions to reviewers about an app,
+account per hour; claims, 20 per account, 40 per client and 300 overall per hour; questions to reviewers about an app,
 10 per account and 20 per client per day; questions to the forge for the developer pages, 120 per account and 600 overall per hour;
 the developer pages' API, 600 requests per client per hour.
 

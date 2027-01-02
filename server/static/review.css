@@ -336,3 +336,17 @@ table.counts tbody th { font-weight: 600; }
 @media (max-width: 640px) { .versions { grid-template-columns: minmax(0, 1fr); } }
 /* four team pages on the smallest phones */
 @media (max-width: 370px) { .top nav a { padding: 6px 1px; font-size: 12.5px; } }
+
+/* a first look */
+#first-looks { margin-bottom: 24px; }
+.backlink { display: inline-flex; align-items: center; min-height: 44px; text-decoration: none; font-weight: 600; color: var(--accent); }
+.look { margin-bottom: 16px; }
+.look h2 { margin: 0 0 8px; font-size: 18px; }
+.looks { width: 100%; table-layout: fixed; }
+.looks th { width: 30%; text-align: left; font-weight: 600; vertical-align: top; }
+.looks td { white-space: pre-wrap; overflow-wrap: anywhere; vertical-align: top; }
+.look summary { padding: 12px 0; cursor: pointer; font-weight: 600; }
+.pictures { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+.pictures img { width: 96px; height: 96px; object-fit: contain; border-radius: 8px; background: var(--bg); }
+.look-actions { margin-top: 16px; }
+#look-for, #elsewhere { margin-bottom: 16px; }

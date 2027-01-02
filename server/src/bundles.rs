@@ -137,17 +137,20 @@ fn check_commit(dir: &Path, pr: &PullRequest) -> Result<()> {
 
 /// Unpack a zip without letting any entry escape `to`.
 pub fn unzip(bytes: &[u8], to: &Path) -> Result<()> {
+    unzip_up_to(bytes, to, 500 * 1024 * 1024)
+}
+
+/// The same with another limit for everything in it together. What a zip says about its sizes can be wrong, so this
+/// counts what comes out.
+pub fn unzip_up_to(bytes: &[u8], to: &Path, most: u64) -> Result<()> {
     let mut z = zip::ZipArchive::new(std::io::Cursor::new(bytes))?;
-    let mut total: u64 = 0;
+    let mut left = most;
+    std::fs::create_dir_all(to)?;
     for i in 0..z.len() {
         let mut f = z.by_index(i)?;
         let rel = f
             .enclosed_name()
             .ok_or_else(|| anyhow!("unsafe path in bundle: {:?}", f.name_raw()))?;
-        total += f.size();
-        if total > 500 * 1024 * 1024 {
-            bail!("bundle too large");
-        }
         let out = to.join(rel);
         if f.is_dir() {
             std::fs::create_dir_all(&out)?;
@@ -155,7 +158,10 @@ pub fn unzip(bytes: &[u8], to: &Path) -> Result<()> {
         }
         std::fs::create_dir_all(out.parent().unwrap())?;
         let mut w = std::fs::File::create(&out)?;
-        std::io::copy(&mut f, &mut w)?;
+        let n = std::io::copy(&mut std::io::Read::take(&mut f, left + 1), &mut w)?;
+        left = left
+            .checked_sub(n)
+            .ok_or_else(|| anyhow!("too large when unpacked"))?;
     }
     Ok(())
 }

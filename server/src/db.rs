@@ -4,6 +4,7 @@
 use anyhow::Result;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
+use serde_json::{Map, Value};
 use std::path::Path;
 use std::sync::Mutex;
 
@@ -259,6 +260,26 @@ CREATE TABLE IF NOT EXISTS submissions (
   url TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS submissions_user ON submissions(user_id);
+-- What developers sent and no reviewer has looked at yet (waiting.rs). Nothing of it is public.
+CREATE TABLE IF NOT EXISTS waiting (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  app_id TEXT NOT NULL,
+  name TEXT NOT NULL,
+  is_update INTEGER NOT NULL,
+  -- the open pull request it changes; NULL: it makes a new one
+  pr INTEGER,
+  sub TEXT NOT NULL,
+  -- the texts before, for a change
+  before TEXT NOT NULL DEFAULT '{}',
+  file TEXT NOT NULL DEFAULT '',
+  size INTEGER NOT NULL DEFAULT 0,
+  rev TEXT NOT NULL,
+  state TEXT NOT NULL DEFAULT 'waiting' CHECK (state IN ('waiting', 'rejected')),
+  note TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL,
+  UNIQUE (user_id, app_id)
+);
 ";
 
 fn kind_str(k: SessionKind) -> &'static str {
@@ -328,6 +349,7 @@ const DEVELOPER_TABLES: &[&str] = &[
     "claim_requests",
     "claims_taken",
     "submissions",
+    "waiting",
 ];
 /// For INSERT … SELECT …: nothing is kept for an account that was deleted meanwhile (?1).
 const ACCOUNT_EXISTS: &str =
@@ -749,6 +771,55 @@ fn submission_row(r: &rusqlite::Row) -> rusqlite::Result<Submission> {
 }
 const SUBMISSION_COLS: &str = "pr, user_id, app_id, name, is_update, state, created_at, url";
 
+/// Something a developer sent that waits for a first look (waiting.rs).
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct Waiting {
+    pub id: i64,
+    #[serde(skip)]
+    pub user_id: i64,
+    pub app_id: String,
+    pub name: String,
+    pub is_update: bool,
+    pub pr: Option<u64>,
+    #[serde(skip)]
+    pub sub: Map<String, Value>,
+    #[serde(skip)]
+    pub before: Map<String, Value>,
+    #[serde(skip)]
+    pub file: String,
+    pub size: i64,
+    #[serde(skip)]
+    pub rev: String,
+    /// waiting or rejected
+    pub state: String,
+    pub note: String,
+    pub created_at: i64,
+}
+
+fn waiting_row(r: &rusqlite::Row) -> rusqlite::Result<Waiting> {
+    let map = |s: String| serde_json::from_str(&s).unwrap_or_default();
+    Ok(Waiting {
+        id: r.get(0)?,
+        user_id: r.get(1)?,
+        app_id: r.get(2)?,
+        name: r.get(3)?,
+        is_update: r.get(4)?,
+        pr: r.get::<_, Option<i64>>(5)?.map(|n| n as u64),
+        sub: map(r.get(6)?),
+        before: map(r.get(7)?),
+        file: r.get(8)?,
+        size: r.get(9)?,
+        rev: r.get(10)?,
+        state: r.get(11)?,
+        note: r.get(12)?,
+        created_at: r.get(13)?,
+    })
+}
+const WAITING_COLS: &str = "id, user_id, app_id, name, is_update, pr, sub, before, file, size, rev, state, note, created_at";
+/// Whether a reviewer let something of account `who` through before, or it proved that an app is its own.
+const KNOWN: &str = "(EXISTS (SELECT 1 FROM submissions s WHERE s.user_id = who)
+   OR EXISTS (SELECT 1 FROM app_owners o WHERE o.user_id = who))";
+
 /// Makes the account a manager of the app. A proof from the source replaces a weaker reason.
 fn own(c: &Connection, user_id: i64, app: &str, proof: &str, source: &str) -> Result<()> {
     c.execute(
@@ -962,6 +1033,119 @@ impl Db {
         }
         tx.commit()?;
         Ok(found)
+    }
+
+    fn some_waiting(&self, rest: &str, p: impl rusqlite::Params) -> Result<Vec<Waiting>> {
+        let c = self.0.lock().unwrap();
+        let mut st = c.prepare(&format!("SELECT {WAITING_COLS} FROM waiting {rest}"))?;
+        let all = st.query_map(p, waiting_row)?;
+        Ok(all.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn waiting(&self, id: i64) -> Result<Option<Waiting>> {
+        Ok(self.some_waiting("WHERE id = ?1", [id])?.pop())
+    }
+
+    pub fn waiting_for(&self, user_id: i64, app: &str) -> Result<Option<Waiting>> {
+        let rest = "WHERE user_id = ?1 AND app_id = ?2";
+        Ok(self.some_waiting(rest, params![user_id, app])?.pop())
+    }
+
+    /// What this account sent, with what was turned down lately.
+    pub fn my_waiting(&self, user_id: i64) -> Result<Vec<Waiting>> {
+        self.some_waiting("WHERE user_id = ?1 ORDER BY id DESC", [user_id])
+    }
+
+    /// For reviewers, oldest first.
+    pub fn all_waiting(&self) -> Result<Vec<Waiting>> {
+        self.some_waiting("WHERE state = 'waiting' ORDER BY created_at, id", [])
+    }
+
+    pub fn let_through_before(&self, user_id: i64) -> Result<bool> {
+        let c = self.0.lock().unwrap();
+        let known = KNOWN.replace("who", "?1");
+        Ok(c.query_row(&format!("SELECT {known}"), [user_id], |r| r.get(0))?)
+    }
+
+    /// How many submissions of known (or of other) accounts wait, and the size of their files, without this one.
+    pub fn waiting_load(&self, known: bool, user_id: i64, app: &str) -> Result<(i64, i64)> {
+        let c = self.0.lock().unwrap();
+        let is = KNOWN.replace("who", "waiting.user_id");
+        Ok(c.query_row(
+            &format!("SELECT COUNT(*), COALESCE(SUM(size), 0) FROM waiting WHERE state = 'waiting' AND {is} = ?1 AND NOT (user_id = ?2 AND app_id = ?3)"),
+            params![known, user_id, app],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?)
+    }
+
+    /// Puts it in place of what the account sent for this app before. Returns its id and the file before; None when
+    /// the account is gone.
+    pub fn keep_waiting(&self, w: &Waiting) -> Result<Option<(i64, String)>> {
+        let mut c = self.0.lock().unwrap();
+        let tx = c.transaction()?;
+        let old: Option<String> = tx
+            .query_row(
+                "SELECT file FROM waiting WHERE user_id = ?1 AND app_id = ?2",
+                params![w.user_id, w.app_id],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let id = tx
+            .query_row(
+                &format!(
+                    "INSERT INTO waiting (user_id, app_id, name, is_update, pr, sub, before, file, size, rev, created_at)
+                     SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11 {ACCOUNT_EXISTS}
+                     ON CONFLICT(user_id, app_id) DO UPDATE SET name = ?3, is_update = ?4, pr = ?5, sub = ?6, before = ?7,
+                       file = ?8, size = ?9, rev = ?10, created_at = ?11, state = 'waiting', note = ''
+                     RETURNING id"
+                ),
+                params![
+                    w.user_id,
+                    w.app_id,
+                    w.name,
+                    w.is_update,
+                    w.pr.map(|n| n as i64),
+                    serde_json::to_string(&w.sub)?,
+                    serde_json::to_string(&w.before)?,
+                    w.file,
+                    w.size,
+                    w.rev,
+                    now()
+                ],
+                |r| r.get(0),
+            )
+            .optional()?;
+        tx.commit()?;
+        Ok(id.map(|id| (id, old.unwrap_or_default())))
+    }
+
+    /// Keeps only that it was turned down, and why.
+    pub fn turn_down(&self, id: i64, note: &str) -> Result<()> {
+        self.0.lock().unwrap().execute(
+            "UPDATE waiting SET state = 'rejected', note = ?2, sub = '{}', before = '{}', file = '', size = 0, rev = '', created_at = ?3 WHERE id = ?1",
+            params![id, note, now()],
+        )?;
+        Ok(())
+    }
+
+    pub fn forget_waiting(&self, id: i64) -> Result<()> {
+        let c = self.0.lock().unwrap();
+        c.execute("DELETE FROM waiting WHERE id = ?1", [id])?;
+        Ok(())
+    }
+
+    /// Answers from before `before`.
+    pub fn forget_answers(&self, before: i64) -> Result<()> {
+        self.0.lock().unwrap().execute(
+            "DELETE FROM waiting WHERE state = 'rejected' AND created_at < ?1",
+            [before],
+        )?;
+        Ok(())
+    }
+
+    pub fn waiting_files(&self) -> Result<Vec<String>> {
+        let all = self.some_waiting("WHERE file != ''", [])?;
+        Ok(all.into_iter().map(|w| w.file).collect())
     }
 
     pub fn add_submission(&self, s: &Submission) -> Result<()> {

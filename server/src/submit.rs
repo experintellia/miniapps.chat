@@ -11,7 +11,7 @@
 
 use crate::AppState;
 use crate::claims::{Host, Source};
-use crate::db::{Submission, User};
+use crate::db::{Submission, User, Waiting};
 use crate::developer::{Developer, Failure, api, fail, forge, look, sent, too_much};
 use crate::forge::{NewPullRequest, PullRequest};
 use crate::limits::{ClientIp, take_both};
@@ -893,17 +893,153 @@ fn arrives(st: &AppState, u: &User, ip: Option<std::net::IpAddr>) -> Result<(), 
 /// The file's bytes, and the turn that lets them be in memory until they are sent on.
 async fn load(
     st: &AppState,
-    xdc: Option<Upload>,
+    path: Option<PathBuf>,
 ) -> Result<(Option<Vec<u8>>, Option<OwnedSemaphorePermit>), Failure> {
-    let Some(x) = xdc else {
+    let Some(path) = path else {
         return Ok((None, None));
     };
     let turn = st.uploads.turn().await;
-    let data = tokio::fs::read(&x.path).await.map_err(|e| api(e.into()))?;
+    let data = tokio::fs::read(&path).await.map_err(|e| api(e.into()))?;
     Ok((Some(data), turn))
 }
 
-/// POST /api/dev/submissions: a new app, or a change of one that this account manages.
+/// What would go into the catalog file for this, or why it can't be sent. Asked when it arrives and again when it is let
+/// through, because the store may have changed meanwhile. `viewer` pays for the questions to the forge.
+async fn prepare(
+    st: &Arc<AppState>,
+    viewer: i64,
+    w: &Waiting,
+    file: bool,
+) -> Result<(Map<String, Value>, Map<String, Value>, bool), Failure> {
+    let (id, sub) = (&w.app_id, w.sub.clone());
+    let taken = || {
+        fail(
+            StatusCode::CONFLICT,
+            "An app with this id is already in the store. If it is yours, claim it. Otherwise pick another id.",
+        )
+    };
+    // what we know ourselves first: questions to the forge are limited
+    if w.is_update {
+        if !st.db.owned_apps(w.user_id).map_err(api)?.contains(id) {
+            return Err(fail(
+                StatusCode::FORBIDDEN,
+                "You don't manage this app. Claim it first.",
+            ));
+        }
+    } else if st.catalog.apps().await.is_some_and(|a| a.contains_key(id)) {
+        return Err(taken());
+    }
+    let path = format!("catalog/{id}.json");
+    let open = st.recent.open(st, viewer).await?;
+    let sent = st.db.submissions(w.user_id).map_err(api)?;
+    let sent = sent
+        .iter()
+        .filter(|s| s.state == "open" && open.iter().any(|p| p.number == s.pr));
+    let others = st.db.my_waiting(w.user_id).map_err(api)?;
+    let others = others
+        .iter()
+        .filter(|o| o.state == "waiting" && o.pr.is_none() && o.app_id != *id);
+    if sent.count() + others.count() >= MAX_OPEN {
+        return Err(fail(
+            StatusCode::CONFLICT,
+            "You have five open submissions. Please wait until one is reviewed, or withdraw one.",
+        ));
+    }
+    // one from a fork doesn't count: anybody could block an app with it
+    if let Some(pr) = open
+        .iter()
+        .find(|p| p.same_repo && p.touched.contains(&path))
+    {
+        return Err(fail(
+            StatusCode::CONFLICT,
+            &format!(
+                "There is already an open submission for this app (#{}). It has to be decided first.",
+                pr.number
+            ),
+        ));
+    }
+    look(st, viewer)?;
+    if w.is_update {
+        let (base, taking_over) = base_of(st, id).await?;
+        if file && !base.contains_key("upload") {
+            return Err(problems(vec![
+                "This app comes from its repository or a link, so a file can't replace it here."
+                    .into(),
+            ]));
+        }
+        let mut before = base.clone();
+        if taking_over && let Some(a) = st.catalog.apps().await.and_then(|a| a.get(id).cloned()) {
+            from_listing(&mut before, &a.data);
+        }
+        return Ok((on_base(sub, &base, file)?, before, taking_over));
+    }
+    let catalog = read_value(st, "catalog.json").await?;
+    if curated_ids(&catalog).contains(id) || read_sub(st, &path).await?.is_some() {
+        return Err(taken());
+    }
+    if sub.contains_key("upload") && !file {
+        return Err(problems(vec!["Choose the .xdc file.".into()]));
+    }
+    Ok((sub, Map::new(), false))
+}
+
+/// The same for a change of an open submission: its pull request, the new catalog file, and the texts before.
+async fn prepare_change(
+    st: &AppState,
+    viewer: i64,
+    s: &Submission,
+    sub: Map<String, Value>,
+    file: bool,
+) -> Result<(PullRequest, Map<String, Value>, Map<String, Value>), Failure> {
+    still_manages(st, s)?;
+    let (pr, now) = open_one(st, viewer, s).await?;
+    if sub.contains_key("upload") != now.contains_key("upload") {
+        return Err(problems(vec![
+            "An uploaded app can't become one from a repository here, or the other way round. Withdraw this and submit again.".into(),
+        ]));
+    }
+    let sub = if s.is_update {
+        on_base(sub, &now, file)?
+    } else {
+        let mut sub = sub;
+        // the file on the branch stays, and so does its checksum
+        if let Some(v) = now.get("sha256").filter(|_| now.contains_key("upload")) {
+            sub.insert("sha256".into(), v.clone());
+        }
+        sub
+    };
+    Ok((pr, sub, now))
+}
+
+fn name_of(sub: &Map<String, Value>, id: &str) -> String {
+    let name = sub.get("name").and_then(Value::as_str);
+    name.unwrap_or(id).to_string()
+}
+
+/// Whether a file came with this, or with what it replaces.
+fn has_file(st: &AppState, w: &Waiting, xdc: &Option<Upload>) -> Result<bool, Failure> {
+    let before = st.db.waiting_for(w.user_id, &w.app_id).map_err(api)?;
+    Ok(xdc.is_some()
+        || w.sub.contains_key("upload")
+            && before.is_some_and(|b| b.state == "waiting" && !b.file.is_empty()))
+}
+
+async fn keep(
+    st: &AppState,
+    w: Waiting,
+    xdc: Option<Upload>,
+) -> Result<(StatusCode, Json<Value>), Failure> {
+    let w = Waiting {
+        before: crate::waiting::texts(w.before),
+        size: xdc.as_ref().map_or(0, |x| x.size as i64),
+        ..w
+    };
+    let id = crate::waiting::keep(st, w, xdc.as_ref().map(|x| x.path.clone())).await?;
+    Ok((StatusCode::CREATED, Json(json!({ "waiting": id }))))
+}
+
+/// POST /api/dev/submissions: a new app, or a change of one that this account manages. It waits here until a reviewer
+/// has looked at it (waiting.rs). Sending it again for the same app replaces what waits.
 pub async fn create(
     State(st): State<Arc<AppState>>,
     Developer(u): Developer,
@@ -922,87 +1058,44 @@ pub async fn create(
         return Err(busy());
     }
     arrives(&st, &u, ip)?;
-    let Sent {
-        id,
-        sub,
-        update,
-        xdc,
-    } = read_form(&st, &u, ip, form).await?;
-    let taken = || {
-        fail(
-            StatusCode::CONFLICT,
-            "An app with this id is already in the store. If it is yours, claim it. Otherwise pick another id.",
-        )
+    let sent = read_form(&st, &u, ip, form).await?;
+    let mut w = Waiting {
+        user_id: u.id,
+        name: name_of(&sent.sub, &sent.id),
+        app_id: sent.id,
+        is_update: sent.update,
+        sub: sent.sub,
+        ..Default::default()
     };
-    // what we know ourselves first: questions to the forge are limited
-    if update {
-        if !st.db.owned_apps(u.id).map_err(api)?.contains(&id) {
-            return Err(fail(
-                StatusCode::FORBIDDEN,
-                "You don't manage this app. Claim it first.",
-            ));
-        }
-    } else if st.catalog.apps().await.is_some_and(|a| a.contains_key(&id)) {
-        return Err(taken());
-    }
-    let file = format!("catalog/{id}.json");
-    let open = st.recent.open(&st, u.id).await?;
-    let mine = st.db.submissions(u.id).map_err(api)?;
-    let waiting = mine
-        .iter()
-        .filter(|s| s.state == "open" && open.iter().any(|p| p.number == s.pr));
-    if waiting.count() >= MAX_OPEN {
-        return Err(fail(
-            StatusCode::CONFLICT,
-            "You have five open submissions. Please wait until one is reviewed, or withdraw one.",
-        ));
-    }
-    // one from a fork doesn't count: anybody could block an app with it
-    if let Some(pr) = open
-        .iter()
-        .find(|p| p.same_repo && p.touched.contains(&file))
-    {
-        return Err(fail(
-            StatusCode::CONFLICT,
-            &format!(
-                "There is already an open submission for this app (#{}). It has to be decided first.",
-                pr.number
-            ),
-        ));
-    }
-    look(&st, u.id)?;
-    let (sub, taking_over) = if update {
-        let (base, taking_over) = base_of(&st, &id).await?;
-        if xdc.is_some() && !base.contains_key("upload") {
-            return Err(problems(vec![
-                "This app comes from its repository or a link, so a file can't replace it here."
-                    .into(),
-            ]));
-        }
-        (on_base(sub, &base, xdc.is_some())?, taking_over)
-    } else {
-        let catalog = read_value(&st, "catalog.json").await?;
-        if curated_ids(&catalog).contains(&id) || read_sub(&st, &file).await?.is_some() {
-            return Err(taken());
-        }
-        if sub.contains_key("upload") && xdc.is_none() {
-            return Err(problems(vec!["Choose the .xdc file.".into()]));
-        }
-        (sub, false)
-    };
+    let file = has_file(&st, &w, &sent.xdc)?;
+    (_, w.before, _) = prepare(&st, u.id, &w, file).await?;
     if !take_both((&l.submits, u.id), (&l.submits_ip, ip)) {
         return Err(busy());
     }
-    let name = sub
-        .get("name")
-        .and_then(Value::as_str)
-        .unwrap_or(&id)
-        .to_string();
+    keep(&st, w, sent.xdc).await
+}
+
+/// Sends what a reviewer let through to the forge, where it is public. Returns the pull request's number.
+pub async fn publish(st: &Arc<AppState>, reviewer: &User, w: &Waiting) -> Result<u64, Failure> {
+    let path = crate::waiting::file_of(st, w);
+    let file = path.is_some();
+    if let Some(n) = w.pr {
+        let s = st.db.submission(n, w.user_id).map_err(api)?;
+        let s =
+            s.ok_or_else(|| fail(StatusCode::CONFLICT, "This submission isn't open anymore."))?;
+        let (pr, sub, _) = prepare_change(st, reviewer.id, &s, w.sub.clone(), file).await?;
+        let (xdc, _turn) = load(st, path).await?;
+        let id = &w.app_id;
+        push(st, &pr, files_of(id, sub, xdc), &format!("Change {id}")).await?;
+        return Ok(n);
+    }
+    let (sub, _, taking_over) = prepare(st, reviewer.id, w, file).await?;
+    let (id, name) = (&w.app_id, name_of(&sub, &w.app_id));
     let author = sub
         .get("author")
         .and_then(Value::as_str)
         .unwrap_or_default();
-    let who = if update {
+    let who = if w.is_update {
         "Sent from the store's developer pages by an account that manages this app.".into()
     } else {
         format!(
@@ -1010,58 +1103,46 @@ pub async fn create(
             plain(author)
         )
     };
-    let upload = xdc.as_ref().map_or(String::new(), |x| {
-        format!("\n- File: `catalog/{id}.xdc`, {} bytes", x.size)
-    });
+    let upload = match file {
+        true => format!("\n- File: `catalog/{id}.xdc`, {} bytes", w.size),
+        false => String::new(),
+    };
     let mut rnd = [0u8; 4];
     rand::thread_rng().fill_bytes(&mut rnd);
     let prefix = if taking_over { CLAIM_BRANCH } else { BRANCH };
+    let (xdc, _turn) = load(st, path).await?;
     let new = NewPullRequest {
         branch: format!("{prefix}{id}-{}", hex::encode(rnd)),
         title: format!(
             "{} {}",
-            if update { "Update" } else { "Add" },
+            if w.is_update { "Update" } else { "Add" },
             Some(for_title(&name))
                 .filter(|n| !n.is_empty())
                 .as_ref()
-                .unwrap_or(&id)
+                .unwrap_or(id)
         ),
         body: format!(
             "{who}\n\n- App id: `{id}`{upload}\n\n\
-             The automatic checks and the review run as for any submission. \
+             A reviewer had a first look before this was opened. The automatic checks and the review run as for any submission. \
              The sender agreed that the submission and its review are public."
         ),
-        files: vec![],
+        files: files_of(id, sub, xdc),
     };
-    // on its own, so that it is finished and remembered also when the browser is gone meanwhile
-    let app = st.clone();
-    let made = tokio::spawn(async move {
-        let (xdc, _turn) = load(&app, xdc).await?;
-        let new = NewPullRequest {
-            files: files_of(&id, sub, xdc),
-            ..new
-        };
-        let pr = app.forge.open_pull_request(new).await.map_err(forge)?;
-        app.recent.forget_open();
-        app.db
-            .add_submission(&Submission {
-                pr: pr.number,
-                user_id: u.id,
-                app_id: id,
-                name,
-                is_update: update,
-                state: "open".into(),
-                created_at: crate::db::now(),
-                url: pr.url.clone(),
-            })
-            .map_err(api)?;
-        Ok(pr)
-    });
-    let pr = made.await.map_err(|e| api(e.into()))??;
-    Ok((
-        StatusCode::CREATED,
-        Json(json!({ "number": pr.number, "url": pr.url })),
-    ))
+    let pr = st.forge.open_pull_request(new).await.map_err(forge)?;
+    st.recent.forget_open();
+    st.db
+        .add_submission(&Submission {
+            pr: pr.number,
+            user_id: w.user_id,
+            app_id: id.clone(),
+            name,
+            is_update: w.is_update,
+            state: "open".into(),
+            created_at: w.created_at,
+            url: pr.url.clone(),
+        })
+        .map_err(api)?;
+    Ok(pr.number)
 }
 
 /// Somebody who doesn't manage an app anymore can only withdraw the changes they sent.
@@ -1079,9 +1160,10 @@ fn still_manages(st: &AppState, s: &Submission) -> Result<(), Failure> {
 /// An open submission of this account: its pull request and its catalog file.
 async fn open_one(
     st: &AppState,
+    viewer: i64,
     s: &Submission,
 ) -> Result<(PullRequest, Map<String, Value>), Failure> {
-    look(st, s.user_id)?;
+    look(st, viewer)?;
     st.recent.forget(s.pr);
     let pr = st.forge.pull_request(s.pr).await.map_err(forge)?;
     if s.state != "open" || pr.state != "open" {
@@ -1108,69 +1190,60 @@ async fn open_one(
 
 async fn push(
     st: &AppState,
-    u: &User,
     pr: &PullRequest,
     files: Vec<(String, Vec<u8>)>,
     message: &str,
-) -> Result<StatusCode, Failure> {
-    if !st.limits.edits.take(Some(u.id)) {
-        return Err(fail(
-            StatusCode::TOO_MANY_REQUESTS,
-            "That was a lot of changes. Please wait an hour.",
-        ));
-    }
+) -> Result<(), Failure> {
     st.forge
         .commit_to_branch(&pr.head_ref, &pr.head_sha, files, message)
         .await
         .map_err(forge)?;
     st.recent.forget(pr.number);
-    Ok(StatusCode::NO_CONTENT)
+    Ok(())
 }
 
-/// POST /api/dev/submissions/{n}: change an open submission. The checks run again.
+fn count_edit(st: &AppState, u: &User) -> Result<(), Failure> {
+    if st.limits.edits.take(Some(u.id)) {
+        return Ok(());
+    }
+    Err(fail(
+        StatusCode::TOO_MANY_REQUESTS,
+        "That was a lot of changes. Please wait an hour.",
+    ))
+}
+
+/// POST /api/dev/submissions/{n}: change an open submission. Like a new one, the change waits for a first look.
 pub async fn change(
     State(st): State<Arc<AppState>>,
     Developer(u): Developer,
     Path(n): Path<u64>,
     ClientIp(ip): ClientIp,
     form: Multipart,
-) -> Result<StatusCode, Failure> {
+) -> Result<(StatusCode, Json<Value>), Failure> {
     enabled(&st, &u)?;
     let s = sent(&st, &u, n)?;
     still_manages(&st, &s)?;
     arrives(&st, &u, ip)?;
-    let Sent { id, sub, xdc, .. } = read_form(&st, &u, ip, form).await?;
-    if id != s.app_id {
+    let sent = read_form(&st, &u, ip, form).await?;
+    if sent.id != s.app_id {
         return Err(fail(
             StatusCode::CONFLICT,
             "The app id can't change anymore. Withdraw this and submit again.",
         ));
     }
-    let (pr, now) = open_one(&st, &s).await?;
-    if sub.contains_key("upload") != now.contains_key("upload") {
-        return Err(problems(vec![
-            "An uploaded app can't become one from a repository here, or the other way round. Withdraw this and submit again.".into(),
-        ]));
-    }
-    let sub = if s.is_update {
-        on_base(sub, &now, xdc.is_some())?
-    } else {
-        let mut sub = sub;
-        // the file on the branch stays, and so does its checksum
-        if let Some(v) = now.get("sha256").filter(|_| now.contains_key("upload")) {
-            sub.insert("sha256".into(), v.clone());
-        }
-        sub
+    let mut w = Waiting {
+        user_id: u.id,
+        name: name_of(&sent.sub, &sent.id),
+        app_id: sent.id,
+        is_update: s.is_update,
+        pr: Some(n),
+        sub: sent.sub,
+        ..Default::default()
     };
-    let (xdc, _turn) = load(&st, xdc).await?;
-    push(
-        &st,
-        &u,
-        &pr,
-        files_of(&id, sub, xdc),
-        &format!("Change {id}"),
-    )
-    .await
+    let file = has_file(&st, &w, &sent.xdc)?;
+    (_, _, w.before) = prepare_change(&st, u.id, &s, w.sub.clone(), file).await?;
+    count_edit(&st, &u)?;
+    keep(&st, w, sent.xdc).await
 }
 
 /// POST /api/dev/submissions/{n}/recheck: run the checks again, for example with a new release.
@@ -1182,17 +1255,20 @@ pub async fn recheck(
     enabled(&st, &u)?;
     let s = sent(&st, &u, n)?;
     still_manages(&st, &s)?;
-    let (pr, sub) = open_one(&st, &s).await?;
-    push(&st, &u, &pr, files_of(&s.app_id, sub, None), "Check again").await
+    let (pr, sub) = open_one(&st, u.id, &s).await?;
+    count_edit(&st, &u)?;
+    push(&st, &pr, files_of(&s.app_id, sub, None), "Check again").await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[derive(Deserialize)]
 pub struct FormFor {
     app: Option<String>,
     pr: Option<u64>,
+    waiting: Option<i64>,
 }
 
-/// GET /api/dev/form: whether submissions are open, and with ?app= or ?pr= what to fill in.
+/// GET /api/dev/form: whether submissions are open, and with ?app=, ?pr= or ?waiting= what to fill in.
 pub async fn form(
     State(st): State<Arc<AppState>>,
     Developer(u): Developer,
@@ -1201,9 +1277,14 @@ pub async fn form(
     if !st.cfg.submit.allows(u.role) {
         return Ok(Json(json!({ "open": false })));
     }
-    let (id, mut sub, update, missing) = if let Some(n) = q.pr {
+    let mut pr = q.pr;
+    let (id, mut sub, update, missing) = if let Some(id) = q.waiting {
+        let w = crate::waiting::to_change(&st, &u, id)?;
+        pr = w.pr;
+        (w.app_id, w.sub, w.is_update, false)
+    } else if let Some(n) = q.pr {
         let s = sent(&st, &u, n)?;
-        let (_, sub) = open_one(&st, &s).await?;
+        let (_, sub) = open_one(&st, u.id, &s).await?;
         (s.app_id, sub, s.is_update, false)
     } else if let Some(id) = q.app {
         if !st.db.owned_apps(u.id).map_err(api)?.contains(&id) {
@@ -1228,7 +1309,7 @@ pub async fn form(
         sub.remove(*k);
     }
     Ok(Json(
-        json!({ "open": true, "me": u.id, "id": id, "sub": sub, "update": update, "first": missing }),
+        json!({ "open": true, "me": u.id, "id": id, "sub": sub, "update": update, "first": missing, "pr": pr }),
     ))
 }
 

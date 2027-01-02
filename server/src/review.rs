@@ -67,15 +67,6 @@ pub async fn detail(
             continue;
         };
         let app_dir = dir.join(id);
-        let cap = new_cap();
-        {
-            let mut caps = st.caps.lock().unwrap();
-            caps.retain(|_, (_, made)| made.elapsed() < crate::sandbox::CAP_LIFE);
-            caps.insert(
-                cap.clone(),
-                (app_dir.join("files"), std::time::Instant::now()),
-            );
-        }
         apps.push(json!({
             "id": id,
             "report": read_json(&app_dir.join("report.json")),
@@ -83,7 +74,7 @@ pub async fn detail(
             "screenshots": read_json(&app_dir.join("screenshots.json")),
             "changes": read_json(&app_dir.join("changes.json")),
             "polished": read_json(&app_dir.join("polished.json")),
-            "sandbox": format!("/sandbox/{cap}"),
+            "sandbox": sandbox(&st, app_dir.join("files")),
             "sandbox_origin": st.cfg.sandbox_domain.as_ref().map(|d| d.origin_template()),
         }));
     }
@@ -91,6 +82,15 @@ pub async fn detail(
         Json(json!({ "pr": pr, "bundle": index, "bundle_id": bundles::bundle_id(&dir), "apps": apps, "decisions": decisions, "unreviewed": unreviewed }))
             .into_response(),
     )
+}
+
+/// A secret address at which the emulator finds the files of an app.
+pub fn sandbox(st: &AppState, files: std::path::PathBuf) -> String {
+    let cap = new_cap();
+    let mut caps = st.caps.lock().unwrap();
+    caps.retain(|_, (_, made)| made.elapsed() < crate::sandbox::CAP_LIFE);
+    caps.insert(cap.clone(), (files, std::time::Instant::now()));
+    format!("/sandbox/{cap}")
 }
 
 fn new_cap() -> String {
@@ -142,13 +142,18 @@ async fn text_file(st: &AppState, n: u64, app: &str, folder: &str, rel: &str) ->
     let p = safe_join(&dir.join(app).join(folder), rel)
         .ok_or_else(|| err(StatusCode::BAD_REQUEST, "bad path"))?;
     let data = std::fs::read(&p).map_err(|_| err(StatusCode::NOT_FOUND, "no such file"))?;
+    Ok(file_answer(data))
+}
+
+/// A file of an app as plain text, never as HTML.
+pub fn file_answer(data: Vec<u8>) -> Response {
     let binary = data.iter().take(8000).any(|&b| b == 0);
     let body = if binary {
         format!("(binary file, {} bytes)", data.len()).into_bytes()
     } else {
         data
     };
-    Ok((
+    (
         [
             (header::CONTENT_TYPE, "text/plain; charset=utf-8"),
             (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
@@ -159,7 +164,23 @@ async fn text_file(st: &AppState, n: u64, app: &str, folder: &str, rel: &str) ->
         ],
         body,
     )
-        .into_response())
+        .into_response()
+}
+
+/// A picture of an app. Not for SVG, which can hold scripts.
+pub fn image_answer(name: &str, data: Vec<u8>) -> Response {
+    (
+        [
+            (header::CONTENT_TYPE, image_type(name)),
+            (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+            (
+                header::CONTENT_SECURITY_POLICY,
+                "default-src 'none'; sandbox",
+            ),
+        ],
+        data,
+    )
+        .into_response()
 }
 
 pub async fn shot(
@@ -195,18 +216,7 @@ pub async fn icon(
     let (_, dir) = bundle_dir(&st, n).await?;
     for name in ["icon.png", "icon.jpg"] {
         if let Ok(data) = std::fs::read(dir.join(&app).join("files").join(name)) {
-            return Ok((
-                [
-                    (header::CONTENT_TYPE, image_type(name)),
-                    (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
-                    (
-                        header::CONTENT_SECURITY_POLICY,
-                        "default-src 'none'; sandbox",
-                    ),
-                ],
-                data,
-            )
-                .into_response());
+            return Ok(image_answer(name, data));
         }
     }
     Err(err(StatusCode::NOT_FOUND, "no icon"))

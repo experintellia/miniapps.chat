@@ -14,6 +14,20 @@ const SUB = { repo: "example/soup-poll", name: "Soup Poll", author: "Ada", subti
 const form = (id, sub, over = {}) => ({ headers: H, multipart: { app_id: id, meta: JSON.stringify(sub), accept_public: "1", ...over } });
 const file = { name: "x.xdc", mimeType: "application/octet-stream", buffer: XDC };
 let w;
+/** A reviewer lets through everything that waits for a first look (in a browser of their own). */
+async function letThrough(page, world = w) {
+  const ctx = await page.context().browser().newContext({ extraHTTPHeaders: { "x-forwarded-for": "192.0.2.200" } });
+  const p = await ctx.newPage();
+  await signInMastodon(p, world, RITA, "/review");
+  const done = [];
+  for (const { id } of (await (await p.request.get(`${world.base}/api/waiting`)).json()).waiting) {
+    const { rev } = await (await p.request.get(`${world.base}/api/waiting/${id}`)).json();
+    const res = await p.request.post(`${world.base}/api/waiting/${id}`, { headers: H, data: { rev, ok: true } });
+    done.push((await res.json()).pr ?? res.status());
+  }
+  await ctx.close();
+  return done;
+}
 
 test.describe("developer pages", () => {
   test.skip(!BIN, "set XDCSTORE_BIN to the xdcstore binary");

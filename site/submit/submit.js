@@ -339,7 +339,7 @@ $("#upload").addEventListener("click", async () => {
       return;
     }
     forgetDraft();
-    location.href = `/developer/submission/${editing?.pr || out.number}`;
+    location.href = `/developer/waiting/${out.waiting}`;
   } catch {
     status.textContent = "Couldn't reach the store. Try again later.";
     busy(false);
@@ -348,11 +348,13 @@ $("#upload").addEventListener("click", async () => {
 
 /** What the service says about ?app= and ?pr=, and whether submissions are open at all. */
 async function load() {
-  const q = new URLSearchParams(location.search), app = q.get("app"), pr = q.get("pr");
-  if (pr) { $("#back").href = `/developer/submission/${Number(pr)}`; $("#back").textContent = "‹ Submission"; }
+  const q = new URLSearchParams(location.search), app = q.get("app"), waiting = q.get("waiting");
+  let pr = q.get("pr");
+  if (waiting) { $("#back").href = `/developer/waiting/${Number(waiting)}`; $("#back").textContent = "‹ Submission"; }
+  else if (pr) { $("#back").href = `/developer/submission/${Number(pr)}`; $("#back").textContent = "‹ Submission"; }
   else if (app) { $("#back").href = `/developer/app/${encodeURIComponent(app)}`; $("#back").textContent = "‹ App"; }
   else $("#back").textContent = "‹ Your apps";
-  const ask = pr ? `?pr=${Number(pr)}` : app ? `?app=${encodeURIComponent(app)}` : "";
+  const ask = waiting ? `?waiting=${Number(waiting)}` : pr ? `?pr=${Number(pr)}` : app ? `?app=${encodeURIComponent(app)}` : "";
   const res = await fetch(`/api/dev/form${ask}`).catch(() => null);
   if (res?.status === 401) { location.href = `/login?next=${encodeURIComponent(location.pathname + location.search)}`; return false; }
   const out = (await res?.json().catch(() => null)) || {};
@@ -366,9 +368,10 @@ async function load() {
   DRAFT += `:${out.me}`;
   PROFILE += `:${out.me}`;
   profile = loadProfile();
+  if (waiting) pr = out.pr;
   if (out.id) {
-    DRAFT += pr ? `:pr:${Number(pr)}` : `:app:${out.id}`;
-    startEditing({ ...out, pr: pr ? Number(pr) : null, from: JSON.stringify(out.sub) });
+    DRAFT += waiting ? `:waiting:${Number(waiting)}` : pr ? `:pr:${Number(pr)}` : `:app:${out.id}`;
+    startEditing({ ...out, waiting: Boolean(waiting), pr: pr ? Number(pr) : null, from: JSON.stringify(out.sub) });
   }
   return true;
 }
@@ -391,9 +394,9 @@ function startEditing(e) {
   editing = e;
   const { sub } = e, kind = sub.repo ? (sub.forge ? "codeberg" : "repo") : sub.upload ? "upload" : "url";
   if (sub.author) profile = { name: sub.author, ...(sub.author_url ? { url: sub.author_url } : {}), ...(sub.donate ? { donate: sub.donate } : {}) };
-  $("#title").textContent = e.pr ? "Change your submission" : "Change the store page";
+  $("#title").textContent = e.pr || e.waiting ? "Change your submission" : "Change the store page";
   document.title = document.title.replace("Submit an app", $("#title").textContent);
-  $("#lead").textContent = e.pr ? "The automatic checks run again, then a reviewer looks at it." : "A reviewer looks at the change before the store shows it.";
+  $("#lead").textContent = e.waiting ? "It still waits for a first look by a reviewer. Only our reviewers can see it until then." : e.pr ? "A reviewer has a first look at the change. Then the automatic checks run again." : "A reviewer looks at the change before the store shows it.";
   fillIn({ id: e.id, source: kind, sub });
   restoreChange(e);
   form.elements.namedItem("app_id").readOnly = true;
@@ -407,7 +410,7 @@ function startEditing(e) {
     $("#from").hidden = false;
     for (const d of form.querySelectorAll("[data-source]")) d.classList.add("fixed");
   }
-  $("#upload").textContent = e.pr ? "Save the changes" : "Send the change";
+  $("#upload").textContent = e.pr || e.waiting ? "Save the changes" : "Send the change";
 }
 drawTags();
 drawBehaviours();

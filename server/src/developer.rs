@@ -426,6 +426,7 @@ pub async fn overview(
         .collect();
     Ok(Json(json!({
         "name": u.name, "apps": mine, "submissions": subs, "requests": requests,
+        "first_look": st.db.my_waiting(u.id).map_err(api)?,
         "open": st.cfg.submit.allows(u.role), "counting": st.cfg.apps_source.is_some(),
         "store": st.cfg.store_origins.first(),
     })))
@@ -579,6 +580,7 @@ pub async fn one(
     let apps = listed(&st).await?;
     let s = sent(&st, &u, n)?;
     let mut out = submission(&st, &s, &apps).await?;
+    out["first_look"] = json!(first_look(&st, &s)?);
     if s.state == "open"
         && let Ok((pr, _)) = st.recent.get(&st, u.id, n).await
         && look(&st, u.id).is_ok()
@@ -591,6 +593,12 @@ pub async fn one(
         out["upload"] = f.contains_key("upload").into();
     }
     Ok(Json(out))
+}
+
+/// A change of this submission that waits for a first look.
+fn first_look(st: &AppState, s: &Submission) -> Result<Option<crate::db::Waiting>, Failure> {
+    let w = st.db.waiting_for(s.user_id, &s.app_id).map_err(api)?;
+    Ok(w.filter(|w| w.pr == Some(s.pr) && w.state == "waiting"))
 }
 
 /// DELETE /api/dev/submissions/{n}: take it back. The pull request is closed; it stays public.
@@ -611,6 +619,10 @@ pub async fn withdraw(
     }
     st.forge.close_pull_request(n).await.map_err(forge)?;
     st.db.settle_submission(n, "withdrawn").map_err(api)?;
+    if let Some(w) = first_look(&st, &s)? {
+        let _turn = st.deciding.lock().await;
+        crate::waiting::forget(&st, &w)?;
+    }
     st.recent.forget_open();
     bundles::drop_old(&st.cfg.data_dir, move |x| x == n).await;
     if pr.same_repo

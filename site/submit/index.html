@@ -26,7 +26,7 @@
   <p class="lead" data-mode="static">Send your webxdc mini app to the store. You fill in this form, we turn it into a pull request
     on GitHub, and a reviewer tests the app before it is listed.</p>
 
-  <p class="lead" data-mode="service" id="lead" hidden>Fill in this form. A reviewer tests the app before it is listed.</p>
+  <p class="lead" data-mode="service" id="lead" hidden>Fill in this form. Only our reviewers see it at first. They test the app before it is listed.</p>
   <p class="closed" id="closed" role="status" hidden></p>
   <section class="permanent" id="to-service" hidden>
     <b>Easier with an account here</b>
@@ -46,7 +46,9 @@
       Your app is in the store with the next build.</li>
   </ol>
   <div class="permanent" id="permanent">
-    <b>What you submit is public and stays public</b>
+    <b data-mode="static">What you submit is public and stays public</b><b data-mode="service" hidden>What you submit becomes public and stays public</b>
+    <p data-mode="service" hidden>A reviewer has a first look before anything is public. If they don't let it through, we delete it. Otherwise it becomes a
+      pull request on GitHub.</p>
     <p>The pull request shows everything you write here, the app and its review to anyone<span data-mode="static">, and your GitHub account if you open it
       yourself</span><span data-mode="service" hidden>. Your store account isn't named in it</span>. It stays in the public history on GitHub, even if the app is turned down or you remove it later. We can take an
       app out of the store, but we can't fully delete its history. So leave out anything you might want deleted one day.</p>
@@ -167,7 +169,7 @@
       <p id="problems-count" class="visually-hidden" role="status"></p>
       <pre id="preview" class="preview" data-mode="static"></pre>
       <label class="radio" id="accept-row" data-mode="service" hidden><input type="checkbox" name="accept_public" value="1">
-        <span>I understand that the submission, the app and its review are public on GitHub and stay in its history, even if the app is
+        <span>I understand that after the first look, the submission, the app and its review are public on GitHub and stay in its history, even if the app is
           removed later.</span></label>
       <p class="hint" id="permanent-hint" data-mode="static">The pull request is public and can't be fully deleted later. GitHub may show the email address of your account in it, unless you
         <a href="https://docs.github.com/en/account-and-profile/how-tos/email-preferences/setting-your-commit-email-address" target="_blank" rel="noopener">keep it private</a>.</p>

@@ -56,11 +56,12 @@ function tabKeys(bar) {
   });
 }
 
-function ask(title, text, { placeholder = "Note (optional)", required = false, ok = "OK" } = {}) {
+function ask(title, text, { placeholder = "Note (optional)", required = false, ok = "OK", note = true } = {}) {
   const d = $("#dlg");
   $("#dlg-title").textContent = title;
   $("#dlg-text").textContent = text;
   $("#dlg-note").value = "";
+  $("#dlg-note").hidden = !note;
   $("#dlg-note").placeholder = placeholder;
   $("#dlg-note").setAttribute("aria-label", placeholder);
   $("#dlg-error").textContent = "";
@@ -85,16 +86,78 @@ function ask(title, text, { placeholder = "Note (optional)", required = false, o
 // ---------- list ----------
 async function showList() {
   main.replaceChildren(el("p", { class: "muted" }, "Loading submissions…"));
-  const { submissions, forge } = await api("/api/submissions");
+  // what waits here shows also while the forge doesn't answer
+  const [{ waiting }, open] = await Promise.all([api("/api/waiting"), api("/api/submissions").catch((e) => ({ error: e.message, submissions: [] }))]);
+  const { submissions, forge } = open;
   main.replaceChildren(
     el("h1", {}, "Submissions"),
+    waiting.length ? el("section", { id: "first-looks" }, el("h2", {}, "Waiting for a first look"),
+      el("p", { class: "muted" }, "Nothing of these is public yet. Let them through to GitHub, or turn them down."),
+      el("div", { class: "list" }, waiting.map((w) => el("a", { class: "card", href: `#/waiting/${w.id}` },
+        el("div", {}, el("b", {}, w.name), el("div", { class: "muted small" }, `${kindOfWaiting(w)} by ${w.who || "Unnamed account"} · ${new Date(w.created_at * 1000).toLocaleDateString()}${w.known ? "" : " · new developer"}`)),
+        el("span", { class: "chev", "aria-hidden": "true" }, "›"))))) : "",
+    waiting.length ? el("h2", {}, "In review") : "",
+    open.error ? el("p", { class: "card warn" }, `Couldn't load the open pull requests: ${open.error}`) :
     el("p", { class: "muted" }, `Open pull requests that add or change apps (${forge}).`),
-    submissions.length
+    open.error ? "" : submissions.length
       ? el("div", { class: "list" }, submissions.map((pr) => el("a", { class: "card", href: `#/pr/${pr.number}` },
           el("div", {}, el("b", {}, pr.title), el("div", { class: "muted small" }, `#${pr.number} by ${pr.author} · ${pr.catalog_files.join(", ").replaceAll("catalog/", "").replaceAll(".json", "")}`)),
           el("span", { class: "chev", "aria-hidden": "true" }, "›"))))
       : el("p", { class: "muted empty" }, "Nothing to review right now."),
   );
+}
+
+// ---------- a first look ----------
+const kindOfWaiting = (w) => (w.pr ? `Change of #${w.pr}` : w.is_update ? "Change of a listed app" : "New app");
+const FIELDS = { name: "Name", author: "Developer", author_url: "Developer's link", donate: "Donation link", subtitle: "Subtitle", description: "Description", before_you_start: "Before you start",
+  repo: "Repository", forge: "On", asset: "Release file", xdc_url: "Link to the .xdc", source_code_url: "Source code", upload: "Uploaded file", category: "Category", tags: "Topics", behaviour: "In the chat",
+  license: "License", screenshot_urls: "Screenshots", contact_note: "Note to the reviewer", rights_confirmed: "Has the rights" };
+
+async function showWaiting(id) {
+  main.replaceChildren(el("p", { class: "muted" }, "Loading…"));
+  const w = await api(`/api/waiting/${id}`), { sub, before } = w;
+  const change = Object.keys(before).length > 0, same = (k) => JSON.stringify(before[k] ?? null) === JSON.stringify(sub[k] ?? null);
+  const link = (v) => (/^https:\/\/\S+$/.test(v) ? el("a", { href: v, target: "_blank", rel: "noopener noreferrer nofollow" }, v) : v);
+  const text = (v) => (v == null ? el("span", { class: "muted" }, "none") : v === true ? "yes" : Array.isArray(v) ? v.map((x, i) => [i ? el("br") : "", link(String(x))]).flat() : link(String(v)));
+  const keys = [...new Set([...Object.keys(FIELDS), ...Object.keys(sub), ...Object.keys(before)])].filter((k) => k in sub || k in before);
+  const rows = (list) => el("table", { class: "kv looks" }, change ? el("tr", {}, el("th", {}, "Field"), el("th", {}, "Before"), el("th", {}, "Now")) : null,
+    list.map((k) => el("tr", {}, el("th", { scope: "row" }, FIELDS[k] || k), change ? el("td", {}, text(before[k])) : null, el("td", {}, text(k === "repo" && sub.repo ? `https://${sub.forge || "github.com"}/${sub.repo}` : sub[k])))));
+  const changed = change ? keys.filter((k) => !same(k)) : keys, rest = change ? keys.filter(same) : [];
+  const files = w.files || [], pictures = files.filter((f) => /\.(png|jpe?g|webp|gif)$/i.test(f.name));
+  const at = (name) => `/api/waiting/${id}/file/${name.split("/").map(encodeURIComponent).join("/")}`;
+  const decide = async (ok, note) => {
+    for (const b of [yes, no]) b.disabled = true;
+    try {
+      const r = await api(`/api/waiting/${id}`, { rev: w.rev, ok, note });
+      toast(ok ? `Let through as #${r.pr}. The automatic checks run now.` : "Turned down and deleted.");
+      location.hash = "#/";
+    } catch (e) { failed(e); for (const b of [yes, no]) b.disabled = false; }
+  };
+  const yes = el("button", { class: "btn primary", onclick: async () => {
+    if (await ask("Let it through?", "It becomes a public pull request with everything you see here, and that can't be taken back. The automatic checks and the full review come after.", { ok: "Make it public", note: false }) !== null) await decide(true, "");
+  } }, "Let it through");
+  const no = el("button", { class: "btn danger", onclick: async () => {
+    const note = await ask("Turn it down?", "The texts and files are deleted from the server. The sender sees that it was turned down, and your note if you write one.", { placeholder: "Reason (optional)", ok: "Turn down and delete" });
+    if (note !== null) await decide(false, note);
+  } }, "Turn it down");
+  const test = el("button", { class: "btn", onclick: () => { test.replaceWith(emulatorView(w)); } }, "Open the app");
+  main.replaceChildren(
+    el("a", { class: "backlink", href: "#/" }, "‹ Submissions"),
+    el("h1", {}, w.name),
+    el("p", { class: "muted" }, `${kindOfWaiting(w)} · ${w.app_id} · sent by ${w.who || "Unnamed account"}${w.handle ? ` (${w.handle})` : ""}, ${new Date(w.created_at * 1000).toLocaleString()}`),
+    el("p", { class: "card", id: "look-for" }, el("b", {}, "Only reviewers can see this. "), "Look for spam, illegal content and personal information, in the texts and in the app. Whether the app is good comes later.",
+      w.known ? "" : " Nothing from this account was let through before."),
+    el("section", { class: "card look" }, el("h2", {}, change ? "What changes" : "Texts"), changed.length ? rows(changed) : el("p", {}, "No text changes."),
+      rest.length ? el("details", {}, el("summary", {}, "What stays the same"), rows(rest)) : null),
+    w.broken ? el("p", { class: "card warn" }, w.broken) : null,
+    files.length ? el("section", { class: "card look" }, el("h2", {}, "The file"), el("p", { class: "muted" }, `${files.length} files, ${(w.size / 1024).toFixed(0)} KB`),
+      pictures.length ? el("div", { class: "pictures" }, pictures.slice(0, 60).map((f) => el("a", { href: at(f.name), target: "_blank", rel: "noopener" }, el("img", { src: at(f.name), alt: f.name, loading: "lazy" })))) : null,
+      pictures.length > 60 ? el("p", { class: "muted" }, `and ${pictures.length - 60} more pictures, in the list below`) : null,
+      el("div", { class: "row" }, test), codeView(at, files))
+      : !sub.upload && !w.broken ? el("p", { class: "card", id: "elsewhere" }, "The app itself isn't here: it comes from the address above. Have a look there, too. The store fetches it from there after you let this through.")
+        : sub.upload && !w.size ? el("p", { class: "card" }, "The file stays the one that is in the store or in the open submission.") : null,
+    el("section", { id: "private-check", "data-id": id, "data-rev": w.rev, hidden: true }),
+    el("div", { class: "row end look-actions" }, no, yes));
 }
 
 // ---------- one pull request ----------
@@ -194,7 +257,7 @@ function appSection(n, app, picks, pages, badges) {
     ai: () => aiView(app.ai, sub),
     test: () => emulatorView(app),
     shots: () => shotsView(n, app, picks),
-    code: () => codeView(n, app),
+    code: () => codeView((name) => `/api/submissions/${n}/${app.id}/file/${name.split("/").map(encodeURIComponent).join("/")}`, app.report.files || []),
     changes: () => el("div", {}, listingView(listing), ch ? changesView(n, app, ch) : ""),
     store: () => storeView(n, app, page, picks),
     polished: () => polishedView(badges.get(app.id)),
@@ -713,15 +776,15 @@ function loadMonaco() {
 
 const LANG = { js: "javascript", mjs: "javascript", html: "html", htm: "html", css: "css", json: "json", md: "markdown", svg: "xml", toml: "ini", txt: "plaintext" };
 
-function codeView(n, app) {
-  const files = app.report.files || [];
+/** The files of an app; `at` gives the address of one. */
+function codeView(at, files) {
   const list = el("div", { class: "files", role: "group", "aria-label": "Files" });
   const pane = el("div", { class: "editor" });
   let editor = null;
   const show = async (f, btn) => {
     for (const b of list.children) b.setAttribute("aria-current", String(b === btn));
-    const res = await fetch(`/api/submissions/${n}/${app.id}/file/${f.name.split("/").map(encodeURIComponent).join("/")}`);
-    const text = await res.text();
+    const res = await fetch(at(f.name));
+    const text = (res.headers.get("content-type") || "").startsWith("image/") ? `(picture, ${f.size} bytes)` : await res.text();
     const lang = LANG[f.name.split(".").pop().toLowerCase()] || "plaintext";
     try {
       const monaco = await loadMonaco();
@@ -844,8 +907,8 @@ function focusTitle() {
   if (h) { h.tabIndex = -1; h.focus({ preventScroll: true }); }
 }
 async function route() {
-  const m = location.hash.match(/^#\/pr\/(\d+)/);
-  try { await (m ? showPr(Number(m[1])) : showList()); }
+  const m = location.hash.match(/^#\/(pr|waiting)\/(\d+)/);
+  try { await (!m ? showList() : m[1] === "pr" ? showPr(Number(m[2])) : showWaiting(Number(m[2]))); }
   catch (e) { main.replaceChildren(el("p", { class: "card warn" }, `Could not load: ${e.message}`)); }
   focusTitle();
 }

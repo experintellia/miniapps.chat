@@ -76,7 +76,8 @@ profile** (name required; profile and donation links optional), kept in the brow
 with the same rules CI uses (`site/submit/schema.js`), and the chat behaviours with the exact labels and icons the
 store shows on app pages, grouped, with different options for apps and games. Two ways to send it:
 
-- **Signed in on the service** (where `XDCSTORE_SUBMIT` allows it): the service checks the basics and opens the pull request itself,
+- **Signed in on the service** (where `XDCSTORE_SUBMIT` allows it): the service checks the basics, keeps the submission
+  until a reviewer has had [a first look](#a-first-look-before-anything-is-public), and then opens the pull request itself,
   through its GitHub App, from a branch `submission/<id>-…`. No GitHub account needed, and the pull request doesn't name the
   store account. The recommended source is a public repository with releases, where updates are found by themselves; an
   `.xdc` without a public repository can be uploaded (`"upload": true` and the file as `catalog/<id>.xdc`). Afterwards the
@@ -316,6 +317,25 @@ list says what approving will do to the badge. [REVIEWING.md](REVIEWING.md) says
 - Answers for an update start a new checklist, which replaces the old one. The tab warns if the app would lose its badge.
 - The service checks the answers again and doesn't take "passed automatically" from the page, only from the bundle.
 - The app's entry in `reviews.json` isn't changed. If it no longer fits the badge, the tab and the approval comment say so.
+
+### A first look before anything is public
+
+A pull request is public at once, and its history stays. So whatever people send from `/developer` (a new app, a change of a listed app, a
+change of an open submission) first waits on the service: the texts in its database, the file in `waiting/` in its data folder. Nothing of
+it goes to GitHub, and neither the checks nor the AI see it. That goes for everybody, also for developers who claimed an app.
+
+- Reviewers find it at `/review` under "Waiting for a first look", with all texts, what changed, the pictures and files in the `.xdc`, and the app itself
+  in the emulator. **Let it through** opens the pull request (or adds the change to the open one), and then the normal review starts.
+  **Turn it down** deletes the texts and the file. The sender sees the reason, if there is one, for 30 days.
+- Up to 50 submissions with 500 MB of files can wait from developers a reviewer let through before, or who manage an app, and the same again from everyone else, so that
+  new accounts can't take all the places.
+- Sending it again replaces what waits. A reviewer's decision only counts for the version they saw.
+
+What this can't cover:
+
+- **The release of a repository or a link.** The service keeps only the address. The checks fetch the file after the first look, and again with every new release or
+  "Check again", and put it into their public results. It was public at that address already.
+- **Pull requests that people open on GitHub themselves.** They are public under their own account before we see them.
 
 ### Changes by an app's developer
 
