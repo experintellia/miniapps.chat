@@ -344,6 +344,7 @@ pub fn router(state: Arc<AppState>) -> Router {
             sandbox_host_guard,
         ))
         .with_state(state)
+        .layer(axum::middleware::from_fn(not_modified))
         .layer(axum::middleware::from_fn(log_request))
 }
 
@@ -659,11 +660,39 @@ fn store_api(state: Arc<AppState>) -> Router<Arc<AppState>> {
         ))
 }
 
+/// The ETag of a file: named after what is in it.
+pub fn etag(data: &[u8]) -> String {
+    format!("\"{}\"", &hex::encode(Sha256::digest(data))[..32])
+}
+
+/// A file with an ETag that the browser has already isn't sent again. The store asks for the ratings on every visit.
+async fn not_modified(req: axum::extract::Request, next: axum::middleware::Next) -> Response {
+    let known = req.headers().get(header::IF_NONE_MATCH).cloned();
+    let mut res = next.run(req).await;
+    // a proxy that compresses puts W/ in front
+    let same = |known: &str, tag: &str| {
+        known
+            .split(',')
+            .any(|k| k.trim().trim_start_matches("W/") == tag)
+    };
+    if res.status() == StatusCode::OK
+        && let (Some(known), Some(tag)) = (known, res.headers().get(header::ETAG))
+        && let (Ok(known), Ok(tag)) = (known.to_str(), tag.to_str())
+        && same(known, tag)
+    {
+        *res.status_mut() = StatusCode::NOT_MODIFIED;
+        *res.body_mut() = axum::body::Body::empty();
+        res.headers_mut().remove(header::CONTENT_LENGTH);
+    }
+    res
+}
+
 fn asset(ct: &'static str, body: &'static str) -> Response {
     (
         [
-            (header::CONTENT_TYPE, ct),
-            (header::CACHE_CONTROL, "no-cache"),
+            (header::CONTENT_TYPE, ct.to_string()),
+            (header::CACHE_CONTROL, "no-cache".into()),
+            (header::ETAG, etag(body.as_bytes())),
         ],
         body,
     )
@@ -1003,6 +1032,37 @@ async fn monaco(State(st): State<Arc<AppState>>, Path(rel): Path<String>) -> Res
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn a_file_the_browser_has_is_not_sent_again() {
+        use tower::ServiceExt;
+        let files = Router::new()
+            .route("/a", get(|| async { asset("text/css", "a {}") }))
+            .layer(axum::middleware::from_fn(not_modified));
+        let ask = |known: Option<String>| {
+            let mut req = axum::http::Request::get("/a");
+            if let Some(known) = known {
+                req = req.header(header::IF_NONE_MATCH, known);
+            }
+            let res = files
+                .clone()
+                .oneshot(req.body(axum::body::Body::empty()).unwrap());
+            async {
+                let (head, body) = res.await.unwrap().into_parts();
+                let body = axum::body::to_bytes(body, 99).await.unwrap();
+                (head.status.as_u16(), head.headers, body.len())
+            }
+        };
+        let (status, headers, size) = ask(None).await;
+        let tag = headers[header::ETAG].to_str().unwrap().to_string();
+        assert_eq!((status, size), (200, 4));
+        for known in [tag.clone(), format!("\"x\", W/{tag}")] {
+            let (status, headers, size) = ask(Some(known)).await;
+            assert_eq!((status, size), (304, 0));
+            assert_eq!(headers[header::CACHE_CONTROL], "no-cache");
+        }
+        assert_eq!(ask(Some("\"x\"".into())).await.0, 200);
+    }
 
     /// Every store has its own name: pages use __STORE_NAME__, scripts read it from the page's title.
     #[test]
