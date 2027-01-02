@@ -1,15 +1,14 @@
 // Download counts in the Rust service (server/). Runs when XDCSTORE_BIN points at a built binary, like
 // review-ui.spec.mjs; skipped otherwise.
 import { test, expect } from "@playwright/test";
-import { spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { BIN, startService } from "./service.mjs";
 
-const BIN = process.env.XDCSTORE_BIN;
-const PORT = 8188;
+const PORT = 8179, MASTODON = 8176;
 const BASE = `http://127.0.0.1:${PORT}`;
-let server, dir;
+let svc, dir;
 
 test.describe("download counts", () => {
   test.skip(!BIN, "set XDCSTORE_BIN to the xdcstore binary");
@@ -18,18 +17,11 @@ test.describe("download counts", () => {
 
   test.beforeAll(async () => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), "xs-downloads-"));
-    fs.mkdirSync(path.join(dir, "forge"));
     // behind a "proxy", so the test can come from different addresses
-    server = spawn(BIN, [], { stdio: "inherit", env: { ...process.env, XDCSTORE_FORGE: "local", XDCSTORE_LOCAL_DIR: path.join(dir, "forge"),
-      XDCSTORE_DATA: path.join(dir, "data"), XDCSTORE_REVIEWER_TOKEN: "t0ken", XDCSTORE_LISTEN: `127.0.0.1:${PORT}`,
-      XDCSTORE_TRUST_PROXY: "1", XDCSTORE_APPS: "tests/fixtures/apps.json" } });
-    for (let i = 0; i < 50; i++) {
-      if (await fetch(`${BASE}/healthz`).then((r) => r.ok, () => false)) return;
-      await new Promise((r) => setTimeout(r, 100));
-    }
-    throw new Error("server did not start");
+    svc = await startService({ port: PORT, dir, mockPorts: { mastodon: MASTODON, misskey: 8177, loginbot: 8178 },
+      env: { XDCSTORE_TRUST_PROXY: "1", XDCSTORE_APPS: "tests/fixtures/apps.json", XDCSTORE_REVIEWERS: `fedi:@rita@127.0.0.1:${MASTODON}` } });
   });
-  test.afterAll(() => { server?.kill(); if (dir) fs.rmSync(dir, { recursive: true, force: true }); });
+  test.afterAll(async () => { await svc?.stop(); if (dir) fs.rmSync(dir, { recursive: true, force: true }); });
 
   const count = (app, ip) => fetch(`${BASE}/api/downloads/${app}/count?t=1`, { headers: { "x-forwarded-for": ip } }).then((r) => r.status);
 
@@ -42,10 +34,11 @@ test.describe("download counts", () => {
 
     expect((await fetch(`${BASE}/api/downloads`)).status).toBe(401);
     await page.goto("/downloads");
-    await expect(page).toHaveURL(/\/login$/);
-    await page.fill("input[name=token]", "t0ken");
-    await page.click("button");
-    await page.click('nav a[href="/downloads"]');
+    await expect(page).toHaveURL(/\/login\?next=(%2F|\/)downloads$/);
+    // the reviewer signs in with a Fediverse account (on a mock Mastodon server)
+    await svc.mocks.asMastodon({ username: "rita", display_name: "Rita Reviewer" });
+    await page.request.get(`${BASE}/auth/fediverse?instance=${svc.mocks.mastodon}&next=/downloads`, { headers: { "x-forwarded-for": "192.0.2.50" } });
+    await page.goto("/downloads");
     await expect(page.locator("#rows tr")).toHaveText(["md-docs22", "halvsies11"]);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   });

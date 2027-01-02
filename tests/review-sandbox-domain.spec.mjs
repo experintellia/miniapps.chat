@@ -2,17 +2,18 @@
 // storage (localStorage, IndexedDB) that survives reopening the app and is separate per member.
 // *.localhost stands in for the wildcard domain; Chromium resolves it to this machine.
 import { test, expect } from "@playwright/test";
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
+import { BIN, startService } from "./service.mjs";
 
-const BIN = process.env.XDCSTORE_BIN;
 const PORT = 8188;
+const MASTODON = 8183;
 const BASE = `http://127.0.0.1:${PORT}`;
 const SANDBOX = `http://sandbox.localhost:${PORT}`;
-let server, dir;
+let svc, dir;
 
 test.describe("emulator on a sandbox domain", () => {
   test.skip(!BIN, "set XDCSTORE_BIN to the xdcstore binary");
@@ -40,21 +41,20 @@ test.describe("emulator on a sandbox domain", () => {
     fs.writeFileSync(path.join(files, "index.html"), `<!doctype html><script src="webxdc.js"></script><body><script src="a.js"></script>`);
     fs.writeFileSync(path.join(files, "a.js"), `if (window.origin === "${BASE}") fetch("/api/me").then((r) => r.text()).then((t) => { document.body.textContent = "TAKEOVER " + t; });`);
     fs.writeFileSync(path.join(files, "sw.js"), `self.addEventListener("fetch", (e) => e.respondWith(new Response("from sw")));`);
-    server = spawn(BIN, [], { stdio: "inherit", env: { ...process.env, XDCSTORE_FORGE: "local", XDCSTORE_LOCAL_DIR: path.join(dir, "forge"),
-      XDCSTORE_DATA: path.join(dir, "data"), XDCSTORE_REVIEWER_TOKEN: "t0ken", XDCSTORE_LISTEN: `127.0.0.1:${PORT}`,
-      XDCSTORE_PUBLIC_URL: BASE, XDCSTORE_SANDBOX_DOMAIN: SANDBOX } });
-    for (let i = 0; i < 50; i++) {
-      if (await fetch(`${BASE}/healthz`).then((r) => r.ok, () => false)) return;
-      await new Promise((r) => setTimeout(r, 100));
-    }
-    throw new Error("server did not start");
+    svc = await startService({ port: PORT, dir, mockPorts: { mastodon: MASTODON, misskey: 8184, loginbot: 8185 },
+      env: { XDCSTORE_REVIEWERS: `fedi:@rita@127.0.0.1:${MASTODON}`, XDCSTORE_SANDBOX_DOMAIN: SANDBOX } });
   });
-  test.afterAll(() => server?.kill());
+  test.afterAll(async () => { await svc?.stop(); });
+
+  // the reviewer signs in with a Fediverse account (on a mock Mastodon server)
+  const signIn = async (page) => {
+    await svc.mocks.asMastodon({ username: "rita", display_name: "Rita Reviewer" });
+    await page.request.get(`${BASE}/auth/fediverse?instance=${svc.mocks.mastodon}&next=/review`);
+    await page.goto("/review");
+  };
 
   test("members get their own origins and real storage that survives reopening", async ({ page }) => {
-    await page.goto("/review");
-    await page.fill('input[name="token"]', "t0ken");
-    await page.click("button.primary");
+    await signIn(page);
     await page.click('.list a.card[href="#/pr/7"]');
     await page.click('button[data-key="test"]');
     await expect(page.locator(".emu")).toBeVisible();
@@ -110,9 +110,7 @@ test.describe("emulator on a sandbox domain", () => {
   test.describe("a harmful app", () => {
     test.use({ serviceWorkers: "allow" });
     const open = async (page) => {
-      await page.goto("/review");
-      await page.fill('input[name="token"]', "t0ken");
-      await page.click("button.primary");
+      await signIn(page);
       await page.click('.list a.card[href="#/pr/8"]');
       await page.click('button[data-key="test"]');
       const frame = page.frameLocator('iframe[title="Alice (member 1)"]');

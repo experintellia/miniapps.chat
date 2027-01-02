@@ -1,6 +1,6 @@
 # The service (`server/`)
 
-> Status: first version. Today it runs the review UI and counts downloads; login, ratings and reviews come next (issue #24).
+> Status: first version. It runs login (Delta Chat, Fediverse), the review UI and download counts; ratings and reviews come next (issue #24).
 
 One binary (Rust) with an SQLite file. Everything people *read* in the store stays static, so if the
 service is down, browsing still works. Nothing in the code
@@ -14,7 +14,8 @@ Setting up a whole store, from the fork to this service: [SELF-HOSTING.md](SELF-
 ```sh
 cd server
 cargo build --release
-XDCSTORE_REVIEWER_TOKEN=$(openssl rand -hex 24) \
+XDCSTORE_PUBLIC_URL=https://review.store.example XDCSTORE_STORE_ORIGINS=https://store.example \
+XDCSTORE_REVIEWERS=fedi:@you@your.server \
 GITHUB_REPO=owner/catalog-repo GITHUB_APP_ID=123456 GITHUB_APP_PRIVATE_KEY_FILE=/etc/xdcstore/app.pem \
 GITHUB_WEBHOOK_SECRET=... XDCSTORE_DATA=/var/lib/xdcstore \
 ./target/release/xdcstore
@@ -25,12 +26,17 @@ GITHUB_WEBHOOK_SECRET=... XDCSTORE_DATA=/var/lib/xdcstore \
 | `XDCSTORE_LISTEN` | `127.0.0.1:8080` | put a reverse proxy with TLS in front (Caddy, nginx) |
 | `XDCSTORE_PUBLIC_URL` | | e.g. `https://review.store.example`; with https, cookies are `Secure` |
 | `XDCSTORE_DATA` | `data` | SQLite database and cached review bundles |
-| `XDCSTORE_REVIEWER_TOKEN` | | temporary reviewer login until Delta Chat / Fediverse login exist |
+| `XDCSTORE_STORE_ORIGINS` | | comma-separated origins of the store; a login started there returns there with a store token |
+| `XDCSTORE_REVIEWERS` | | comma-separated login identities that get the reviewer role: `dc:<key fingerprint>` for Delta Chat (with a bot that confirms the sign-in, see below) or `fedi:@simon@fediverse.example` for an account on a Mastodon-type server |
+| `XDCSTORE_MODERATORS` | | the same for the moderator role |
+| `XDCSTORE_DELTACHAT_URL` | | base URL of a deltachat-loginbot; with `_CLIENT_ID` and `_CLIENT_SECRET` turns on Delta Chat login |
+| `XDCSTORE_FEDIVERSE` | on | `0` turns Fediverse login off |
+| `XDCSTORE_INSECURE_FEDIVERSE` | | tests only: Fediverse login over plain http to local mock servers |
 | `XDCSTORE_FORGE` | `github` | which forge adapter: `github` or `local` |
 | `XDCSTORE_MONACO_DIR` | | serve the code editor from here (`monaco-editor/min`) instead of the copy the service fetches from jsDelivr once and checks against known hashes |
 | `XDCSTORE_LOCAL_DIR` | | for `local`: folder of review bundles, one per pull request number |
 | `XDCSTORE_SUBMIT` | | `1` turns on `POST /api/submit` (uploads; the service opens the pull request) |
-| `XDCSTORE_SUBMIT_ORIGINS` | | comma-separated origins of store pages that may call it, e.g. `https://store.example` |
+| `XDCSTORE_SUBMIT_ORIGINS` | store origins | comma-separated origins of store pages that may call it, e.g. `https://store.example` |
 | `XDCSTORE_SANDBOX_DOMAIN` | | optional, e.g. `sandbox.example.net`: run each emulator member on its own subdomain of this **separate** domain, so apps get real storage (see [The emulator's sandbox domain](#the-emulators-sandbox-domain)) |
 | `XDCSTORE_APPS` | | the store's `apps.json` (address or file), e.g. `https://store.example/apps.json`; turns on [download counts](#download-counts) |
 | `XDCSTORE_TRUST_PROXY` | | `1` behind a reverse proxy: take the client address for rate limits from `X-Forwarded-For` |
@@ -64,8 +70,9 @@ environment, where required reviewers can be added.
 
 With Dokku, the service's settings go in with `dokku config:set` before the first deploy, and `/data` needs
 a storage mount that belongs to user 1000. `XDCSTORE_LISTEN=0.0.0.0:8080` and `XDCSTORE_DATA=/data` are the
-image's defaults; set `XDCSTORE_TRUST_PROXY=1`, `XDCSTORE_PUBLIC_URL` and `GITHUB_REPO`, and the secrets
-(the GitHub App's ID, private key and webhook secret, the reviewer token) only on the server. The private
+image's defaults; set `XDCSTORE_TRUST_PROXY=1`, `XDCSTORE_PUBLIC_URL`, `GITHUB_REPO` and
+`XDCSTORE_REVIEWERS` (for example `fedi:@you@your.server`), and the secrets (the GitHub App's ID, private key
+and webhook secret, the Delta Chat login bot's client secret) only on the server. The private
 key can be one line with `\n` for the line breaks.
 
 With `XDCSTORE_TRUST_PROXY=1` the service takes the **last** address in `X-Forwarded-For`, the one the
@@ -139,9 +146,67 @@ catalog/app.json`, then run with `XDCSTORE_FORGE=local XDCSTORE_LOCAL_DIR=/tmp/f
 and commits are written to `/tmp/forge/actions.jsonl` instead, committed files to `branches/`, merged
 ones to `main/`.
 
-Rate limits (in memory only, nothing is stored): failed sign-ins, 10 per client per 15 minutes (no
-overall cap, so nobody can lock the reviewers out; use a long random token, the server warns about a short
-one); uploads, 5 per client per hour and 50 overall per day.
+Rate limits (in memory only, nothing is stored): starting a sign-in, 20 per client and 2000 overall per
+15 minutes; registering the app on a Fediverse server we haven't seen, 5 per client, 3 per domain and 500 overall per hour; uploads, 5 per
+client per hour and 50 overall per day.
+
+## Login and roles
+
+Nobody has a password here. People sign in with:
+
+- **Delta Chat**, through a [deltachat-loginbot](https://github.com/deltachat-bot/deltachat-loginbot)
+  (an OAuth2 provider; run one, or use one somebody runs for you). This repository keeps its own copy in
+  `loginbot/`; how to run it is in `loginbot/README.md`. The bot keeps the profile
+  name, mail address, key and login chat of everyone who signs in, and its messages go through its mail
+  provider, so name it in your privacy policy. Its config gets
+  `redirect_uri = <XDCSTORE_PUBLIC_URL>/auth/deltachat/callback`, and its `client_id` / `client_secret`
+  go into `XDCSTORE_DELTACHAT_CLIENT_ID` / `_SECRET`. The identity is the OpenPGP key fingerprint
+  (`dc:<fingerprint>`, from the bot's `info.id`), not an email address, so a profile with several relays
+  is one person. Each code the bot hands out is taken once here.
+  Delta Chat accounts can be reviewers and moderators when the bot also confirms the sign-in in the
+  browser: this repository's bot has the person type a code from the chat into the sign-in page and then
+  answers with `info.confirmed: true`. With a bot that doesn't (the original deltachat-loginbot), Delta Chat
+  logins can rate and review but never open the staff tools; list a Fediverse account for staff then.
+- **a Fediverse account**. The service asks the server what it runs (NodeInfo), then:
+  - Mastodon, Pleroma/Akkoma, GoToSocial, Pixelfed and other Mastodon-API servers: OAuth. The app is
+    registered on that server the first time someone from there signs in (`POST /api/v1/apps`, scope
+    `read:accounts`) and kept in the `fedi_apps` table. It is registered again after 30 days, or at once
+    when the server says it doesn't know it (`invalid_client`). The access token is used once to read the
+    account, then revoked.
+  - Misskey, Sharkey, Firefish, Iceshrimp and other forks: MiAuth with `read:account`. MiAuth can't tell
+    whether the person who confirmed is the one whose browser gets signed in, so a tricked person could
+    confirm somebody else's login. These logins can rate and review but never open the staff tools; use
+    Delta Chat or an account on a Mastodon-type server for `XDCSTORE_REVIEWERS` and `XDCSTORE_MODERATORS`.
+  - Every server has its own callback address (`/auth/fediverse/callback/<server>`), so a hostile server
+    can't get hold of a code that another server issued.
+  - Identity `fedi:@name@server`. The server name people type is checked: a public host name only,
+    every address it resolves to must be public, and the request is pinned to that address, so the
+    login can't be used to reach the service's own network. Redirects aren't followed.
+
+Kept per person: name, identity, server, when the account was made and its post count (refreshed at
+each login, for spam handling later). No passwords, no tokens from other servers, no IP addresses.
+
+Sessions: this service's pages (review, moderation) use a cookie. The store is static and on another
+origin, so a login started there returns to the store with a **store token** and the store's own random value
+(so that a link with somebody else's token does nothing) in the URL fragment
+(fragments never reach a server log or a Referer header); the store keeps it in localStorage and sends
+it as `Authorization: Bearer`. Staff tools only accept the cookie, so a store token can rate and review
+but never review submissions or moderate.
+
+Roles: **user** (everyone), **moderator** (written reviews), **reviewer** (app submissions, and
+everything a moderator can do). Give them with `XDCSTORE_REVIEWERS` / `XDCSTORE_MODERATORS`; a role from
+configuration is applied at each login and at startup, so taking someone off those lists (and restarting)
+takes the role away again, open sessions included. A role given by hand (`set_role`) stays until changed
+by hand; configuration wins for anyone it lists. Entries are compared the way logins write them
+(fingerprints in capitals without spaces, Fediverse handles in lower case), so `dc:8a1d 2c3b …` or
+`fedi:@Simon@Fediverse.Example` work too; an entry that is neither is skipped with a warning in the log.
+
+A login is tied to the browser that started it (an `xs_login` cookie, `Path=/auth`, 15 minutes), so
+nobody can sign someone else in to their own account by sending them a callback link. Where to go
+afterwards (`next`) must be a plain path on this service. Answers from Fediverse servers are read up to
+256 kB, and new servers get an app registered at most 5 per client, 3 per domain and 500 overall per hour.
+
+The store shows sign-in when its `<meta name="xdcstore-service">` names this service.
 
 ## Download counts
 
@@ -206,8 +271,3 @@ Then install it on the repository with the app data and no other, generate a pri
 Permissions are used for: reading pull requests and CI artifacts (the review bundles); contents write for
 opening upload pull requests, committing the pinned file and screenshots to the pull request's branch,
 `review/pr-<n>` branches for forks, and merging; commenting.
-
-## Roles
-
-One login for everyone, three roles: **user** (rates and reviews), **moderator** (moderates written
-reviews), **reviewer** (reviews store submissions). For now the reviewer token signs in as reviewer.

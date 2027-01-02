@@ -20,7 +20,7 @@ function row(app, top) {
 
 async function load() {
   const res = await fetch("/api/downloads");
-  if (res.status === 401) { location.href = "/login"; return; }
+  if (res.status === 401) { location.href = "/login?next=/downloads"; return; }
   if (res.status === 403) { $("#note").textContent = "Only reviewers can see this."; return; }
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const { apps, counting } = await res.json();
