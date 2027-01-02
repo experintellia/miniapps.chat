@@ -34,6 +34,7 @@ DEFAULT_DATA_REPO = "experintellia/miniapps.chat-data"
 # every place in index.html that shows the name
 PLACES = ["<title>{}</title>", '<meta property="og:title" content="{}">', '<meta name="apple-mobile-web-app-title" content="{}">',
           '<span class="store-name">{}</span>']
+SUBMIT_TITLE = "<title>Submit an app · {}</title>"
 
 name = " ".join(os.environ.get("STORE_NAME", "").split())
 site = pathlib.Path(sys.argv[1]) if len(sys.argv) > 1 else pathlib.Path(__file__).resolve().parent.parent / "site"
@@ -96,6 +97,12 @@ for place in PLACES:
         sys.exit(f"{page.name}: {place.format(DEFAULT)} not found")
     text = text.replace(place.format(DEFAULT), place.format(html.escape(name)))
 page.write_text(text, encoding="utf-8")
+
+submit = site / "submit" / "index.html"
+text = submit.read_text(encoding="utf-8")
+if SUBMIT_TITLE.format(DEFAULT) not in text:
+    sys.exit(f"{submit}: {SUBMIT_TITLE.format(DEFAULT)} not found")
+submit.write_text(text.replace(SUBMIT_TITLE.format(DEFAULT), SUBMIT_TITLE.format(html.escape(name))), encoding="utf-8")
 
 manifest = site / "manifest.webmanifest"
 data = json.loads(manifest.read_text(encoding="utf-8"))

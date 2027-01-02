@@ -30,8 +30,9 @@ function say(text) {
   $("#status").textContent = "";
   setTimeout(() => { $("#status").textContent = text; }, 50);
 }
+const SITE = document.title.split(" · ").slice(1).join(" · "); // the store's name, as the server put it into the title
 function show(title, ...kids) {
-  document.title = `${title} · xdc store`;
+  document.title = `${title} · ${SITE}`;
   main.replaceChildren(...kids.flat(Infinity).filter(Boolean));
 }
 /** After a redraw that took away what was used. */

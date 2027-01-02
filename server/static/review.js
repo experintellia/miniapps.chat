@@ -4,6 +4,7 @@ import { CATEGORIES, TOPICS, BEHAVIOURS, BEHAVIOUR_GROUPS, BEHAVIOUR_ICONS, LIMI
 
 const $ = (s, r = document) => r.querySelector(s);
 const main = $("#main");
+const HOME_TITLE = document.title, SITE = HOME_TITLE.split(" · ").slice(1).join(" · "); // the store's name, as the server put it into the title
 const MONACO = document.body.dataset.monaco;
 
 function el(tag, attrs = {}, ...kids) {
@@ -840,7 +841,7 @@ function changesView(n, app, ch) {
 /** The page's title follows the screen, and the focus goes to its heading. */
 function focusTitle() {
   const h = $("h1", main);
-  document.title = h ? `${h.textContent} · xdc store` : "Review submissions · xdc store";
+  document.title = h ? `${h.textContent} · ${SITE}` : HOME_TITLE;
   if (h) { h.tabIndex = -1; h.focus({ preventScroll: true }); }
 }
 async function route() {
