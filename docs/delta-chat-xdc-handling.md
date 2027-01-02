@@ -40,7 +40,9 @@ Read in the sources on 2027-01-02 (deltachat-ios `ddbfda6`, deltachat-android `5
 - **iOS:** the service and the sign-in pages are on other hosts, so they open in the browser. A sign-in that ends there stays there. The store's own
   requests to the service work, so it signs in with [a typed code](SERVER.md) instead. Delta Chat closes the store while the person is in the
   chat, so the store remembers that it waits for a code.
-- **Android:** requests lose their headers and become GETs, so neither a sign-in nor anything that needs one works. The store says so.
+- **Android:** requests lose their headers and become GETs, Delta Chat writes their addresses into its log and keeps answers for up to 35 days, and an
+  error arrives as plain text with status 200. So the store signs in with a typed code too, and [signs its requests](SERVER.md) instead of sending a
+  token. It can read the favourites and lists of the account, and not change them, rate or review. Leaving the page, also by reloading it, may open the browser.
   A [personal store address](SERVER.md#personal-store-address) shows the favourites of an account there.
 - **Desktop:** doesn't show the page at all. With a personal store address its list has the favourites on top.
 

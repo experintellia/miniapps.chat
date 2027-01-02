@@ -263,6 +263,20 @@ sign-ins are in the database until then (expired ones are deleted every 15 minut
 What no typed code can prevent: a fake store could ask for a Fediverse sign-in itself and talk somebody into typing the code there. It would
 get a store token, never the staff tools. That is why the page with the code says where to type it and to tell it to nobody.
 
+**With signed requests:** Delta Chat on Android loads everything there itself, as a GET without the store's headers, and writes addresses into
+its log. So a token can't be sent, and nothing secret may be in an address. There the store makes a P-256 key pair in the web view
+whose private half can't be read out, one per sign-in, and signs each request (`server/src/signed.rs`):
+
+1. `GET /api/signin/open?key=…&kind=…&instance=…` starts a sign-in with a typed code for the public key, which takes the place of the `secret`.
+2. `GET /api/signed?key=…&call=…&sig=…` is a request. `call` is base64url JSON `{"n", "t", "m", "p", "b"}`: a number that counts up, the time in
+   seconds, and the method, path and body to call here. The signature is over `xdcstore signed request 1`, the service's address, the key and
+   `call`, one per line. The typed code goes to `/api/signin/finish` this way.
+
+Each number works once, and a request for 10 minutes, so an address from the log is no use. It can only read `/api/me`, `/api/favourites` and
+`/api/lists`, and sign out (`may` in `signed.rs`), always as an ordinary user. To allow more, add it there, and keep in mind that what is sent
+ends up readable in Delta Chat's log. Answers always have status 200, because Delta Chat hides others, and say `{"status", "body", "now"}`. Both addresses refuse
+requests that a browser sends for a website.
+
 Against links that sign somebody in without their wish, `/auth/session` only answers a listed store, next to the tab's own random value and only for
 the service's cookie. Logins that end on the service's own pages only start from its `/login` (a value in its forms and in a `SameSite=Strict`
 cookie); any other link to `/auth/…` without `return_to` leads to `/login`.
@@ -401,7 +415,7 @@ sign-in or a way into the whole store. It is no parental lock, and the share pag
 
 ## Personal store address
 
-For Delta Chat on Android and desktop, where [signing in doesn't work](delta-chat-xdc-handling.md#signing-in-there): an address that people make
+For Delta Chat on desktop, where [signing in doesn't work](delta-chat-xdc-handling.md#signing-in-there), and for phones without signing in: an address that people make
 in "Your account" and put into Delta Chat as the App Picker URL. It holds a random key (256 bits, `users.address_key`) that can only read the
 account's favourites and [lists](#app-lists). It says nothing about whose they are, and it is no sign-in.
 

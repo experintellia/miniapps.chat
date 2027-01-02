@@ -245,6 +245,11 @@ pub fn needs_passkey(what: &'static str) -> Response {
         .into_response()
 }
 
+/// Start a session for a phone that signs its requests (signed.rs).
+pub fn start_signed_session(state: &AppState, user: &User, id: &str) -> anyhow::Result<()> {
+    state.db.create_signed_session(id, user.id, STORE_TTL)
+}
+
 /// Start a store session and return its token. Only the hash is stored.
 pub fn start_store_session(state: &AppState, user: &User, browser: &str) -> anyhow::Result<String> {
     let token = random_token();
@@ -258,7 +263,11 @@ pub fn start_store_session(state: &AppState, user: &User, browser: &str) -> anyh
     Ok(token)
 }
 
-/// A signed-in person, by store token or by cookie. Anonymous requests get 401.
+/// The person a signed request is from (signed.rs). Only this service puts it into a request's extensions.
+#[derive(Clone)]
+pub struct SignedBy(pub User);
+
+/// A signed-in person, by store token, by cookie or by a signed request. Anonymous requests get 401.
 pub struct SignedIn(pub User);
 
 impl FromRequestParts<Arc<AppState>> for SignedIn {
@@ -267,6 +276,9 @@ impl FromRequestParts<Arc<AppState>> for SignedIn {
         parts: &mut Parts,
         state: &Arc<AppState>,
     ) -> Result<Self, Self::Rejection> {
+        if let Some(SignedBy(u)) = parts.extensions.get() {
+            return Ok(SignedIn(u.clone()));
+        }
         let found = if let Some(t) = bearer_token(&parts.headers) {
             state.db.session_user(&hash(&t), SessionKind::Store)
         } else if let Some(t) = cookie_token(&parts.headers) {

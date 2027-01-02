@@ -44,6 +44,24 @@ enum Step<'a> {
     Bot { cookie: &'a str, state: &'a str },
 }
 
+/// Who may type the code.
+#[derive(Clone, Copy)]
+pub enum By<'a> {
+    /// Whoever has the secret we gave out. They get a store token.
+    Secret(&'a str),
+    /// The phone with the private half of this key, which has to be checked before this is made. It gets a session for
+    /// signed requests and never a token, as the key isn't secret.
+    Key(&'a str),
+}
+
+impl<'a> By<'a> {
+    fn text(self) -> &'a str {
+        match self {
+            By::Secret(s) | By::Key(s) => s,
+        }
+    }
+}
+
 /// What typing a code came to.
 enum Typed {
     Right(Box<User>),
@@ -69,20 +87,20 @@ pub struct Shown {
 pub struct Handoffs<'a>(pub &'a Db);
 
 impl Handoffs<'_> {
-    /// The secret of a new login, or None while too many are open.
-    fn open(&self, step: Step) -> Result<Option<String>> {
+    /// A new login, for `secret` or for a phone's public `key` (signed.rs). False while too many are open, or for a
+    /// key that has one.
+    fn open(&self, by: By, step: Step) -> Result<bool> {
         if self.full()? {
-            return Ok(None);
+            return Ok(false);
         }
-        let secret = auth::random_token();
         let (link, bot) = match step {
             Step::Browser { id } => (Some(auth::hash(id)), None),
             Step::Bot { cookie, state } => (None, Some((cookie, state))),
         };
         let ttl = PENDING_TTL.as_secs() as i64;
+        let signed = matches!(by, By::Key(_));
         self.0
-            .open_handoff(&auth::hash(&secret), ttl, link.as_deref(), bot)?;
-        Ok(Some(secret))
+            .open_handoff(&auth::hash(by.text()), ttl, link.as_deref(), bot, signed)
     }
 
     fn full(&self) -> Result<bool> {
@@ -130,8 +148,10 @@ impl Handoffs<'_> {
 
     /// Every try counts before anything is compared, and in one go, so tries at the same time don't get around
     /// the limit.
-    fn typed(&self, secret: &str, typed: &str) -> Result<Typed> {
-        let Some(t) = self.0.handoff_try(&auth::hash(secret), MAX_TRIES)? else {
+    fn typed(&self, by: By, typed: &str) -> Result<Typed> {
+        let (secret, signed) = (by.text(), matches!(by, By::Key(_)));
+        let found = self.0.handoff_try(&auth::hash(secret), MAX_TRIES, signed)?;
+        let Some(t) = found else {
             return Ok(Typed::Expired);
         };
         let left = MAX_TRIES.saturating_sub(t.tries);
@@ -177,11 +197,11 @@ pub async fn forget_expired(st: std::sync::Arc<AppState>) {
     }
 }
 
-fn no(status: StatusCode, error: &str) -> Response {
+pub fn no(status: StatusCode, error: &str) -> Response {
     (status, Json(json!({ "error": error }))).into_response()
 }
 
-fn broken(e: anyhow::Error) -> Response {
+pub fn broken(e: anyhow::Error) -> Response {
     tracing::error!("a sign-in with a typed code: {e:#}");
     no(
         StatusCode::INTERNAL_SERVER_ERROR,
@@ -191,18 +211,27 @@ fn broken(e: anyhow::Error) -> Response {
 
 #[derive(Deserialize)]
 pub struct Start {
-    kind: String,
-    instance: Option<String>,
+    pub kind: String,
+    pub instance: Option<String>,
 }
 
 /// POST /api/signin {"kind": "deltachat"} or {"kind": "fediverse", "instance": "…"}: answers
 /// {"secret", "url"}. The store opens the url, keeps the secret and asks for the code.
 pub async fn start(st: S, ip: ClientIp, Json(q): Json<Start>) -> Response {
-    if !allowed(&st, ip) {
-        return no(
+    let secret = auth::random_token();
+    match begin(&st, ip, &q, By::Secret(&secret)).await {
+        Ok(url) => Json(json!({ "secret": secret, "url": url })).into_response(),
+        Err(res) => res,
+    }
+}
+
+/// Opens a login and gives the address to open for it.
+pub async fn begin(st: &AppState, ip: ClientIp, q: &Start, by: By<'_>) -> Result<String, Response> {
+    if !allowed(st, ip) {
+        return Err(no(
             StatusCode::TOO_MANY_REQUESTS,
             "Too many sign-ins from here. Try again in 15 minutes.",
-        );
+        ));
     }
     let full = || {
         no(
@@ -214,8 +243,8 @@ pub async fn start(st: S, ip: ClientIp, Json(q): Json<Start>) -> Response {
     let logins = Handoffs(&st.db);
     match logins.full() {
         Ok(false) => {}
-        Ok(true) => return full(),
-        Err(e) => return broken(e),
+        Ok(true) => return Err(full()),
+        Err(e) => return Err(broken(e)),
     }
     let (id, cookie, state);
     let (step, url) = match q.kind.as_str() {
@@ -229,12 +258,12 @@ pub async fn start(st: S, ip: ClientIp, Json(q): Json<Start>) -> Response {
             (Step::Browser { id: &id }, url)
         }
         "deltachat" if st.cfg.deltachat.is_none() => {
-            return no(
+            return Err(no(
                 StatusCode::NOT_FOUND,
                 "Delta Chat login isn't set up on this server yet.",
-            );
+            ));
         }
-        "deltachat" => match invite(&st).await {
+        "deltachat" => match invite(st).await {
             Ok((c, s, link)) => {
                 (cookie, state) = (c, s);
                 let step = Step::Bot {
@@ -245,18 +274,18 @@ pub async fn start(st: S, ip: ClientIp, Json(q): Json<Start>) -> Response {
             }
             Err(e) => {
                 tracing::warn!("the login bot gave no invite link: {e:#}");
-                return no(
+                return Err(no(
                     StatusCode::BAD_GATEWAY,
                     "Delta Chat sign-in doesn't work right now. Please try again in a few minutes.",
-                );
+                ));
             }
         },
-        _ => return no(StatusCode::UNPROCESSABLE_ENTITY, "unknown kind"),
+        _ => return Err(no(StatusCode::UNPROCESSABLE_ENTITY, "unknown kind")),
     };
-    match logins.open(step) {
-        Ok(Some(secret)) => Json(json!({ "secret": secret, "url": url })).into_response(),
-        Ok(None) => full(),
-        Err(e) => broken(e),
+    match logins.open(by, step) {
+        Ok(true) => Ok(url),
+        Ok(false) => Err(full()),
+        Err(e) => Err(broken(e)),
     }
 }
 
@@ -269,35 +298,46 @@ pub struct Finish {
 /// POST /api/signin/finish {"secret", "code"}: answers {"token"}, a store token. Otherwise 403 with `tries_left`
 /// for a wrong code, also when nobody has one yet, and 410 when it is too late.
 pub async fn finish(st: S, Json(q): Json<Finish>) -> Response {
-    let code: String = q.code.chars().filter(char::is_ascii_digit).collect();
-    if code.len() != 6 {
-        return no(StatusCode::UNPROCESSABLE_ENTITY, "The code has 6 digits.");
-    }
-    let user = match Handoffs(&st.db).typed(&q.secret, &code) {
-        Err(e) => return broken(e),
-        Ok(Typed::Right(u)) => u,
-        Ok(Typed::Wrong(left)) => return wrong(left),
-        Ok(Typed::Expired) => return no(StatusCode::GONE, EXPIRED),
-        Ok(Typed::Bot {
-            cookie,
-            state,
-            left,
-        }) => match ask_bot(&st, &q.secret, cookie, &state, &code, left).await {
-            Ok(Ok(u)) => Box::new(u),
-            Ok(Err(res)) => return res,
-            Err(e) => {
-                tracing::warn!("a code for the login bot: {e:#}");
-                return no(
-                    StatusCode::BAD_GATEWAY,
-                    "Delta Chat sign-in didn't work. Please try again.",
-                );
-            }
-        },
+    let user = match who(&st, By::Secret(&q.secret), &q.code).await {
+        Ok(u) => u,
+        Err(res) => return res,
     };
     // a browser value of its own: signing out there ends this sign-in and no other
     match auth::start_store_session(&st, &user, &auth::random_token()) {
         Ok(token) => Json(json!({ "token": token })).into_response(),
-        Err(e) => no(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
+        Err(e) => broken(e),
+    }
+}
+
+/// Who signed in, if the code is right. That ends the login.
+pub async fn who(st: &AppState, by: By<'_>, code: &str) -> Result<User, Response> {
+    let code: String = code.chars().filter(char::is_ascii_digit).collect();
+    if code.len() != 6 {
+        return Err(no(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "The code has 6 digits.",
+        ));
+    }
+    match Handoffs(&st.db).typed(by, &code) {
+        Err(e) => Err(broken(e)),
+        Ok(Typed::Right(u)) => Ok(*u),
+        Ok(Typed::Wrong(left)) => Err(wrong(left)),
+        Ok(Typed::Expired) => Err(no(StatusCode::GONE, EXPIRED)),
+        Ok(Typed::Bot {
+            cookie,
+            state,
+            left,
+        }) => match ask_bot(st, by.text(), cookie, &state, &code, left).await {
+            Ok(Ok(u)) => Ok(u),
+            Ok(Err(res)) => Err(res),
+            Err(e) => {
+                tracing::warn!("a code for the login bot: {e:#}");
+                Err(no(
+                    StatusCode::BAD_GATEWAY,
+                    "Delta Chat sign-in didn't work. Please try again.",
+                ))
+            }
+        },
     }
 }
 
@@ -534,7 +574,9 @@ mod tests {
     }
 
     fn open(h: &Handoffs, id: &str) -> String {
-        h.open(Step::Browser { id }).unwrap().unwrap()
+        let secret = auth::random_token();
+        assert!(h.open(By::Secret(&secret), Step::Browser { id }).unwrap());
+        secret
     }
 
     fn signed_in(h: &Handoffs) -> (String, String, String) {
@@ -559,7 +601,7 @@ mod tests {
         let db = Db::memory().unwrap();
         let h = Handoffs(&db);
         let (secret, view, code) = signed_in(&h);
-        let typed = |secret: &str| h.typed(secret, &code).unwrap();
+        let typed = |secret: &str| h.typed(By::Secret(secret), &code).unwrap();
         // somebody else's login, such as the one of a person who was told this code
         let theirs = open(&h, "y");
         assert!(matches!(typed(&theirs), Typed::Wrong(4)));
@@ -575,18 +617,26 @@ mod tests {
         let h = Handoffs(&db);
         let (secret, _, code) = signed_in(&h);
         for left in [4, 3, 2, 1, 0] {
-            let t = h.typed(&secret, &other(&code)).unwrap();
+            let t = h.typed(By::Secret(&secret), &other(&code)).unwrap();
             assert!(matches!(t, Typed::Wrong(n) if n == left));
         }
-        assert!(matches!(h.typed(&secret, &code).unwrap(), Typed::Expired));
+        assert!(matches!(
+            h.typed(By::Secret(&secret), &code).unwrap(),
+            Typed::Expired
+        ));
         // the bot's too, which are counted here and compared there
         let (cookie, state) = ("c", "s");
-        let secret = h.open(Step::Bot { cookie, state }).unwrap().unwrap();
+        let secret = auth::random_token();
+        let step = Step::Bot { cookie, state };
+        assert!(h.open(By::Secret(&secret), step).unwrap());
         for n in [4, 3, 2, 1, 0] {
-            let t = h.typed(&secret, &code).unwrap();
+            let t = h.typed(By::Secret(&secret), &code).unwrap();
             assert!(matches!(t, Typed::Bot { left, .. } if left == n));
         }
-        assert!(matches!(h.typed(&secret, &code).unwrap(), Typed::Expired));
+        assert!(matches!(
+            h.typed(By::Secret(&secret), &code).unwrap(),
+            Typed::Expired
+        ));
     }
 
     #[test]
@@ -601,14 +651,40 @@ mod tests {
     }
 
     #[test]
+    fn a_key_isnt_a_secret() {
+        let db = Db::memory().unwrap();
+        let h = Handoffs(&db);
+        let code = |id: &str| {
+            let view = h.signed_in(id, &login(&db)).unwrap().unwrap();
+            h.make_code(&view).unwrap();
+            h.shown(&view).unwrap().unwrap().code.unwrap()
+        };
+        assert!(h.open(By::Key("k"), Step::Browser { id: "x" }).unwrap());
+        assert!(!h.open(By::Key("k"), Step::Browser { id: "y" }).unwrap());
+        let (right, secret) = (code("x"), open(&h, "z"));
+        // the wrong kind is never compared, and uses up no try
+        for _ in 0..9 {
+            let t = h.typed(By::Secret("k"), &right).unwrap();
+            assert!(matches!(t, Typed::Expired));
+        }
+        let t = h.typed(By::Key(&secret), &code("z")).unwrap();
+        assert!(matches!(t, Typed::Expired));
+        let t = h.typed(By::Key("k"), &right).unwrap();
+        assert!(matches!(t, Typed::Right(_)));
+    }
+
+    #[test]
     fn too_late() {
         let db = Db::memory().unwrap();
         let h = Handoffs(&db);
-        db.open_handoff(&auth::hash("s"), 0, Some(&auth::hash("x")), None)
+        db.open_handoff(&auth::hash("s"), 0, Some(&auth::hash("x")), None, false)
             .unwrap();
         assert!(!h.waits("x").unwrap());
         assert!(h.signed_in("x", &login(&db)).unwrap().is_none());
-        assert!(matches!(h.typed("s", "123456").unwrap(), Typed::Expired));
+        assert!(matches!(
+            h.typed(By::Secret("s"), "123456").unwrap(),
+            Typed::Expired
+        ));
         assert!(!h.full().unwrap());
         assert!(!h.close("s").unwrap(), "deleted");
     }

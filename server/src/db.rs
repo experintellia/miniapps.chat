@@ -410,6 +410,14 @@ pub fn now() -> i64 {
         .unwrap_or(0)
 }
 
+/// What `Db::signed_request` found.
+pub enum SignedRequest {
+    New(Box<User>),
+    /// The number was used before, or is too old. With the highest one used.
+    Used(i64),
+    SignedOut,
+}
+
 /// A code was typed for a sign-in (login/handoff.rs).
 pub struct HandoffTry {
     /// This one included.
@@ -455,6 +463,12 @@ const ADDED_COLUMNS: &[(&str, &str, &str)] = &[
     ("sessions", "kind", "TEXT NOT NULL DEFAULT 'cookie'"),
     // the browser a session was started in (auth::BROWSER), so signing out on one side ends the other too
     ("sessions", "browser", "TEXT"),
+    // only for sessions of a key on a phone that signs its requests (signed.rs), else NULL: the highest number used, and
+    // a bit for each of the ones just below
+    ("sessions", "counter", "INTEGER"),
+    ("sessions", "counters_used", "INTEGER NOT NULL DEFAULT 0"),
+    // 1: started with the public half of a phone's key, and gives a signed session, never a token
+    ("handoffs", "signed", "INTEGER NOT NULL DEFAULT 0"),
     // opened from the store with a one-time code (login/open.rs)
     ("sessions", "from_store", "INTEGER NOT NULL DEFAULT 0"),
     // when a passkey, or the backup code, was last used in this session (passkeys.rs)
@@ -890,6 +904,58 @@ impl Db {
         Ok(())
     }
 
+    // ---------- signed requests (signed.rs) ----------
+
+    /// `id` is the key's name there. It is no hash, so no token or cookie fits this session.
+    pub fn create_signed_session(&self, id: &str, user_id: i64, ttl_secs: i64) -> Result<()> {
+        self.0.lock().unwrap().execute(
+            "INSERT INTO sessions (token_hash, user_id, kind, created_at, expires_at, counter) VALUES (?1, ?2, ?3, ?4, ?5, 0)",
+            params![id, user_id, kind_str(SessionKind::Store), now(), now() + ttl_secs],
+        )?;
+        Ok(())
+    }
+
+    /// Who a signed session belongs to, if its request `n` is a new one. In one go with noting `n` as used, so each
+    /// counts once. Numbers may come out of order, but not by much: requests are sent at the same time.
+    pub fn signed_request(&self, session: &str, n: i64) -> Result<SignedRequest> {
+        let c = self.0.lock().unwrap();
+        let user: Option<i64> = c
+            .query_row(
+                "UPDATE sessions SET
+                   counters_used = CASE
+                     WHEN ?2 - counter >= 62 THEN 1
+                     WHEN ?2 > counter THEN ((counters_used << (?2 - counter)) | 1) & ((1 << 62) - 1)
+                     ELSE counters_used | (1 << (counter - ?2)) END,
+                   counter = MAX(counter, ?2)
+                 WHERE token_hash = ?1 AND counter IS NOT NULL AND expires_at >= ?3
+                   AND (?2 > counter OR (counter - ?2 < 62 AND counters_used & (1 << (counter - ?2)) = 0))
+                 RETURNING user_id",
+                params![session, n, now()],
+                |r| r.get(0),
+            )
+            .optional()?;
+        if let Some(id) = user {
+            let found = c
+                .query_row(
+                    &format!("SELECT {USER_COLS} FROM users u WHERE u.id = ?1 AND u.identity NOT LIKE 'deleted:%'"),
+                    [id],
+                    user_row,
+                )
+                .optional()?;
+            return Ok(found.map_or(SignedRequest::SignedOut, |u| {
+                SignedRequest::New(Box::new(u))
+            }));
+        }
+        let counter = c
+            .query_row(
+                "SELECT counter FROM sessions WHERE token_hash = ?1 AND counter IS NOT NULL AND expires_at >= ?2",
+                params![session, now()],
+                |r| r.get(0),
+            )
+            .optional()?;
+        Ok(counter.map_or(SignedRequest::SignedOut, SignedRequest::Used))
+    }
+
     // ---------- sign-ins with a typed code (login/handoff.rs) ----------
 
     /// How many are open. Deletes the ones that ran out.
@@ -900,18 +966,20 @@ impl Db {
     }
 
     /// A new one: for the browser with the hash of its link's id, or for the login bot with our cookie and state there.
+    /// False if there is one with this secret.
     pub fn open_handoff(
         &self,
         secret: &str,
         ttl_secs: i64,
         link: Option<&str>,
         bot: Option<(&str, &str)>,
-    ) -> Result<()> {
-        self.0.lock().unwrap().execute(
-            "INSERT INTO handoffs (secret, until, link, bot_cookie, bot_state) VALUES (?1, ?2, ?3, ?4, ?5)",
-            params![secret, now() + ttl_secs, link, bot.map(|b| b.0), bot.map(|b| b.1)],
+        signed: bool,
+    ) -> Result<bool> {
+        let n = self.0.lock().unwrap().execute(
+            "INSERT OR IGNORE INTO handoffs (secret, until, link, bot_cookie, bot_state, signed) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![secret, now() + ttl_secs, link, bot.map(|b| b.0), bot.map(|b| b.1), signed],
         )?;
-        Ok(())
+        Ok(n == 1)
     }
 
     /// Whether one waits for somebody to sign in with this link.
@@ -963,13 +1031,18 @@ impl Db {
         Ok(())
     }
 
-    /// Counts a try before anything is compared. None if there is no such sign-in, or no try left.
-    pub fn handoff_try(&self, secret: &str, max_tries: u8) -> Result<Option<HandoffTry>> {
+    /// Counts a try before anything is compared. None if there is no such sign-in of this kind, or no try left.
+    pub fn handoff_try(
+        &self,
+        secret: &str,
+        max_tries: u8,
+        signed: bool,
+    ) -> Result<Option<HandoffTry>> {
         let c = self.0.lock().unwrap();
         Ok(c.query_row(
-            "UPDATE handoffs SET tries = tries + 1 WHERE secret = ?1 AND until > ?2 AND tries < ?3
+            "UPDATE handoffs SET tries = tries + 1 WHERE secret = ?1 AND until > ?2 AND tries < ?3 AND signed = ?4
              RETURNING tries, user_id, code, bot_cookie, bot_state",
-            params![secret, now(), max_tries],
+            params![secret, now(), max_tries, signed],
             |r| {
                 let (cookie, state): (Option<String>, Option<String>) = (r.get(3)?, r.get(4)?);
                 Ok(HandoffTry {
@@ -3668,6 +3741,41 @@ impl Db {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_signed_request_counts_once() {
+        let db = Db::memory().unwrap();
+        let user = db
+            .upsert_user("fedi:@ann@social.example", "Ann", Role::User)
+            .unwrap();
+        db.create_signed_session("signed:x", user.id, 60).unwrap();
+        db.create_session("y", user.id, SessionKind::Store, 60)
+            .unwrap();
+        let works = |id: &str, n| match db.signed_request(id, n).unwrap() {
+            SignedRequest::New(u) => {
+                assert_eq!(u.id, user.id);
+                true
+            }
+            _ => false,
+        };
+        // out of order, each once
+        let numbers = [
+            3, 1, 2, 3, 1, 60, 4, 4, 60, 2, 62, 1, 65, 5, 4, 1000, 939, 939, 938, 1000,
+        ];
+        let first = [
+            true, true, true, false, false, true, true, false, false, false, true, false, true,
+            true, false, true, true, false, false, false,
+        ];
+        assert_eq!(numbers.map(|n| works("signed:x", n)), first);
+        assert!(matches!(
+            db.signed_request("signed:x", 7).unwrap(),
+            SignedRequest::Used(1000)
+        ));
+        assert!(works("signed:x", (1 << 53) - 1));
+        assert!(!works("signed:x", (1 << 53) - 1));
+        // other sign-ins can't be used this way, and this one in no other
+        assert!(!works("y", 1) && !works("z", 1));
+    }
 
     #[test]
     fn late_requests_keep_nothing_for_a_deleted_account() {
