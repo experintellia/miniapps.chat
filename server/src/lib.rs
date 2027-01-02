@@ -1019,8 +1019,9 @@ async fn monaco(State(st): State<Arc<AppState>>, Path(rel): Path<String>) -> Res
     match data {
         Ok(d) => (
             [
-                (header::CONTENT_TYPE, ct),
-                (header::CACHE_CONTROL, "max-age=86400"),
+                (header::CONTENT_TYPE, ct.to_string()),
+                (header::CACHE_CONTROL, "max-age=86400".into()),
+                (header::ETAG, etag(&d)), // after a day the browser asks, and needn't load 10 MB again
             ],
             d,
         )
