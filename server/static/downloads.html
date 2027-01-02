@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Downloads · xdc store</title>
+<link rel="stylesheet" href="/static/review.css">
+</head>
+<body>
+<header class="top">
+  <a href="/review" class="brand">xdc store <span>review</span></a>
+  <nav><a href="/review">Submissions</a><a href="/moderate">Reviews</a><a href="/downloads" aria-current="page">Downloads</a></nav>
+  <form method="post" action="/logout"><button class="link">Sign out</button></form>
+</header>
+<main>
+  <h1>Downloads</h1>
+  <p class="muted">How often people tapped “Get” in the store. A rough signal: taps aren't installs, and Delta Chat Desktop's own app list
+    isn't counted. Each edition of an app has its own line. Apps that aren't listed have no downloads yet.</p>
+  <p id="note" role="status">Loading…</p>
+  <div class="card" id="card" hidden>
+    <table class="counts">
+      <thead><tr><th scope="col">App</th><th scope="col" class="num">Last 30 days</th><th scope="col" class="num">Total</th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+  </div>
+</main>
+<script type="module" src="/static/downloads.js"></script>
+</body>
+</html>

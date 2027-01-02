@@ -9,6 +9,7 @@ pub mod bundles;
 pub mod catalog;
 pub mod config;
 pub mod db;
+pub mod downloads;
 pub mod export;
 pub mod forge;
 pub mod limits;
@@ -37,12 +38,14 @@ pub struct AppState {
     /// Sandbox capabilities: random token -> unpacked app folder and when it was made (see sandbox.rs).
     pub caps: Mutex<HashMap<String, (PathBuf, std::time::Instant)>>,
     pub limits: Limits,
+    /// The store's app ids (see catalog.rs).
+    pub catalog: catalog::Catalog,
+    /// Who was counted for which app in the last hour, in memory only (see downloads.rs).
+    pub counted: downloads::Counted,
     /// Logins in progress on another server (see login/mod.rs).
     pub logins: login::PendingLogins,
     /// The static JSON files (see export.rs).
     pub export: export::Export,
-    /// The store's app ids (see catalog.rs).
-    pub catalog: catalog::Catalog,
 }
 
 impl AppState {
@@ -59,6 +62,7 @@ impl AppState {
                 cfg.export_hook.clone(),
             ),
             catalog: catalog::Catalog::new(cfg.apps_source.clone()),
+            counted: Default::default(),
             cfg,
         }
     }
@@ -103,6 +107,8 @@ const REVIEW_JS: &str = include_str!("../static/review.js");
 const REVIEW_CSS: &str = include_str!("../static/review.css");
 /// The submission rules, shared with the submit page and CI: the store page editor validates with them.
 const SCHEMA_JS: &str = include_str!("../../site/submit/schema.js");
+const DOWNLOADS_HTML: &str = include_str!("../static/downloads.html");
+const DOWNLOADS_JS: &str = include_str!("../static/downloads.js");
 const LOGIN_HTML: &str = include_str!("../static/login.html");
 const MODERATE_HTML: &str = include_str!("../static/moderate.html");
 const MODERATE_JS: &str = include_str!("../static/moderate.js");
@@ -205,6 +211,13 @@ pub fn router(state: Arc<AppState>) -> Router {
             "/api/submissions/{n}/request-changes",
             post(review::request_changes),
         )
+        .route("/downloads", get(downloads_page))
+        .route(
+            "/static/downloads.js",
+            get(|| async { asset("text/javascript; charset=utf-8", DOWNLOADS_JS) }),
+        )
+        .route("/api/downloads", get(downloads::list))
+        .route("/api/downloads/{app}/count", get(downloads::count))
         .route("/webhook", post(review::webhook))
         .route("/public/{*path}", get(export::serve))
         .route("/api/moderation/votes", get(ratings::votes))
@@ -330,6 +343,10 @@ fn esc(s: &str) -> String {
 
 /// The sign-in page of this service (reviewers, moderators). The store has its own sign-in sheet that
 /// goes straight to /auth/….
+async fn downloads_page(State(st): State<Arc<AppState>>) -> Response {
+    page(&st, DOWNLOADS_HTML.into())
+}
+
 async fn login_page(
     State(st): State<Arc<AppState>>,
     headers: HeaderMap,

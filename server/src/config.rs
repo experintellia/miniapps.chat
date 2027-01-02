@@ -33,8 +33,8 @@ pub struct Config {
     /// (XDCSTORE_DELETE_UNUSED_DAYS, default 730, about 24 months; 0 keeps them).
     pub delete_unused_days: u64,
     pub export_hook: Option<String>,
-    /// The store's apps.json (URL or file), so only real apps can be rated; see catalog.rs. Default:
-    /// `<first store origin>/apps.json`.
+    /// The store's apps.json (URL or file), so only real apps can be rated and counted; see catalog.rs.
+    /// Default: `<first store origin>/apps.json`. With neither, downloads aren't counted.
     pub apps_source: Option<String>,
     /// Tests only: let Fediverse login talk plain http to loopback addresses (mock servers).
     pub insecure_fediverse: bool,

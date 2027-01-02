@@ -1,6 +1,6 @@
 # The service (`server/`)
 
-> Status: first version. It runs login (Delta Chat, Fediverse), star ratings, written reviews with moderation and the review UI (issue #24).
+> Status: first version. It runs login (Delta Chat, Fediverse), star ratings, written reviews with moderation, the review UI and download counts (issue #24).
 
 One binary (Rust) with an SQLite file. Everything people *read* in the store stays static, so if the
 service is down, browsing still works. Nothing in the code
@@ -35,7 +35,7 @@ GITHUB_WEBHOOK_SECRET=... XDCSTORE_DATA=/var/lib/xdcstore \
 | `XDCSTORE_EXPORT_SECS` | `300` | how often to write it, when something changed |
 | `XDCSTORE_EXPORT_HOOK` | | shell command run in the export folder after each export, e.g. an rsync or CDN upload; retried next round if it fails |
 | `XDCSTORE_DELETE_UNUSED_DAYS` | `730` | accounts nobody signed in to for this many days are deleted, once a day, as if their owner had deleted them; `0` keeps them |
-| `XDCSTORE_APPS` | `<first store origin>/apps.json` | the store's `apps.json` (URL or file path); only apps listed there can be rated. Unset with no store origin: any app id |
+| `XDCSTORE_APPS` | `<first store origin>/apps.json` | the store's `apps.json` (URL or file path); only apps listed there can be rated, and it turns on [download counts](#download-counts). Unset with no store origin: any app id can be rated, no downloads are counted |
 | `XDCSTORE_INSECURE_FEDIVERSE` | | tests only: Fediverse login over plain http to local mock servers |
 | `XDCSTORE_FORGE` | `github` | which forge adapter: `github` or `local` |
 | `XDCSTORE_MONACO_DIR` | | serve the code editor from here (`monaco-editor/min`) instead of the copy the service fetches from jsDelivr once and checks against known hashes |
@@ -290,6 +290,34 @@ The moderation page is `/moderate` (moderators and reviewers, cookie sign-in):
 - **People** (reviewers only): give and take the moderator and reviewer roles. Nobody can change their
   own role. A role from `XDCSTORE_REVIEWERS` / `XDCSTORE_MODERATORS` comes back at the next sign-in; the
   answer then has `configured_role` and the page says so.
+## Download counts
+
+When someone taps **Get**, the store calls `GET /api/downloads/<app>/count`, and the service adds one to that
+app's number for the day. Reviewers see the list at `/downloads`: the last 30 days and in total, per app
+(each edition is an app of its own). It is meant as a rough signal of which apps people are interested in.
+
+To turn it on, in this order:
+
+1. Set `XDCSTORE_APPS` on the server, or `XDCSTORE_STORE_ORIGINS` (then it is `<first origin>/apps.json`).
+   Only apps in that list are counted; with neither, none are.
+2. Check that nothing in front of the service writes access logs, because they contain addresses and the privacy
+   policy says addresses are forgotten after an hour. Dokku's nginx writes them by default: turn them off with
+   `dokku nginx:set <app> access-log-path off` and `dokku proxy:build-config <app>`, then tap around and see
+   that no log grows. Check Caddy or any other proxy too, and delete the old logs.
+3. Set the repository variable `STORE_DOWNLOADS_URL` of the store to the address of this service, and
+   `STORE_SERVICE_HOST` to the company that hosts it and its country (the deploy stops without it). Run the deploy workflow.
+
+Step 3 also switches the privacy policy to the text that says downloads are counted, so the page always
+matches what the store does. Set the date under "Last updated" in `site/index.html` to that day.
+
+- **Saved:** the app, the day and a number. No addresses, cookies or accounts. To count a client once per app
+  and hour, the service holds the address in memory for up to an hour (an IPv6 address as its /64 network).
+- **Not counted:** Delta Chat Desktop's own app list, which loads the files directly, and apps shared in a chat.
+- **Rough:** it counts taps, not installs. People who share one address count once per hour, and someone with many
+  addresses can push a number up. To take out an app's numbers for a bad day, make a backup and then run this on the
+  server, with the database from the `/data` volume:
+  `sqlite3 xdcstore.sqlite "DELETE FROM downloads WHERE app_id = 'some-app' AND day = unixepoch('2027-01-31') / 86400"`
+- If the service is down, Get works as always and the tap isn't counted.
 
 ## Forges are adapters
 

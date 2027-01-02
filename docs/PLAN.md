@@ -73,10 +73,10 @@ Counterpoints raised there, worth keeping in mind:
   people use and can focus on them, and visitors get an idea how relevant an app is.
   - **Never publish exact numbers.** Only relative signals: a ranking, or buckets such as
     "popular" or "top 10 in Games". Exact counts at most for the app's own developer, later.
-  - **Counted by our own server only**, once it exists: it counts each "Get" per app and version
-    (total and last 30 days), with only aggregate counters and no IPs, cookies or user
-    identifiers. Downloads through Delta Chat's app picker hit the server the same way, so
-    they count too.
+  - **Counted by our own server only**, once it exists: it counts each "Get" per app and day
+    (shown as total and last 30 days; built, see [SERVER.md](SERVER.md#download-counts)), with only aggregate counters and no IPs, cookies or user
+    identifiers. Downloads through Delta Chat's app picker on phones
+    count too; Desktop's own app list loads the files directly and doesn't.
   - **No release counters:** GitHub/Codeberg `download_count` doesn't reflect real downloads,
     because the official xdcget deployment fetches each file once and then acts as a CDN, and
     our store will serve the files itself too. So nothing is counted until the server exists.

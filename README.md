@@ -153,6 +153,8 @@ one, or the operator fields:
 | `STORE_CONTACT_LANGUAGES` | Languages people can write to you in, e.g. `English or German`; shown in the terms of use |
 | `STORE_DMCA_EMAIL` | Address for copyright (DMCA) notices; used for all reports if `STORE_REPORT_EMAIL` is empty |
 | `STORE_DMCA_URL` | Link to a copyright policy elsewhere (https); the report page links to it |
+| `STORE_DOWNLOADS_URL` | Only with the store's service: its address (https), to [count downloads](docs/SERVER.md#download-counts). The privacy policy then says so |
+| `STORE_SERVICE_HOST` | Only with the store's service: the company that hosts it and its country, for the privacy policy; required with `STORE_DOWNLOADS_URL` |
 
 They end up on the public site, so they are variables, not secrets. Forks don't copy them: with none
 set, the store shows no imprint link and no way to report a problem. `STORE_IMPRINT_URL` alone doesn't give people a way
@@ -181,7 +183,7 @@ npm test
 ```
 
 Unit tests for the submission checks: `npm run test:unit`. The service: `cd server && cargo test`; the
-review UI end to end: `XDCSTORE_BIN=server/target/debug/xdcstore npx playwright test tests/review-ui.spec.mjs`.
+service end to end: `XDCSTORE_BIN=server/target/debug/xdcstore npx playwright test tests/review-ui.spec.mjs tests/downloads-service.spec.mjs`.
 
 CI runs them on every pull request and on pushes to `main`.
 

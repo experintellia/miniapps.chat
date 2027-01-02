@@ -237,12 +237,23 @@ async function getInIosApp(app, btn) {
     note(`get ${app.id} (iOS app): ${e.name}: ${e.message}`);
   }
 }
+// Tells the store's own server that this app was downloaded, if this copy of the store counts downloads
+// (operator.json, STORE_DOWNLOADS_URL). Only the app's id is sent. It is a GET because Delta Chat's picker on
+// Android loads every request itself, as a GET; the time keeps its cache from answering instead of the server.
+function countDownload(app) {
+  const url = downloadsUrl();
+  if (!url) return;
+  const id = app.editions ? app.edition : app.id; // each edition is an app of its own
+  fetch(`${url}/api/downloads/${encodeURIComponent(id)}/count?t=${Date.now()}`,
+    { mode: "no-cors", credentials: "omit", referrerPolicy: "no-referrer", cache: "no-store", keepalive: true }).catch(() => {});
+}
 function getButton(app, extraClass = "") {
   return el("a", {
     class: `get ${extraClass}`.trim(), href: app.xdc, "aria-label": `Get ${app.name}`,
     onclick: (e) => {
       e.stopPropagation();
       note(`get ${app.id}: tapped link ${app.xdc}`);
+      countDownload(app);
       if (IOS_PWA && navigator.share) { e.preventDefault(); getInIosApp(app, e.currentTarget); }
     },
   }, "Get");
@@ -1129,7 +1140,9 @@ $("#viewer-prev").addEventListener("click", () => stepShot(-1));
 $("#viewer-next").addEventListener("click", () => stepShot(1));
 window.addEventListener("resize", () => { if (!$("#viewer").hidden) showShot(viewer.i, false); }); // turned phone
 
+let miniApp = null;
 function setMiniGet(app) {
+  miniApp = app;
   $("#d-get-mini").href = app.xdc;
   $("#d-get-mini").setAttribute("aria-label", `Get ${app.name}`);
 }
@@ -1160,6 +1173,7 @@ $("#d-get-mini").addEventListener("click", (e) => {
   note("get (mini button)");
   // same as the big Get button (which knows the chosen edition)
   if (IOS_PWA && navigator.share) { e.preventDefault(); $("#detail .d-actions a.get").click(); }
+  else if (miniApp) countDownload(miniApp);
 });
 $("#detail-back").addEventListener("click", back);
 // every sheet's Back looks the same, whatever its markup says
@@ -1361,11 +1375,15 @@ $("#share-store").hidden = $("#p-share").closest("li").hidden = !canShareLinks;
 // operator.json is written at deploy time from repository variables (scripts/write_operator.py),
 // so no name or address is in the code and a fork shows no imprint until its owner sets their own.
 let operator = {};
+const downloadsUrl = () => (typeof operator.downloads_url === "string" && /^https:\/\//.test(operator.downloads_url) ? operator.downloads_url.replace(/\/+$/, "") : null);
 async function loadOperator() {
   try { const r = await fetch("operator.json", { cache: "no-cache" }); if (r.ok) operator = await r.json(); } catch {}
   const url = typeof operator.imprint_url === "string" && /^https:\/\//.test(operator.imprint_url) ? operator.imprint_url : null;
   fillImprint();
   fillPolicyOperator(url);
+  // the privacy policy says what this copy of the store really does
+  for (const e of document.querySelectorAll("[data-downloads]")) e.hidden = (e.dataset.downloads === "counted") !== !!downloadsUrl();
+  if (typeof operator.service_host === "string") $("#downloads-host").textContent = ` The server runs at ${operator.service_host}, which processes data on our behalf.`;
   setupReports();
   if (!url && !operator.name) return; // nothing set: no imprint link
   for (const a of document.querySelectorAll(".imprint-link")) {
