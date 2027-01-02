@@ -49,6 +49,11 @@ test.describe("login", () => {
       await page.reload();
       await page.click(".tabbar [data-tab=profile]");
       await expect(page.locator("#signin-card .signin-text")).toContainText("Simon");
+      // leaving the beta signs out, here and on the service
+      const token = await page.evaluate(() => localStorage.getItem("xs_token"));
+      await page.goto(`${beta.base}/?beta=0#profile`);
+      expect(await page.evaluate(() => localStorage.getItem("xs_token"))).toBeNull();
+      await expect.poll(async () => (await page.request.get(`${svc.base}/api/me`, { headers: { authorization: `Bearer ${token}` } })).status()).toBe(401);
       // a visitor who never opened ?beta=1 sees none of it
       const other = await page.context().browser().newPage();
       await other.goto(`${beta.base}/#profile`);
@@ -98,7 +103,7 @@ test.describe("login", () => {
 
   test("Misskey and forks sign in with MiAuth", async ({ page }) => {
     await page.goto(`${svc.base}/login`);
-    await expect(page.getByRole("link", { name: "privacy policy" })).toHaveAttribute("href", `http://127.0.0.1:${STORE}/#privacy`);
+    await expect(page.getByRole("link", { name: "privacy policy" })).toHaveAttribute("href", `http://127.0.0.1:${STORE}/?beta=1#privacy`);
     await page.fill('input[name="instance"]', `@kai@${svc.mocks.misskey}`);
     await page.click("text=Continue");
     await expect(page).toHaveURL(`${svc.base}/account`);

@@ -33,7 +33,16 @@ const BETA = (() => {
   const asked = url.searchParams.get("beta");
   try {
     if (asked === "1") localStorage.setItem("xs_beta", "1");
-    if (asked === "0") localStorage.removeItem("xs_beta");
+    if (asked === "0") {
+      localStorage.removeItem("xs_beta");
+      // leaving the beta signs out too: afterwards there'd be no button for it
+      const token = localStorage.getItem("xs_token");
+      const service = (document.querySelector('meta[name="xdcstore-service"]')?.content || "").trim().replace(/\/+$/, "");
+      if (gated && token) {
+        localStorage.removeItem("xs_token");
+        if (service) fetch(`${service}/api/logout`, { method: "POST", headers: { authorization: `Bearer ${token}` } }).catch(() => {});
+      }
+    }
   } catch {}
   if (asked !== null) {
     url.searchParams.delete("beta");

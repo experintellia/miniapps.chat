@@ -212,7 +212,9 @@ afterwards (`next`) must be a plain path on this service. Answers from Fediverse
 
 The store shows sign-in when its `<meta name="xdcstore-service">` names this service. While
 `<meta name="xdcstore-beta" content="on">` (the default), sign-in, ratings and reviews only show in a browser that
-opened the store with `?beta=1`; it stays on there (also through sign-in and reloads) until `?beta=0`. Empty the meta
+opened the store with `?beta=1`; it stays on there (also through sign-in and reloads) until `?beta=0`, which also
+signs that browser out. The service's `/login` links to the policy with `?beta=1`, so people who sign in there read
+the part about accounts. Empty the meta
 tag to show them to everyone. The beta only hides the buttons: anyone who knows the parameter can join, and what
 testers publish (approved reviews, rating averages in the export) is as public as later.
 
