@@ -84,9 +84,14 @@ after **Reopen app**, and apps built on IndexedDB fail.
 
 With `XDCSTORE_SANDBOX_DOMAIN=sandbox.example.net` each member runs on its own subdomain instead, such as
 `k3x9q2-0.sandbox.example.net` for the first member, a real origin like in a messenger: storage works,
-survives **Reopen app**, and is separate per member. **Reset** picks a new random name, so it starts with
+survives **Reopen app**, and is separate per member (service workers are refused in both modes: their
+pages would have no CSP). **Reset** picks a new random name, so it starts with
 empty storage. The name only gives the member its origin; the link still needs the random capability the
-review page gets, and on that domain the service serves nothing but the emulator's files. Without the
+review page gets, and on that domain the service serves nothing but the emulator's files, which in turn are
+only served there, never on the service's own host. The service refuses to start if the sandbox domain is
+set without `XDCSTORE_PUBLIC_URL` or overlaps with the service's host. Cookies aren't part of webxdc and
+aren't isolated here: one that an app sets for the whole sandbox domain is visible to the other members and
+to later submissions in the same browser, so keep nothing else on that domain. Without the
 variable nothing changes, so an instance still needs just one hostname.
 
 **Use a separate registrable domain** (`sandbox.example.net` next to `review.example.org`), never a

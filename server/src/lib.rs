@@ -75,10 +75,7 @@ frame-ancestors 'none'; form-action 'self'; base-uri 'none'";
 /// The staff pages' CSP; with a sandbox domain, the emulator's frames come from its subdomains.
 fn page_csp(cfg: &config::Config) -> String {
     match &cfg.sandbox_domain {
-        Some(d) => PAGE_CSP.replace(
-            "frame-src 'self'",
-            &format!("frame-src 'self' {}", d.csp_source()),
-        ),
+        Some(d) => PAGE_CSP.replace("frame-src 'self'", &format!("frame-src {}", d.csp_source())),
         None => PAGE_CSP.to_string(),
     }
 }
@@ -96,7 +93,13 @@ async fn sandbox_host_guard(
             .get(header::HOST)
             .and_then(|h| h.to_str().ok())
             .unwrap_or_default();
-        if d.owns(host) && !req.uri().path().starts_with("/sandbox/") {
+        // and the other way round: an app's files never come from the service's own host, where they would
+        // run with the reviewer's session (a frame can navigate itself there)
+        if d.owns(host) != req.uri().path().starts_with("/sandbox/") {
+            return StatusCode::NOT_FOUND.into_response();
+        }
+        // a service worker could answer with pages that have no CSP and so reach the network
+        if req.headers().contains_key("service-worker") {
             return StatusCode::NOT_FOUND.into_response();
         }
     }

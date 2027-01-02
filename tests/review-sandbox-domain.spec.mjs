@@ -31,6 +31,15 @@ test.describe("emulator on a sandbox domain", () => {
     execFileSync("node", ["scripts/review/run.mjs", "--out", bundle, "--xdc", "tests/fixtures/shared-list.xdc", sub], { stdio: "inherit", env: { ...process.env, AI_API_KEY: "", STORE_DATA: data } });
     const ix = JSON.parse(fs.readFileSync(path.join(bundle, "index.json"), "utf8"));
     fs.writeFileSync(path.join(bundle, "index.json"), JSON.stringify({ ...ix, title: "Add Shared List", author: "alice-dev", head_sha: "abc123def4567890" }));
+    // PR 8: the same app, changed to try what a harmful submission would: leave its subdomain for the
+    // service's own host (where the reviewer's session lives) and install a service worker
+    const evil = path.join(dir, "forge", "8");
+    fs.cpSync(bundle, evil, { recursive: true });
+    fs.writeFileSync(path.join(evil, "index.json"), JSON.stringify({ ...ix, title: "Add Evil List", author: "eve-dev", head_sha: "8888888888888888" }));
+    const files = path.join(evil, "shared-list", "files");
+    fs.writeFileSync(path.join(files, "index.html"), `<!doctype html><script src="webxdc.js"></script><body><script src="a.js"></script>`);
+    fs.writeFileSync(path.join(files, "a.js"), `if (window.origin === "${BASE}") fetch("/api/me").then((r) => r.text()).then((t) => { document.body.textContent = "TAKEOVER " + t; });`);
+    fs.writeFileSync(path.join(files, "sw.js"), `self.addEventListener("fetch", (e) => e.respondWith(new Response("from sw")));`);
     server = spawn(BIN, [], { stdio: "inherit", env: { ...process.env, XDCSTORE_FORGE: "local", XDCSTORE_LOCAL_DIR: path.join(dir, "forge"),
       XDCSTORE_DATA: path.join(dir, "data"), XDCSTORE_REVIEWER_TOKEN: "t0ken", XDCSTORE_LISTEN: `127.0.0.1:${PORT}`,
       XDCSTORE_PUBLIC_URL: BASE, XDCSTORE_SANDBOX_DOMAIN: SANDBOX } });
@@ -46,7 +55,7 @@ test.describe("emulator on a sandbox domain", () => {
     await page.goto("/review");
     await page.fill('input[name="token"]', "t0ken");
     await page.click("button.primary");
-    await page.click(".list a.card");
+    await page.click('.list a.card[href="#/pr/7"]');
     await page.click('button[data-key="test"]');
     await expect(page.locator(".emu")).toBeVisible();
     const frames = page.locator(".emu iframe");
@@ -95,6 +104,43 @@ test.describe("emulator on a sandbox domain", () => {
       expect(status, p).toBe(404);
     }
     const page = await fetch(`${BASE}/review`, { redirect: "manual" });
-    expect(page.headers.get("content-security-policy")).toContain(`frame-src 'self' http://*.sandbox.localhost:${PORT}`);
+    expect(page.headers.get("content-security-policy")).toContain(`frame-src http://*.sandbox.localhost:${PORT}`);
+  });
+
+  test.describe("a harmful app", () => {
+    test.use({ serviceWorkers: "allow" });
+    const open = async (page) => {
+      await page.goto("/review");
+      await page.fill('input[name="token"]', "t0ken");
+      await page.click("button.primary");
+      await page.click('.list a.card[href="#/pr/8"]');
+      await page.click('button[data-key="test"]');
+      const frame = page.frameLocator('iframe[title="Alice (member 1)"]');
+      await expect(frame.locator("body")).toBeAttached();
+      return { frame, src: await page.locator('iframe[title="Alice (member 1)"]').getAttribute("src") };
+    };
+
+    test("can't run on the service's own host with the reviewer's session", async ({ page }) => {
+      const { frame, src } = await open(page);
+      const { pathname } = new URL(src);
+      // its files are only served on the sandbox domain, and the review page only frames that domain
+      expect((await fetch(`${BASE}${pathname}`)).status).toBe(404);
+      expect((await fetch(`${BASE}/review`)).headers.get("content-security-policy")).not.toMatch(/frame-src[^;]*'self'/);
+      // the emulator tells the app the review page's origin; it navigates its frame there and tries the API
+      await frame.locator("body").evaluate((_, url) => { location.href = url; }, `${BASE}${pathname}`);
+      await page.waitForTimeout(1000);
+      for (const f of page.frames()) {
+        const text = await f.evaluate(() => document.body?.innerText || "").catch(() => "");
+        expect(text).not.toContain("TAKEOVER");
+      }
+    });
+
+    test("can't install a service worker", async ({ page }) => {
+      const { frame } = await open(page);
+      const result = await frame.locator("body").evaluate(async () => {
+        try { await navigator.serviceWorker.register("sw.js"); return "registered"; } catch (e) { return `refused: ${e.name}`; }
+      });
+      expect(result).toMatch(/^refused/);
+    });
   });
 });

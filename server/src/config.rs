@@ -91,6 +91,32 @@ impl SandboxDomain {
         )
     }
 
+    /// The sandbox domain is only safe apart from the service: refuse to start without XDCSTORE_PUBLIC_URL
+    /// (the frames couldn't be limited to the review page) or when one host contains the other.
+    pub fn check_against(&self, public_url: Option<&str>) -> Result<()> {
+        let Some(url) = public_url else {
+            bail!(
+                "XDCSTORE_SANDBOX_DOMAIN needs XDCSTORE_PUBLIC_URL, so the emulator's frames only talk to the review page"
+            );
+        };
+        let host = url
+            .split_once("://")
+            .map_or(url, |(_, r)| r)
+            .split(['/', ':'])
+            .next()
+            .unwrap_or_default()
+            .trim_end_matches('.')
+            .to_ascii_lowercase();
+        let inside = |a: &str, b: &str| a == b || a.ends_with(&format!(".{b}"));
+        if inside(&host, &self.host) || inside(&self.host, &host) {
+            bail!(
+                "XDCSTORE_SANDBOX_DOMAIN ({}) must be a separate domain from the service ({host}); see docs/SERVER.md",
+                self.host
+            );
+        }
+        Ok(())
+    }
+
     /// Whether a Host header names one of the member subdomains (or the sandbox domain itself).
     pub fn owns(&self, host_header: &str) -> bool {
         let host = host_header.trim().to_ascii_lowercase();
@@ -98,6 +124,7 @@ impl SandboxDomain {
             Some((h, p)) if p.bytes().all(|b| b.is_ascii_digit()) => h.to_string(),
             _ => host,
         };
+        let host = host.trim_end_matches('.'); // "a.example.net." is the same host
         host == self.host || host.ends_with(&format!(".{}", self.host))
     }
 }
@@ -108,7 +135,7 @@ fn var(name: &str) -> Option<String> {
 
 impl Config {
     pub fn from_env() -> Result<Self> {
-        Ok(Self {
+        let cfg = Self {
             listen: var("XDCSTORE_LISTEN").unwrap_or_else(|| "127.0.0.1:8080".into()),
             public_url: var("XDCSTORE_PUBLIC_URL").map(|u| u.trim_end_matches('/').to_string()),
             data_dir: var("XDCSTORE_DATA")
@@ -126,7 +153,11 @@ impl Config {
             sandbox_domain: var("XDCSTORE_SANDBOX_DOMAIN")
                 .map(|v| SandboxDomain::parse(&v))
                 .transpose()?,
-        })
+        };
+        if let Some(d) = &cfg.sandbox_domain {
+            d.check_against(cfg.public_url.as_deref())?;
+        }
+        Ok(cfg)
     }
 
     pub fn secure_cookies(&self) -> bool {
