@@ -11,7 +11,10 @@ const BRANCH = document.querySelector('meta[name="xdcstore-branch"]').content;
 const SERVICE = (document.querySelector('meta[name="xdcstore-service"]')?.content || "").replace(/\/+$/, "");
 const FORGEJO = document.querySelector('meta[name="xdcstore-forgejo-servers"]').content.split(/\s+/).filter(Boolean);
 const ON_SERVICE = document.querySelector('meta[name="xdcstore-mode"]')?.content === "service";
+// only GitHub has a page that takes the finished file; with the data on another server, people send the app on the service
+const ON_GITHUB = !REPO.includes("://");
 for (const e of document.querySelectorAll("[data-mode]")) e.hidden = (e.dataset.mode === "service") !== ON_SERVICE;
+if (!ON_GITHUB) $("#open-pr").hidden = true;
 if (SERVICE && !ON_SERVICE) {
   $("#to-service").hidden = false;
   $("#service-link").href = `${SERVICE}/developer/submit`;
@@ -22,6 +25,7 @@ let sending = false; // the form is on its way (or done)
 // sees what somebody typed nor sends an app under their name.
 let DRAFT = "xdcstore-submit-draft";
 let PROFILE = "xdcstore-developer";
+let me = ""; // the account this page was opened with
 
 // ---------- step 1: the developer profile (once) ----------
 const devForm = $("#dev");
@@ -51,8 +55,8 @@ devForm.addEventListener("submit", (e) => {
   says("dev_donate", bad(donate) ? "Use a link that starts with https://" : "");
   if (!devForm.reportValidity()) return; // focuses the first field with a problem and says what's wrong
   profile = { name, ...(url ? { url } : {}), ...(donate ? { donate } : {}) };
-  // while changing one app, this is about that app alone
-  if (!editing) try { localStorage.setItem(PROFILE, JSON.stringify(profile)); } catch { /* private mode: kept for this visit */ }
+  // while changing one app, this is about that app alone, unless nothing is kept yet
+  if (!editing || !loadProfile()) try { localStorage.setItem(PROFILE, JSON.stringify(profile)); } catch { /* private mode: kept for this visit */ }
   showProfile();
   update();
   focusStep(form);
@@ -76,7 +80,7 @@ $("#forgejo-repo").textContent = FORGEJO.length === 1 ? serverName(FORGEJO[0]) :
 $("#forge-list").textContent = list(FORGEJO, "and");
 form.elements.namedItem("forge").append(...FORGEJO.map((h) => el("option", { value: h }, h)));
 $("#forge-row").hidden = FORGEJO.length === 1;
-$("#ask-server").href = `https://github.com/${REPO}/issues/new?${new URLSearchParams({ title: "Add a Forgejo server: ",
+$("#ask-server").href = `${new URL(REPO, "https://github.com/").href}/issues/new?${new URLSearchParams({ title: "Add a Forgejo server: ",
   body: "Address of the server:\nApp I want to submit:\n" })}`;
 form.querySelector('.source-card:has([value="codeberg"])').hidden = !FORGEJO.length; // a store can leave them out
 const pickSource = (source) => { form.elements.namedItem("source").value = source; update(); };
@@ -255,7 +259,7 @@ function update() {
   const file = toFile(sub);
   $("#preview").textContent = `catalog/${id || "<app id>"}.json\n\n${file}`;
   const link = $("#open-pr");
-  if (problems.length || ON_SERVICE) {
+  if (problems.length || ON_SERVICE || !ON_GITHUB) {
     link.removeAttribute("href");
     link.setAttribute("aria-disabled", "true");
   } else {
@@ -312,6 +316,7 @@ $("#upload").addEventListener("click", async () => {
   if (problems.length) return goToFirstProblem();
   const { id, sub } = collect();
   const body = new FormData();
+  body.set("me", me); // first, so that a file isn't sent for nothing
   body.set("app_id", id);
   body.set("meta", JSON.stringify(sub));
   body.set("accept_public", "1");
@@ -360,6 +365,7 @@ async function load() {
     for (const s of ["#dev", "#dev-summary", "#form", "#permanent", "#lead"]) $(s).hidden = true;
     return false;
   }
+  me = out.me;
   DRAFT += `:${out.me}`;
   PROFILE += `:${out.me}`;
   profile = loadProfile();

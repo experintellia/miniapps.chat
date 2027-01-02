@@ -102,12 +102,14 @@ avoid API rate limits.
 
 What the store lists is in a repository of its own, so that a pull request for an app can never change the
 store's code. Its README says what is where: `catalog.json`, `pins.json`, `reviews.json`, `catalog/`, `pinned/`,
-`licenses/`, `polished/` and `screenshots/`, plus a `store.json` with `{ "format": 1 }`. All scripts look for a
+`licenses/`, `polished/` and `screenshots/`, plus a `store.json` with `{ "format": 1 }` and, if the
+store has its own icon, an `icon.png`. All scripts look for a
 checkout of it in `data/` (ignored by git), or in the folder named by the environment variable `STORE_DATA`.
 
 The Pages workflow gets it from the repository named by the repository variable `DATA_REPO`, for example
 `experintellia/miniapps.chat-data`, and fails without that variable. `.github/workflows/catalog-check.yml` looks once an
-hour whether the data changed and deploys the store if so.
+hour whether the data changed and deploys the store if so. If the data is on a Forgejo server, `DATA_SERVER_URL` names it
+([how](docs/SELF-HOSTING.md#data-on-forgejo)).
 
 The build treats the data as untrusted: it stops at symbolic links, odd names and anything but pictures in
 `screenshots/`. `python3 scripts/check_data.py` checks that the data fits together (pins, licences, badges,
@@ -128,7 +130,8 @@ the app list for Delta Chat Desktop contains full download addresses, which are 
 Set the repository variable `STORE_NAME` (*Settings → Secrets and variables → Actions → Variables*)
 to your store's name. The deploy puts it into the page title, the installed web app, the about
 page and the link previews of apps. Forks don't copy variables, so each one chooses its own name; without one the store is called
-"xdc store". Re-run the Pages workflow after changing it.
+"xdc store". Re-run the Pages workflow after changing it. The server uses the store's domain as its name; set
+`XDCSTORE_NAME` there if yours is called something else.
 
 ### Imprint (Impressum)
 

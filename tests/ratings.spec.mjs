@@ -98,6 +98,9 @@ test.describe("ratings", () => {
     await page.goto(`${store.base}/#app/md-docs`);
     await page.click('#ratings .r-stars button[aria-label="1 star"]');
     await expect(page.locator("#ratings .r-share")).toHaveText(`Share on 127.0.0.1:${MASTODON}`);
+    const share = new URL(await page.locator("#ratings .r-share").getAttribute("href"));
+    // the store's own name, as its deploy wrote it into the page
+    expect(share.searchParams.get("text")).toMatch(/^I gave .+ ★ on xdc store: http:\/\/127\.0\.0\.1:\d+\/#app\/md-docs$/);
     // a rating that can't be saved says so
     await page.route("**/api/ratings/md-docs", (r) => r.abort());
     await page.click('#ratings .r-stars button[aria-label="2 stars"]');
