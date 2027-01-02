@@ -3371,16 +3371,24 @@ meLoading = loadMe();
 // with the search field would sit under the keyboard. The visual viewport is the part still visible:
 // lift the dock by the height the keyboard covers. Pulling the page down past its top on iOS or zooming in
 // changes the visual viewport as well, so the dock only moves while the search field has the focus.
+// Delta Chat and ArcaneChat on Android do shrink the page for the keyboard, but the visual viewport loses the keyboard's
+// height a second time. So there, what the page itself already lost doesn't count.
+const pageSize = { width: 0, height: 0 }; // the page without a keyboard: the tallest it has been at this width
 function fitDockToKeyboard() {
   const vv = window.visualViewport;
   if (!vv) return;
+  if (pageSize.width !== window.innerWidth) Object.assign(pageSize, { width: window.innerWidth, height: 0 });
+  pageSize.height = Math.max(pageSize.height, window.innerHeight);
+  const shrunk = env.androidWebView ? pageSize.height - window.innerHeight : 0;
   const typing = document.activeElement === $("#search");
   // offsetTop is below 0 while iOS bounces at the top of the page
-  const covered = typing ? Math.round(window.innerHeight - vv.height - Math.max(0, vv.offsetTop)) : 0;
+  const covered = typing ? Math.round(window.innerHeight - vv.height - Math.max(0, vv.offsetTop)) - shrunk : 0;
   const kb = covered > 80 ? covered : 0; // ignore small changes such as Safari's toolbar collapsing
   document.documentElement.style.setProperty("--kb", kb + "px");
   document.documentElement.classList.toggle("keyboard", kb > 0);
 }
+fitDockToKeyboard();
+window.addEventListener("resize", fitDockToKeyboard);
 window.visualViewport?.addEventListener("resize", fitDockToKeyboard);
 window.visualViewport?.addEventListener("scroll", fitDockToKeyboard);
 $("#search").addEventListener("blur", () => setTimeout(fitDockToKeyboard, 300));
