@@ -6,7 +6,8 @@ import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { axe } from "./axe.mjs";
-import { BIN, startService, startStore } from "./service.mjs";
+import { startWorld } from "./developer-world.mjs";
+import { BIN, signInMastodon, startService, startStore } from "./service.mjs";
 
 const PORT = 8281, STORE = 4198, MASTODON = 8282, BOT = 4199;
 const ANN = { username: "ann", display_name: "Ann Example", statuses_count: 812, created_at: "2019-04-02T00:00:00.000Z" };
@@ -172,6 +173,93 @@ test.describe("accessibility with the service", () => {
     await check(ben, "no role");
     await ben.goto(`${svc.base}/login`);
     await check(ben, "signed in without a role");
+  });
+});
+
+test.describe("accessibility of the developer pages", () => {
+  test.skip(!BIN, "set XDCSTORE_BIN to the xdcstore binary");
+  test.describe.configure({ timeout: 90_000 });
+  const H = { "x-xdcstore": "1" };
+  let w;
+  test.beforeAll(async () => { w = await startWorld({ port: 8290, side: 8291, mockPorts: { mastodon: 8292, misskey: 8293, loginbot: 8294 } }); });
+  test.afterAll(() => w?.stop());
+
+  test("claiming, numbers, submitting", async ({ browser }) => {
+    const as = async (username, next) => {
+      const page = await (await browser.newContext({ bypassCSP: true, baseURL: w.base })).newPage();
+      await signInMastodon(page, w, { username, display_name: username }, next);
+      await expect(page.locator("main h1")).toBeVisible();
+      return page;
+    };
+    const page = await as("ada", "/developer");
+    await check(page, "no apps yet");
+    await page.goto("/developer/claim");
+    await expect(page.locator(".arow").first()).toBeVisible();
+    await check(page, "apps to claim");
+    await page.fill("input[type=search]", "plant");
+    await expect(page.locator("#status")).toHaveText("1 app");
+    await page.click("text=Plant Diary");
+    await page.click("text=Check now");
+    await expect(page.locator(".err").first()).toBeVisible();
+    await check(page, "the code isn't there yet");
+    await page.getByLabel("Only this app").or(page.getByLabel("All apps of this repository")).check();
+    await check(page, "claiming with a file");
+    await page.getByLabel("All apps of").first().check();
+    w.hosts.bio["github.com/example"] = await page.locator(".opt.on .codebox code").textContent();
+    await page.click("text=Check now");
+    await expect(page.locator(".done h1")).toBeFocused();
+    await check(page, "claimed");
+    await page.request.put("/api/reviews/plant-diary", { headers: H, data: { stars: 4, body: "Works well." } });
+    await fetch(`${w.base}/api/downloads/plant-diary/count`);
+    await page.goto("/developer/claim?app=far-away");
+    await check(page, "asking a reviewer");
+    await page.getByLabel("How can we see that it is yours?").fill("I write on git.example as someone.");
+    await page.click("button:text('Ask a reviewer')");
+    await expect(page.locator(".ask")).toContainText("Sent");
+
+    const team = await as("rita", "/moderate");
+    const { reviews } = await (await team.request.get("/api/moderation/queue?status=waiting")).json();
+    await team.request.post(`/api/moderation/reviews/${reviews[0].id}`, { headers: H, data: { action: "approve", updated_at: reviews[0].updated_at } });
+    await team.goto("/claims");
+    await expect(team.locator(".mcard")).toBeVisible();
+    await check(team, "claims for a reviewer");
+    await team.locator(".person button").first().click();
+    await check(team, "taking an app away");
+
+    await page.goto("/developer/app/plant-diary");
+    await expect(page.locator(".rev")).toBeVisible();
+    await page.click("text=As a table");
+    await check(page, "one app");
+    await page.click("text=Stop managing this app");
+    await check(page, "stop managing an app");
+    await page.goto("/developer/submit?app=plant-diary");
+    await expect(page.locator("#title")).toHaveText("Change the store page");
+    await page.fill('input[name="dev_name"]', "Ada");
+    await page.click("#dev-save");
+    await expect(page.locator("#form")).toBeVisible();
+    await check(page, "changing the store page");
+
+    await page.goto("/developer/submit");
+    await page.fill('input[name="dev_name"]', "Ada");
+    await check(page, "the developer's name");
+    await page.click("#dev-save");
+    await check(page, "the form");
+    const sent = await page.request.post("/api/dev/submissions", { headers: H, multipart: { app_id: "soup-poll", accept_public: "1", meta: JSON.stringify({ repo: "example/soup-poll",
+      name: "Soup Poll", author: "Ada", subtitle: "What soup today?", description: "Vote for a soup.", category: "poll", license: "MIT", rights_confirmed: true }) } });
+    expect(sent.ok(), await sent.text()).toBe(true);
+    const { number: n } = await sent.json();
+    await page.goto(`/developer/submission/${n}`);
+    await expect(page.locator(".steps")).toBeVisible();
+    await check(page, "a submission that is being checked");
+    w.report(n, "soup-poll", { ok: false, version: "v0.9.0", findings: [{ level: "error", code: "no-index", text: "There is no index.html." }] });
+    await page.reload();
+    await expect(page.locator(".finds")).toBeVisible();
+    await check(page, "a submission with a problem");
+    await page.getByRole("button", { name: "Check again" }).press("Enter");
+    await expect(page.locator("h1")).toBeFocused();
+    await page.goto("/developer");
+    await expect(page.locator(".arow").first()).toBeVisible();
+    await check(page, "your apps");
   });
 });
 
