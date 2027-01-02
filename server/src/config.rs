@@ -9,7 +9,7 @@ use std::sync::Arc;
 pub struct Config {
     /// Address to listen on, e.g. 127.0.0.1:8080 behind a reverse proxy with TLS.
     pub listen: String,
-    /// Public base URL of this service, e.g. https://review.apps.slothful.chat. Optional; when it is https,
+    /// Public base URL of this service, e.g. https://review.store.example. Optional; when it is https,
     /// cookies are marked Secure.
     pub public_url: Option<String>,
     /// SQLite database and cached review bundles live here.
@@ -24,7 +24,7 @@ pub struct Config {
     /// the pull request for them. Off by default.
     pub submit_enabled: bool,
     /// Origins (comma separated) of the store pages allowed to call /api/submit from the browser,
-    /// e.g. https://apps.slothful.chat. The store itself is static and usually on another origin.
+    /// e.g. https://store.example. The store itself is static and usually on another origin.
     pub submit_origins: Vec<String>,
     /// XDCSTORE_SANDBOX_DOMAIN, e.g. sandbox.example.net: the emulator then runs each chat member on its
     /// own subdomain of it (a wildcard DNS record and certificate), so apps get real storage that survives
