@@ -104,7 +104,9 @@ CREATE TABLE IF NOT EXISTS users (
   -- show the Fediverse handle next to published reviews; off by default (moderators always see it)
   show_handle INTEGER NOT NULL DEFAULT 0,
   -- the name on their reviews: NULL = not chosen (their Delta Chat or Fediverse name), '' = Anonymous
-  nickname TEXT
+  nickname TEXT,
+  -- save this person's favourites here, so they are the same on every device; off also deletes them
+  favourites_sync INTEGER NOT NULL DEFAULT 1
 );
 CREATE TABLE IF NOT EXISTS sessions (
   token_hash TEXT PRIMARY KEY,
@@ -154,6 +156,12 @@ CREATE TABLE IF NOT EXISTS ratings (
   PRIMARY KEY (user_id, app_id)
 );
 CREATE INDEX IF NOT EXISTS ratings_app ON ratings(app_id);
+-- Favourite apps, in the order they were added (rowid). Only their owner sees them.
+CREATE TABLE IF NOT EXISTS favourites (
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  app_id TEXT NOT NULL,
+  PRIMARY KEY (user_id, app_id)
+);
 -- Written reviews, one per account per app. Nothing is public until a moderator approved it; editing
 -- sends it back to the queue, and until the edit is approved the store keeps showing the approved version
 -- (pub_*). body/status/author_name/updated_at are always the latest text and its moderation.
@@ -240,9 +248,12 @@ const ADDED_COLUMNS: &[(&str, &str, &str)] = &[
     ("users", "show_handle", "INTEGER NOT NULL DEFAULT 0"),
     ("reviews", "author_name", "TEXT NOT NULL DEFAULT ''"),
     ("users", "nickname", "TEXT"),
+    ("users", "favourites_sync", "INTEGER NOT NULL DEFAULT 1"),
     ("reports", "resolved_at", "INTEGER"),
     // sessions from before store tokens were all cookie sessions
     ("sessions", "kind", "TEXT NOT NULL DEFAULT 'cookie'"),
+    // the browser a session was started in (auth::BROWSER), so signing out on one side ends the other too
+    ("sessions", "browser", "TEXT"),
     // the version the store shows (NULL: nothing), and what it was before the last decision, for Undo
     ("reviews", "pub_body", "TEXT"),
     ("reviews", "pub_name", "TEXT"),
@@ -475,12 +486,48 @@ impl Db {
         kind: SessionKind,
         ttl_secs: i64,
     ) -> Result<()> {
+        self.create_session_in(token_hash, user_id, kind, ttl_secs, None)
+    }
+
+    /// A session started in `browser` (see auth::BROWSER).
+    pub fn create_session_in(
+        &self,
+        token_hash: &str,
+        user_id: i64,
+        kind: SessionKind,
+        ttl_secs: i64,
+        browser: Option<&str>,
+    ) -> Result<()> {
         let c = self.0.lock().unwrap();
         c.execute("DELETE FROM sessions WHERE expires_at < ?1", [now()])?;
         c.execute(
-            "INSERT INTO sessions (token_hash, user_id, kind, created_at, expires_at) VALUES (?1, ?2, ?3, ?4, ?5)",
-            params![token_hash, user_id, kind_str(kind), now(), now() + ttl_secs],
+            "INSERT INTO sessions (token_hash, user_id, kind, created_at, expires_at, browser) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![token_hash, user_id, kind_str(kind), now(), now() + ttl_secs, browser],
         )?;
+        Ok(())
+    }
+
+    /// Sign a browser out: the session with this hash, and every session started in the same browser (the
+    /// store's and this service's pages), or in `browser` if given. Sessions on other devices stay.
+    pub fn end_browser(&self, token_hash: Option<&str>, browser: Option<&str>) -> Result<()> {
+        let c = self.0.lock().unwrap();
+        let of_session: Option<String> = match token_hash {
+            Some(h) => c
+                .query_row(
+                    "SELECT browser FROM sessions WHERE token_hash = ?1",
+                    [h],
+                    |r| r.get(0),
+                )
+                .optional()?
+                .flatten(),
+            None => None,
+        };
+        if let Some(h) = token_hash {
+            c.execute("DELETE FROM sessions WHERE token_hash = ?1", [h])?;
+        }
+        for b in [of_session.as_deref(), browser].into_iter().flatten() {
+            c.execute("DELETE FROM sessions WHERE browser = ?1", [b])?;
+        }
         Ok(())
     }
 
@@ -626,6 +673,73 @@ impl Db {
         )?;
         let rows = st.query_map([user_id], |r| Ok((r.get(0)?, r.get(1)?)))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Whether this person's favourites are saved here, and their app ids, oldest first.
+    pub fn favourites(&self, user_id: i64) -> Result<(bool, Vec<String>)> {
+        let c = self.0.lock().unwrap();
+        let sync = c.query_row(
+            "SELECT favourites_sync FROM users WHERE id = ?1",
+            [user_id],
+            |r| r.get(0),
+        )?;
+        let mut st =
+            c.prepare("SELECT app_id FROM favourites WHERE user_id = ?1 ORDER BY rowid")?;
+        let apps = st
+            .query_map([user_id], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok((sync, apps))
+    }
+
+    /// Add and remove favourites. Does nothing while syncing is off. False, with nothing changed, if there
+    /// would be more than `max`.
+    pub fn change_favourites(
+        &self,
+        user_id: i64,
+        add: &[String],
+        remove: &[String],
+        max: usize,
+    ) -> Result<bool> {
+        let mut c = self.0.lock().unwrap();
+        let tx = c.transaction()?;
+        for app in remove {
+            tx.execute(
+                "DELETE FROM favourites WHERE user_id = ?1 AND app_id = ?2",
+                params![user_id, app],
+            )?;
+        }
+        for app in add {
+            tx.execute(
+                "INSERT OR IGNORE INTO favourites (user_id, app_id)
+                 SELECT id, ?2 FROM users WHERE id = ?1 AND favourites_sync = 1",
+                params![user_id, app],
+            )?;
+        }
+        let n: i64 = tx.query_row(
+            "SELECT COUNT(*) FROM favourites WHERE user_id = ?1",
+            [user_id],
+            |r| r.get(0),
+        )?;
+        if n > max as i64 {
+            return Ok(false); // dropping the transaction rolls it back
+        }
+        tx.commit()?;
+        Ok(true)
+    }
+
+    /// Turn syncing favourites on or off. Off deletes the ones saved here.
+    pub fn set_favourites_sync(&self, user_id: i64, on: bool) -> Result<()> {
+        let mut c = self.0.lock().unwrap();
+        let tx = c.transaction()?;
+        tx.execute(
+            "UPDATE users SET favourites_sync = ?2 WHERE id = ?1",
+            params![user_id, on],
+        )?;
+        if !on {
+            tx.execute("DELETE FROM favourites WHERE user_id = ?1", [user_id])?;
+        }
+        tx.commit()?;
+        Ok(())
     }
 
     /// Every rated app with its summary, sorted by app id. Every vote counts the same for now; weighting
@@ -1293,7 +1407,7 @@ impl Db {
         )?)
     }
 
-    /// Delete an account and everything it made: ratings, reviews (with the helpful votes and reports
+    /// Delete an account and everything it made: favourites, ratings, reviews (with the helpful votes and reports
     /// on them), the helpful votes and reports it gave, and its sessions. Reviews it moderated stay,
     /// without its name. If it made review decisions on app submissions, those are the store's record
     /// of who approved an app, so the account row stays as "Deleted account" with nothing that
@@ -1322,6 +1436,7 @@ impl Db {
         )?;
         tx.execute("DELETE FROM reviews WHERE user_id = ?1", [user_id])?;
         tx.execute("DELETE FROM ratings WHERE user_id = ?1", [user_id])?;
+        tx.execute("DELETE FROM favourites WHERE user_id = ?1", [user_id])?;
         tx.execute("DELETE FROM sessions WHERE user_id = ?1", [user_id])?;
         tx.execute(
             "UPDATE reviews SET moderated_by = NULL WHERE moderated_by = ?1",
@@ -1332,7 +1447,7 @@ impl Db {
         tx.execute(
                 "UPDATE users SET identity = 'deleted:' || id, name = 'Deleted account', role = 'user',
                    instance = '', account_created_at = NULL, post_count = NULL, last_login_at = NULL,
-                   role_from_config = 0, show_handle = 0, nickname = NULL WHERE id = ?1",
+                   role_from_config = 0, show_handle = 0, nickname = NULL, favourites_sync = 1 WHERE id = ?1",
                 [user_id],
             )?;
         tx.commit()?;
@@ -1454,6 +1569,90 @@ impl Db {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn signing_out_ends_the_browser_not_other_devices() {
+        let db = Db::memory().unwrap();
+        let u = db
+            .upsert_user("fedi:@a@fediverse.example", "A", Role::Reviewer)
+            .unwrap();
+        db.create_session_in("page", u.id, SessionKind::Cookie, 60, Some("b1"))
+            .unwrap();
+        db.create_session_in("store", u.id, SessionKind::Store, 60, Some("b1"))
+            .unwrap();
+        db.create_session_in("phone", u.id, SessionKind::Store, 60, Some("b2"))
+            .unwrap();
+        db.create_session("old", u.id, SessionKind::Store, 60)
+            .unwrap();
+        db.end_browser(Some("store"), None).unwrap();
+        assert!(
+            db.session_user("page", SessionKind::Cookie)
+                .unwrap()
+                .is_none()
+        );
+        assert!(
+            db.session_user("phone", SessionKind::Store)
+                .unwrap()
+                .is_some()
+        );
+        assert!(
+            db.session_user("old", SessionKind::Store)
+                .unwrap()
+                .is_some()
+        );
+        // a session from before browsers were noted ends alone
+        db.end_browser(Some("old"), None).unwrap();
+        assert!(
+            db.session_user("phone", SessionKind::Store)
+                .unwrap()
+                .is_some()
+        );
+    }
+
+    #[test]
+    fn favourites() {
+        let db = Db::memory().unwrap();
+        let ann = db
+            .upsert_user("fedi:@ann@a.example", "Ann", Role::User)
+            .unwrap();
+        let bo = db.upsert_user("dc:BO", "Bo", Role::User).unwrap();
+        let ids = |l: &[&str]| l.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(
+            db.favourites(ann.id).unwrap(),
+            (true, vec![]),
+            "on by default"
+        );
+
+        assert!(
+            db.change_favourites(ann.id, &ids(&["z", "a"]), &[], 3)
+                .unwrap()
+        );
+        assert!(
+            db.change_favourites(ann.id, &ids(&["z", "m"]), &ids(&["a", "nope"]), 3)
+                .unwrap()
+        );
+        assert_eq!(db.favourites(ann.id).unwrap(), (true, ids(&["z", "m"])));
+        // too many: nothing changes, the removal neither
+        assert!(
+            !db.change_favourites(ann.id, &ids(&["b", "c", "d"]), &ids(&["z"]), 3)
+                .unwrap()
+        );
+        assert_eq!(db.favourites(ann.id).unwrap().1, ids(&["z", "m"]));
+        assert!(db.change_favourites(bo.id, &ids(&["z"]), &[], 3).unwrap());
+
+        // off deletes, and nothing is saved until it is on again
+        db.set_favourites_sync(ann.id, false).unwrap();
+        db.change_favourites(ann.id, &ids(&["z"]), &[], 3).unwrap();
+        assert_eq!(db.favourites(ann.id).unwrap(), (false, vec![]));
+        db.set_favourites_sync(ann.id, true).unwrap();
+        db.change_favourites(ann.id, &ids(&["q"]), &[], 3).unwrap();
+        assert_eq!(db.favourites(ann.id).unwrap(), (true, ids(&["q"])));
+
+        // they go with the account, and only with that one
+        db.delete_account(ann.id).unwrap();
+        assert_eq!(db.favourites(ann.id).unwrap().1, ids(&[]));
+        assert_eq!(db.favourites(bo.id).unwrap().1, ids(&["z"]));
+    }
 
     #[test]
     fn login_codes_work_once() {
