@@ -981,7 +981,7 @@ test.describe("Privacy policy", () => {
       await page.goto(`/${hash}`);
       await page.waitForLoadState("networkidle");
     }
-    expect([...new Set(asked)]).toEqual(["/public/ratings.json"]);
+    expect([...new Set(asked)].sort()).toEqual(["/public/developers.json", "/public/ratings.json"]);
     // the app page still shows, with its stars to tap
     await expect(page.locator("#d-name")).toBeVisible();
     await expect(page.locator("#ratings .r-stars button")).toHaveCount(5);

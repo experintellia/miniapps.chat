@@ -498,6 +498,7 @@ pub async fn overview(
         })
         .collect();
     Ok(Json(json!({
+        "links": crate::links::mine(&st, u.id, &apps).await?,
         "name": u.name, "apps": mine, "submissions": subs, "requests": requests,
         "first_look": st.db.my_waiting(u.id).map_err(api)?,
         "open": st.cfg.submit.allows(u.role), "counting": st.cfg.apps_source.is_some(),
@@ -632,6 +633,7 @@ pub async fn give_up(
             "You don't manage an app with this id.",
         ));
     }
+    crate::links::tidy(&st, u.id).await;
     Ok(StatusCode::NO_CONTENT)
 }
 
