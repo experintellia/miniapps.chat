@@ -1622,6 +1622,7 @@ $(".tabbar").addEventListener("click", (e) => {
 const SERVICE = serviceMeta("xdcstore-service").replace(/\/+$/, "");
 const TOKEN_KEY = "xs_token";
 let me = null; // { name, handle, instance, role } once signed in
+let meToken = null; // the token `me` was loaded with; another tab can sign in as somebody else
 let loginError = null;
 let signinFrom = "";
 function storeToken() { try { return localStorage.getItem(TOKEN_KEY); } catch { return null; } }
@@ -1635,7 +1636,7 @@ async function svc(path, { method = "GET", body } = {}) {
   if (t) headers.authorization = `Bearer ${t}`;
   if (body !== undefined) headers["content-type"] = "application/json";
   const res = await fetch(SERVICE + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
-  if (res.status === 401) { setStoreToken(null); const e = new Error("Please sign in again."); e.status = 401; throw e; }
+  if (res.status === 401) { if (storeToken() === t) setStoreToken(null); const e = new Error("Please sign in again."); e.status = 401; throw e; }
   const data = res.status === 204 ? {} : await res.json().catch(() => ({}));
   if (!res.ok) { const e = new Error(data.error || `HTTP ${res.status}`); e.status = res.status; throw e; }
   return data;
@@ -1823,12 +1824,23 @@ async function loadMe() {
   renderAccount();
   if (!SERVICE || !storeToken()) return;
   try {
-    me = await svc("/api/me");
+    const token = storeToken(), who = await svc("/api/me");
+    if (storeToken() !== token) return; // another tab signed out or in meanwhile, see the storage listener
+    me = who;
+    meToken = token;
     renderAccount();
     await appsLoaded;
     accountChanged();
   } catch (e) { favError = true; drawFavNote(); note(`account: ${e.message}`); }
 }
+// another tab signed in or out: this one follows, or it would go on as the old account
+window.addEventListener("storage", (e) => {
+  if (e.key !== TOKEN_KEY || e.newValue === meToken) return;
+  me = meToken = favSync = null;
+  favError = false;
+  drawFavNote();
+  loadMe();
+});
 // other parts (ratings, reviews) hook in here
 const accountHooks = [];
 function accountChanged() { for (const f of accountHooks) f(); }
@@ -1865,8 +1877,8 @@ function queueFavSync(changesOnly) {
   return favWork;
 }
 async function syncFavs(changesOnly) {
-  if (!me) return;
-  const account = String(me.id), token = storeToken();
+  if (!me || storeToken() !== meToken) return;
+  const account = String(me.id), token = meToken;
   // somebody else's sign-in ran out on this device: what is on it is treated like favourites made without one
   if (favAccount() && favAccount() !== account) saveFavSync(null);
   const known = favAccount() === account, sent = favPending();
@@ -1900,9 +1912,10 @@ function takeFavAnswer(res, account, sent) {
   } else saveFavSync(null);
   drawFavNote();
 }
-// Signing out: send what is left (but don't wait for it forever), then take the account's favourites off the device
+// Signing out: send what is left (but don't wait for it forever), then take the account's favourites off the device.
+// A full sync, not only the changes: if another device turned syncing off, this one's list has to stay.
 async function saveFavsBeforeSignOut() {
-  await Promise.race([queueFavSync(true), new Promise((r) => setTimeout(r, 3000))]);
+  await Promise.race([queueFavSync(), new Promise((r) => setTimeout(r, 3000))]);
 }
 function takeFavsOffDevice() {
   const synced = !!favAccount(); // not synced (turned off, or it never worked): this is the only copy
@@ -1941,12 +1954,21 @@ $("#fav-sync input").addEventListener("change", (e) => {
   const on = e.target.checked, row = $("#fav-sync");
   showError(row, "");
   favWork = favWork.then(async () => {
-    const res = await svc("/api/favourites", { method: "PUT", body: { sync: on } });
+    const account = favAccount();
+    // While it isn't known whether the service deleted its copy, this list may be the only one. Without the account
+    // number, signing out leaves it alone; the next sync that gets an answer settles it.
+    saveFavSync(null, favPending());
+    let res;
+    try { res = await svc("/api/favourites", { method: "PUT", body: { sync: on } }); } catch (err) {
+      if (err.status && err.status !== 401) saveFavSync(account, favPending()); // a clear no: nothing changed
+      throw err;
+    }
     saveFavSync(null); // off: only this device's own list; on: the next sync adds it to the account
     favSync = res.sync;
     favError = false;
     if (on) await syncFavs();
     drawFavNote();
+    if (on && (favError || !favSync)) return; // the note says so
     say(on ? "Your favourites are synced." : "Syncing is off. Your favourites are deleted from our server and stay on this device.");
   }).catch((err) => { drawFavNote(); if (me) showError(row, `Not changed: ${err.message}`); });
 });

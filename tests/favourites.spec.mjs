@@ -28,8 +28,12 @@ async function heart(page, id) {
 }
 // what the service has for the account that is signed in here
 const saved = (page) => page.evaluate(() => svc("/api/favourites"));
+// each one with its own address, or all these sign-ins would hit the limit per address
+let devicesMade = 0;
 async function device(browser) {
   const context = await browser.newContext({ ...devices["iPhone 14"], defaultBrowserType: undefined, serviceWorkers: "block" });
+  const address = `192.0.2.${++devicesMade}`; // only on sign-ins: on API calls it would need CORS permission
+  await context.route(`${svc.base}/auth/**`, (r) => r.continue({ headers: { ...r.request().headers(), "x-forwarded-for": address } }));
   return context.newPage();
 }
 
@@ -38,7 +42,7 @@ test.describe("favourites in the account", () => {
   test.describe.configure({ mode: "serial" });
   test.beforeAll(async () => {
     svc = await startService({ port: PORT, mockPorts: { mastodon: MASTODON, misskey: 8243, loginbot: 8244 },
-      env: { XDCSTORE_STORE_ORIGINS: `http://127.0.0.1:${STORE}` } });
+      env: { XDCSTORE_STORE_ORIGINS: `http://127.0.0.1:${STORE}`, XDCSTORE_TRUST_PROXY: "1" } });
     store = await startStore({ port: STORE, service: svc.base });
   });
   test.afterAll(async () => { store?.stop(); await svc?.stop(); });
@@ -143,6 +147,66 @@ test.describe("favourites in the account", () => {
     await a.evaluate(() => signOut());
     await signIn(a, "first");
     expect(await favs(a)).toEqual(["md-docs"]);
+  });
+
+  test("turned off on another device: signing out here keeps the list", async ({ browser }) => {
+    const a = await device(browser), b = await device(browser);
+    await open(a);
+    await heart(a, "md-docs");
+    await signIn(a, "elsewhere");
+    await open(b);
+    await signIn(b, "elsewhere");
+    await a.click("#fav-sync");
+    await expect(a.locator("#fav-where")).toHaveText("Only saved on this device");
+    await expect(b.locator("#fav-where")).toHaveText("Synced"); // doesn't know yet
+    await b.evaluate(() => signOut());
+    expect(await favs(b)).toEqual(["md-docs"]);
+  });
+
+  for (const online of [true, false]) test(`turned off, but the answer got lost: signing out keeps the list (${online ? "online" : "offline"} again)`, async ({ browser }) => {
+    const a = await device(browser);
+    await open(a);
+    await heart(a, "md-docs");
+    await signIn(a, online ? "lost1" : "lost2");
+    await a.route("**/api/favourites", async (r) => { if (r.request().method() === "PUT") await r.fetch(); await r.abort(); });
+    await a.click("#fav-sync");
+    await expect(a.locator("#fav-sync + .inline-error")).toContainText("Not changed");
+    if (online) await a.unroute("**/api/favourites");
+    await a.evaluate(() => signOut());
+    expect(await favs(a)).toEqual(["md-docs"]);
+  });
+
+  test("another tab that signs out and in as somebody else takes this one along", async ({ browser }) => {
+    const a = await device(browser);
+    await open(a);
+    await heart(a, "md-docs");
+    await signIn(a, "tabone");
+    const b = await a.context().newPage();
+    await open(b);
+    await expect(b.locator("#fav-where")).toHaveText("Synced");
+    await b.evaluate(() => signOut());
+    await expect(a.locator("#fav-note")).toContainText("Sign in");
+    expect(await a.evaluate(() => me)).toBe(null);
+    await signIn(b, "tabtwo");
+    await expect.poll(() => a.evaluate(() => me?.name)).toBe("tabtwo");
+    await expect(a.locator("#fav-where")).toHaveText("Synced");
+    await heart(a, "test-tool-5");
+    expect(await saved(b)).toEqual({ sync: true, apps: ["test-tool-5"] });
+    expect(await a.evaluate(() => favAccount() === String(me.id))).toBe(true);
+  });
+
+  test("switching on says it worked only if it did", async ({ browser }) => {
+    const a = await device(browser);
+    await open(a);
+    await heart(a, "md-docs");
+    await signIn(a, "halfway");
+    await a.click("#fav-sync");
+    await expect(a.locator("#status")).toContainText("Syncing is off");
+    await a.route("**/api/favourites", (r) => (r.request().method() === "POST" ? r.abort() : r.continue()));
+    await a.click("#fav-sync");
+    await expect(a.locator("#fav-where")).toHaveText("Not synced right now");
+    await idle(a);
+    await expect(a.locator("#status")).not.toContainText("are synced");
   });
 
   test("a sign-in that ran out keeps them, and changes made since are sent", async ({ browser }) => {
