@@ -7,6 +7,12 @@
 //! send cookies. The CSP repeats the sandbox in case the URL is opened on its own, and only lets the
 //! app load its own files, as in a messenger.
 //!
+//! With XDCSTORE_SANDBOX_DOMAIN set, each member instead runs on its own subdomain of that separate
+//! domain, e.g. `k3x…-1.sandbox.example.net`, a real origin: localStorage, IndexedDB and the rest work
+//! and survive reopening the app, like in a messenger, and nothing there shares cookies with the
+//! service. The review page picks a new random label on every Reset, so a reset also clears storage. The
+//! link still needs the capability; the subdomain only gives the member its own origin.
+//!
 //! Each HTML page gets the emulator's webxdc implementation (static/emulator.js) injected first; it
 //! talks to the review page with postMessage, and the review page relays updates and realtime data
 //! between the members.
@@ -33,6 +39,26 @@ const CSP: &str = "default-src 'self' data: blob:; script-src 'self' 'unsafe-inl
 style-src 'self' 'unsafe-inline' data: blob:; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' data: blob:; \
 connect-src 'self' data: blob:; worker-src 'self' blob:; frame-src 'self' data: blob:; form-action 'none'; base-uri 'self'; \
 sandbox allow-scripts allow-forms allow-modals allow-pointer-lock";
+
+/// The CSP for this service: on a sandbox domain the frame keeps its subdomain's origin and may only be
+/// framed by the review page.
+fn csp(cfg: &crate::config::Config) -> String {
+    if cfg.sandbox_domain.is_none() {
+        return CSP.to_string();
+    }
+    let mut c = format!("{CSP} allow-same-origin");
+    if let Some(origin) = cfg.public_url.as_deref().and_then(origin_of) {
+        c.push_str(&format!("; frame-ancestors {origin}"));
+    }
+    c
+}
+
+/// `https://review.example.net` from `https://review.example.net/some/path`.
+pub fn origin_of(url: &str) -> Option<String> {
+    let (scheme, rest) = url.split_once("://")?;
+    let host = rest.split('/').next().filter(|h| !h.is_empty())?;
+    Some(format!("{scheme}://{host}"))
+}
 
 fn content_type(path: &str) -> &'static str {
     match path
@@ -62,11 +88,14 @@ fn content_type(path: &str) -> &'static str {
     }
 }
 
-pub fn emulator_script(peer: usize) -> String {
+/// The emulator for one member. `parent` is the review page's origin when it is known, so the member
+/// only talks to it; "*" otherwise (an opaque frame can't know it).
+pub fn emulator_script(peer: usize, parent: &str) -> String {
     let (addr, name) = PEERS[peer];
     EMULATOR
         .replace("__SELF_ADDR__", addr)
         .replace("__SELF_NAME__", name)
+        .replace("__PARENT_ORIGIN__", parent)
 }
 
 /// Put the emulator script in front of everything else on the page.
@@ -93,15 +122,23 @@ pub async fn serve(
     if peer >= PEERS.len() {
         return StatusCode::NOT_FOUND.into_response();
     }
+    let policy = csp(&st.cfg);
+    let parent = match (
+        &st.cfg.sandbox_domain,
+        st.cfg.public_url.as_deref().and_then(origin_of),
+    ) {
+        (Some(_), Some(origin)) => origin,
+        _ => "*".to_string(),
+    };
     let headers = |ct: &'static str| {
         [
-            (header::CONTENT_TYPE, ct),
-            (header::CONTENT_SECURITY_POLICY, CSP),
-            (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
-            (header::CACHE_CONTROL, "no-store"),
-            (header::REFERRER_POLICY, "no-referrer"),
-            // the frame's origin is opaque ("null"); this lets the app fetch its own files, as webxdc allows
-            (header::ACCESS_CONTROL_ALLOW_ORIGIN, "*"),
+            (header::CONTENT_TYPE, ct.to_string()),
+            (header::CONTENT_SECURITY_POLICY, policy.clone()),
+            (header::X_CONTENT_TYPE_OPTIONS, "nosniff".into()),
+            (header::CACHE_CONTROL, "no-store".into()),
+            (header::REFERRER_POLICY, "no-referrer".into()),
+            // an opaque frame's origin is "null"; this lets the app fetch its own files, as webxdc allows
+            (header::ACCESS_CONTROL_ALLOW_ORIGIN, "*".into()),
         ]
     };
     let rel = if rel.is_empty() || rel.ends_with('/') {
@@ -113,7 +150,7 @@ pub async fn serve(
     if rel == "webxdc.js" || rel == "__xdcstore/emulator.js" {
         return (
             headers("text/javascript; charset=utf-8"),
-            emulator_script(peer),
+            emulator_script(peer, &parent),
         )
             .into_response();
     }
@@ -157,7 +194,25 @@ mod tests {
 
     #[test]
     fn peers_get_their_identity() {
-        assert!(emulator_script(1).contains("\"Bob\""));
-        assert!(!emulator_script(1).contains("__SELF_NAME__"));
+        assert!(emulator_script(1, "*").contains("\"Bob\""));
+        assert!(!emulator_script(1, "*").contains("__SELF_NAME__"));
+        assert!(
+            emulator_script(1, "https://review.example.net")
+                .contains("\"https://review.example.net\"")
+        );
+        assert!(!emulator_script(1, "*").contains("__PARENT_ORIGIN__"));
+    }
+
+    #[test]
+    fn origins() {
+        assert_eq!(
+            origin_of("https://review.example.net/x/y").as_deref(),
+            Some("https://review.example.net")
+        );
+        assert_eq!(
+            origin_of("http://127.0.0.1:8187").as_deref(),
+            Some("http://127.0.0.1:8187")
+        );
+        assert_eq!(origin_of("review.example.net"), None);
     }
 }

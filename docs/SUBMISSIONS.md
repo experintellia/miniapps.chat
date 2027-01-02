@@ -203,7 +203,9 @@ Part of the one small service (see [SERVER.md](SERVER.md)). A reviewer opens a p
 - **AI report**: risk, findings with file and line, suggestions compared with what was submitted;
 - **Test**: the app running for 2 to 4 chat members side by side. Updates and realtime data go between
   them like in a chat, with an event log and an offline switch to test late delivery. Each member is a
-  sandboxed frame without access to the review UI (opaque origin, its own capability URL, CSP);
+  sandboxed frame without access to the review UI (opaque origin, or its own subdomain of a separate
+  sandbox domain if the instance has one; its own capability URL, CSP). **Reopen app** closes and opens
+  the app in every member while the updates stay;
 - **Screenshots**: pick and order the screenshots the store shows;
 - **Code**: every file of the `.xdc` in a read-only Monaco editor. The service fetches the pinned version
   from a CDN once, checks each file against `server/static/monaco-files.json` and serves it itself.

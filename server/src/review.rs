@@ -82,6 +82,7 @@ pub async fn detail(
             "screenshots": read_json(&app_dir.join("screenshots.json")),
             "changes": read_json(&app_dir.join("changes.json")),
             "sandbox": format!("/sandbox/{cap}"),
+            "sandbox_origin": st.cfg.sandbox_domain.as_ref().map(|d| d.origin_template()),
         }));
     }
     Ok(

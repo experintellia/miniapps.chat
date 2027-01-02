@@ -29,6 +29,7 @@ GITHUB_WEBHOOK_SECRET=... XDCSTORE_DATA=/var/lib/xdcstore \
 | `XDCSTORE_LOCAL_DIR` | | for `local`: folder of review bundles, one per pull request number |
 | `XDCSTORE_SUBMIT` | | `1` turns on `POST /api/submit` (uploads; the service opens the pull request) |
 | `XDCSTORE_SUBMIT_ORIGINS` | | comma-separated origins of store pages that may call it, e.g. `https://apps.slothful.chat` |
+| `XDCSTORE_SANDBOX_DOMAIN` | | optional, e.g. `sandbox.example.net`: run each emulator member on its own subdomain of this **separate** domain, so apps get real storage (see [The emulator's sandbox domain](#the-emulators-sandbox-domain)) |
 | `XDCSTORE_TRUST_PROXY` | | `1` behind a reverse proxy: take the client address for rate limits from `X-Forwarded-For` |
 | `GITHUB_REPO`, `GITHUB_BRANCH` | `main` | the repository with the app data |
 | `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY` or `_FILE` | | the GitHub App |
@@ -70,6 +71,60 @@ its own view there, `127.0.0.1`, and every visitor would share one rate limit. L
 Caddy sent: `dokku nginx:set --global x-forwarded-for-value '$http_x_forwarded_for'` (then
 `dokku proxy:build-config --all`), and make sure the outer proxy sets the header itself rather than
 passing on a client's.
+
+## The emulator's sandbox domain
+
+The review page's emulator runs the app once per chat member, each in a sandboxed frame. By default
+those frames have an opaque origin on the service's own host: the app can't reach the review UI or the
+login, and it needs nothing but the service's one hostname. The cost: browsers give an opaque origin no
+storage, so the emulator puts an in-memory `localStorage` and `sessionStorage` in place, which are lost
+when the app is reopened, and IndexedDB, service workers and cookies don't work. Apps that keep their data
+in webxdc updates (most do) test fine; apps that keep settings or drafts locally look freshly installed
+after **Reopen app**, and apps built on IndexedDB fail.
+
+With `XDCSTORE_SANDBOX_DOMAIN=sandbox.example.net` each member runs on its own subdomain instead, such as
+`k3x9q2-0.sandbox.example.net` for the first member, a real origin like in a messenger: storage works,
+survives **Reopen app**, and is separate per member. **Reset** picks a new random name, so it starts with
+empty storage. The name only gives the member its origin; the link still needs the random capability the
+review page gets, and on that domain the service serves nothing but the emulator's files. Without the
+variable nothing changes, so an instance still needs just one hostname.
+
+**Use a separate registrable domain** (`sandbox.example.net` next to `review.example.org`), never a
+subdomain of the service's or the store's domain (not `sandbox.review.example.org`): subdomains of one
+domain are the *same site*, so the code under review could set cookies for the whole domain ("cookie
+tossing", e.g. to plant a login cookie) and would count as same-site for the login's `SameSite=Strict`
+cookie. On a separate domain it is fully cross-site, the way big sites serve user content from a domain
+of its own. A subdomain of a domain you already own for something else is fine, if no logins live there.
+
+Set up:
+
+1. **DNS**: a wildcard record for the sandbox domain pointing to the server, e.g. `*.sandbox.example.net`
+   `A` (and `AAAA`) to its address.
+2. **A wildcard certificate** for `*.sandbox.example.net`. Let's Encrypt issues those only through the DNS
+   challenge, so the TLS proxy needs API access to your DNS provider. With Caddy, build it with that
+   provider's module from [caddy-dns](https://github.com/caddy-dns) (`xcaddy build --with
+   github.com/caddy-dns/<provider>`) and give it an API key limited to that domain if the provider allows:
+
+   ```
+   review.example.org {
+     reverse_proxy 127.0.0.1:8080
+   }
+   *.sandbox.example.net {
+     tls {
+       dns <provider> {env.DNS_API_KEY}
+     }
+     reverse_proxy 127.0.0.1:8080
+   }
+   ```
+
+   With Dokku, add `*.sandbox.example.net` as a domain of the service's app, behind a proxy that holds
+   that wildcard certificate.
+
+   Don't use per-name certificates (Caddy's on-demand TLS): every Reset makes new names, which would run
+   into the certificate authority's rate limits.
+3. `XDCSTORE_SANDBOX_DOMAIN=sandbox.example.net` and `XDCSTORE_PUBLIC_URL` set (the member frames then
+   only talk to, and may only be framed by, the review page's origin). Keep `Host` as it is in the proxy
+   (Caddy does); the service tells the sandbox domain from its own by it.
 
 Try it without GitHub: make a bundle with `node scripts/review/run.mjs --out /tmp/forge/1 --xdc app.xdc
 catalog/app.json`, then run with `XDCSTORE_FORGE=local XDCSTORE_LOCAL_DIR=/tmp/forge`. Merges, comments

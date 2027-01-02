@@ -26,6 +26,80 @@ pub struct Config {
     /// Origins (comma separated) of the store pages allowed to call /api/submit from the browser,
     /// e.g. https://apps.slothful.chat. The store itself is static and usually on another origin.
     pub submit_origins: Vec<String>,
+    /// XDCSTORE_SANDBOX_DOMAIN, e.g. sandbox.example.net: the emulator then runs each chat member on its
+    /// own subdomain of it (a wildcard DNS record and certificate), so apps get real storage that survives
+    /// a reload. Unset = every member runs in an opaque origin on this service's own host, with storage
+    /// kept in memory. Use a separate domain, never a subdomain of this service's or the store's domain
+    /// (see docs/SERVER.md).
+    pub sandbox_domain: Option<SandboxDomain>,
+}
+
+/// Where the emulator's member origins live. `https://` is assumed; `http://` (and a port) only for tests.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SandboxDomain {
+    pub scheme: String,
+    pub host: String,
+    pub port: Option<u16>,
+}
+
+impl SandboxDomain {
+    pub fn parse(v: &str) -> Result<Self> {
+        let v = v.trim().trim_end_matches('/').to_ascii_lowercase();
+        let (scheme, rest) = match v.split_once("://") {
+            Some((s @ ("https" | "http"), r)) => (s.to_string(), r.to_string()),
+            Some(_) => bail!("XDCSTORE_SANDBOX_DOMAIN: only https:// or http://"),
+            None => ("https".to_string(), v.clone()),
+        };
+        let (host, port) = match rest.rsplit_once(':') {
+            Some((h, p)) => (
+                h.to_string(),
+                Some(p.parse().context("XDCSTORE_SANDBOX_DOMAIN: bad port")?),
+            ),
+            None => (rest, None),
+        };
+        let label_ok = |l: &str| {
+            !l.is_empty()
+                && l.len() <= 63
+                && l.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+                && !l.starts_with('-')
+                && !l.ends_with('-')
+        };
+        if !host.contains('.') || !host.split('.').all(label_ok) {
+            bail!(
+                "XDCSTORE_SANDBOX_DOMAIN: {host:?} is not a domain name like sandbox.example.net"
+            );
+        }
+        Ok(Self { scheme, host, port })
+    }
+
+    fn port_suffix(&self) -> String {
+        self.port.map(|p| format!(":{p}")).unwrap_or_default()
+    }
+
+    /// `https://*.sandbox.example.net`, for the review page's frame-src.
+    pub fn csp_source(&self) -> String {
+        format!("{}://*.{}{}", self.scheme, self.host, self.port_suffix())
+    }
+
+    /// `https://{label}.sandbox.example.net`, filled in by the review page for each member.
+    pub fn origin_template(&self) -> String {
+        format!(
+            "{}://{{label}}.{}{}",
+            self.scheme,
+            self.host,
+            self.port_suffix()
+        )
+    }
+
+    /// Whether a Host header names one of the member subdomains (or the sandbox domain itself).
+    pub fn owns(&self, host_header: &str) -> bool {
+        let host = host_header.trim().to_ascii_lowercase();
+        let host = match host.rsplit_once(':') {
+            Some((h, p)) if p.bytes().all(|b| b.is_ascii_digit()) => h.to_string(),
+            _ => host,
+        };
+        host == self.host || host.ends_with(&format!(".{}", self.host))
+    }
 }
 
 fn var(name: &str) -> Option<String> {
@@ -49,6 +123,9 @@ impl Config {
                 .map(|o| o.trim().trim_end_matches('/').to_string())
                 .filter(|o| !o.is_empty())
                 .collect(),
+            sandbox_domain: var("XDCSTORE_SANDBOX_DOMAIN")
+                .map(|v| SandboxDomain::parse(&v))
+                .transpose()?,
         })
     }
 
@@ -101,5 +178,34 @@ pub fn forge_from_env() -> Result<Arc<dyn Forge>> {
             Ok(Arc::new(local::Local::new(dir.into())))
         }
         other => bail!("unknown XDCSTORE_FORGE {other:?} (github or local)"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::SandboxDomain;
+
+    #[test]
+    fn sandbox_domain() {
+        let d = SandboxDomain::parse("Sandbox.Example.NET/").unwrap();
+        assert_eq!(d.csp_source(), "https://*.sandbox.example.net");
+        assert_eq!(d.origin_template(), "https://{label}.sandbox.example.net");
+        assert!(d.owns("a1-0.sandbox.example.net"));
+        assert!(d.owns("A1-0.sandbox.example.net:443"));
+        assert!(!d.owns("sandbox.example.net.evil.example"));
+        assert!(!d.owns("xsandbox.example.net"));
+        assert!(!d.owns("review.example.net"));
+        let t = SandboxDomain::parse("http://sandbox.localhost:8187").unwrap();
+        assert_eq!(t.origin_template(), "http://{label}.sandbox.localhost:8187");
+        assert!(t.owns("x-1.sandbox.localhost:8187"));
+        for bad in [
+            "localhost",
+            "ftp://sandbox.example.net",
+            "*.example.net",
+            "a..example.net",
+            "sandbox.example.net:x",
+        ] {
+            assert!(SandboxDomain::parse(bad).is_err(), "{bad}");
+        }
     }
 }
