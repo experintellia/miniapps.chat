@@ -598,7 +598,7 @@ pub async fn claim(
         }
     }
     got.sort();
-    tracing::info!("account {} claimed {} app(s) by {proof}", u.id, got.len());
+    tracing::info!("{} app(s) claimed by {proof}", got.len());
     let got: Vec<Value> = got
         .iter()
         .map(|(id, n)| json!({ "id": id, "name": n }))

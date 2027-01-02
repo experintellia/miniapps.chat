@@ -317,6 +317,8 @@ const ADDED_COLUMNS: &[(&str, &str, &str)] = &[
     // why the shown version was taken down while an edit waited (the author sees it)
     ("reviews", "down_reason", "TEXT"),
     ("reviews", "down_note", "TEXT"),
+    ("claim_requests", "again", "INTEGER NOT NULL DEFAULT 0"),
+    ("submissions", "url", "TEXT NOT NULL DEFAULT ''"),
 ];
 
 /// What the developer pages keep about an account.
@@ -2569,6 +2571,23 @@ mod tests {
             (out[0].1[0].name.as_str(), out[0].1[0].body.as_str()),
             (ANONYMOUS, "Nice")
         );
+    }
+
+    #[test]
+    fn developer_tables_of_an_earlier_build_get_their_new_columns() {
+        let c = Connection::open_in_memory().unwrap();
+        c.execute_batch(SCHEMA).unwrap();
+        c.execute_batch(
+            "ALTER TABLE claim_requests DROP COLUMN again; ALTER TABLE submissions DROP COLUMN url;",
+        )
+        .unwrap();
+        let db = Db::init(c).unwrap();
+        let ada = db
+            .upsert_user("fedi:@ada@social.example", "Ada", Role::User)
+            .unwrap();
+        db.ask_claim(ada.id, "ada-list", "Mine.").unwrap();
+        assert_eq!(db.my_claim_requests(ada.id).unwrap().len(), 1);
+        assert!(db.submissions(ada.id).unwrap().is_empty());
     }
 
     #[test]

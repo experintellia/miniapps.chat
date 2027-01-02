@@ -139,10 +139,10 @@ body.auth main > .muted { margin: 0 0 18px; font-size: 16px; }
 main.mod { max-width: 760px; }
 .mod .intro { margin: 0 0 14px; }
 .mod .intro b { color: var(--fg); font-weight: 600; }
-.mcard { display: grid; gap: 12px; margin-bottom: 14px; border-radius: 20px; }
+.mcard { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; margin-bottom: 14px; border-radius: 20px; }
 .mcard p { margin: 0; }
 .mhead { display: flex; gap: 12px; align-items: center; }
-.mhead > div { flex: 1; min-width: 0; }
+.mhead > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .mhead .app { font-size: 16px; font-weight: 700; color: inherit; text-decoration: none; }
 .mhead a.app:hover { text-decoration: underline; }
 .app-icon-s { flex: none; width: 40px; height: 40px; border-radius: 22.5%; object-fit: cover; }

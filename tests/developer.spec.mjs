@@ -142,6 +142,16 @@ test.describe("developer pages", () => {
     await expect(page.locator(".mcard")).toContainText("I write on git.example as someone.");
     await expect(page.locator(".facts")).toContainText("Source code: git.example/someone/far-away");
     await expect(page.locator(".facts")).toContainText("Nobody manages it now");
+    await page.route("**/api/moderation/apps", async (route) => {
+      const res = await route.fetch();
+      await route.fulfill({ response: res, body: (await res.text()).replaceAll("Far Away", "F" + "a".repeat(70)).replaceAll("Plant Diary", "P" + "l".repeat(70)) });
+    });
+    await page.setViewportSize({ width: 320, height: 800 });
+    await page.reload();
+    await expect(page.locator(".mcard h2")).toContainText("Faaa");
+    await fits(page);
+    await page.unroute("**/api/moderation/apps");
+    await page.reload();
     for (const width of [390, 320]) { await page.setViewportSize({ width, height: 700 }); await fits(page); }
     await page.click("text=It's theirs");
     await expect(page.locator(".mcard")).toHaveCount(0);
@@ -309,6 +319,9 @@ test.describe("developer pages", () => {
     await page.reload();
     await expect(page.locator(".ch .badge")).toHaveText("Waiting for review");
     await expect(page.locator("details.more")).toContainText("1 hint");
+    const hint = page.locator("details.more summary");
+    await expect(hint, "keeps its triangle").toHaveCSS("display", "list-item");
+    expect((await hint.boundingBox()).height).toBeGreaterThanOrEqual(44);
 
     // a reviewer asks for something
     await signInMastodon(page, w, RITA, "/review");

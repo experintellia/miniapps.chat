@@ -23,7 +23,7 @@ use rand::RngCore;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
-use std::io::{Read, Seek};
+use std::io::{Read, Seek, SeekFrom};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
@@ -362,8 +362,47 @@ fn spdx_like(l: &str) -> bool {
     }) && words.len() % 2 == 1
 }
 
+/// How many files an .xdc may have.
+const MAX_FILES: usize = 10_000;
+
+/// Whether the list of files in a zip is short enough to read. `ZipArchive::new` keeps all of it in memory, and looks for
+/// another list when one is broken, so the count that the end of a zip states isn't enough: this counts the marks.
+fn small_directory(data: &mut (impl Read + Seek)) -> std::io::Result<bool> {
+    const ENTRY: u32 = u32::from_be_bytes(*b"PK\x01\x02");
+    const END: u32 = u32::from_be_bytes(*b"PK\x05\x06");
+    let tail = data.seek(SeekFrom::End(0))?.saturating_sub(70_000);
+    data.rewind()?;
+    let (mut last, mut at, mut entries, mut ends) = (0u32, 0u64, 0, 0);
+    let mut buf = vec![0; 64 * 1024];
+    loop {
+        let n = data.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        for b in &buf[..n] {
+            last = last << 8 | u32::from(*b);
+            at += 1;
+            match last {
+                ENTRY => entries += 1,
+                END if at > tail => ends += 1,
+                _ => {}
+            }
+        }
+        if entries > MAX_FILES || ends > 8 {
+            return Ok(false);
+        }
+    }
+    data.rewind()?;
+    Ok(true)
+}
+
 /// The .xdc must be a zip with index.html at the top.
-pub fn check_xdc(data: impl Read + Seek) -> Result<(), String> {
+pub fn check_xdc(mut data: impl Read + Seek) -> Result<(), String> {
+    match small_directory(&mut data) {
+        Ok(true) => {}
+        Ok(false) => return Err(format!("The .xdc has more than {MAX_FILES} files in it.")),
+        Err(_) => return Err("The file can't be read.".into()),
+    }
     let mut zip = zip::ZipArchive::new(data)
         .map_err(|_| "The file is not an .xdc (a zip archive).".to_string())?;
     if zip.by_name("index.html").is_err() {
@@ -1249,6 +1288,32 @@ mod tests {
     #[test]
     fn xdc_needs_index() {
         assert!(check_xdc(std::io::Cursor::new(b"not a zip")).is_err());
+    }
+
+    #[test]
+    fn xdc_with_a_huge_list_of_files() {
+        let zip = |files: usize| {
+            let mut z = zip::ZipWriter::new(std::io::Cursor::new(vec![]));
+            let plain = zip::write::SimpleFileOptions::default();
+            z.start_file("index.html", plain).unwrap();
+            for i in 1..files {
+                z.start_file(format!("{i}"), plain).unwrap();
+            }
+            z.finish().unwrap().into_inner()
+        };
+        let check = |b: &[u8]| check_xdc(std::io::Cursor::new(b));
+        assert_eq!(check(&zip(MAX_FILES)), Ok(()));
+        let mut big = zip(MAX_FILES + 1);
+        assert!(check(&big).unwrap_err().contains("more than 10000"));
+        // a smaller number at the end doesn't help
+        let end = big.len() - 22;
+        big[end + 8..end + 12].copy_from_slice(&[1, 0, 1, 0]);
+        assert!(check(&big).is_err());
+        // many ends, each with its own list
+        let mut ends = zip(2);
+        let end = ends[ends.len() - 22..].to_vec();
+        (0..9).for_each(|_| ends.extend(&end));
+        assert!(check(&ends).is_err());
     }
 
     #[test]
