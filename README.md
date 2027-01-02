@@ -23,7 +23,7 @@ multiplayer?).
 | <img src="docs/screenshots/discover.webp" width="260" alt="Discover page with an editor's pick, a poll app, and its screenshot"> | <img src="docs/screenshots/app-page.webp" width="260" alt="App page of MD-Docs with category, size, version and two screenshots of a shared document"> | <img src="docs/screenshots/in-the-chat.webp" width="260" alt="In the chat section of MD-Docs: shared with everyone, and live"> |
 | Editor's picks, categories and search. | Screenshots of the app in use, a short tagline, version and size. | App pages say whether an app is shared, live or multiplayer. |
 
-People can sign in with Delta Chat or a Fediverse account to rate and review apps and to sync their favourites. Every
+People can sign in with Delta Chat or a Fediverse account to rate and review apps, to sync their favourites and to make app lists. Every
 release of an app is reviewed before it reaches the store. Sending in an app is built, but not open to everyone yet.
 What else is planned: [docs/PLAN.md](docs/PLAN.md).
 
@@ -163,7 +163,7 @@ says about them. Read [PRIVACY.md](docs/PRIVACY.md) first.
 
 | Variable | What |
 | --- | --- |
-| `STORE_SERVICE_URL` | Address (https) of the [service](docs/SERVER.md). Turns on sign-in, ratings, reviews and synced favourites |
+| `STORE_SERVICE_URL` | Address (https) of the [service](docs/SERVER.md). Turns on sign-in, ratings, reviews, synced favourites and app lists |
 | `STORE_DOWNLOADS_URL` | The same address, to [count downloads](docs/SERVER.md#download-counts) |
 | `STORE_SERVICE_HOST` | The company that hosts the service and its country; required with the two above |
 | `SUBMISSIONS_OPEN` | `true` publishes the submit page |

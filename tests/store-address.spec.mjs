@@ -87,7 +87,7 @@ test.describe("personal store address", () => {
     const list = await (await get(`/my/${key}/xdcget-lock.json`)).json();
     // sorted as Desktop does it
     expect(list.sort((a, b) => new Date(b.date) - new Date(a.date)).map((a) => a.name)).toEqual(["♥ md-docs", "halvsies", "other"]);
-    expect(await (await get(`/my/${key}/favourites.json`)).json()).toEqual({ apps: ["md-docs"] }); // no name, no account
+    expect(await (await get(`/my/${key}/favourites.json`)).json()).toEqual({ apps: ["md-docs"], lists: [] }); // no name, no account
     for (const p of ["/api/me", "/api/favourites", "/api/address"]) expect((await get(p, { headers: { authorization: `Bearer ${key}` } })).status).toBe(401);
     expect((await get(`/my/${"0".repeat(64)}/favourites.json`)).status).toBe(404);
   });

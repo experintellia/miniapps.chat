@@ -1,8 +1,9 @@
 //! SQLite storage. One file, no server. People, sessions, review decisions and the OAuth apps this
 //! service registered on Fediverse servers; ratings and reviews join them (see issue #24 for the order).
 
+use crate::lists::List;
 use anyhow::Result;
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde::Serialize;
 use serde_json::{Map, Value};
 use std::collections::{HashMap, HashSet};
@@ -140,6 +141,8 @@ CREATE TABLE IF NOT EXISTS users (
   favourites_sync INTEGER NOT NULL DEFAULT 1,
   -- grows with every change of the favourites or that setting (see live.rs)
   favourites_version INTEGER NOT NULL DEFAULT 1,
+  -- grows with every change of the app lists (see live.rs)
+  lists_version INTEGER NOT NULL DEFAULT 1,
   -- the key of the personal store address (see address.rs), NULL: there is none
   address_key TEXT
 );
@@ -208,6 +211,27 @@ CREATE TABLE IF NOT EXISTS favourites (
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   app_id TEXT NOT NULL,
   PRIMARY KEY (user_id, app_id)
+);
+-- App lists people make (lists.rs): `apps` is a JSON array of app ids in the owner's order. Numbers are never given
+-- out twice, so a page opened before a delete can't change another list.
+CREATE TABLE IF NOT EXISTS lists (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  note TEXT NOT NULL DEFAULT '',
+  apps TEXT NOT NULL DEFAULT '[]',
+  -- the key of the link that shares it (see shared.rs), NULL: there is none
+  link_key TEXT,
+  -- moderators turned the link off
+  link_blocked INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS lists_user ON lists(user_id);
+-- How often a shared list was reported, by reason, until a moderator decides. Nobody knows by whom.
+CREATE TABLE IF NOT EXISTS list_reports (
+  list_id INTEGER NOT NULL REFERENCES lists(id) ON DELETE CASCADE,
+  reason TEXT NOT NULL,
+  n INTEGER NOT NULL DEFAULT 1,
+  PRIMARY KEY (list_id, reason)
 );
 -- Written reviews, one per account per app. Nothing is public until a moderator approved it; editing
 -- sends it back to the queue, and until the edit is approved the store keeps showing the approved version
@@ -393,7 +417,10 @@ const ADDED_COLUMNS: &[(&str, &str, &str)] = &[
     ("users", "nickname", "TEXT"),
     ("users", "favourites_sync", "INTEGER NOT NULL DEFAULT 1"),
     ("users", "favourites_version", "INTEGER NOT NULL DEFAULT 1"),
+    ("users", "lists_version", "INTEGER NOT NULL DEFAULT 1"),
     ("users", "address_key", "TEXT"),
+    ("lists", "link_key", "TEXT"),
+    ("lists", "link_blocked", "INTEGER NOT NULL DEFAULT 0"),
     ("reports", "resolved_at", "INTEGER"),
     // the name an app was registered under; '' (from before this column) means "register again"
     ("fedi_apps", "client_name", "TEXT NOT NULL DEFAULT ''"),
@@ -473,6 +500,7 @@ fn migrate(c: &Connection) -> Result<()> {
     // here and not in SCHEMA: an older database gets the column only above
     c.execute_batch(
         "CREATE UNIQUE INDEX IF NOT EXISTS users_address ON users(address_key) WHERE address_key IS NOT NULL;
+         CREATE UNIQUE INDEX IF NOT EXISTS lists_link ON lists(link_key) WHERE link_key IS NOT NULL;
          CREATE UNIQUE INDEX IF NOT EXISTS users_passkey_handle ON users(passkey_handle) WHERE passkey_handle IS NOT NULL",
     )?;
     // reviews published before pub_body: their text is the published one
@@ -500,11 +528,14 @@ fn migrate(c: &Connection) -> Result<()> {
             [],
         )?;
     }
-    for table in
-        DEVELOPER_TABLES
-            .iter()
-            .chain(&["helpful", "reports", "reviews", "ratings", "favourites"])
-    {
+    for table in DEVELOPER_TABLES.iter().chain(&[
+        "helpful",
+        "reports",
+        "reviews",
+        "ratings",
+        "favourites",
+        "lists",
+    ]) {
         c.execute(
             &format!("DELETE FROM {table} WHERE user_id IN (SELECT id FROM users WHERE identity LIKE 'deleted:%')"),
             [],
@@ -2012,7 +2043,7 @@ impl Db {
     pub fn versions(&self, token_hash: &str) -> Result<Option<crate::live::Versions>> {
         let c = self.0.lock().unwrap();
         let mut st = c.prepare_cached(
-            "SELECT u.favourites_version FROM sessions s JOIN users u ON u.id = s.user_id
+            "SELECT u.favourites_version, u.lists_version FROM sessions s JOIN users u ON u.id = s.user_id
              WHERE s.token_hash = ?1 AND s.kind = ?2 AND s.expires_at >= ?3 AND u.identity NOT LIKE 'deleted:%'",
         )?;
         let kind = kind_str(SessionKind::Store);
@@ -2020,6 +2051,7 @@ impl Db {
             .query_row(params![token_hash, kind, now()], |r| {
                 Ok(crate::live::Versions {
                     favourites: r.get(0)?,
+                    lists: r.get(1)?,
                 })
             })
             .optional()?)
@@ -2041,8 +2073,8 @@ impl Db {
         Ok(())
     }
 
-    /// The favourites a store address shows, oldest first. None: no account has this key.
-    pub fn address_favourites(&self, key: &str) -> Result<Option<Vec<String>>> {
+    /// The favourites (oldest first) and lists a store address shows. None: no account has this key.
+    pub fn address_shows(&self, key: &str) -> Result<Option<(Vec<String>, Vec<List>)>> {
         let c = self.0.lock().unwrap();
         let sql = "SELECT id FROM users WHERE address_key = ?1";
         let user: Option<i64> = c.query_row(sql, [key], |r| r.get(0)).optional()?;
@@ -2052,7 +2084,13 @@ impl Db {
         let apps = st
             .query_map([user], |r| r.get(0))?
             .collect::<rusqlite::Result<_>>()?;
-        Ok(Some(apps))
+        // whoever has the address may read the lists, but not pass them on under their links
+        let lists = lists_of(&c, user)?.into_iter().map(|l| List {
+            link: None,
+            blocked: false,
+            ..l
+        });
+        Ok(Some((apps, lists.collect())))
     }
 
     /// Add and remove favourites. Does nothing while syncing is off. False, with nothing changed, if there
@@ -2096,6 +2134,186 @@ impl Db {
         }
         tx.commit()?;
         Ok(true)
+    }
+
+    /// The version of this person's lists, and the lists, oldest first.
+    pub fn lists(&self, user_id: i64) -> Result<(i64, Vec<List>)> {
+        let c = self.0.lock().unwrap();
+        let sql = "SELECT lists_version FROM users WHERE id = ?1";
+        let version = c.query_row(sql, [user_id], |r| r.get(0))?;
+        Ok((version, lists_of(&c, user_id)?))
+    }
+
+    /// Make a list and say its number. None: there are `max` already.
+    pub fn make_list(&self, user_id: i64, e: &ListEdit, max: usize) -> Result<Option<i64>> {
+        let mut c = self.0.lock().unwrap();
+        let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        if lists_of(&tx, user_id)?.len() >= max {
+            return Ok(None);
+        }
+        let apps = serde_json::to_string(&e.apply(&[]))?;
+        let n = tx.execute(
+            &format!("INSERT INTO lists (user_id, name, note, apps) SELECT ?1, ?2, ?3, ?4 {ACCOUNT_EXISTS}"),
+            params![user_id, e.name, e.note.as_deref().unwrap_or(""), apps],
+        )?;
+        anyhow::ensure!(n == 1, "no such account");
+        let id = tx.last_insert_rowid();
+        lists_changed(&tx, user_id)?;
+        tx.commit()?;
+        Ok(Some(id))
+    }
+
+    /// Change a list. None: this person has no such list. False, with nothing changed: it would have more than `max` apps.
+    pub fn change_list(
+        &self,
+        user_id: i64,
+        id: i64,
+        e: &ListEdit,
+        max: usize,
+    ) -> Result<Option<bool>> {
+        let mut c = self.0.lock().unwrap();
+        let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let Some(old) = lists_of(&tx, user_id)?.into_iter().find(|l| l.id == id) else {
+            return Ok(None);
+        };
+        let new = List {
+            id,
+            name: e.name.clone().unwrap_or_else(|| old.name.clone()),
+            note: e.note.clone().unwrap_or_else(|| old.note.clone()),
+            apps: e.apply(&old.apps),
+            link: old.link.clone(),
+            blocked: old.blocked,
+        };
+        if new.apps.len() > max {
+            return Ok(Some(false));
+        }
+        if new != old {
+            tx.execute(
+                "UPDATE lists SET name = ?2, note = ?3, apps = ?4 WHERE id = ?1",
+                params![id, new.name, new.note, serde_json::to_string(&new.apps)?],
+            )?;
+            lists_changed(&tx, user_id)?;
+        }
+        tx.commit()?;
+        Ok(Some(true))
+    }
+
+    pub fn delete_list(&self, user_id: i64, id: i64) -> Result<()> {
+        let mut c = self.0.lock().unwrap();
+        let tx = c.transaction()?;
+        let sql = "DELETE FROM lists WHERE id = ?1 AND user_id = ?2";
+        if tx.execute(sql, [id, user_id])? > 0 {
+            lists_changed(&tx, user_id)?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Share a list under `key`, or not anymore.
+    pub fn set_list_link(&self, user_id: i64, id: i64, key: Option<&str>) -> Result<LinkChange> {
+        let mut c = self.0.lock().unwrap();
+        let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let Some(l) = lists_of(&tx, user_id)?.into_iter().find(|l| l.id == id) else {
+            return Ok(LinkChange::NoList);
+        };
+        if l.blocked && key.is_some() {
+            return Ok(LinkChange::Blocked);
+        }
+        if l.link.as_deref() != key {
+            let sql = "UPDATE lists SET link_key = ?2 WHERE id = ?1";
+            tx.execute(sql, params![id, key])?;
+            lists_changed(&tx, user_id)?;
+        }
+        tx.commit()?;
+        Ok(LinkChange::Done)
+    }
+
+    /// The list a link shows.
+    pub fn shared_list(&self, key: &str) -> Result<Option<List>> {
+        let c = self.0.lock().unwrap();
+        let sql =
+            format!("SELECT {LIST_COLUMNS} FROM lists WHERE link_key = ?1 AND link_blocked = 0");
+        Ok(c.query_row(&sql, [key], list_row).optional()?)
+    }
+
+    /// False: there is no such link.
+    pub fn report_list(&self, key: &str, reason: &str) -> Result<bool> {
+        let n = self.0.lock().unwrap().execute(
+            "INSERT INTO list_reports (list_id, reason) SELECT id, ?2 FROM lists WHERE link_key = ?1 AND link_blocked = 0
+             ON CONFLICT(list_id, reason) DO UPDATE SET n = n + 1",
+            params![key, reason],
+        )?;
+        Ok(n > 0)
+    }
+
+    /// Shared lists with reports nobody decided on, and then those whose link moderators turned off, so that they can
+    /// take it back. `me`: to mark their own.
+    pub fn reported_lists(&self, me: i64) -> Result<Vec<ReportedList>> {
+        let c = self.0.lock().unwrap();
+        let mut st = c.prepare(&format!(
+            "SELECT {LIST_COLUMNS}, user_id = ?1 FROM lists WHERE link_blocked = 1 OR {LIST_REPORTED}
+             ORDER BY link_blocked, CASE link_blocked WHEN 1 THEN -id ELSE id END LIMIT 200"
+        ))?;
+        let lists = st
+            .query_map([me], |r| Ok((list_row(r)?, r.get(6)?)))?
+            .collect::<rusqlite::Result<Vec<(List, bool)>>>()?;
+        let mut why =
+            c.prepare("SELECT reason, n FROM list_reports WHERE list_id = ?1 ORDER BY n DESC")?;
+        lists
+            .into_iter()
+            .map(|(l, own)| {
+                let reports = why
+                    .query_map([l.id], |r| Ok((r.get(0)?, r.get(1)?)))?
+                    .collect::<rusqlite::Result<_>>()?;
+                let (id, name, note, apps, off) = (l.id, l.name, l.note, l.apps, l.blocked);
+                Ok(ReportedList {
+                    id,
+                    name,
+                    note,
+                    apps,
+                    own,
+                    off,
+                    reports,
+                })
+            })
+            .collect()
+    }
+
+    /// A moderator's decision about a shared list: its reports are done with, and its link is turned off or works again
+    /// (`blocked`), or stays as it is (None).
+    pub fn decide_list(
+        &self,
+        id: i64,
+        me: i64,
+        alone: bool,
+        blocked: Option<bool>,
+    ) -> Result<ListDecision> {
+        let mut c = self.0.lock().unwrap();
+        let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        // only what moderators get to see: a reported list, or one they turned off
+        let sql = format!(
+            "SELECT user_id, link_blocked FROM lists WHERE id = ?1 AND (link_blocked = 1 OR {LIST_REPORTED})"
+        );
+        let found: Option<(i64, bool)> = tx
+            .query_row(&sql, [id], |r| Ok((r.get(0)?, r.get(1)?)))
+            .optional()?;
+        let Some((owner, off)) = found else {
+            return Ok(ListDecision::NoList);
+        };
+        if owner == me && !alone {
+            return Ok(ListDecision::Own);
+        }
+        if off && blocked.is_none() {
+            return Ok(ListDecision::Off);
+        }
+        tx.execute("DELETE FROM list_reports WHERE list_id = ?1", [id])?;
+        if let Some(b) = blocked {
+            let sql = "UPDATE lists SET link_blocked = ?2 WHERE id = ?1";
+            tx.execute(sql, params![id, b])?;
+            lists_changed(&tx, owner)?;
+        }
+        tx.commit()?;
+        Ok(ListDecision::Done(owner))
     }
 
     /// Turn syncing favourites on or off. Off deletes the ones saved here.
@@ -2415,6 +2633,92 @@ pub enum Queue {
     Waiting,
     Reported,
     Decided,
+}
+
+/// A checked change of an app list (lists.rs).
+#[derive(Default)]
+pub struct ListEdit {
+    pub name: Option<String>,
+    pub note: Option<String>,
+    pub add: Vec<String>,
+    pub remove: Vec<String>,
+    pub order: Vec<String>,
+}
+
+impl ListEdit {
+    /// The apps after this change, each one once.
+    fn apply(&self, old: &[String]) -> Vec<String> {
+        let mut apps: Vec<String> = Vec::new();
+        for a in old.iter().chain(&self.add) {
+            if !self.remove.contains(a) && !apps.contains(a) {
+                apps.push(a.clone());
+            }
+        }
+        // stable: what the new order doesn't know stays as it was, at the end
+        apps.sort_by_key(|a| self.order.iter().position(|o| o == a).unwrap_or(usize::MAX));
+        apps
+    }
+}
+
+const LIST_COLUMNS: &str = "id, name, note, apps, link_key, link_blocked";
+/// Somebody reported it, and others can still open it.
+const LIST_REPORTED: &str =
+    "link_key IS NOT NULL AND link_blocked = 0 AND id IN (SELECT list_id FROM list_reports)";
+
+fn list_row(r: &rusqlite::Row) -> rusqlite::Result<List> {
+    let apps: String = r.get(3)?;
+    Ok(List {
+        id: r.get(0)?,
+        name: r.get(1)?,
+        note: r.get(2)?,
+        apps: serde_json::from_str(&apps).unwrap_or_default(),
+        link: r.get(4)?,
+        blocked: r.get(5)?,
+    })
+}
+
+pub enum LinkChange {
+    Done,
+    NoList,
+    Blocked,
+}
+
+/// What moderators see of a reported list.
+#[derive(Serialize)]
+pub struct ReportedList {
+    pub id: i64,
+    pub name: String,
+    pub note: String,
+    pub apps: Vec<String>,
+    /// It is the moderator's own.
+    pub own: bool,
+    /// Moderators turned its link off.
+    pub off: bool,
+    /// How often, by reason.
+    pub reports: Vec<(String, i64)>,
+}
+
+pub enum ListDecision {
+    /// Whose list it was.
+    Done(i64),
+    Own,
+    /// Another moderator turned it off meanwhile, so it can't stay as it is.
+    Off,
+    NoList,
+}
+
+fn lists_of(c: &Connection, user_id: i64) -> Result<Vec<List>> {
+    let mut st = c.prepare_cached(&format!(
+        "SELECT {LIST_COLUMNS} FROM lists WHERE user_id = ?1 ORDER BY id"
+    ))?;
+    let lists = st.query_map([user_id], list_row)?;
+    Ok(lists.collect::<rusqlite::Result<_>>()?)
+}
+
+fn lists_changed(c: &Connection, user_id: i64) -> Result<()> {
+    let sql = "UPDATE users SET lists_version = lists_version + 1 WHERE id = ?1";
+    c.execute(sql, [user_id])?;
+    Ok(())
 }
 
 pub fn clean_text(s: &str, max: usize) -> String {
@@ -2900,6 +3204,12 @@ impl Db {
         )?)
     }
 
+    pub fn reported_lists_count(&self) -> Result<i64> {
+        let sql = format!("SELECT COUNT(*) FROM lists WHERE {LIST_REPORTED}");
+        let c = self.0.lock().unwrap();
+        Ok(c.query_row(&sql, [], |r| r.get(0))?)
+    }
+
     /// A decision on a review. On the latest text (`public` false): publish it (it becomes the version the store
     /// shows, and open reports close: they were about an older one), or don't (an edit waits no more; the version
     /// the store shows, if any, stays, with its reports, unless the text turned down is that version: then it is
@@ -3037,7 +3347,7 @@ impl Db {
         )?)
     }
 
-    /// Delete an account and everything it made: favourites, ratings, reviews (with the helpful votes and reports
+    /// Delete an account and everything it made: favourites, lists, ratings, reviews (with the helpful votes and reports
     /// on them), the helpful votes and reports it gave, and its sessions. Reviews it moderated stay,
     /// without its name. If it made review decisions on app submissions, those are the store's record
     /// of who approved an app, so the account row stays as "Deleted account" with nothing that
@@ -3075,6 +3385,7 @@ impl Db {
             )?;
         }
         tx.execute("DELETE FROM favourites WHERE user_id = ?1", [user_id])?;
+        tx.execute("DELETE FROM lists WHERE user_id = ?1", [user_id])?;
         tx.execute("DELETE FROM sessions WHERE user_id = ?1", [user_id])?;
         tx.execute("DELETE FROM passkeys WHERE user_id = ?1", [user_id])?;
         tx.execute(
@@ -3227,7 +3538,7 @@ mod tests {
             .unwrap();
         db.set_address_key(ann.id, Some("old")).unwrap();
         db.delete_account(ann.id).unwrap();
-        assert!(db.address_favourites("old").unwrap().is_none());
+        assert!(db.address_shows("old").unwrap().is_none());
         // requests that were let in just before
         assert!(db.rate(&ann, "md-docs", 5).is_err());
         assert!(db.save_review(ann.id, "md-docs", "Late").is_err());
@@ -3235,6 +3546,11 @@ mod tests {
         let _ = db.report(id, ann.id, "spam");
         let _ = db.change_favourites(ann.id, &["md-docs".to_string()], &[], 9);
         let _ = db.set_nickname(ann.id, "Ann");
+        let late = ListEdit {
+            name: Some("Late".into()),
+            ..Default::default()
+        };
+        assert!(db.make_list(ann.id, &late, 9).is_err());
         assert!(db.set_address_key(ann.id, Some("key")).is_err());
         db.create_session("hash", ann.id, SessionKind::Store, 60)
             .unwrap();
@@ -3245,7 +3561,14 @@ mod tests {
         );
         assert_eq!(db.nickname(ann.id).unwrap(), None);
         let c = db.0.lock().unwrap();
-        for t in ["ratings", "reviews", "helpful", "reports", "favourites"] {
+        for t in [
+            "ratings",
+            "reviews",
+            "helpful",
+            "reports",
+            "favourites",
+            "lists",
+        ] {
             let n: i64 = c
                 .query_row(
                     &format!("SELECT COUNT(*) FROM {t} WHERE user_id = ?1"),
@@ -3332,18 +3655,145 @@ mod tests {
         });
         db.change_favourites(ann.id, &["z".into(), "a".into()], &[], 9)
             .unwrap();
-        assert!(db.address_favourites("").unwrap().is_none());
+        assert!(db.address_shows("").unwrap().is_none());
         assert_eq!(db.address_key(ann.id).unwrap(), None);
         db.set_address_key(ann.id, Some("one")).unwrap();
         db.set_address_key(bo.id, Some("other")).unwrap();
-        assert_eq!(db.address_favourites("one").unwrap().unwrap(), ["z", "a"]);
-        assert!(db.address_favourites("other").unwrap().unwrap().is_empty());
+        assert_eq!(db.address_shows("one").unwrap().unwrap().0, ["z", "a"]);
+        assert!(db.address_shows("other").unwrap().unwrap().0.is_empty());
         db.set_address_key(ann.id, Some("two")).unwrap();
-        assert!(db.address_favourites("one").unwrap().is_none());
+        assert!(db.address_shows("one").unwrap().is_none());
         db.set_favourites_sync(ann.id, false).unwrap();
-        assert!(db.address_favourites("two").unwrap().unwrap().is_empty());
+        assert!(db.address_shows("two").unwrap().unwrap().0.is_empty());
         db.set_address_key(ann.id, None).unwrap();
-        assert!(db.address_favourites("two").unwrap().is_none());
+        assert!(db.address_shows("two").unwrap().is_none());
+    }
+
+    #[test]
+    fn lists() {
+        let db = Db::memory().unwrap();
+        let [ann, bo] = ["ann", "bo"].map(|n| {
+            let id = format!("fedi:@{n}@social.example");
+            db.upsert_user(&id, n, Role::User).unwrap().id
+        });
+        let ids = |l: &[&str]| l.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let apps = |db: &Db, u| db.lists(u).unwrap().1[0].apps.clone();
+        let new = ListEdit {
+            name: Some("Games".into()),
+            add: ids(&["a", "b", "a", "c"]),
+            ..Default::default()
+        };
+        assert_eq!(db.lists(ann).unwrap(), (1, vec![]));
+        let id = db.make_list(ann, &new, 1).unwrap().unwrap();
+        assert!(db.make_list(ann, &new, 1).unwrap().is_none(), "enough");
+        assert_eq!(apps(&db, ann), ids(&["a", "b", "c"]));
+        // another device added "d" meanwhile, and "x" was never there
+        let change = |f: fn(&mut ListEdit)| {
+            let mut e = ListEdit::default();
+            f(&mut e);
+            e
+        };
+        let add = change(|e| e.add = vec!["d".into()]);
+        assert_eq!(db.change_list(ann, id, &add, 3).unwrap(), Some(false));
+        assert_eq!(db.change_list(ann, id, &add, 4).unwrap(), Some(true));
+        let sort = change(|e| e.order = ["c", "x", "a", "b"].map(String::from).into());
+        db.change_list(ann, id, &sort, 4).unwrap();
+        assert_eq!(apps(&db, ann), ids(&["c", "a", "b", "d"]));
+        let remove = change(|e| e.remove = vec!["a".into()]);
+        db.change_list(ann, id, &remove, 4).unwrap();
+        db.change_list(ann, id, &remove, 4).unwrap(); // nothing new: the version stays
+        assert_eq!(apps(&db, ann), ids(&["c", "b", "d"]));
+        assert_eq!(db.lists(ann).unwrap().0, 5);
+        assert_eq!(db.lists(ann).unwrap().1[0].name, "Games");
+
+        // somebody else can't touch it
+        assert_eq!(db.change_list(bo, id, &remove, 4).unwrap(), None);
+        db.delete_list(bo, id).unwrap();
+        assert_eq!(db.lists(ann).unwrap().1.len(), 1);
+        db.set_address_key(ann, Some("key")).unwrap();
+        let (favs, shown) = db.address_shows("key").unwrap().unwrap();
+        assert!(favs.is_empty() && shown.len() == 1);
+
+        db.make_list(bo, &new, 1).unwrap();
+        db.delete_list(ann, id).unwrap();
+        assert!(db.make_list(ann, &new, 1).unwrap().unwrap() > id);
+        db.delete_account(ann).unwrap();
+        assert!(db.lists(ann).unwrap().1.is_empty());
+        assert_eq!(db.lists(bo).unwrap().1.len(), 1);
+    }
+
+    #[test]
+    fn shared_lists() {
+        let db = Db::memory().unwrap();
+        let person = |n: &str, role| {
+            let id = format!("fedi:@{n}@social.example");
+            db.upsert_user(&id, n, role).unwrap().id
+        };
+        let (ann, bo, mo) = (
+            person("ann", Role::User),
+            person("bo", Role::User),
+            person("mo", Role::Moderator),
+        );
+        let new = ListEdit {
+            name: Some("Games".into()),
+            add: vec!["a".into()],
+            ..Default::default()
+        };
+        let id = db.make_list(ann, &new, 9).unwrap().unwrap();
+        let link = |u, key| db.set_list_link(u, id, key).unwrap();
+        let shown = |key| db.shared_list(key).unwrap().map(|l| l.name);
+        assert!(matches!(link(bo, Some("bos")), LinkChange::NoList));
+        assert!(shown("bos").is_none());
+        link(ann, Some("one"));
+        assert_eq!(shown("one").unwrap(), "Games");
+        assert_eq!(db.lists(ann).unwrap().1[0].link.as_deref(), Some("one"));
+        // a change of the list keeps its link, and a store address doesn't tell it
+        db.change_list(ann, id, &new, 9).unwrap();
+        db.set_address_key(ann, Some("address")).unwrap();
+        let lists = db.address_shows("address").unwrap().unwrap().1;
+        assert_eq!((lists.len(), &lists[0].link), (1, &None));
+        link(ann, Some("two"));
+        assert!(shown("one").is_none() && shown("two").is_some());
+
+        // moderators see it once it is reported
+        assert!(!db.report_list("one", "spam").unwrap());
+        assert!(matches!(
+            db.decide_list(id, mo, false, Some(true)).unwrap(),
+            ListDecision::NoList
+        ));
+        assert!(db.report_list("two", "spam").unwrap());
+        assert!(db.report_list("two", "spam").unwrap());
+        let seen = db.reported_lists(mo).unwrap();
+        assert_eq!(seen[0].reports, [("spam".to_string(), 2)]);
+        assert!(!seen[0].own);
+        assert_eq!(db.reported_lists_count().unwrap(), 1);
+        let decide = |me, alone, b| db.decide_list(id, me, alone, b).unwrap();
+        assert!(matches!(decide(ann, false, None), ListDecision::Own));
+        assert!(matches!(decide(mo, false, Some(true)), ListDecision::Done(o) if o == ann));
+        assert!(shown("two").is_none());
+        // still there for moderators, to take it back, but nothing waits for them
+        let seen = db.reported_lists(mo).unwrap();
+        assert!(seen[0].off && seen[0].reports.is_empty());
+        assert_eq!(db.reported_lists_count().unwrap(), 0);
+        assert!(matches!(decide(mo, false, None), ListDecision::Off));
+        assert!(matches!(link(ann, Some("three")), LinkChange::Blocked));
+        assert!(db.lists(ann).unwrap().1[0].blocked);
+        decide(mo, false, Some(false));
+        assert!(db.reported_lists(mo).unwrap().is_empty());
+        assert!(shown("two").is_some());
+
+        db.report_list("two", "other").unwrap();
+        link(ann, None);
+        assert!(shown("two").is_none());
+        assert_eq!(db.reported_lists_count().unwrap(), 0);
+        link(ann, Some("four"));
+        db.delete_account(ann).unwrap();
+        assert!(shown("four").is_none());
+        let c = db.0.lock().unwrap();
+        let left: i64 = c
+            .query_row("SELECT COUNT(*) FROM list_reports", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(left, 0);
     }
 
     #[test]

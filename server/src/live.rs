@@ -1,6 +1,6 @@
 //! The live connection: one open request per device, over which the service says that one of the account's lists
-//! changed, so the other devices show it right away. Favourites are the only list so far; another one needs a
-//! version in the database, a field in `Versions` and a `wake` after each change.
+//! changed, so the other devices show it right away. Favourites and the lists people make (all of them as one)
+//! use it; another one needs a version in the database, a field in `Versions` and a `wake` after each change.
 //!
 //! Only version numbers go over it, never what is in a list: the store compares them with what it has and gets
 //! the list the normal way. So a lost message does no harm, and nothing has to be sent twice after a reconnect.
@@ -37,6 +37,7 @@ const BEAT: Duration = Duration::from_secs(25);
 #[derive(Serialize, Clone, PartialEq, Debug)]
 pub struct Versions {
     pub favourites: i64,
+    pub lists: i64,
 }
 
 pub struct Live {
@@ -160,7 +161,7 @@ async fn next(
     }
 }
 
-/// GET /api/live with the store token: server-sent events, `data: {"favourites": 12}`, at once and after every
+/// GET /api/live with the store token: server-sent events, `data: {"favourites": 12, "lists": 3}`, at once and after every
 /// change. 503 when there are too many connections: the store then looks now and then instead.
 pub async fn connect(
     State(st): State<Arc<AppState>>,
@@ -249,14 +250,27 @@ mod tests {
         let live = Arc::new(Live::new(9));
         let (mut c, mut sent) = (live.join(ann.id, None).unwrap(), None);
         let first = next(&db, "t", &mut c, &mut sent).await;
-        assert!(first.is_some() && sent == Some(Versions { favourites: 1 }));
+        assert!(
+            first.is_some()
+                && sent
+                    == Some(Versions {
+                        favourites: 1,
+                        lists: 1
+                    })
+        );
         // several changes at once are one message
         for app in ["a", "b"] {
             db.change_favourites(ann.id, &[app.into()], &[], 9).unwrap();
             live.wake(ann.id);
         }
         assert!(next(&db, "t", &mut c, &mut sent).await.is_some());
-        assert_eq!(sent, Some(Versions { favourites: 3 }));
+        assert_eq!(
+            sent,
+            Some(Versions {
+                favourites: 3,
+                lists: 1
+            })
+        );
         assert!(!c.woken.has_changed().unwrap());
         // signed out
         db.delete_session("t").unwrap();

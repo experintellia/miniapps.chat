@@ -22,7 +22,7 @@ http.createServer((req, res) => {
   res.writeHead(200, { "content-type": TYPES[path.extname(file)] || "application/octet-stream" });
   // XDCSTORE_SERVICE: the store talks to that service for signing in, rating and reviewing, for everyone
   // unless XDCSTORE_BETA=on (then only with ?beta=1)
-  if (process.env.XDCSTORE_SERVICE && file === path.join(site, "index.html"))
+  if (process.env.XDCSTORE_SERVICE && [path.join(site, "index.html"), path.join(site, "list", "index.html")].includes(file))
     return res.end(fs.readFileSync(file, "utf8")
       .replace('<meta name="xdcstore-service" content="">', `<meta name="xdcstore-service" content="${process.env.XDCSTORE_SERVICE}">`)
       .replace('<meta name="xdcstore-beta" content="on">', `<meta name="xdcstore-beta" content="${process.env.XDCSTORE_BETA || ""}">`));

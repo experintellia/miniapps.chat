@@ -32,7 +32,7 @@ It started from the forum thread
 - The store in Delta Chat's app picker on iOS and desktop (not tried on an Android phone yet), in the browser and as a web app, with categories, search, editor's picks and developer pages.
 - What an app does in a chat, [the Polished badge](POLISHED.md) and public
   [review results](https://github.com/experintellia/miniapps.chat-data/blob/main/APP-REVIEWS.md).
-- Sign-in with Delta Chat or the Fediverse, star ratings, moderated reviews, favourites on all devices
+- Sign-in with Delta Chat or the Fediverse, star ratings, moderated reviews, favourites and your own app lists on all devices, with a link for each list that opens a small store with just its apps
   ([SERVER.md](SERVER.md)).
 - Daily check for new releases, each reviewed before it is listed ([SUBMISSIONS.md](SUBMISSIONS.md#updates)).
 - Problem reports by email ([REPORTS.md](REPORTS.md)) and download counts for reviewers and the app's developer.
@@ -50,9 +50,9 @@ It started from the forum thread
 
 ## Ideas for later
 
-- **More in the personal store address** ([#119](https://github.com/experintellia/miniapps.chat/issues/119)): your own app lists, one address per
-  device, and a list for children. So far it [shows your favourites](SERVER.md#personal-store-address).
-- **Collections**, such as "Best for families" or "Party games", a short "Best of webxdc" for newcomers, and lists people can share.
+- **More in the personal store address** ([#119](https://github.com/experintellia/miniapps.chat/issues/119)): one address per
+  device. So far it [shows your favourites and app lists](SERVER.md#personal-store-address).
+- **Collections**, such as "Best for families" or "Party games", and a short "Best of webxdc" for newcomers.
 - **Charts**: most downloaded this month, overall and per category.
 - **Sorting and filters** by rating, last update and tags, and **known bugs** with a short note, which say more than a score.
 - **Tell developers** when their app was reviewed or has a problem.
@@ -66,7 +66,7 @@ It started from the forum thread
 ## Open questions
 
 - Delta Chat's Android picker passes every request through its core and repeats it as a GET (read in the source, not tried). So
-  signing in and rating don't work there, and the store says so. On iPhones signing in works with a typed code. A personal store address shows your favourites on Android and desktop.
+  signing in and rating don't work there, and the store says so. On iPhones signing in works with a typed code. A personal store address shows your favourites and lists on Android and desktop.
 - How do we tell real people from throwaway accounts? A new Delta Chat profile takes seconds.
 - Which changes do we want in Delta Chat itself? See
   [the list](delta-chat-xdc-handling.md#what-would-help-in-delta-chat).

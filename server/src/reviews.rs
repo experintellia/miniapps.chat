@@ -236,7 +236,7 @@ pub async fn queue(
     let counts = st.db.queue_counts();
     match (list, counts) {
         (Ok(l), Ok((waiting, reported))) => Json(json!({
-            "reviews": l, "counts": { "waiting": waiting, "reported": reported },
+            "reviews": l, "counts": { "waiting": waiting, "reported": reported, "lists": st.db.reported_lists_count().unwrap_or(0) },
             "reasons": REJECT_REASONS, "store": st.cfg.store_origins.first(),
             // nobody else can moderate: own reviews and reports about them are this moderator's too
             "alone": st.db.other_staff(m.id).map(|n| n == 0).unwrap_or(false),

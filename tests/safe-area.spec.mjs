@@ -33,3 +33,16 @@ test("everywhere else the page keeps clear of the status bar", async ({ browser 
   expect(withBars.bar - without.bar).toBe(80);
   expect(withBars.dock - without.dock).toBe(24);
 });
+
+test("the small store behind a list's link does the same", async ({ browser }) => {
+  const top = async (userAgent) => {
+    const context = await browser.newContext({ viewport: { width: 411, height: 651 }, ...(userAgent && { userAgent }) });
+    const page = await context.newPage();
+    await (await context.newCDPSession(page)).send("Emulation.setSafeAreaInsetsOverride", { insets: BARS });
+    await page.goto("./list/");
+    const at = await page.locator("h1").evaluate((e) => e.getBoundingClientRect().top);
+    await context.close();
+    return at;
+  };
+  expect(await top(null) - await top(ANDROID)).toBe(80);
+});
