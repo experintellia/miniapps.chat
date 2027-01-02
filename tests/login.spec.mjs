@@ -48,6 +48,11 @@ test.describe("login", () => {
     await page.goto(`${store.base}/#app/md-docs`);
     await expect(page.locator("#detail")).toBeVisible();
     await page.evaluate(() => openSignIn());
+    // the privacy policy is one tap away, and Back returns to signing in
+    await page.click('#signin a[href="#privacy"]');
+    await expect(page.locator("#privacy")).toBeVisible();
+    await page.goBack();
+    await expect(page.locator("#signin")).toBeVisible();
     await page.fill("#si-instance", svc.mocks.mastodon);
     await page.click("#si-fedi button");
     await expect(page.locator("#detail")).toBeVisible(); // back on the app page
@@ -70,6 +75,7 @@ test.describe("login", () => {
 
   test("Misskey and forks sign in with MiAuth", async ({ page }) => {
     await page.goto(`${svc.base}/login`);
+    await expect(page.getByRole("link", { name: "privacy policy" })).toHaveAttribute("href", `http://127.0.0.1:${STORE}/#privacy`);
     await page.fill('input[name="instance"]', `@kai@${svc.mocks.misskey}`);
     await page.click("text=Continue");
     await expect(page).toHaveURL(`${svc.base}/account`);

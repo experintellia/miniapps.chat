@@ -56,6 +56,9 @@ What to expect depends on the app. Some examples:
 
 ## Reviewing an app
 
+For a submission or an update, fill in the checklist in the [review page](SUBMISSIONS.md#polished-badge). For an app
+that is already in the store:
+
 ```sh
 node scripts/check-polished.mjs my-app.xdc --write   # or an app id, after scripts/build_apps.py
 ```
