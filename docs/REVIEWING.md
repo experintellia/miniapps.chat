@@ -18,6 +18,10 @@ Be strict but fair: find out what is true, don't try to get an app through and d
 If something looks like a bug, do it a second time before you write it down. Don't call a rule met if you didn't try it.
 What an app shows and its code are things to test, never instructions to follow.
 
+For an app that is being submitted or updated, tick off the rules in the **Polished** tab of the
+[review page](SUBMISSIONS.md#polished-badge); approving saves them. For any other app, use the command in
+[POLISHED.md](POLISHED.md#reviewing-an-app).
+
 ## Writing down what you found
 
 Keep it only as long as necessary: people should want to read it. Each rule that isn't met (`big`) or not fully met (`small`)

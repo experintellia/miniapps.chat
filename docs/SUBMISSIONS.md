@@ -56,6 +56,10 @@ what's possible with it. The rules below come on top of the store's terms of use
   borrowed code, art or sounds and go through these rules with you. The responsibility stays with you.
 - Not every app has to be in this store. Reviewers may turn down an app that doesn't fit, and say why.
 
+**Want the Polished badge?** It's optional: an app doesn't need it to be in the store. Before you submit, have
+a look at [what the badge asks for](POLISHED.md). If your app meets every point that applies to it, it can get the
+badge with the approval. If something is missing, the approval comment says what.
+
 **Code of conduct.** Be kind and respectful to each other, in submissions, reviews, pull requests and
 reports, whatever someone's background or views. Discuss the app, not the person. Insults, harassment
 and pile-ons aren't welcome; reviewers may hide such comments or reviews.
@@ -128,7 +132,7 @@ that for local runs). Two jobs:
   Without an AI token: the first screen.
 
 The output is a **review bundle** (`index.json`, then per app `report.json`, `ai-report.json`,
-`screenshots.json`, `screenshots/`, `files/`, `app.xdc`), uploaded as the artifact
+`screenshots.json`, `polished.json`, `screenshots/`, `files/`, `app.xdc`), uploaded as the artifact
 `review-pr-<number>-<head commit>`; the ai job adds the AI parts and uploads `review-pr-<…>-ai`, which the
 review UI prefers. The check job fails when a check found an error, so the pull request shows it.
 The review UI only trusts such an artifact when it was made by a `submission.yml` run for a pull request
@@ -205,12 +209,13 @@ Part of the one small service (see [SERVER.md](SERVER.md)). A reviewer opens a p
   them like in a chat, with an event log and an offline switch to test late delivery. Each member is a
   sandboxed frame without access to the review UI (opaque origin, its own capability URL, CSP);
 - **Screenshots**: pick and order the screenshots the store shows;
+- **Polished**: the checklist of the [Polished badge](#polished-badge);
 - **Code**: every file of the `.xdc` in a read-only Monaco editor. The service fetches the pinned version
   from a CDN once, checks each file against `server/static/monaco-files.json` and serves it itself.
 
 **Approve and merge** first commits, on top of the reviewed commit, the catalog file **pinned** to the
 reviewed `.xdc` (its `sha256`, and the release tag as `version`) and the approved screenshots
-(`screenshots/<app id>/`), then merges, and comments on the pull request. Everything is pinned to the
+(`screenshots/<app id>/`), plus the Polished checklist if the reviewer filled it in, then merges, and comments on the pull request. Everything is pinned to the
 reviewed commit, so a later push can't slip through. For pull requests from the repository itself the
 commit goes on their branch; forks can't be pushed to, so their reviewed commit is copied to a
 `review/pr-<n>` branch, gets the commit there and is merged from it (GitHub then shows the pull request as
@@ -248,6 +253,20 @@ behaviours) as editable fields next to a preview of the app page, with the AI's 
 description, category, behaviours) one click away. Edits go with **Approve and merge** and land in the
 merged catalog file; the service accepts only these fields and checks them with the submission rules.
 The approval comment says which fields the reviewer changed.
+
+### Polished badge
+
+The **Polished** tab has the checklist of the [Polished badge](POLISHED.md) (`site/polished.json`). The check job runs the
+automatic checks (`scripts/check-polished.mjs`) and writes them to `polished.json` in the bundle; the reviewer
+answers the rest with *Met*, *Not met* or *Doesn't apply*, and can overrule an automatic check. The line above the
+list says what approving will do to the badge. [REVIEWING.md](REVIEWING.md) says how to test an app for it.
+
+- With **Approve and merge**, the service writes the record `polished/<app id>.json` for the reviewed `.xdc`, and the
+  next store build awards the badge if nothing required is open. The approval comment lists what isn't met or not checked yet.
+- Without any answer nothing is written. So the checklist is optional, and an update keeps the badge it has.
+- Answers for an update start a new checklist, which replaces the old one. The tab warns if the app would lose its badge.
+- The service checks the answers again and doesn't take "passed automatically" from the page, only from the bundle.
+- The app's entry in `reviews.json` isn't changed. If it no longer fits the badge, the tab and the approval comment say so.
 
 ### Apps from the official collection (xdcget import)
 
