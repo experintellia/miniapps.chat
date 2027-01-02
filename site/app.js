@@ -381,8 +381,9 @@ $("#hero-prev").addEventListener("click", () => moveHero(-1));
 $("#hero-next").addEventListener("click", () => moveHero(1));
 window.addEventListener("resize", updateHero);
 // a card that is half off the screen comes into view when it gets the keyboard focus
+let keepingFocus = false; // a redraw gives the focus back, which isn't a move (keepFocus)
 document.addEventListener("focusin", (e) => {
-  if (e.target.matches(":focus-visible")) e.target.closest(".hero-card, .row-track .tile")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  if (!keepingFocus && e.target.matches(":focus-visible")) e.target.closest(".hero-card, .row-track .tile")?.scrollIntoView({ block: "nearest", inline: "nearest" });
 });
 const scrollBehavior = () => (matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth");
 
@@ -812,7 +813,9 @@ function renderMyRatings() {
     return t;
   }));
 }
-function renderProfile() {
+// synced favourites can arrive at any time: the keyboard focus stays where it is
+function renderProfile() { keepFocus($("#view-profile"), drawProfile); }
+function drawProfile() {
   renderMyRatings();
   renderMyReviews();
   // favourites saved before an app got editions point at an edition id
@@ -911,7 +914,10 @@ const headingOf = (s) => (s.sheet ? document.getElementById($(`#${s.sheet}`).get
 function keepFocus(box, draw) {
   const f = box.contains(document.activeElement) ? focusPlace() : null;
   draw();
-  if (f) focusOn(findPlace(f));
+  if (!f) return;
+  keepingFocus = true;
+  focusOn(findPlace(f));
+  keepingFocus = false;
 }
 
 const STORE_NAME = document.title; // as index.html has it, so a fork only names its store there
@@ -1736,12 +1742,18 @@ async function signOut() {
   setStoreToken(null);
   takeFavsOffDevice();
 }
-// An error below what it is about, until the next try
+// An error below what it is about, until the next try. Text fields are marked as wrong and point to it.
 function showError(near, text) {
   const next = near.nextElementSibling;
   if (next?.classList.contains("inline-error")) next.remove();
+  const field = near.matches("input, textarea"), id = `${near.id}-error`;
+  if (field) {
+    const others = (near.getAttribute("aria-describedby") || "").split(" ").filter((x) => x && x !== id);
+    near.setAttribute("aria-describedby", [...(text ? [id] : []), ...others].join(" "));
+    near.setAttribute("aria-invalid", String(!!text));
+  }
   if (!text) return;
-  near.after(el("p", { class: "si-error inline-error" }, text));
+  near.after(el("p", { class: "si-error inline-error", ...(field ? { id } : {}) }, text));
   say(text);
 }
 // A symbol from the sprite in index.html, and as the coloured tile of a menu row
@@ -1808,7 +1820,7 @@ const NAME_TEXT = {
   hidden: "Visitors see this name. They can't see your account.",
   linked: "Visitors see this name and can open your Fediverse profile from it.",
   moderators: "The store's moderators can always see your account.",
-  later: "Published reviews keep their old name until you edit them.",
+  later: "Published reviews keep their old name until you edit them and a moderator approves the edit.",
   past: "Switching to Anonymous doesn't hide what was already public under your name.",
   write: (name, linked) => name ? `Published as “${name}”${linked ? " with a link to your Fediverse profile" : ""}` : "Published as Anonymous",
 };
@@ -2059,9 +2071,9 @@ function drawFavNote() {
   const key = [text, action, settings].join();
   if (where.dataset.shows !== key) { // not drawn anew for nothing: a button in it may have the focus
     where.dataset.shows = key;
-    where.replaceChildren(...(action ? [`${text} · `, el("button", { type: "button", class: "linklike", onclick: () => openSignIn("To keep your favourites and sync them. Until then, they are only saved on this device.") }, action)]
+    keepFocus(where, () => where.replaceChildren(...(action ? [`${text} · `, el("button", { type: "button", class: "linklike", onclick: () => openSignIn("To keep your favourites and sync them. Until then, they are only saved on this device.") }, action)]
       : settings ? [el("button", { type: "button", class: "linklike state", "aria-label": `${text}. Change this in your account`, onclick: () => showSheet("account") }, text, el("span", { "aria-hidden": "true" }, " ›"))]
-        : [text]));
+        : [text])));
   }
   row.hidden = !settings;
   row.querySelector("input").checked = favSync === true;
@@ -2151,7 +2163,7 @@ function ratingSection(app) {
       "aria-pressed": String(n === mine), onclick: () => rateApp(app, n) }, "★")));
   const rate = el("div", { class: "r-rate" },
     el("span", { class: "r-label" }, mine ? "Your rating" : "Tap to rate"), buttons,
-    mine ? el("button", { class: "linklike r-remove", onclick: () => rateApp(app, 0) }, "Remove") : null);
+    mine ? el("button", { class: "linklike r-remove", "aria-label": "Remove your rating", onclick: () => rateApp(app, 0) }, "Remove") : null);
   const thanks = justRated === app.id
     ? el("p", { class: "r-thanks" }, "Thanks! The average above updates within a few minutes.",
       me && me.instance && me.instance !== "deltachat"
@@ -2190,9 +2202,12 @@ async function rateApp(app, stars) {
 }
 function refreshRatings() {
   if (!allApps.length) return;
-  renderHome();
-  renderCategories();
-  renderProfile();
+  // ratings arrive at any time: somebody going through the lists with the keyboard stays where they are
+  const home = $("#home"), at = document.activeElement.getBoundingClientRect();
+  // the rows start at their beginning again; but whoever scrolled on since isn't pulled back to the focus
+  const inside = home.contains(document.activeElement) && at.bottom > 0 && at.top < innerHeight && at.right > 0 && at.left < innerWidth;
+  keepFocus(home, () => { renderHome(); renderCategories(); renderProfile(); });
+  if (inside) document.activeElement.scrollIntoView({ block: "nearest", inline: "nearest" });
   if (nav.sheet === "detail" && findApp(nav.app)) renderDetail(findApp(nav.app));
 }
 async function loadRatings() {

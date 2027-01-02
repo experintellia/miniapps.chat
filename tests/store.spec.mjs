@@ -176,6 +176,15 @@ test.describe("Store name", () => {
     expect(await page.evaluate(() => DATA_REPO)).toBe("https://github.com/ada/my-apps");
   });
 
+  test("the submit page lists the Forgejo servers of the store's data", async ({}, info) => {
+    const data = path.join(info.outputDir, "data"), page = path.join(info.outputDir, "submit", "index.html");
+    for (const d of [data, path.dirname(page)]) fs.mkdirSync(d, { recursive: true });
+    for (const f of ["index.html", "manifest.webmanifest", "submit/index.html"]) fs.copyFileSync(path.join("site", f), path.join(info.outputDir, f));
+    fs.writeFileSync(path.join(data, "store.json"), '{ "format": 1, "forgejo_servers": ["codeberg.org", "forge.example"] }');
+    execFileSync("python3", ["scripts/set_store_name.py", info.outputDir], { env: { ...process.env, STORE_DATA: data } });
+    expect(fs.readFileSync(page, "utf8")).toContain('<meta name="xdcstore-forgejo-servers" content="codeberg.org forge.example">');
+  });
+
   test("links to the store preview with its name, address and picture", async ({}, info) => {
     fs.mkdirSync(path.join(info.outputDir, "app"), { recursive: true });
     const { html } = deploy(info.outputDir, "My store", "https://social.example/store");

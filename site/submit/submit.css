@@ -1,6 +1,6 @@
 /* Submit page: same look as the store. */
 :root {
-  --bg: #f5f5f7; --surface: #fff; --fg: #111318; --muted: #666c79; --line: rgba(0,0,0,.1); --accent: #2563eb; --bad: #c81e1e;
+  --bg: #f5f5f7; --surface: #fff; --fg: #111318; --muted: #5f6571; --line: rgba(0,0,0,.1); --accent: #2563eb; --bad: #c81e1e;
   --solid: #2563eb; --strong: #1d4ed8; --field: #858a95; /* text on a tint, and the edge of a field */
   --grow: 0px; /* added to every text size, as in the store (site/style.css .phone-text) */
   color-scheme: light dark;
@@ -80,6 +80,10 @@ input:not([type=checkbox]):not([type=radio]), textarea, select { font: inherit; 
 .source-card input, .radio input, .chip input { width: 20px; height: 20px; flex: none; }
 .btn { min-height: 44px; display: inline-flex; align-items: center; justify-content: center; }
 .link { min-height: 44px; white-space: nowrap; }
+.forge { display: grid; gap: 12px; margin-top: 12px; }
+.forge p { margin: 0; }
+.forge p + p { display: flex; flex-wrap: wrap; gap: 0 20px; align-items: center; }
+.forge a.link { display: inline-flex; align-items: center; text-decoration: none; }
 .behaviour, .source-card, .chip, .kind span, .btn { -webkit-tap-highlight-color: transparent; }
 @media (max-width: 600px) {
   main { padding-left: max(12px, env(safe-area-inset-left)); padding-right: max(12px, env(safe-area-inset-right));

@@ -16,6 +16,7 @@ test("sources: GitHub and Codeberg become repo (+forge), other hosts a direct li
   assert.deepEqual(sourceOf("https://github.com/dev/app/"), { repo: "dev/app", owner: "dev", host: "github.com" });
   assert.deepEqual(sourceOf("https://codeberg.org/dev/app.git"), { repo: "dev/app", forge: "codeberg.org", owner: "dev", host: "codeberg.org" });
   assert.equal(sourceOf("https://git.example/dev/app"), null);
+  assert.equal(sourceOf("https://git.example/dev/app", ["git.example"]).forge, "git.example"); // on the store's list
   const d = draft(entry({ source_code_url: "https://git.example/dev/app" }), null, [], "MIT");
   assert.equal(d.sub.xdc_url, "https://apps.example/dev-shared-list.xdc");
   assert.equal(d.sub.repo, undefined);

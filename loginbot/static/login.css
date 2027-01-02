@@ -30,5 +30,8 @@ input:focus-visible { outline: 2px solid var(--solid); outline-offset: 2px; }
 .btn.primary { background: var(--solid); color: #fff; }
 .btn:focus-visible { outline: 2px solid var(--solid); outline-offset: 2px; }
 .status { margin: 14px 0 0; }
-.status:empty { display: none; }
+/* not display: none, or screen readers may miss the first message */
+.status:empty { margin: 0; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+h1:focus { outline: none; }
 #again { margin-top: 16px; }
