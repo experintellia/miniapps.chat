@@ -3,7 +3,7 @@
 import { test, expect } from "@playwright/test";
 import { BIN, startService, startStore } from "./service.mjs";
 
-const PORT = 8241, STORE = 4186, MASTODON = 8242;
+const PORT = 8261, STORE = 4196, MASTODON = 8262;
 const REVIEWER = { username: "rey", display_name: "Rey Viewer" };
 const DESK = { viewport: { width: 1280, height: 900 }, isMobile: false, hasTouch: false };
 let svc, store;
@@ -47,7 +47,7 @@ test.describe("edited reviews", () => {
   test.describe.configure({ mode: "serial" });
 
   test.beforeAll(async () => {
-    svc = await startService({ port: PORT, mockPorts: { mastodon: MASTODON, misskey: 8243, loginbot: 8244 }, env: {
+    svc = await startService({ port: PORT, mockPorts: { mastodon: MASTODON, misskey: 8263, loginbot: 8264 }, env: {
       XDCSTORE_STORE_ORIGINS: `http://127.0.0.1:${STORE}`, XDCSTORE_EXPORT_SECS: "1",
       XDCSTORE_REVIEWERS: `fedi:@rey@127.0.0.1:${MASTODON}`, XDCSTORE_MODERATORS: `fedi:@cat@127.0.0.1:${MASTODON}` } });
     store = await startStore({ port: STORE, service: svc.base });
@@ -143,6 +143,10 @@ test.describe("edited reviews", () => {
     await mod.click('.tabs [data-key="waiting"]');
     await expect(mod.locator(".mcard .body")).toHaveText("Nice app.");
     await expect(mod.locator(".mcard .edit-note")).toHaveCount(0);
+    // the author learns that the shown version is gone, and why
+    await page.reload();
+    await expect(page.locator("#ratings .mr-why")).toContainText("took your published version out of the store because it looked like spam");
+    await expect(page.locator("#ratings .mr-why")).toContainText("Your edit still waits for a moderator.");
   });
 
   test("a reviewer may publish their own review, marked on the card", async ({ browser }) => {

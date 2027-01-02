@@ -901,6 +901,23 @@ function keepFocus(box, draw) {
 }
 
 const STORE_NAME = document.title; // as index.html has it, so a fork only names its store there
+// Only a newly opened sheet slides in. The one it opens from stays under it until then, or the home page
+// would show through. Back shows the sheet below at once, as it was never gone.
+function showSheets(id, goingBack) {
+  const opening = !goingBack && id !== openSheet;
+  const isBelow = (sh) => opening && !!id && sh.id === openSheet;
+  for (const sh of document.querySelectorAll(".sheet")) {
+    sh.hidden = sh.id !== id && !isBelow(sh);
+    sh.inert = isBelow(sh);
+    sh.classList.toggle("below", isBelow(sh));
+    sh.classList.toggle("opening", opening && sh.id === id);
+  }
+  const below = $(".sheet.below");
+  if (!below) return;
+  // no animation with reduced motion, then this is done right away
+  Promise.allSettled($(`#${id}`).getAnimations().map((a) => a.finished))
+    .then(() => { if (below.classList.contains("below")) below.hidden = true; });
+}
 const scrollerOf = (s) => (s.sheet ? scrollBox(s.sheet) : document.scrollingElement);
 function render(s, y = 0, first = false) {
   hideViewer();
@@ -915,10 +932,11 @@ function render(s, y = 0, first = false) {
     delete full.topic; // only the first time, so a topic chosen since then stays
   }
   if (full.cat && !allApps.some((a) => inCategory(a, full.cat))) full.cat = null;
+  const goingBack = full.d < nav.d;
   nav = full;
   showTab(full.tab);
   showCategory(full.tab === "categories" ? full.cat : null);
-  for (const sh of document.querySelectorAll(".sheet")) sh.hidden = sh.id !== full.sheet;
+  showSheets(full.sheet, goingBack);
   document.body.classList.toggle("locked", !!full.sheet);
   // the page behind an open sheet can't be reached, by keyboard or screen reader
   for (const e of [$("#home"), $("#dock")]) e.inert = !!full.sheet;
@@ -1741,7 +1759,7 @@ function renderAccount() {
     const todo = [waiting && `${waiting} waiting`, reported && `${reported} reported`].filter(Boolean).join(" · ");
     $("#p-staff-list").replaceChildren(...[
       me.role === "reviewer" ? row("/review", tileIcon("blue", "i-check"), "Review submissions", "New apps and updates waiting for a reviewer") : null,
-      row("/moderate", tileIcon("red", "i-flag"), "Moderate reviews", todo || "Nothing waiting right now", waiting + reported)].filter(Boolean));
+      row("/moderate", tileIcon("red", "i-flag"), "Moderate reviews", todo || (me.queue ? "Nothing waiting right now" : "Written reviews waiting to be checked"), waiting + reported)].filter(Boolean));
   }
 }
 // ---------- the name on your reviews ----------
@@ -1988,6 +2006,8 @@ function myReviewRow(app) {
     el("div", { class: "mr-head" }, el("b", {}, "Your review"), el("span", { class: `st ${r.status}` }, statusText(r))),
     ...cutOff(el("p", { class: "mr-body" }, r.body), `mine-${app.id}`),
     r.status === "rejected" ? el("p", { class: "mr-why" }, `A moderator didn't publish ${r.public_body ? "your edit" : "it"} because ${REJECT_TEXT[r.reason] || REJECT_TEXT.other}.`, r.note ? ` “${r.note}”` : "") : null,
+    r.taken_down ? el("p", { class: "mr-why" }, `A moderator took your published version out of the store because ${REJECT_TEXT[r.taken_down[0]] || REJECT_TEXT.other}.`,
+      r.taken_down[1] ? ` “${r.taken_down[1]}”` : "", r.status === "pending" ? " Your edit still waits for a moderator." : "") : null,
     r.public_body ? el("p", { class: "mr-note" }, r.status === "pending"
       ? "Until a moderator approves it, the store shows your earlier version:" : "The store still shows your earlier version:") : null,
     r.public_body ? el("p", { class: "mr-body mr-earlier" }, r.public_body) : null,

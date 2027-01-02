@@ -182,6 +182,8 @@ function reviewCard(r) {
   const edit = !onPublic && !!r.public_body;
   const text = onPublic ? r.public_body : r.body;
   const published = r.status === "approved" || onPublic, reported = r.reports.length > 0;
+  // what the decision is about, as this page saw it: the shown version's time from the reported list
+  const seen = onPublic ? r.public_at : r.updated_at;
   // Rejecting is its own step: the reasons only appear after "Don't publish…" is pressed,
   // so they can't be read as reasons for publishing.
   const reasonName = `why-${r.id}`;
@@ -199,8 +201,8 @@ function reviewCard(r) {
     try {
       // updated_at: the server refuses if the author edited the review since this page loaded it
       await api(`/api/moderation/reviews/${r.id}`, action === "reject"
-        ? { action, updated_at: r.updated_at, reason: picked(), note: note.value || undefined, public: onPublic }
-        : { action, updated_at: r.updated_at, public: onPublic });
+        ? { action, updated_at: seen, reason: picked(), note: note.value || undefined, public: onPublic }
+        : { action, updated_at: seen, public: onPublic });
       const done = action === "approve" ? (published ? "Kept published." : "Published.")
         : published ? "Taken down." : edit ? "Edit not published. The earlier version stays in the store." : "Not published.";
       const undoButton = el("button", { class: "btn", "aria-describedby": titleId, onclick: undo }, "Undo");
@@ -214,7 +216,7 @@ function reviewCard(r) {
   // Undo puts the review back where it was: waiting, or published with its reports open
   const undo = async () => {
     try {
-      const { status } = await api(`/api/moderation/reviews/${r.id}`, { action: "reopen", updated_at: r.updated_at });
+      const { status } = await api(`/api/moderation/reviews/${r.id}`, { action: "reopen", updated_at: seen });
       const again = reviewCard({ ...r, status: ["approved", "rejected", "pending"].includes(status) ? status : r.status,
         reason: null, note: null, moderated_by: status === "pending" ? null : r.moderated_by });
       card.replaceWith(again);
@@ -225,7 +227,7 @@ function reviewCard(r) {
   };
   // reviewers may decide on their own reviews, moderators not; reports about your own review are for others
   // (unless nobody else can moderate)
-  const own = !!r.own, ownAllowed = alone || (me?.role === "reviewer" && !onPublic);
+  const own = !!r.own, ownAllowed = alone || (me?.role === "reviewer" && !onPublic && !reported);
   const rejectLabel = published ? "Take down" : r.status === "rejected" ? "Change reason" : "Don't publish";
   const rejectPanel = el("fieldset", { class: "reject", hidden: "" },
     el("legend", {}, published ? "Why take it down?" : "Why not publish it?"),
@@ -243,7 +245,7 @@ function reviewCard(r) {
   card.append(title, ...[
     el("div", { class: "mhead" }, appIcon(r.app_id), el("div", {},
       store ? el("a", { class: "app", href: `${store}/#app/${encodeURIComponent(r.app_id)}`, target: "_blank", rel: "noopener" }, name) : el("b", { class: "app" }, name),
-      el("p", { class: "muted" }, stars(r.stars), " ", ago(r.updated_at))), statusBadge(r)),
+      el("p", { class: "muted" }, stars(r.stars), " ", ago(seen))), statusBadge(r)),
     own ? el("p", { class: "badge own-mark" }, "Your own review") : null,
     reported ? el("div", { class: "reports" }, symbol(FLAG), el("span", {}, "Reported: ", r.reports.map(([why, n]) => `${n}× ${REASON[why] || why}`).join(", "))) : null,
     edit ? el("p", { class: "edit-note" }, symbol(PEN), el("span", {}, r.status === "rejected" ? "Edit of a published review. The store still shows the earlier version."
@@ -256,7 +258,7 @@ function reviewCard(r) {
       r.moderated_by && r.status !== "pending" && `${published ? "Published" : "Not published"} by ${r.moderated_by}, ${ago(r.moderated_at)}`,
       r.reason && `Reason: ${REASON[r.reason] || r.reason}`, r.note && `Note: ${r.note}`,
       r.helpful && `${r.helpful} found it helpful`].filter(Boolean).join(" · ")) : null,
-    ...(own && !ownAllowed ? [el("p", { class: "own" }, onPublic ? "Reports about your own review are for another moderator." : "This is your own review. Another moderator decides on it.")] : [actions, rejectPanel]),
+    ...(own && !ownAllowed ? [el("p", { class: "own" }, onPublic || reported ? "Reports about your own review are for another moderator." : "This is your own review. Another moderator decides on it.")] : [actions, rejectPanel]),
   ].filter(Boolean));
   return card;
 }

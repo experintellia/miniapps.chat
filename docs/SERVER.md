@@ -257,12 +257,14 @@ changes (including removals) per person per hour.
 ## Written reviews and moderation
 
 Someone writes a review together with their stars (`PUT /api/reviews/{app}` with `{"stars", "body"}`,
-up to 2000 characters, 20 per person per day). Nothing is public until a moderator published it; editing
-sends it back to the queue and off the store. Readers can report a published review
-(`POST /api/reviews/{id}/report`, reasons spam / abusive / off-topic / personal-data / other), which puts
-it in front of a moderator again (not your own review; reporting again after a moderator kept it doesn't
-reopen it, an edit clears its reports). Authors see the status of their reviews (`GET /api/reviews/mine`) and,
-when one wasn't published, the reason and the moderator's note.
+up to 2000 characters, 20 per person per day). Nothing is public until a moderator published it; an edit
+goes back to the queue, and until a moderator publishes it the store keeps showing the version approved
+last. Readers can report the version the store shows (`POST /api/reviews/{id}/report`, reasons spam /
+abusive / off-topic / personal-data / other), which puts it in front of a moderator again (not your own
+review; reporting again after a moderator kept it doesn't reopen it). Reports stay through an edit as long
+as the version they are about is shown. Authors see the status of their reviews (`GET /api/reviews/mine`,
+with `published` and, while an edit waits or wasn't published, `public_body`), and when something wasn't
+published or was taken down, the reason and the moderator's note. Deleting a review removes every version.
 
 Published reviews go into the export as `reviews/<app>.json` (name, stars, text, date, helpful count),
 most helpful first, and `ratings.json` gets a `reviews` count per app so the store only fetches files
@@ -306,13 +308,16 @@ The moderation page is `/moderate` (moderators and reviewers, cookie sign-in):
 - **Waiting**: new and edited reviews, oldest first. Each shows the stars, the app, the text and the
   author: server, account age, post count and their earlier reviews here, with young accounts, few posts
   and earlier rejections highlighted. Publish, or don't publish with a reason and an optional note.
-- **Reported**: published reviews with open reports. Keep published (closes the reports) or take down.
+- **Reported**: shown reviews with open reports. Keep published (closes the reports) or take down. While an
+  edit of it waits, the card is about the shown version (`"public": true`, with its `public_at` as
+  `updated_at`), and the edit stays in Waiting; an edit shows what changed from the shown version.
 - **Decided**: everything decided, newest first, to change a decision.
 - Decisions (`POST /api/moderation/reviews/{id}` with `{"action": "approve"|"reject"|"reopen",
   "updated_at", "reason"?, "note"?}`) carry the review's `updated_at` as the moderator saw it and fail
-  with 409 if the author edited it since. Nobody decides on their own review (403). `reopen` is Undo:
-  it reopens the reports the moderator's last decision closed and publishes the review again, or else
-  puts it back in Waiting. `GET /api/moderation/queue?limit=0` returns just the counts.
+  with 409 if the author edited it since. Reviewers may decide on their own reviews (the card marks
+  them), moderators may not, and reports about your own review are for somebody else, unless nobody
+  else can moderate (403 otherwise). `reopen` is Undo, once: it puts back the status, reason and shown
+  version from before the moderator's last decision and reopens the reports that decision closed. `GET /api/moderation/queue?limit=0` returns just the counts.
 - **Votes**: the newest star ratings with what was known about each account, and votes per server.
 - **People** (reviewers only): give and take the moderator and reviewer roles. Nobody can change their
   own role. A role from `XDCSTORE_REVIEWERS` / `XDCSTORE_MODERATORS` comes back at the next sign-in; the
@@ -322,6 +327,11 @@ The moderation page is `/moderate` (moderators and reviewers, cookie sign-in):
 When someone taps **Get**, the store calls `GET /api/downloads/<app>/count`, and the service adds one to that
 app's number for the day. Reviewers see the list at `/downloads`: the last 30 days and in total, per app
 (each edition is an app of its own). It is meant as a rough signal of which apps people are interested in.
+
+Delta Chat Desktop doesn't show the store's page but its own list, from the store's `xdcget-lock.json`. When counting
+is on, the download addresses in that file are `GET /api/downloads/<app>/file` on the service, which counts and
+redirects to the file in the store (`apps/<app>.xdc` next to `apps.json`, never an address from the request).
+For this, `XDCSTORE_APPS` has to be a web address, not a file.
 
 To turn it on, in this order:
 
@@ -344,12 +354,16 @@ matches what the store does. Set the date under "Last updated" in `site/index.ht
 
 - **Saved:** the app, the day and a number. No addresses, cookies or accounts. To count a client once per app
   and hour, the service holds the address in memory for up to an hour (an IPv6 address as its /64 network).
-- **Not counted:** Delta Chat Desktop's own app list, which loads the files directly, and apps shared in a chat.
+- **Not counted:** apps shared in a chat.
 - **Rough:** it counts taps, not installs. People who share one address count once per hour, and someone with many
   addresses can push a number up. To take out an app's numbers for a bad day, make a backup and then run this on the
   server, with the database from the `/data` volume:
   `sqlite3 xdcstore.sqlite "DELETE FROM downloads WHERE app_id = 'some-app' AND day = unixepoch('2027-01-31') / 86400"`
-- If the service is down, Get works as always and the tap isn't counted.
+- **If the service is down**, Get works as always and the tap isn't counted. Delta Chat Desktop's list can't do that:
+  choosing an app there fails until the service is back. The build asks the service first, and if it doesn't
+  answer, the list gets the files' own addresses and the log a warning. So during a longer outage, run the deploy
+  workflow: Desktop works again, uncounted, once it has loaded the new list (it keeps the old one for up to an
+  hour). Run it once more when the service is back.
 
 ## Forges are adapters
 
