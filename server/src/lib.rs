@@ -219,6 +219,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         )
         .route("/api/downloads", get(downloads::list))
         .route("/api/downloads/{app}/count", get(downloads::count))
+        .route("/api/downloads/{app}/file", get(downloads::file))
         .route("/webhook", post(review::webhook))
         .route("/public/{*path}", get(export::serve))
         .route("/api/moderation/votes", get(ratings::votes))
