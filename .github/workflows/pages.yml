@@ -76,6 +76,8 @@ jobs:
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: Screenshots for apps that have none (headless Chromium, no network)
         run: |
+          missing=$(jq '[.apps[] | select(.screenshots == [])] | length' site/apps.json)
+          if [ "$missing" = 0 ]; then echo "every app has screenshots"; exit 0; fi
           npm ci --no-audit --no-fund
           npx playwright install --with-deps chromium
           node scripts/screenshots.mjs
