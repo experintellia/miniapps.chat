@@ -4,5 +4,5 @@
 !server/src
 !server/static
 !server/app.json
-!site/submit/schema.js
+!site/submit
 !site/polished.json
