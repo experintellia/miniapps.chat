@@ -51,6 +51,11 @@ async function run(row, said, fn) {
   err.textContent = "";
   try { await fn(); await show(); $("#status").textContent = said; $("h1").focus(); } catch (e) { err.textContent = e.message; }
 }
+/** "github.com/ada" from a link to a repository. */
+function accountOf(source) {
+  const [, account] = /^https:\/\/([^/]+\/[^/]+)\/[^/]/.exec(source || "") || [];
+  return account;
+}
 function request(r) {
   const [ic, name] = title(r.app_id);
   const card = el("article", { class: "card mcard" },
@@ -62,6 +67,7 @@ function request(r) {
         : r.taken_before ? el("li", { class: "bad" }, "A reviewer took this app away from somebody before, so nobody gets it without you.") : null,
       r.declined_before ? el("li", { class: "bad" }, "An earlier request of this account was declined.") : null,
       el("li", {}, r.managers.length ? `Managed now by ${r.managers.map(who).join(", ")}.` : "Nobody manages it now."),
+      accountOf(r.source) ? el("li", {}, `With your yes, they can also set a website and a donation link for everything from ${accountOf(r.source)}.`) : null,
     ]), el("p", { class: "warn", role: "alert" }),
     el("div", { class: "mactions" },
       el("button", { class: "btn", onclick: () => run(card, "Declined", () => api(`/api/claims/requests/${r.id}`, { method: "POST", body: { grant: false } })) }, "Decline"),
@@ -71,18 +77,63 @@ function request(r) {
 function claim(c) {
   const [ic, name] = title(c.app_id);
   const row = el("li", { class: "person" }, ic, el("div", {}, el("b", {}, name), " ", c.proof === "submission" ? el("span", { class: "badge warn" }, "Not proven") : null, el("p", { class: "muted small" }, who(c)),
-    el("p", { class: "muted small" }, `${PROOF[c.proof] || c.proof} ${c.source.replace("https://", "")} · ${day(c.created_at)}`), el("p", { class: "warn", role: "alert" })),
+    el("p", { class: "muted small" }, `${PROOF[c.proof] || c.proof}${c.proof === "reviewer" && c.source ? " for" : ""} ${c.source.replace("https://", "")} · ${day(c.created_at)}`), el("p", { class: "warn", role: "alert" })),
   el("button", { class: "btn danger", "aria-label": `Take away ${name} from ${c.name || "this account"}`, onclick: async () => {
     if (!await sure(`Take ${name} away?`, `${c.name || "This account"} doesn't see its numbers anymore and can't send changes. From then on, nobody gets this app without a reviewer.`, "Take away")) return;
     run(row, "Taken away", () => api(`/api/claims/${c.user_id}/${encodeURIComponent(c.app_id)}`, { method: "DELETE" }));
   } }, "Take away"));
   return row;
 }
+// ---------- links on developers' pages ----------
+/** A link in full, so nothing about it is hidden. */
+const link = (label, u, now) => el("li", {}, `${label}: `, https(u) ? el("a", { href: u, target: "_blank", rel: "noopener noreferrer" }, u) : "none",
+  now === undefined || now === u ? null : now ? ` (now ${now})` : u ? " (new)" : null);
+const decideLinks = async (l, action, note = "") => {
+  const left = l.accounts;
+  while (left.length) { // what is done stays done when one fails, so trying again goes on from there
+    await api("/api/claims/links", { method: "POST", body: { user_id: l.user_id, account: left[0], website: l.website, donate: l.donate, action, note } });
+    left.shift();
+  }
+};
+/** The same links that one person set for several accounts are one thing to look at. */
+function together(links) {
+  const all = new Map();
+  for (const l of links) {
+    const key = JSON.stringify([l.user_id, l.website, l.donate, l.now, l.proof]);
+    if (all.has(key)) all.get(key).accounts.push(l.account); else all.set(key, { ...l, accounts: [l.account] });
+  }
+  return [...all.values()].map((l) => ({ ...l, account: l.accounts.join(", ") }));
+}
+function newLinks(l) {
+  const id = `note-${l.user_id}-${l.account.replace(/[^a-z0-9]/g, "-")}`;
+  const note = el("textarea", { id, rows: 2, maxlength: 500 });
+  const card = el("article", { class: "card mcard links" },
+    el("div", { class: "mhead" }, el("div", {}, el("h3", { class: "app" }, l.account), el("span", { class: "muted small" }, `${who(l)} · ${day(l.at)}`))),
+    el("ul", { class: "facts small" }, link("Website", l.website, l.now?.website || ""), link("Donation link", l.donate, l.now?.donate || ""),
+      el("li", {}, `${{ profile: "They showed with a code in the description that they own", reviewer: "A reviewer confirmed that they own" }[l.proof] || "They don't manage apps anymore from"} ${l.account}.`)),
+    el("label", { for: id }, "What is wrong with them? (only if you decline)"), note,
+    el("p", { class: "warn", role: "alert" }),
+    el("div", { class: "mactions" },
+      el("button", { class: "btn", onclick: () => run(card, "Declined", () => decideLinks(l, "decline", note.value)) }, "Decline"),
+      el("button", { class: "btn primary", onclick: () => run(card, "Accepted", () => decideLinks(l, "accept")) }, "Accept")));
+  return card;
+}
+function publicLinks(l) {
+  const row = el("li", { class: "person" }, el("div", {}, el("b", {}, l.account), el("p", { class: "muted small" }, `${who(l)} · ${day(l.at)}`),
+    el("ul", { class: "facts small" }, l.website ? link("Website", l.website) : null, l.donate ? link("Donation link", l.donate) : null), el("p", { class: "warn", role: "alert" })),
+  el("button", { class: "btn danger", "aria-label": `Remove the links of ${l.account}`, onclick: async () => {
+    if (!await sure(`Remove the links of ${l.account}?`, "They disappear from the store within a few minutes. The developer sees that, and can send new ones.", "Remove")) return;
+    run(row, "Removed", () => decideLinks(l, "remove"));
+  } }, "Remove"));
+  return row;
+}
 async function show() {
-  const { requests, claims } = await api("/api/claims");
+  const { requests, claims, links } = await api("/api/claims");
   main.replaceChildren(el("h1", { tabindex: "-1" }, "Claims"),
     el("p", { class: "muted intro" }, "Who manages which app. They see its numbers and can send changes of its store page, which you review like any other."),
-    ...(requests.length ? requests.map(request) : [el("p", { class: "muted empty" }, "Nobody is waiting for an answer.")]),
+    ...(requests.length ? requests.map(request) : links.waiting.length ? [] : [el("p", { class: "muted empty" }, "Nobody is waiting for an answer.")]),
+    ...(links.waiting.length ? [el("h2", { class: "sub" }, "New links"), el("p", { class: "muted intro" }, "For developers' pages in the store. Open them and look: are they really about this developer, and is the donation page theirs?"), ...together(links.waiting).map(newLinks)] : []),
+    ...(links.public.length ? [el("h2", { class: "sub" }, "Links in the store"), el("ul", { class: "card rows" }, together(links.public).map(publicLinks))] : []),
     ...(claims.length ? [el("h2", { class: "sub" }, "Managed apps"), el("ul", { class: "card rows" }, claims.map(claim))] : []));
 }
 (async () => {

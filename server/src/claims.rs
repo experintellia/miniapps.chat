@@ -430,7 +430,8 @@ pub async fn start(
         .db
         .claim_code(u.id, CODE_LIFE, &new_code())
         .map_err(api)?;
-    // an app that somebody sent can still be proven, which is worth more
+    // an app that somebody sent can still be proven, which is worth more, and one that is theirs can be proven
+    // again with the whole account, or after it moved to another one (see links.rs); the page doesn't offer that by itself
     let mine = st.db.owned(u.id).map_err(api)?;
     let asked = st.db.my_claim_requests(u.id).map_err(api)?;
     let asked: Vec<String> = asked
@@ -443,10 +444,17 @@ pub async fn start(
         .filter(|(id, a)| {
             !mine
                 .iter()
-                .any(|(m, proof)| m == *id && (proof != "submission" || Source::of(a).is_none()))
+                .any(|(m, _)| m == *id && Source::of(a).is_none())
         })
         .map(|(id, a)| match Source::of(a) {
-            Some(s) => claimable(a, &s, &st, id),
+            Some(s) => {
+                let mut v = claimable(a, &s, &st, id);
+                v["mine"] = mine
+                    .iter()
+                    .any(|(m, p)| m == id && p != "submission")
+                    .into();
+                v
+            }
             // only a reviewer can help with these
             None => json!({ "id": id, "name": a.name, "icon": crate::developer::icon(&st, a),
                 "source": a.data["source_code_url"] }),
@@ -704,7 +712,10 @@ pub async fn list(State(st): State<Arc<AppState>>, _: Reviewer) -> Result<Json<V
             v
         })
         .collect();
-    Ok(Json(json!({ "requests": requests, "claims": claims })))
+    let links = crate::links::for_reviewers(&st, apps.as_ref(), &claims).map_err(api)?;
+    Ok(Json(
+        json!({ "requests": requests, "claims": claims, "links": links }),
+    ))
 }
 
 #[derive(Deserialize)]
@@ -719,7 +730,18 @@ pub async fn decide(
     Path(id): Path<i64>,
     Json(d): Json<Decide>,
 ) -> Result<StatusCode, Failure> {
-    let Some((user, app)) = st.db.decide_claim(id, d.grant).map_err(api)? else {
+    let apps = match d.grant {
+        true => crate::developer::listed(&st).await?,
+        false => Default::default(),
+    };
+    let account = |app: &str| {
+        let a = apps
+            .get(app)
+            .and_then(|a| crate::links::account_of(&a.data));
+        a.map_or_else(String::new, |a| a.0)
+    };
+    let done = st.db.decide_claim(id, d.grant, account).map_err(api)?;
+    let Some((user, app)) = done else {
         return Err(fail(
             StatusCode::CONFLICT,
             "Somebody else decided this already, or it was withdrawn.",
@@ -742,6 +764,7 @@ pub async fn remove(
     if !st.db.take_away(user, &app).map_err(api)? {
         return Err(fail(StatusCode::NOT_FOUND, "This claim is gone already."));
     }
+    crate::links::tidy(&st, user).await;
     tracing::info!(
         "account {} took account {user}'s claim of {app} away",
         me.id

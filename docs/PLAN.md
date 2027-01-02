@@ -59,7 +59,7 @@ It started from the forum thread
 - **Tell developers** when their app was reviewed or has a problem.
 - **Federation**: take over approved lists from other stores that you trust, and comments from the Fediverse, always through your own moderation.
 - **Trust levels**: mark features that a reviewer has confirmed, and let a store skip reviewing updates of developers it trusts.
-- **Developer profiles** that developers edit themselves. A changed donation link needs a review, so that a swapped one is caught.
+- **Developer profiles** with a display name and a few words. Developers can set a website and a donation link already.
 - **Blocking accounts** ([#133](https://github.com/experintellia/miniapps.chat/issues/133)) and app data on GitLab
   ([#126](https://github.com/experintellia/miniapps.chat/issues/126)), if somebody needs them.
 - **Reproducible builds**: rebuild an app from its source, compare the checksum, and sign the catalog.

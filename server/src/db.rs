@@ -264,6 +264,21 @@ CREATE TABLE IF NOT EXISTS submissions (
   live_at INTEGER
 );
 CREATE INDEX IF NOT EXISTS submissions_user ON submissions(user_id);
+-- The website and donation link of a developer's page (see links.rs): what is public (live_at set), what waits for a
+-- reviewer (sent_at set), and the last no with its note. At most one row per account is public.
+CREATE TABLE IF NOT EXISTS developer_links (
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  account TEXT NOT NULL, -- such as github.com/owner, in lowercase
+  website TEXT NOT NULL DEFAULT '',
+  donate TEXT NOT NULL DEFAULT '',
+  live_at INTEGER,
+  new_website TEXT NOT NULL DEFAULT '',
+  new_donate TEXT NOT NULL DEFAULT '',
+  sent_at INTEGER,
+  note TEXT NOT NULL DEFAULT '',
+  declined_at INTEGER,
+  PRIMARY KEY (user_id, account)
+);
 -- What developers sent and no reviewer has looked at yet (waiting.rs). Nothing of it is public.
 CREATE TABLE IF NOT EXISTS waiting (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -362,6 +377,7 @@ const DEVELOPER_TABLES: &[&str] = &[
     "claim_requests",
     "claims_taken",
     "submissions",
+    "developer_links",
     "waiting",
 ];
 /// For INSERT … SELECT …: nothing is kept for an account that was deleted meanwhile (?1).
@@ -853,13 +869,177 @@ const WAITING_COLS: &str = "id, user_id, app_id, name, is_update, pr, sub, befor
 const KNOWN: &str = "(EXISTS (SELECT 1 FROM submissions s WHERE s.user_id = who)
    OR EXISTS (SELECT 1 FROM app_owners o WHERE o.user_id = who))";
 
-/// Makes the account a manager of the app. A proof from the source replaces a weaker reason.
+/// The links of one account's page, as one person set them.
+#[derive(Default)]
+pub struct Links {
+    pub user_id: i64,
+    pub account: String,
+    pub website: String,
+    pub donate: String,
+    pub live_at: Option<i64>,
+    pub new_website: String,
+    pub new_donate: String,
+    pub sent_at: Option<i64>,
+    pub note: String,
+    pub declined_at: Option<i64>,
+}
+
+/// Only one person's links are public for an account: the ones that were set last.
+fn only_links_of(c: &Connection, user_id: i64, account: &str) -> Result<()> {
+    c.execute(
+        "UPDATE developer_links SET website = '', donate = '', live_at = NULL WHERE account = ?2 AND user_id != ?1",
+        params![user_id, account],
+    )?;
+    Ok(())
+}
+
+/// The links on developers' pages (see links.rs). `seen` is what the reviewer looked at; false: it changed since.
+impl Db {
+    pub fn links(&self) -> Result<Vec<Links>> {
+        let c = self.0.lock().unwrap();
+        let mut st = c.prepare(
+            "SELECT user_id, account, website, donate, live_at, new_website, new_donate, sent_at, note, declined_at
+             FROM developer_links ORDER BY COALESCE(sent_at, live_at), account",
+        )?;
+        let rows = st.query_map([], |r| {
+            Ok(Links {
+                user_id: r.get(0)?,
+                account: r.get(1)?,
+                website: r.get(2)?,
+                donate: r.get(3)?,
+                live_at: r.get(4)?,
+                new_website: r.get(5)?,
+                new_donate: r.get(6)?,
+                sent_at: r.get(7)?,
+                note: r.get(8)?,
+                declined_at: r.get(9)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// How many links wait for a reviewer.
+    pub fn links_waiting(&self) -> Result<i64> {
+        Ok(self.0.lock().unwrap().query_row(
+            "SELECT COUNT(*) FROM developer_links WHERE sent_at IS NOT NULL",
+            [],
+            |r| r.get(0),
+        )?)
+    }
+
+    /// Links that need no reviewer, because they were public before: what is left of `owner`'s public ones, which stay
+    /// theirs also when somebody else of the account takes one away. What `user_id` sent waits no more.
+    pub fn set_links(
+        &self,
+        user_id: i64,
+        account: &str,
+        owner: Option<i64>,
+        website: &str,
+        donate: &str,
+    ) -> Result<()> {
+        let mut c = self.0.lock().unwrap();
+        let tx = c.transaction()?;
+        if let Some(owner) = owner {
+            tx.execute(
+                "UPDATE developer_links SET website = ?3, donate = ?4, live_at = CASE WHEN ?3 = '' AND ?4 = '' THEN NULL ELSE live_at END
+                 WHERE user_id = ?1 AND account = ?2 AND live_at IS NOT NULL",
+                params![owner, account, website, donate],
+            )?;
+        }
+        tx.execute(
+            "UPDATE developer_links SET new_website = '', new_donate = '', sent_at = NULL, note = '', declined_at = NULL
+             WHERE user_id = ?1 AND account = ?2",
+            params![user_id, account],
+        )?;
+        tx.execute(
+            "DELETE FROM developer_links WHERE account = ?1 AND live_at IS NULL AND sent_at IS NULL AND declined_at IS NULL",
+            [account],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Links for a reviewer, in place of what this person sent before.
+    pub fn send_links(
+        &self,
+        user_id: i64,
+        account: &str,
+        website: &str,
+        donate: &str,
+    ) -> Result<()> {
+        self.0.lock().unwrap().execute(
+            &format!(
+                "INSERT INTO developer_links (user_id, account, new_website, new_donate, sent_at) SELECT ?1, ?2, ?3, ?4, ?5 {ACCOUNT_EXISTS}
+                 ON CONFLICT(user_id, account) DO UPDATE SET new_website = ?3, new_donate = ?4, sent_at = ?5, note = '', declined_at = NULL"
+            ),
+            params![user_id, account, website, donate, now()],
+        )?;
+        Ok(())
+    }
+
+    pub fn accept_links(&self, user_id: i64, account: &str, seen: (&str, &str)) -> Result<bool> {
+        let mut c = self.0.lock().unwrap();
+        let tx = c.transaction()?;
+        let done = tx.execute(
+            "UPDATE developer_links SET website = new_website, donate = new_donate, live_at = ?5,
+               new_website = '', new_donate = '', sent_at = NULL, note = '', declined_at = NULL
+             WHERE user_id = ?1 AND account = ?2 AND sent_at IS NOT NULL AND new_website = ?3 AND new_donate = ?4",
+            params![user_id, account, seen.0, seen.1, now()],
+        )? > 0;
+        if done {
+            only_links_of(&tx, user_id, account)?;
+        }
+        tx.commit()?;
+        Ok(done)
+    }
+
+    pub fn decline_links(
+        &self,
+        user_id: i64,
+        account: &str,
+        seen: (&str, &str),
+        note: &str,
+    ) -> Result<bool> {
+        Ok(self.0.lock().unwrap().execute(
+            "UPDATE developer_links SET new_website = '', new_donate = '', sent_at = NULL, note = ?5, declined_at = ?6
+             WHERE user_id = ?1 AND account = ?2 AND sent_at IS NOT NULL AND new_website = ?3 AND new_donate = ?4",
+            params![user_id, account, seen.0, seen.1, note, now()],
+        )? > 0)
+    }
+
+    /// Takes public links off the page. What waits goes on waiting.
+    pub fn remove_links(
+        &self,
+        user_id: i64,
+        account: &str,
+        seen: (&str, &str),
+        note: &str,
+    ) -> Result<bool> {
+        Ok(self.0.lock().unwrap().execute(
+            "UPDATE developer_links SET website = '', donate = '', live_at = NULL, note = ?5, declined_at = ?6
+             WHERE user_id = ?1 AND account = ?2 AND live_at IS NOT NULL AND website = ?3 AND donate = ?4",
+            params![user_id, account, seen.0, seen.1, note, now()],
+        )? > 0)
+    }
+
+    pub fn forget_links(&self, user_id: i64, account: &str) -> Result<()> {
+        self.0.lock().unwrap().execute(
+            "DELETE FROM developer_links WHERE user_id = ?1 AND account = ?2",
+            params![user_id, account],
+        )?;
+        Ok(())
+    }
+}
+
+/// Makes the account a manager of the app. A proof from the source replaces a weaker reason; a file in the repository
+/// doesn't replace what a reviewer decided or the proof of the whole account that the repository is in.
 fn own(c: &Connection, user_id: i64, app: &str, proof: &str, source: &str) -> Result<()> {
     c.execute(
         &format!(
             "INSERT INTO app_owners (user_id, app_id, proof, source, created_at) SELECT ?1, ?2, ?3, ?4, ?5 {ACCOUNT_EXISTS}
              ON CONFLICT(user_id, app_id) DO UPDATE SET proof = ?3, source = ?4
-               WHERE ?3 IN ('profile', 'repository')"
+               WHERE ?3 = 'profile' OR (?3 = 'repository' AND NOT (proof IN ('profile', 'reviewer')
+                 AND substr(lower(?4), 1, length(source) + 9) = 'https://' || lower(source) || '/'))"
         ),
         params![user_id, app, proof, source, now()],
     )?;
@@ -1047,7 +1227,13 @@ impl Db {
     }
 
     /// Decide an open request: (account, app), or None if it isn't open anymore. The note goes with the decision.
-    pub fn decide_claim(&self, id: i64, grant: bool) -> Result<Option<(i64, String)>> {
+    /// `account` says for an app where its source is now, such as github.com/owner: the grant is for that.
+    pub fn decide_claim(
+        &self,
+        id: i64,
+        grant: bool,
+        account: impl Fn(&str) -> String,
+    ) -> Result<Option<(i64, String)>> {
         let mut c = self.0.lock().unwrap();
         let tx = c.transaction()?;
         let found: Option<(i64, String)> = tx
@@ -1062,7 +1248,7 @@ impl Db {
                 "DELETE FROM claims_taken WHERE user_id = ?1 AND app_id = ?2",
                 params![user, app],
             )?;
-            own(&tx, *user, app, "reviewer", "")?;
+            own(&tx, *user, app, "reviewer", &account(app))?;
         }
         tx.commit()?;
         Ok(found)
@@ -2376,7 +2562,8 @@ impl Db {
             "SELECT (SELECT COUNT(*) FROM reviews WHERE user_id = ?1 AND pub_body IS NOT NULL)
                   + (SELECT COUNT(*) FROM ratings WHERE user_id = ?1)
                   + (SELECT COUNT(*) FROM helpful h JOIN reviews v ON v.id = h.review_id
-                       WHERE h.user_id = ?1 AND v.pub_body IS NOT NULL)",
+                       WHERE h.user_id = ?1 AND v.pub_body IS NOT NULL)
+                  + (SELECT COUNT(*) FROM developer_links WHERE user_id = ?1 AND live_at IS NOT NULL)",
             [user_id],
             |r| r.get(0),
         )?;
@@ -2532,6 +2719,33 @@ impl Db {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_file_replaces_no_stronger_proof() {
+        let db = Db::memory().unwrap();
+        let u = db
+            .upsert_user("fedi:@a@fediverse.example", "A", Role::User)
+            .unwrap();
+        let proof = |p: &str, source: &str| {
+            db.add_owner(u.id, "list", p, source).unwrap();
+            db.claims().unwrap().remove(0).proof
+        };
+        assert_eq!(proof("submission", "7"), "submission");
+        assert_eq!(
+            proof("repository", "https://github.com/Ada/list"),
+            "repository"
+        );
+        assert_eq!(proof("profile", "github.com/Ada"), "profile");
+        assert_eq!(
+            proof("repository", "https://github.com/ada/list"),
+            "profile"
+        );
+        // the app moved to another account, so the old proof says nothing about it
+        assert_eq!(
+            proof("repository", "https://github.com/adam/list"),
+            "repository"
+        );
+    }
 
     #[test]
     fn signing_out_ends_the_browser_not_other_devices() {
@@ -3686,11 +3900,15 @@ mod tests {
         db.ask_claim(again, "list", "It is mine.").unwrap();
         let q = &db.open_claim_requests().unwrap()[0];
         assert!(q.taken_before && !q.taken_from_them && !q.declined_before);
-        db.decide_claim(q.id, false).unwrap();
+        db.decide_claim(q.id, false, |_| String::new()).unwrap();
         db.ask_claim(again, "list", "Really.").unwrap();
         let q = &db.open_claim_requests().unwrap()[0];
         assert!(q.declined_before);
-        assert!(db.decide_claim(q.id, true).unwrap().is_some());
+        assert!(
+            db.decide_claim(q.id, true, |_| String::new())
+                .unwrap()
+                .is_some()
+        );
         assert_eq!(db.owned_apps(again).unwrap(), ["list"]);
         let notes: i64 =
             db.0.lock()
@@ -3756,6 +3974,83 @@ mod tests {
         assert!(db.owned_apps(a).unwrap().is_empty());
         assert!(db.open_claim_requests().unwrap().is_empty());
         assert!(db.submissions(a).unwrap().is_empty());
+    }
+
+    #[test]
+    fn links_wait_and_only_one_set_is_public() {
+        let db = Db::memory().unwrap();
+        let (a, b) = (account(&db, "a"), account(&db, "b"));
+        let page = "github.com/example";
+        let public = |db: &Db| -> Vec<(i64, String, String)> {
+            let all = db.links().unwrap().into_iter();
+            all.filter(|l| l.live_at.is_some())
+                .map(|l| (l.user_id, l.website, l.donate))
+                .collect()
+        };
+        db.send_links(a, page, "https://a.example/", "").unwrap();
+        assert!(public(&db).is_empty());
+        assert_eq!(db.links_waiting().unwrap(), 1);
+        assert!(
+            !db.accept_links(a, page, ("https://other.example/", ""))
+                .unwrap(),
+            "not what the reviewer saw"
+        );
+        assert!(
+            db.accept_links(a, page, ("https://a.example/", ""))
+                .unwrap()
+        );
+        // another person of the same account
+        db.send_links(b, page, "https://b.example/", "https://give.example/")
+            .unwrap();
+        assert_eq!(public(&db)[0].0, a);
+        let seen = ("https://b.example/", "https://give.example/");
+        assert!(db.accept_links(b, page, seen).unwrap());
+        assert_eq!(public(&db).len(), 1);
+        assert_eq!(public(&db)[0].0, b);
+        // a no leaves what is public alone
+        db.send_links(b, page, "https://c.example/", "").unwrap();
+        assert!(
+            db.decline_links(b, page, ("https://c.example/", ""), "Broken.")
+                .unwrap()
+        );
+        assert_eq!(public(&db)[0].1, "https://b.example/");
+        // somebody else of the account takes back what they sent, then takes one link away: the rest stays b's
+        db.send_links(a, page, "https://d.example/", "").unwrap();
+        db.set_links(
+            a,
+            page,
+            Some(b),
+            "https://b.example/",
+            "https://give.example/",
+        )
+        .unwrap();
+        assert_eq!(db.links_waiting().unwrap(), 0);
+        assert_eq!(public(&db)[0].0, b);
+        db.set_links(a, page, Some(b), "", "https://give.example/")
+            .unwrap();
+        assert_eq!(
+            public(&db),
+            [(b, String::new(), "https://give.example/".to_string())]
+        );
+        assert!(
+            db.remove_links(b, page, ("", "https://give.example/"), "")
+                .unwrap()
+        );
+        assert!(public(&db).is_empty());
+        db.send_links(a, page, "https://a.example/", "").unwrap();
+        db.accept_links(a, page, ("https://a.example/", ""))
+            .unwrap();
+        assert!(
+            db.delete_account(a).unwrap(),
+            "the public files have to be written again"
+        );
+        assert!(public(&db).is_empty());
+        db.send_links(a, page, "https://a.example/", "").unwrap();
+        assert_eq!(
+            db.links_waiting().unwrap(),
+            0,
+            "nothing for a deleted account"
+        );
     }
 
     #[test]

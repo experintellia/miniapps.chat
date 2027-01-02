@@ -106,7 +106,7 @@ test.describe("developer pages", () => {
     // the third app is older than the account, so it may be from somebody who had the name before
     await expect(page.locator("h1")).toHaveText("2 apps are yours");
     await page.click("text=See your apps");
-    await expect(page.locator(".rows b")).toHaveText(["Plant Diary", "Tile Tangle"]);
+    await expect(page.locator(".rows b")).toHaveText(["Plant Diary", "Tile Tangle", "Website and donation link"]);
     // the code is no use to anybody else
     await signInMastodon(page, w, EVE, "/developer");
     expect((await page.request.post("/api/dev/claim", { headers: H, data: { app: "plant-diary", way: "profile" } })).status()).toBe(422);
