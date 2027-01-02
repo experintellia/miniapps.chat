@@ -160,8 +160,9 @@ const pages = {
       el("div", { class: "app-head" }, icon(app), el("div", {}, el("h1", { tabindex: "-1" }, app.name), el("span", { class: "sub" }, subtitleOf(app)))),
       getLink(app),
       app.before_you_start ? el("section", { class: "start-note" }, el("div", {}, el("h3", {}, "Before you start"), el("p", {}, app.before_you_start))) : null,
-      app.screenshots?.length ? el("div", { class: "shots", role: "group", "aria-label": "Pictures of the app", tabindex: "0" }, ...app.screenshots.map((src, i) =>
-        el("img", { src: address(src), alt: `${app.name}, picture ${i + 1}`, loading: "lazy", onerror: (e) => e.currentTarget.remove() }))) : null,
+      app.screenshots?.length ? el("div", { class: "shots", role: "group", "aria-label": "Pictures of the app" }, ...app.screenshots.map((src, i) =>
+        el("button", { class: "shot", onclick: (e) => openShot(shotButtons().indexOf(e.currentTarget)) },
+          el("img", { src: address(src), alt: `${app.name}, picture ${i + 1}, view larger`, loading: "lazy", onerror: (e) => e.currentTarget.parentElement.remove() })))) : null,
       el("p", { class: "about-app" }, app.description),
       el("p", { class: "small" }, [app.author && `By ${app.author}`, sizeOf(app.size)].filter(Boolean).join(" · ")),
     ];
@@ -266,8 +267,10 @@ if (/^#xs_/.test(location.hash)) history.replaceState(null, "", location.pathnam
 let now = history.state?.page ? history.state : { page: "list", d: 0 };
 function render({ focus = true, y = 0 } = {}) {
   const page = state === "ok" || !["app", "report"].includes(now.page) ? now.page : "list";
+  shotViewer.hide();
   $("#page").replaceChildren(...pages[page](now).filter(Boolean));
   document.title = [page !== "list" && $("h1").textContent, list?.name || "App list"].filter(Boolean).join(" · ");
+  if (page === "app" && now.shot !== undefined) return shotViewer.show(shotButtons(), now.shot, $("#page"));
   if (!focus) return;
   scrollTo(0, y);
   const from = page === "list" && now.from && document.querySelector(`[data-app="${CSS.escape(now.from)}"]`);
@@ -279,6 +282,14 @@ function go(next) {
   history.pushState(now, "");
   render();
 }
+// a picture in full screen (viewer.js) is an entry too, on top of the app's page
+const shotButtons = () => [...document.querySelectorAll(".shot")];
+function openShot(i) {
+  history.replaceState({ ...now, y: scrollY }, "");
+  now = { ...now, shot: i, d: now.d + 1 };
+  history.pushState(now, "");
+  shotViewer.show(shotButtons(), i, $("#page"), true);
+}
 function back() {
   if (now.d > 0) return history.back();
   now = { page: "list", d: 0 };
@@ -286,7 +297,10 @@ function back() {
   render();
 }
 addEventListener("popstate", (e) => {
+  const before = now;
   now = e.state?.page ? e.state : { page: "list", d: 0 };
+  // only the viewer closes, the page below is still there
+  if (shotViewer.isOpen && now.d === before.d - 1 && now.page === "app") return shotViewer.returnTo(shotButtons())?.focus({ preventScroll: true });
   if (keyInAddress() === key) return render({ y: now.y || 0 });
 });
 addEventListener("hashchange", async () => { // another list's link put into the same tab

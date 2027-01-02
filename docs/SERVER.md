@@ -380,7 +380,7 @@ the store says so when one wasn't saved. Signing out takes the lists off the dev
 ### Sharing a list
 
 Each list can have one link, for children, grandparents or a group. It opens a small store with only these apps (`site/list/`): large, without search,
-sign-in or a way into the whole store. It is no parental lock, and the share page says so. The link has a random key of its own (128 bits,
+sign-in or a way into the whole store. Screenshots open in the store's own viewer (`site/viewer.js`), which the service also serves. It is no parental lock, and the share page says so. The link has a random key of its own (128 bits,
 `lists.link_key`), which reads that one list and doesn't say whose it is.
 
 | For | Address | What happens |

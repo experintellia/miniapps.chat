@@ -6,4 +6,5 @@
 !server/app.json
 !site/submit
 !site/list
+!site/viewer.js
 !site/polished.json

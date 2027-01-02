@@ -283,7 +283,7 @@ async fn links_host_guard(
         },
         p if p.starts_with("/list/")
             || p.starts_with("/my/")
-            || matches!(p, "/static/list.js" | "/healthz") =>
+            || matches!(p, "/static/list.js" | "/static/viewer.js" | "/healthz") =>
         {
             next.run(req).await
         }
@@ -330,6 +330,10 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route(
             "/static/list.js",
             get(|| async { asset("text/javascript; charset=utf-8", shared::SCRIPT) }),
+        )
+        .route(
+            "/static/viewer.js",
+            get(|| async { asset("text/javascript; charset=utf-8", shared::VIEWER) }),
         )
         .route(
             "/static/schema.js",

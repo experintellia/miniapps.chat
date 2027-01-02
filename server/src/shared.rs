@@ -74,6 +74,7 @@ pub async fn stop(State(st): S, SignedIn(u): SignedIn, Path(id): Path<i64>) -> R
 /// the catalog come from the store.
 const PAGE: &str = include_str!("../../site/list/index.html");
 pub const SCRIPT: &str = include_str!("../../site/list/list.js");
+pub const VIEWER: &str = include_str!("../../site/viewer.js");
 
 fn page_from(html: &str, store: &str) -> (String, String) {
     let (store, origin) = (crate::esc(store), crate::esc(&crate::origin_of(store)));
@@ -86,6 +87,7 @@ fn page_from(html: &str, store: &str) -> (String, String) {
     let (before, rest) = html.split_once(start).unwrap_or(("", html));
     let after = rest.split_once('"').map_or("", |(_, a)| a);
     let html = format!("{before}{start}{csp}\"{after}")
+        .replace("src=\"../viewer.js\"", "src=\"/static/viewer.js\"")
         .replace("\"../", &format!("\"{store}/"))
         .replace(
             "href=\"list.css\"",
@@ -287,11 +289,12 @@ mod tests {
     }
 
     #[test]
-    fn the_page_runs_only_our_script() {
+    fn the_page_runs_only_our_scripts() {
         let (html, csp) = page_from(PAGE, "https://store.example");
         assert!(!html.contains("../") && !html.contains("\"list."));
-        assert_eq!(html.matches("<script").count(), 1);
+        assert_eq!(html.matches("<script").count(), 2);
         assert!(html.contains("<script src=\"/static/list.js\">"));
+        assert!(html.contains("<script src=\"/static/viewer.js\">"));
         assert!(html.contains("href=\"https://store.example/list/list.css\""));
         assert!(html.contains("name=\"xdcstore-store\" content=\"https://store.example\""));
         assert!(html.contains(csp.trim_end_matches("; frame-ancestors 'none'")));

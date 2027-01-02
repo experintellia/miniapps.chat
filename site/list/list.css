@@ -25,7 +25,7 @@ h1 { font-size: 36px; font-weight: 800; line-height: 1.1; }
 .app-head { display: flex; align-items: center; gap: 16px; }
 .app-head h1 { font-size: 28px; }
 .shots { margin: 0 -18px; padding: 20px 18px 4px; scroll-padding: 0 18px; }
-.shots img { height: 330px; scroll-snap-align: start; }
+.shots img { height: 330px; }
 .start-note { margin: 18px 0 0; }
 .about-app { white-space: pre-line; }
 .small { color: var(--muted); font-size: 16px; }

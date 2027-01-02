@@ -21,12 +21,12 @@ test.afterEach(() => expect(errors, "no uncaught errors").toEqual([]));
 const viewer = (page) => page.locator("#viewer");
 const title = (page) => page.locator("#viewer-title");
 const shot = (page, i) => page.locator("#detail .shot").nth(i);
-const zoom = (page) => page.evaluate(() => viewer.z);
+const zoom = (page) => page.evaluate(() => shotViewer.now.z);
 async function openViewer(page, i = 0, hash = "#app/md-docs") {
   await page.goto(`/${hash}`);
   await shot(page, i).click();
   await expect(viewer(page)).toBeVisible();
-  await page.waitForFunction(() => viewer.imgs.every((img) => img.naturalWidth) && performance.now() - viewer.opened > 400);
+  await page.waitForFunction(() => shotViewer.now.imgs.every((img) => img.naturalWidth) && shotViewer.openFor > 400);
 }
 // each step is a list of fingers; the last one is lifted there
 async function touch(page, ...steps) {
@@ -92,7 +92,7 @@ test("pinching zooms, a finger moves the picture, and it can't leave the screen"
   await touch(page, [[100, 300]], [[150, 350]], [[380, 640]]);
   await expect(title(page)).toHaveText("1 of 3"); // moved, not swiped
   for (let i = 0; i < 6; i++) await touch(page, [[20, 200]], [[100, 300]], [[380, 640]]);
-  const r = await page.evaluate(() => { const b = shotBox(); return { x: viewer.x, max: (b.w * viewer.z - b.W) / 2 }; });
+  const r = await page.evaluate(() => { const b = shotViewer.shotBox(); return { x: shotViewer.now.x, max: (b.w * shotViewer.now.z - b.W) / 2 }; });
   expect(r.x).toBeCloseTo(r.max, 0);
   // pinched smaller than the screen, it springs back
   await touch(page, [[100, 400], [300, 400]], [[180, 400], [220, 400]], [[195, 400], [205, 400]]);
@@ -104,7 +104,7 @@ test("a double tap zooms in at that point and out again", async ({ page }) => {
   const doubleTap = async (x, y) => { await touch(page, [[x, y]]); await touch(page, [[x, y]]); };
   await doubleTap(100, 300);
   expect(await zoom(page)).toBeGreaterThan(2);
-  expect(await page.evaluate(() => viewer.x)).toBeGreaterThan(50); // the left part is shown
+  expect(await page.evaluate(() => shotViewer.now.x)).toBeGreaterThan(50); // the left part is shown
   await page.waitForTimeout(350);
   await doubleTap(100, 300);
   expect(await zoom(page)).toBe(1);
@@ -171,7 +171,7 @@ test.describe("with mouse and keyboard", () => {
     await page.keyboard.press("+");
     await page.keyboard.press("+");
     await page.keyboard.press("ArrowDown"); // zoomed in: moves the picture
-    expect(await page.evaluate(() => viewer.y)).toBeLessThan(0);
+    expect(await page.evaluate(() => shotViewer.now.y)).toBeLessThan(0);
     await page.getByRole("button", { name: "Zoom out" }).click();
     expect(await zoom(page)).toBe(1);
   });
