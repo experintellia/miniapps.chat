@@ -2,7 +2,7 @@
 import { test, expect } from "@playwright/test";
 import { BIN, startService, startStore } from "./service.mjs";
 
-const PORT = 8281, STORE = 4208, MASTODON = 8282;
+const PORT = 8311, STORE = 4208, MASTODON = 8312;
 let svc, store;
 
 // What the profile looks like in every frame: which page shows, and where its parts are
@@ -38,7 +38,7 @@ test.describe("reloading the profile", () => {
   test.describe.configure({ mode: "serial" });
   test.skip(!BIN, "set XDCSTORE_BIN to the xdcstore binary");
   test.beforeAll(async () => {
-    svc = await startService({ port: PORT, mockPorts: { mastodon: MASTODON, misskey: 8283, loginbot: 8284 },
+    svc = await startService({ port: PORT, mockPorts: { mastodon: MASTODON, misskey: 8313, loginbot: 8314 },
       env: { XDCSTORE_STORE_ORIGINS: `http://127.0.0.1:${STORE}`, XDCSTORE_ADMINS: `@rae@127.0.0.1:${MASTODON}` } });
     store = await startStore({ port: STORE, service: svc.base });
   });
