@@ -62,6 +62,9 @@ and pile-ons aren't welcome; reviewers may hide such comments or reviews.
 
 ## 1. Submit page (`site/submit/`)
 
+The published store only has this page when the repository variable `SUBMISSIONS_OPEN` is `true`
+(`.github/workflows/pages.yml` leaves it out otherwise).
+
 A static page in the store. Profile → Submit an app says "Soon" and doesn't link to it until the app data has
 its own repository. Before the first app it asks for the **developer
 profile** (name required; profile and donation links optional), kept in the browser until store accounts

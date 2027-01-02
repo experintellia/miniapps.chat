@@ -70,6 +70,11 @@ jobs:
       - name: Say which version of the app data this is, for catalog-check.yml
         if: vars.DATA_REPO != ''
         run: git -C data rev-parse HEAD > site/data-version.txt
+      # Nothing links to the submit page yet, but its address would work. To open submissions, set the
+      # repository variable SUBMISSIONS_OPEN to true and run this workflow again.
+      - name: Leave out the submit page while submissions are closed
+        if: vars.SUBMISSIONS_OPEN != 'true'
+        run: rm -r site/submit
       - uses: actions/upload-pages-artifact@v5
         with:
           path: site
