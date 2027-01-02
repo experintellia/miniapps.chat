@@ -38,7 +38,7 @@ pub struct Config {
     pub apps_source: Option<String>,
     /// Tests only: let Fediverse login talk plain http to loopback addresses (mock servers).
     pub insecure_fediverse: bool,
-    /// Tests only, with the above: where claims.rs finds a stand-in for the GitHub and Codeberg APIs.
+    /// Tests only, with the above: where claims.rs finds a stand-in for the GitHub and Forgejo APIs.
     pub claim_api: Option<String>,
     /// Serve the Monaco editor from this local directory (the package's min/vs folder) instead of the
     /// jsDelivr CDN, for instances that don't want a third-party CDN.

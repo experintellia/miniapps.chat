@@ -424,6 +424,13 @@ async fn submit_page(
                 "<meta name=\"xdcstore-mode\" content=\"static\">",
                 "<meta name=\"xdcstore-mode\" content=\"service\">",
             )
+            .replace(
+                "<meta name=\"xdcstore-forgejo-servers\" content=\"codeberg.org\">",
+                &format!(
+                    "<meta name=\"xdcstore-forgejo-servers\" content=\"{}\">",
+                    esc(&st.catalog.forgejo_servers().await.join(" "))
+                ),
+            )
             .replace("../#profile", "/developer")
             .replace("../#privacy", &policy),
     )

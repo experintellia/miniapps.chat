@@ -532,6 +532,7 @@ pub async fn app(
         "id": id, "name": a.name, "icon": icon(&st, a), "forge": st.forge.name(),
         "version": a.data["version"], "released_at": a.data["released_at"],
         "source": a.data["source_code_url"],
+        "watched": crate::claims::Source::of(a).is_some(),
         // nobody has shown yet that the source is theirs, and they could
         "unproven": proof == "submission" && crate::claims::Source::of(a).is_some(),
         "store": st.cfg.store_origins.first().map(|o| format!("{o}/#app/{id}")),
