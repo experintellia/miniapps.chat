@@ -21,7 +21,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { CATEGORIES, TOPICS, BEHAVIOURS, LIMITS, ID_RE, LICENSE_RE, validate, toFile } from "../../site/submit/schema.js";
 import { IMPORT_BRANCH, licenseFilesInRepo } from "./check.mjs";
-import { DATA } from "../data.mjs";
+import { DATA, forgejoServers } from "../data.mjs";
 
 export const LOCK = "https://apps.testrun.org/xdcget-lock.json";
 export const BRANCH = IMPORT_BRANCH;
@@ -38,12 +38,12 @@ export async function readLock(src = LOCK) {
   return JSON.parse(fs.readFileSync(src, "utf8"));
 }
 
-/** Where the releases live: {repo, forge?} for GitHub and Forgejo/Gitea hosts such as Codeberg, else null. */
-export function sourceOf(url) {
+/** Where the releases live: {repo, forge?} for GitHub and the store's Forgejo servers, else null. */
+export function sourceOf(url, servers = forgejoServers()) {
   const m = /^https:\/\/([a-z0-9.-]+)\/([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+?)(?:\.git)?\/?(?:[#?].*)?$/.exec(url || "");
   if (!m) return null;
   const host = m[1].toLowerCase();
-  if (!["github.com", "codeberg.org"].includes(host)) return null; // other hosts: by direct link
+  if (!["github.com", ...servers].includes(host)) return null; // other hosts: by direct link
   return { repo: `${m[2]}/${m[3]}`, ...(host === "github.com" ? {} : { forge: host }), owner: m[2], host };
 }
 
@@ -107,7 +107,7 @@ export function draft(entry, pick = null, screenshots = [], license = null) {
   if (!src) notes.push("Not on GitHub or Codeberg, so it is imported by direct link and won't update by itself.");
   if (!sub.license) notes.push("The licence couldn't be read from the repository: set its SPDX id on the Store page.");
   else notes.push(`The licence "${sub.license}" comes from the repository: check it against its licence file.`);
-  const errs = validate(sub, id);
+  const errs = validate(sub, id, forgejoServers());
   if (!ID_RE.test(id)) throw new Error(`"${id}" is not a valid app id`);
   return { id, sub, notes, errs };
 }

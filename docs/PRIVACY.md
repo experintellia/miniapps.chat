@@ -5,7 +5,7 @@ hidden until the feature is switched on, so the page never describes something t
 
 | Part | Shown when |
 | --- | --- |
-| Our own server, accounts, ratings, reviews and synced favourites | `<meta name="xdcstore-service">` in `site/index.html` is set, for everyone |
+| Our own server, accounts, ratings, reviews, synced favourites and managing your own apps | `<meta name="xdcstore-service">` in `site/index.html` is set, for everyone |
 | Submissions | `<meta name="xdcstore-submissions" content="open">` in `site/index.html`; the Pages workflow sets it when the repository variable `SUBMISSIONS_OPEN` is `true`. It shows for everyone, also while `<meta name="xdcstore-beta" content="on">` keeps the way to submit for browsers that opened the store with `?beta=1`, because the submit page can be reached without it |
 
 `showPolicyParts()` in `site/app.js` does this. This is a draft written from the code, not legal advice.
@@ -33,7 +33,7 @@ After restoring a backup, delete the accounts again that were deleted since it w
 1. Link the submit page from Profile and set the repository variable `SUBMISSIONS_OPEN` to `true`, which publishes the page
    and the policy's part about it.
 2. If the AI checks are on, set the repository variable `STORE_AI_PROVIDER` (company and country).
-3. Uploads need the service: do the next list too.
+3. Sending an app through the service needs sign-in: do the next list too.
 4. Put the date of that day under "Last updated" in the policy.
 
 ## Before you open sign-in
@@ -54,6 +54,8 @@ After restoring a backup, delete the accounts again that were deleted since it w
 - **Synced favourites:** part of a copy of someone's data. They are only in the database (table `favourites`); moderators
   have no page that shows them, and the policy promises that.
 - **Deleting an account:** the button in Profile does it. By email, check the same way who is asking.
+- **Who manages an app:** reviewers see it at `/claims` on the service and can end it there. "Delete my account" removes an
+  account's claims, requests and the record of what it sent; the apps stay listed and the pull requests stay public.
 - **Deleting a submission:** take the app or the name out of the current version. The git history, the pull request and
   other people's copies stay. Look at each request by itself: GitHub can remove sensitive data from pull requests
   on request, and the history can be rewritten in serious cases.

@@ -223,23 +223,24 @@ SKIP_IMG = re.compile(r"icon|logo|badge|banner|shields\.io|avatar|qr|button|spon
 
 
 def readme_urls(source_code_url: str) -> list[tuple[str, str]]:
-    """(readme url, base url for relative paths) candidates for GitHub and Codeberg repos."""
-    m = re.match(r"https://(github\.com|codeberg\.org)/([^/]+)/([^/#?]+)", source_code_url or "")
-    if not m:
+    """(readme url, base url for relative paths) candidates for repos on GitHub and the store's Forgejo servers."""
+    m = re.match(r"https://([^/]+)/([^/]+)/([^/#?]+)", source_code_url or "")
+    if not m or m[1] not in ("github.com", *store_data.forgejo_servers(DATA)):
         return []
     host, owner, repo = m.group(1), m.group(2), m.group(3).removesuffix(".git")
     names = ("README.md", "Readme.md", "readme.md")
     if host == "github.com":
         base = f"https://raw.githubusercontent.com/{owner}/{repo}/HEAD/"
         return [(base + n, base) for n in names]
-    return [(f"https://codeberg.org/{owner}/{repo}/raw/branch/{b}/{n}", f"https://codeberg.org/{owner}/{repo}/raw/branch/{b}/")
+    return [(f"https://{host}/{owner}/{repo}/raw/branch/{b}/{n}", f"https://{host}/{owner}/{repo}/raw/branch/{b}/")
             for b in ("main", "master") for n in names]
 
 
 def raw_image_url(url: str) -> str:
     """READMEs often link the web page that shows an image (…/blob/main/a.png); get the file itself."""
     url = re.sub(r"^https://github\.com/([^/]+/[^/]+)/blob/", r"https://raw.githubusercontent.com/\1/", url)
-    return re.sub(r"^(https://codeberg\.org/[^/]+/[^/]+)/src/", r"\1/raw/", url)
+    forgejo = "|".join(map(re.escape, store_data.forgejo_servers(DATA)))
+    return re.sub(rf"^(https://(?:{forgejo})/[^/]+/[^/]+)/src/", r"\1/raw/", url) if forgejo else url
 
 
 def readme_screenshots(app_id: str, source_code_url: str, limit: int = 3) -> str | None:
@@ -288,7 +289,7 @@ def app_id_of(item: dict) -> str:
 
 def source_at_version(pin: dict) -> str | None:
     """Address of the source code of exactly the pinned version, if it was released from the app's own repository."""
-    src = release_repo(pin)
+    src = release_repo(pin, DATA)
     if src and (pin.get("source_code_url") or "").rstrip("/").lower() == f"https://{src[0]}/{src[1]}".lower():
         host, repo, tag = src
         return f"https://{host}/{repo}/{'tree' if host == 'github.com' else 'src/tag'}/{urllib.parse.quote(tag)}"
@@ -390,7 +391,9 @@ def build_repo_app(item: dict) -> dict:
     repo_info = json.loads(http_get(api))
     tag = urllib.parse.quote(item["version"], safe="")
     release = json.loads(http_get(f"{api}/releases/tags/{tag}"))
-    xdcs = [a for a in release["assets"] if a["name"].endswith(".xdc") and (not item.get("asset") or a["name"] == item["asset"])]
+    xdcs = [a for a in release["assets"] if a["name"].endswith(".xdc") and (not item.get("asset") or a["name"] == item["asset"])
+            # a Forgejo release can also have links to files elsewhere; only its own count (releasesOf in check.mjs)
+            and (forge == "github.com" or str(a.get("browser_download_url")).startswith(f"https://{forge}/"))]
     if len(xdcs) != 1:
         raise ValueError(f"release {item['version']} has {len(xdcs)} matching .xdc files, not one")
     data = http_get(xdcs[0]["url"] if forge == "github.com" else xdcs[0]["browser_download_url"], accept="application/octet-stream")
@@ -423,7 +426,7 @@ def build_submitted_apps(curated: list[dict], submitted: list[dict] | None = Non
 
 def same_source(reviewed: dict, pin: dict | None) -> bool:
     """Whether a reviewed catalog/<id>.json points at the same app as the pinned official one: the same
-    source repo (and forge), or for apps not on GitHub/Codeberg one of the pinned download links."""
+    source repo (and forge), or for apps with a direct link one of the pinned download links."""
     if not pin:
         return False
     if reviewed.get("repo"):
@@ -436,28 +439,43 @@ def same_source(reviewed: dict, pin: dict | None) -> bool:
     return bool(reviewed.get("xdc_url")) and reviewed["xdc_url"] in pin.get("urls", [])
 
 
-def replaces_pick(reviewed: dict, pin: dict | None) -> bool:
-    """A reviewed catalog/<id>.json replaces the hand-picked official app with the same id only when it came
-    through the xdcget import ("imported": "xdcget") and points at the same source as that app's pin.
-    Anything else with a curated id is a collision, and the curated app stays (without_collisions)."""
-    return reviewed.get("imported") == "xdcget" and same_source(reviewed, pin)
+# The tags people can pick when they submit an app: TOPICS and CATEGORIES in site/submit/schema.js
+# (tests/test_build_apps.py compares them). catalog.json also has finer ones.
+SUBMITTED_TAGS = {"finance", "education", "wellbeing", "reading", "social", "family", "travel", "game:puzzle", "game:arcade",
+                  "game:board", "game:card", "game:word", "game:strategy", "game", "organisation", "calendar", "office",
+                  "poll", "tool", "media", "retro", "dev"}
 
 
-def imports_replacing_picks(catalog_apps: list[dict], submitted: list[dict], pins: dict) -> list[dict]:
-    """The catalog.json apps that stay. An app from the official collection that went through the xdcget
-    import and review has its own catalog/<id>.json now; that replaces the hand-picked entry, which only
-    hands on its editorial flags."""
+def replaces_pick(reviewed: dict, pin: dict | None, official: bool = True) -> bool:
+    """A reviewed catalog/<id>.json replaces the hand-picked app with the same id only when it points at the same
+    source as that app's pin and came through the xdcget import ("imported": "xdcget", only for apps from the
+    official collection) or from the app's proven developer ("claimed": true, see provenance in
+    scripts/review/check.mjs). Anything else with a curated id is a collision, and the curated app stays
+    (without_collisions)."""
+    trusted = (official and reviewed.get("imported") == "xdcget") or reviewed.get("claimed") is True
+    return trusted and same_source(reviewed, pin)
+
+
+def replace_picks(catalog_apps: list[dict], submitted: list[dict], pins: dict) -> list[dict]:
+    """The catalog.json apps that stay. An app that went through the xdcget import, or whose developer took its
+    page over, has its own reviewed catalog/<id>.json now; that replaces the hand-picked entry, which only
+    hands on its editorial flags and tags, and its pictures while there are no newer ones."""
     by_id = {s["id"]: s for s in submitted}
     kept = []
     for item in catalog_apps:
-        app_id = app_id_of(item) if item.get("xdcget") else None
-        reviewed = by_id.get(app_id.lower()) if app_id else None
-        if reviewed is None or not replaces_pick(reviewed, pins.get(app_id)):
+        app_id = app_id_of(item)
+        reviewed = by_id.get(app_id.lower())
+        if reviewed is None or not replaces_pick(reviewed, pins.get(app_id), bool(item.get("xdcget"))):
             kept.append(item)
             continue
         for k in ("featured", "edition"):
             if k in item and k not in reviewed:
                 reviewed[k] = item[k]
+        ours = [t for t in item.get("tags") or [] if t not in SUBMITTED_TAGS]
+        if reviewed.get("claimed") is True and ours:  # the developer couldn't pick these, so they aren't gone on purpose
+            reviewed["tags"] = [*(t for t in reviewed.get("tags") or [] if t not in ours), *ours]
+        if "screenshots" in item and not (DATA / "screenshots" / reviewed["id"]).is_dir():
+            reviewed["screenshots"] = item["screenshots"]
     return kept
 
 
@@ -468,7 +486,7 @@ def build_catalog_apps() -> list[dict]:
     catalog = json.loads((DATA / "catalog.json").read_text())
     pins = store_data.load_pins(DATA)
     submitted = submitted_apps()
-    curated = imports_replacing_picks(catalog["apps"], submitted, pins)
+    curated = replace_picks(catalog["apps"], submitted, pins)
     apps = []
     for item in curated:
         app_id = app_id_of(item)

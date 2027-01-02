@@ -69,18 +69,18 @@ and pile-ons aren't welcome; reviewers may hide such comments or reviews.
 The published store only has this page when the repository variable `SUBMISSIONS_OPEN` is `true`
 (`.github/workflows/pages.yml` leaves it out otherwise).
 
-A static page in the store. Profile → Submit an app says "Soon" and doesn't link to it until submissions
+The form is the same in two places: in the store as a static page, and on the service at `/developer/submit` for
+people who signed in (see [SERVER.md](SERVER.md#developer-pages)). Profile → Submit an app says "Soon" and doesn't link to it until submissions
 are open. Before the first app it asks for the **developer
-profile** (name required; profile and donation links optional), kept in the browser until store accounts
-exist and then part of the account. Release sources (GitHub, Codeberg) are the recommended ones. Guided fields with explanations, live validation
+profile** (name required; profile and donation links optional), kept in the browser. Releases on GitHub or one of the store's [Forgejo servers](#forgejo-servers) are the recommended source. Guided fields with explanations, live validation
 with the same rules CI uses (`site/submit/schema.js`), and the chat behaviours with the exact labels and icons the
 store shows on app pages, grouped, with different options for apps and games. Two ways to send it:
 
-- **Upload the .xdc** (when the store's service has uploads on): the page sends the file and the form to
-  `POST /api/submit`; the service checks the basics and opens the pull request itself, through its GitHub
-  App, adding `catalog/<id>.json` with `"upload": true` and the file as `catalog/<id>.xdc`. No GitHub
-  account needed. Anonymous for now, so it is rate limited (5 per client per hour, 50 per day overall);
-  once Delta Chat and Fediverse login exist it will need a signed-in person.
+- **Signed in on the service** (with `XDCSTORE_SUBMIT=1`): the service checks the basics and opens the pull request itself,
+  through its GitHub App, from a branch `submission/<id>-…`. No GitHub account needed, and the pull request doesn't name the
+  store account. The recommended source is a public repository with releases, where updates are found by themselves; an
+  `.xdc` without a public repository can be uploaded (`"upload": true` and the file as `catalog/<id>.xdc`). Afterwards the
+  developer follows the submission there and can change or withdraw it while it is open.
 - **Open the pull request on GitHub**: GitHub's new-file page with the finished file, which forks the
   repository and proposes the pull request in a few clicks.
 
@@ -89,6 +89,28 @@ link to it, go through [PRIVACY.md](PRIVACY.md), which also switches on the subm
 
 Self-hosted stores point the page at their repository with the `xdcstore-repo` and `xdcstore-branch`
 meta tags in `site/submit/index.html`, and at their service with `xdcstore-service`.
+
+### Forgejo servers
+
+The store reads releases from GitHub and from the Forgejo (or Gitea) servers on a list that whoever runs it extends:
+`forgejo_servers` in the data repository's `store.json`. Without it, that's only Codeberg.
+
+```json
+{ "format": 1, "forgejo_servers": ["codeberg.org", "git.example"] }
+```
+
+Host names only: the server has to answer on https at its own host name, without a port or a folder. The store calls its public
+API (`/api/v1/repos/…`), so the repositories have to be public. Add a server only if you trust whoever runs it: the scripts
+ask it every day, and its answers decide which files are offered for review. What the store ships is still pinned to
+the checksum of the reviewed file.
+
+The list counts everywhere: the submit page names these servers and follows a pasted repository link, the checks refuse a
+`forge` that isn't on it, and the release watcher and the xdcget import read no others. If you take a server off the list,
+its approved apps stay in the store at their reviewed version, so the build still downloads them from there, but they
+get no updates. `check_data.py` names them, so that you can move them to another source or remove them.
+
+Someone whose app is on another server has two ways, and the submit page says so: send a direct link to the `.xdc`
+(`xdc_url`, and each update by hand), or open an issue in the data repository and ask for the server to be added.
 
 ## 2. Checks in CI (`submission.yml`, `scripts/review/`)
 
@@ -109,7 +131,7 @@ that for local runs). Two jobs:
   the commit the event was about; if the pull request has moved on since, it stops instead.
 - **ai** (needs `AI_API_KEY`, or Anthropic's keyless sign-in, see [AI sign-in](#ai-sign-in)): `ai-run.mjs`, the AI report and AI screenshots. It runs only for trusted
   pull requests: by an owner, member or collaborator, from a branch of the repository itself (but not the
-  service's anonymous uploads, `submission/*`), or once a maintainer adds the **`ai-review`** label (look
+  service's submissions, `submission/*`), or once a maintainer adds the **`ai-review`** label (look
   at the pull request first; the run covers the commit it was labelled at). Even then the key stays out of
   the process that runs the app: the app runs in `driver.mjs`, a separate process started with a clean
   environment, and the AI only sees screenshots and text from it. That keeps the key from the app itself,
@@ -248,7 +270,7 @@ side-by-side diff of each one. Minified code is marked; its diff says little, bu
 still says a lot. Above the files, a table shows the old and new value of every listing field that changed,
 and a warning appears when the source, author or donation link did. The store's screenshots stay unless the reviewer picks new ones.
 
-Apps from **GitHub or Codeberg releases** update by themselves: the **release watcher**
+Apps from **releases on GitHub or one of the store's [Forgejo servers](#forgejo-servers)** update by themselves: the **release watcher**
 (`release-watch.yml`, `scripts/review/watch-releases.mjs`; daily) looks for a newer
 release of every pinned app and opens an update pull request that moves `version` to the new tag, then
 starts the checks on it. The store build only ships the pinned file, so a release reaches the store only through a merged pull
@@ -299,6 +321,24 @@ list says what approving will do to the badge. [REVIEWING.md](REVIEWING.md) says
 - The service checks the answers again and doesn't take "passed automatically" from the page, only from the bundle.
 - The app's entry in `reviews.json` isn't changed. If it no longer fits the badge, the tab and the approval comment say so.
 
+### Changes by an app's developer
+
+Someone who [claimed an app](SERVER.md#claiming-an-app) can send a new store page for it from the service. For an app that is a
+`catalog/<id>.json` already, that is a normal change of this file. An app from `catalog.json` moves into its own file with this
+change: the service writes `catalog/<id>.json` with the developer's texts, the source and the pinned version and `sha256` from
+`pins.json`, and `"claimed": true`, on a branch `submission/claim/<id>-…`. So the change brings no new app file with it; new releases
+come through the release watcher afterwards.
+
+- If an update already moved the app's version in a `catalog/<id>.json` with `"listed": true`, the version comes from that file.
+- The checks trust `"claimed"` only on such a branch of this repository, which only the service makes (or in an update of a file that
+  had it before), and report it as an error anywhere else.
+- Once merged, the file replaces the app's entry in `catalog.json`, but only if it has the same source as the app's pin in
+  `pins.json`. `featured`, `edition` and the screenshots stay until the file has its own. Tags that the form
+  doesn't offer stay as well.
+- `asset` names the release file the store has now, so a release with several `.xdc` files keeps giving the right one. The watcher
+  follows it when only the version in its name changes.
+- The review page compares the change with what the store shows now, like an update. The source can't change this way.
+
 ### Apps from the official collection (xdcget import)
 
 The apps of the official webxdc collection ([webxdc.org/apps](https://webxdc.org/apps/), built with xdcget)
@@ -306,7 +346,7 @@ are not taken over as they are: each one comes in as its own pull request and is
 `xdcget-import.yml` runs `scripts/review/import-xdcget.mjs`, which reads
 `xdcget-lock.json` and, newest first, opens a pull request per app that the store doesn't have yet, branch
 `import/xdcget/<app id>`, label `xdcget-import`. The file is prefilled from what xdcget knows (name, its
-one-line description, the release on GitHub or Codeberg, the developer from the repo owner, screenshots from
+one-line description, the release on GitHub or a listed Forgejo server, the developer from the repo owner, screenshots from
 the README) and from our earlier hand-picked entry in `catalog.json`, and marked `"imported": "xdcget"`.
 The pull request lists what still needs a human.
 
@@ -335,7 +375,7 @@ The pull request lists what still needs a human.
 - The checks trust `"imported": "xdcget"` only on an `import/xdcget/<id>` branch of this repository (or in an
   update of a file that was imported before) and report it as an error anywhere else. A submission whose id
   is taken by any app in `catalog.json` is an error too, unless that app is from the official collection and
-  this is its import.
+  this is its import, or its developer claimed it.
 
 ### Not every commit costs an AI run
 

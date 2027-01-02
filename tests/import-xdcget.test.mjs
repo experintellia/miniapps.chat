@@ -16,6 +16,7 @@ test("sources: GitHub and Codeberg become repo (+forge), other hosts a direct li
   assert.deepEqual(sourceOf("https://github.com/dev/app/"), { repo: "dev/app", owner: "dev", host: "github.com" });
   assert.deepEqual(sourceOf("https://codeberg.org/dev/app.git"), { repo: "dev/app", forge: "codeberg.org", owner: "dev", host: "codeberg.org" });
   assert.equal(sourceOf("https://git.example/dev/app"), null);
+  assert.equal(sourceOf("https://git.example/dev/app", ["git.example"]).forge, "git.example"); // on the store's list
   const d = draft(entry({ source_code_url: "https://git.example/dev/app" }), null, [], "MIT");
   assert.equal(d.sub.xdc_url, "https://apps.example/dev-shared-list.xdc");
   assert.equal(d.sub.repo, undefined);
@@ -153,8 +154,12 @@ print(json.dumps([
   b.replaces_pick(imp, None),
   b.replaces_pick({"xdc_url": "https://apps.example/x.xdc", "imported": "xdcget"}, {**entry, "source_code_url": "https://git.example/dev/x"}),
   b.replaces_pick({"xdc_url": "https://evil.example/x.xdc", "imported": "xdcget"}, entry),
+  # the developer takes the page over, also of an app that isn't from the official collection
+  b.replaces_pick({**imp, "imported": None, "claimed": True}, entry, official=False),
+  b.replaces_pick({**imp, "imported": None, "claimed": True, "repo": "evil/shared-list"}, entry),
+  b.replaces_pick(imp, entry, official=False),
 ]))`;
   const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
   const out = JSON.parse(execFileSync("python3", ["-c", script], { cwd: root, encoding: "utf8" }));
-  assert.deepEqual(out, [true, false, false, false, false, true, false]);
+  assert.deepEqual(out, [true, false, false, false, false, true, false, true, false, false]);
 });

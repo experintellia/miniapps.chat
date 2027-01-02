@@ -176,6 +176,15 @@ test.describe("Store name", () => {
     expect(await page.evaluate(() => DATA_REPO)).toBe("https://github.com/ada/my-apps");
   });
 
+  test("the submit page lists the Forgejo servers of the store's data", async ({}, info) => {
+    const data = path.join(info.outputDir, "data"), page = path.join(info.outputDir, "submit", "index.html");
+    for (const d of [data, path.dirname(page)]) fs.mkdirSync(d, { recursive: true });
+    for (const f of ["index.html", "manifest.webmanifest", "submit/index.html"]) fs.copyFileSync(path.join("site", f), path.join(info.outputDir, f));
+    fs.writeFileSync(path.join(data, "store.json"), '{ "format": 1, "forgejo_servers": ["codeberg.org", "forge.example"] }');
+    execFileSync("python3", ["scripts/set_store_name.py", info.outputDir], { env: { ...process.env, STORE_DATA: data } });
+    expect(fs.readFileSync(page, "utf8")).toContain('<meta name="xdcstore-forgejo-servers" content="codeberg.org forge.example">');
+  });
+
   test("links to the store preview with its name, address and picture", async ({}, info) => {
     fs.mkdirSync(path.join(info.outputDir, "app"), { recursive: true });
     const { html } = deploy(info.outputDir, "My store", "https://social.example/store");
@@ -387,7 +396,7 @@ test.describe("Features", () => {
   const profileOrder = (page) => page.$$eval("main.profile > *:not([hidden])", (l) => l.map((e) => e.id === "signin-card" ? "Account" : e.id === "p-setup-end" ? "Set up" : e.querySelector("h2").textContent));
   for (const beta of ["off", "on"]) test(`Profile: order of the sections, sign-in ${beta}`, async ({ page }) => {
     if (beta === "on") await withMeta(page, { "xdcstore-service": "https://api.store.example", "xdcstore-beta": "" });
-    const rest = ["Coming soon", "About", "Set up", "More"];
+    const rest = [...(beta === "on" ? ["For developers"] : []), "Coming soon", "About", "Set up", "More"];
     await open(page, "#profile");
     // signing in comes first only when there is nothing else to show and it works
     expect(await profileOrder(page)).toEqual(beta === "on" ? ["Account", "Favourites", ...rest] : ["Favourites", "Account", ...rest]);
@@ -906,6 +915,8 @@ test.describe("Privacy policy", () => {
     await expect(page.locator("#p-signin-soon")).toBeHidden();
     await expect(page.locator("#p-signin-dc")).toBeEnabled();
     expect(await page.evaluate(() => SUBMIT_SHOWN)).toBe(false);
+    await expect(page.locator("#p-dev")).toBeHidden();
+    await expect(page.locator("#p-soon-submit")).toBeVisible();
     await page.goto("/#privacy");
     await expect(policy(page)).toContainText("Delete my account", { useInnerText: true });
     // every visitor's browser asks our server for the ratings, signed in or not
@@ -917,6 +928,11 @@ test.describe("Privacy policy", () => {
     await expect(page).toHaveURL(/\/#privacy$/);
     await page.reload();
     expect(await page.evaluate(() => SUBMIT_SHOWN)).toBe(true);
+    await page.goto("/#profile");
+    await page.click("[data-tab=profile]");
+    await expect(page.locator("#p-dev-link")).toHaveAttribute("href", "https://api.store.example/developer");
+    await expect(page.locator("#p-dev-text")).toContainText("Submit new ones");
+    await expect(page.locator("#p-soon-submit")).toBeHidden();
     // and off again, without signing out
     await page.evaluate(() => localStorage.setItem("xs_token", "t"));
     await page.goto("/?beta=0#profile");
