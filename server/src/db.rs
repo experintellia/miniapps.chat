@@ -192,7 +192,9 @@ CREATE TABLE IF NOT EXISTS ratings (
   updated_at INTEGER NOT NULL,
   PRIMARY KEY (user_id, app_id)
 );
-CREATE INDEX IF NOT EXISTS ratings_app ON ratings(app_id);
+-- with the stars, so that the averages need only the index
+CREATE INDEX IF NOT EXISTS ratings_app_stars ON ratings(app_id, stars);
+DROP INDEX IF EXISTS ratings_app;
 -- Favourite apps, in the order they were added (rowid). Only their owner sees them.
 CREATE TABLE IF NOT EXISTS favourites (
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -222,6 +224,7 @@ CREATE TABLE IF NOT EXISTS reviews (
   UNIQUE (user_id, app_id)
 );
 CREATE INDEX IF NOT EXISTS reviews_status ON reviews(status, updated_at);
+CREATE INDEX IF NOT EXISTS reviews_app ON reviews(app_id);
 -- the newest decisions, for moderators
 CREATE INDEX IF NOT EXISTS reviews_decided ON reviews(moderated_at);
 -- Helpful votes on published reviews, one per reader. Also a trust signal: real people interact.
@@ -2001,11 +2004,21 @@ impl Db {
     /// Every rated app with its summary, sorted by app id. Every vote counts the same for now; weighting
     /// (account age, caps per server) comes later and only changes this function.
     pub fn summaries(&self) -> Result<Vec<(String, Summary)>> {
+        self.summaries_of(None)
+    }
+
+    /// The summary of one app, None without ratings.
+    pub fn summary(&self, app: &str) -> Result<Option<Summary>> {
+        Ok(self.summaries_of(Some(app))?.pop().map(|(_, s)| s))
+    }
+
+    fn summaries_of(&self, app: Option<&str>) -> Result<Vec<(String, Summary)>> {
         let c = self.0.lock().unwrap();
-        let mut st = c.prepare(
-            "SELECT app_id, stars, COUNT(*) FROM ratings GROUP BY app_id, stars ORDER BY app_id",
-        )?;
-        let rows = st.query_map([], |r| {
+        let only = app.map_or("", |_| "WHERE app_id = ?1");
+        let mut st = c.prepare(&format!(
+            "SELECT app_id, stars, COUNT(*) FROM ratings {only} GROUP BY app_id, stars ORDER BY app_id",
+        ))?;
+        let rows = st.query_map(rusqlite::params_from_iter(app), |r| {
             Ok((
                 r.get::<_, String>(0)?,
                 r.get::<_, i64>(1)?,
@@ -2600,17 +2613,28 @@ impl Db {
 
     /// Published reviews of every app, newest first, for the export.
     pub fn public_reviews(&self) -> Result<Vec<(String, Vec<PublicReview>)>> {
+        self.public_reviews_in(None)
+    }
+
+    /// The same for one app.
+    pub fn public_reviews_of(&self, app: &str) -> Result<Vec<PublicReview>> {
+        let one = self.public_reviews_in(Some(app))?.pop();
+        Ok(one.map(|(_, r)| r).unwrap_or_default())
+    }
+
+    fn public_reviews_in(&self, app: Option<&str>) -> Result<Vec<(String, Vec<PublicReview>)>> {
         let c = self.0.lock().unwrap();
-        let mut st = c.prepare(
+        let only = app.map_or("", |_| "AND v.app_id = ?1");
+        let mut st = c.prepare(&format!(
             "SELECT v.app_id, v.id, v.pub_name,
                CASE WHEN u.show_handle = 1 AND v.pub_name != '' THEN u.identity ELSE '' END, r.stars, v.pub_body,
                v.pub_at, (SELECT COUNT(*) FROM helpful h WHERE h.review_id = v.id) AS n
              FROM reviews v
              JOIN users u ON u.id = v.user_id
              LEFT JOIN ratings r ON r.user_id = v.user_id AND r.app_id = v.app_id
-             WHERE v.pub_body IS NOT NULL ORDER BY v.app_id, n DESC, v.pub_at DESC",
-        )?;
-        let rows = st.query_map([], |r| {
+             WHERE v.pub_body IS NOT NULL {only} ORDER BY v.app_id, n DESC, v.pub_at DESC",
+        ))?;
+        let rows = st.query_map(rusqlite::params_from_iter(app), |r| {
             Ok((
                 r.get::<_, String>(0)?,
                 PublicReview {
@@ -3456,6 +3480,10 @@ mod tests {
         db.rate(&b, "md-docs", 1).unwrap();
         db.rate(&b, "halvsies", 3).unwrap();
         let s = db.summaries().unwrap();
+        for (app, one) in &s {
+            assert_eq!(db.summary(app).unwrap().as_ref(), Some(one));
+        }
+        assert_eq!(db.summary("unrated").unwrap(), None);
         assert_eq!(s[0].0, "halvsies");
         assert_eq!(
             s[1],
@@ -3526,6 +3554,11 @@ mod tests {
         assert!(db.set_helpful(id, r.id, true).unwrap()); // once per reader
         db.set_show_handle(a.id, true).unwrap();
         let pubs = db.public_reviews().unwrap();
+        assert_eq!(
+            serde_json::to_value(db.public_reviews_of(&pubs[0].0).unwrap()).unwrap(),
+            serde_json::to_value(&pubs[0].1).unwrap()
+        );
+        assert!(db.public_reviews_of("unreviewed").unwrap().is_empty());
         assert_eq!(
             (pubs[0].1[0].handle.as_str(), pubs[0].1[0].helpful),
             ("@a@fediverse.example", 1)

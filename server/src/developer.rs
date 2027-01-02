@@ -469,7 +469,6 @@ pub async fn overview(
             subs.push(submission(&st, s, &apps).await?);
         }
     }
-    let ratings: HashMap<_, _> = st.db.summaries().map_err(api)?.into_iter().collect();
     let day = crate::downloads::today();
     let mut mine = vec![];
     // after the submissions: one that was just merged adds an app
@@ -481,7 +480,7 @@ pub async fn overview(
         let (days, total) = st.db.app_downloads(&id, day - 30).map_err(api)?;
         mine.push(json!({
             "id": id, "name": a.name, "icon": icon(&st, a), "version": a.data["version"],
-            "rating": ratings.get(&id),
+            "rating": st.db.summary(&id).map_err(api)?,
             "downloads": { "month": days.iter().map(|d| d.1).sum::<i64>(), "total": total },
         }));
     }
@@ -594,14 +593,7 @@ pub async fn app(
             *slot += n;
         }
     }
-    let reviews = st
-        .db
-        .public_reviews()
-        .map_err(api)?
-        .into_iter()
-        .find(|(app, _)| *app == id)
-        .map(|(_, r)| r)
-        .unwrap_or_default();
+    let reviews = st.db.public_reviews_of(&id).map_err(api)?;
     let review = st.catalog.review(&id).await;
     Ok(Json(json!({
         "id": id, "name": a.name, "icon": icon(&st, a), "forge": st.forge.name(),
@@ -614,7 +606,7 @@ pub async fn app(
         "waiting": waiting, "first_look": waits(&st, u.id, &id)?,
         "downloads": { "first_day": day - 29, "days": per_day, "total": total },
         "counting": st.cfg.apps_source.is_some(),
-        "rating": st.db.summaries().map_err(api)?.into_iter().find(|(a, _)| *a == id).map(|(_, s)| s),
+        "rating": st.db.summary(&id).map_err(api)?,
         "reviews": reviews,
         "polished": missing(&review, &a.data["polished"]),
         "open": st.cfg.submit.allows(u.role),
