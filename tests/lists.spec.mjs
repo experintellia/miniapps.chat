@@ -4,7 +4,7 @@ import { test, expect, devices } from "@playwright/test";
 import { BIN, startService, startStore } from "./service.mjs";
 import { axe } from "./axe.mjs";
 
-const PORT = 8351, STORE = 4193, MASTODON = 8352;
+const PORT = 8361, STORE = 4193, MASTODON = 8362;
 const phone = { ...devices["iPhone 14"], defaultBrowserType: undefined, serviceWorkers: "block", bypassCSP: true };
 let svc, store, devicesMade = 0;
 
@@ -40,7 +40,7 @@ const sound = async (page) => {
 test.describe("your own app lists", () => {
   test.skip(!BIN, "set XDCSTORE_BIN to the xdcstore binary");
   test.beforeAll(async () => {
-    svc = await startService({ port: PORT, mockPorts: { mastodon: MASTODON, misskey: 8353, loginbot: 8354 },
+    svc = await startService({ port: PORT, mockPorts: { mastodon: MASTODON, misskey: 8363, loginbot: 8364 },
       env: { XDCSTORE_STORE_ORIGINS: `http://127.0.0.1:${STORE}`, XDCSTORE_TRUST_PROXY: "1" } });
     store = await startStore({ port: STORE, service: svc.base });
   });
