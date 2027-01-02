@@ -12,6 +12,7 @@ const got = new Map(r.found.map((u) => [u.id, u]));
 for (const a of old) if (!got.has(a.id)) console.log("MISSING", a.id, JSON.stringify(r.failed.includes(a.id) ? "failed" : ""));
 console.log("codeberg found", r.found.filter((u) => u.sub.forge).length);
 for (const u of r.found) { const a = apps.find((x) => x.id === u.id); if (u.tag !== a.sub.version) console.log("NEWEST DIFFERS", u.id, a.sub.version, "->", u.tag); }
+for (const id of ["arcanecircle-tic80", "o-mu"]) { const a = apps.find((x) => x.id === id); console.log(id, JSON.stringify((await releasesOf(a.sub)).slice(0, 4))); }
 for (const id of process.argv.slice(2)) {
   const a = apps.find((x) => x.id === id); const rels = (await releasesOf(a.sub)).filter((x) => x.assets.some((s) => s.name.endsWith(".xdc")));
   const prev = rels.find((x) => x.tag !== a.sub.version && Date.parse(x.published_at ?? x.released_at ?? 0) < Date.parse(a.sub.released_at));
@@ -24,5 +25,7 @@ for (const id of process.argv.slice(2)) {
   console.log("PICKED", id, prev.tag, "->", u?.tag); if (!u) continue;
   fs.mkdirSync("sub/catalog", { recursive: true }); const f = `sub/catalog/${id}.json`; fs.writeFileSync(f, typeof bumped(u) === "string" ? bumped(u) : JSON.stringify(bumped(u))); console.log(fs.readFileSync(f, "utf8"));
   try { console.log(execFileSync("node", ["scripts/review/run.mjs", "--out", `out-${id}`, "--repo", "experintellia/miniapps.chat-data", f], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] })); } catch (e) { console.log("RUN FAILED", e.stdout, e.stderr); }
+  const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]);
+  for (const rf of walk(`out-${id}`).filter((x) => x.endsWith("report.json"))) { const j = JSON.parse(fs.readFileSync(rf)); console.log("KEYS", Object.keys(j).join(" ")); console.log("CHECKS", JSON.stringify((j.checks ?? j.findings ?? []).map((c) => [c.level, c.id ?? c.code, c.message ?? c.text]))); }
   const sum = `out-${id}/summary.md`; if (fs.existsSync(sum)) console.log(fs.readFileSync(sum, "utf8"));
 }
