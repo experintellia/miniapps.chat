@@ -94,7 +94,7 @@ pub async fn start(st: S, ip: ClientIp, headers: HeaderMap, q: Q) -> Response {
         return r;
     }
     if let Return::Code(id) = &ret
-        && !st.handoffs.waits(id)
+        && !super::handoff::Handoffs(&st.db).waits(id).unwrap_or(false)
     {
         return fail(&ret, "This sign-in has expired.");
     }
