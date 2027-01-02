@@ -66,7 +66,7 @@ pub fn write_json(dir: &FsPath, name: &str, v: &Value) -> Result<()> {
 }
 
 /// Write every export file now. True if anything in them changed. Without the app list (`apps`), nobody knows whose
-/// links count, so their file stays as it is.
+/// links count, so their file only loses what is certainly over.
 pub fn export_all(st: &AppState, apps_now: Option<&crate::catalog::Apps>) -> Result<bool> {
     let dir = &st.export.dir;
     let reviews = st.db.public_reviews()?;
@@ -82,9 +82,15 @@ pub fn export_all(st: &AppState, apps_now: Option<&crate::catalog::Apps>) -> Res
         }
     }
     let mut changed = write_ratings(dir, apps)?;
-    if let Some(now) = apps_now {
-        let links = Value::Object(crate::links::public(st, now)?);
-        changed |= write_if_changed(dir, "developers.json", "developers", links)?;
+    let links = match apps_now {
+        Some(now) => Some(crate::links::public(st, now)?),
+        None => match read_json(dir, "developers.json").map(|mut v| v["developers"].take()) {
+            Some(Value::Object(old)) => Some(crate::links::still_public(st, old)?),
+            _ => None,
+        },
+    };
+    if let Some(links) = links {
+        changed |= write_if_changed(dir, "developers.json", "developers", Value::Object(links))?;
     }
     // one file per app with published reviews; files of apps that have none left go away
     let rdir = dir.join("reviews");
@@ -109,13 +115,15 @@ fn write_ratings(dir: &FsPath, apps: serde_json::Map<String, Value>) -> Result<b
     write_if_changed(dir, "ratings.json", "apps", Value::Object(apps))
 }
 
+fn read_json(dir: &FsPath, name: &str) -> Option<Value> {
+    serde_json::from_slice(&std::fs::read(dir.join(name)).ok()?).ok()
+}
+
 /// Write `{ "generated_at": now, key: value }` to `name` unless the file already has this `value`
 /// under `key`. True if it was written.
 fn write_if_changed(dir: &FsPath, name: &str, key: &str, value: Value) -> Result<bool> {
     std::fs::create_dir_all(dir)?;
-    let old: Option<Value> = std::fs::read(dir.join(name))
-        .ok()
-        .and_then(|d| serde_json::from_slice(&d).ok());
+    let old = read_json(dir, name);
     if old.as_ref().is_some_and(|o| o[key] == value) {
         return Ok(false);
     }
@@ -131,19 +139,26 @@ fn write_if_changed(dir: &FsPath, name: &str, key: &str, value: Value) -> Result
 pub async fn run(st: Arc<AppState>) {
     // after a start, upload once even if the files didn't change: an earlier upload may have failed
     let mut upload = true;
+    let mut seen: Option<crate::catalog::Apps> = None; // the app list of the last export
     loop {
+        // without links there is nothing to compare with the app list, so it isn't asked for
+        let none = st
+            .db
+            .links()
+            .is_ok_and(|l| l.iter().all(|l| l.live_at.is_none()));
+        let apps = if none {
+            Some(Default::default())
+        } else {
+            st.catalog.apps().await
+        };
+        // an app that left the store or moved to another account can end somebody's links
+        let same = |a: &crate::catalog::Apps| seen.as_ref().is_some_and(|s| Arc::ptr_eq(s, a));
+        if !none && apps.as_ref().is_some_and(|a| !same(a)) {
+            st.export.dirty();
+        }
         if st.export.take_dirty() {
             let s = st.clone();
-            // without links there is nothing to compare with the app list, so it isn't asked for
-            let none = st
-                .db
-                .links()
-                .is_ok_and(|l| l.iter().all(|l| l.live_at.is_none()));
-            let apps = if none {
-                Some(Default::default())
-            } else {
-                st.catalog.apps().await
-            };
+            seen = apps.clone();
             if apps.is_none() && st.cfg.apps_source.is_some() {
                 st.export.dirty(); // next round, when the list is back
             }

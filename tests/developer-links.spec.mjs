@@ -4,7 +4,7 @@ import { axe } from "./axe.mjs";
 import { BIN, signInMastodon, startStore } from "./service.mjs";
 import { startWorld } from "./developer-world.mjs";
 
-const PORT = 8311, STORE = 8316;
+const PORT = 8321, STORE = 8326;
 const H = { "x-xdcstore": "1" };
 const ADA = { username: "ada", display_name: "Ada" }, EVE = { username: "eve", display_name: "Eve" }, RITA = { username: "rita", display_name: "Rita Reviewer" };
 const PAGE = "github.com/example";
@@ -15,17 +15,31 @@ test.describe("links on a developer's page", () => {
   test.describe.configure({ mode: "serial" });
   test.use({ baseURL: `http://127.0.0.1:${PORT}`, actionTimeout: 5000, bypassCSP: true }); // for axe
   test.beforeAll(async () => {
-    w = await startWorld({ port: PORT, side: 8312, mockPorts: { mastodon: 8313, misskey: 8314, loginbot: 8315 }, env: { XDCSTORE_EXPORT_SECS: "1", XDCSTORE_SUBMIT: "" } });
+    w = await startWorld({ port: PORT, side: 8322, mockPorts: { mastodon: 8323, misskey: 8324, loginbot: 8325 }, env: { XDCSTORE_EXPORT_SECS: "1", XDCSTORE_SUBMIT: "" } });
     store = await startStore({ port: STORE, service: w.base });
   });
   test.afterAll(async () => { store?.stop(); await w?.stop(); });
   const fits = (page) => expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), "no sideways scrolling").toBe(true);
+  /** Everybody signs in once, because the service allows only so many sign-ins. */
+  const sessions = {};
+  async function signIn(page, who, next) {
+    const known = sessions[who.username];
+    if (!known) {
+      await signInMastodon(page, w, who, next);
+      await expect(page).toHaveURL(w.base + next);
+      sessions[who.username] = await page.context().cookies();
+      return;
+    }
+    await page.context().clearCookies();
+    await page.context().addCookies(known);
+    await page.goto(w.base + next);
+  }
   const published = async () => (await (await fetch(`${w.base}/public/developers.json`)).json()).developers;
   const put = (page, website, donate, account = PAGE) => page.request.put("/api/dev/links", { headers: H, data: { account, website, donate } });
   const decide = (page, over) => page.request.post("/api/claims/links", { headers: H, data: over });
   /** Proves plant-diary's account, or only its repository. */
   async function claim(page, who, way) {
-    await signInMastodon(page, w, who, "/developer");
+    await signIn(page, who, "/developer");
     await expect(page.locator("h1")).toHaveText("Your apps");
     const { code, file_text } = await (await page.request.get("/api/dev/claim")).json();
     w.hosts.bio[PAGE] = code;
@@ -35,7 +49,7 @@ test.describe("links on a developer's page", () => {
 
   test("only for people who proved the whole account", async ({ page, request }) => {
     expect((await request.get("/api/dev/links")).status()).toBe(401);
-    await signInMastodon(page, w, EVE, "/developer/links");
+    await signIn(page, EVE, "/developer/links");
     await expect(page.locator("main")).toContainText("You need an app in the store first");
     expect((await put(page, "https://eve.example", "")).status()).toBe(403);
     expect((await decide(page, { user_id: 1, account: PAGE, website: "", donate: "", action: "accept" })).status()).toBe(403);
@@ -62,14 +76,14 @@ test.describe("links on a developer's page", () => {
     await page.getByLabel("Donation link").fill("https://pay.example/ada");
     await page.click("text=Save");
     await expect(page.locator(".badge")).toHaveText("Waiting for a reviewer");
-    await expect(page.locator(".say")).toContainText("stays as it is");
+    await expect(page.locator(".say")).toContainText("visitors don't see them");
     expect(await axe(page)).toEqual([]);
     await fits(page);
     await page.goto("/developer");
     await expect(page.locator(".arow", { hasText: "Website and donation" })).toContainText("Waiting for a reviewer");
     expect(JSON.stringify(await published())).not.toContain("ada");
 
-    await signInMastodon(page, w, RITA, "/claims");
+    await signIn(page, RITA, "/claims");
     expect((await (await page.request.get("/api/me")).json()).queue.links).toBe(1);
     const card = page.locator(".mcard.links");
     await expect(card).toContainText(PAGE);
@@ -97,11 +111,16 @@ test.describe("links on a developer's page", () => {
     await expect(ours.locator("a")).toHaveText([PAGE, "Donate", "Website"]);
     await expect(ours.locator("a").nth(1)).toHaveAttribute("href", "https://pay.example/ada");
     await expect(ours.locator("a").nth(2)).toHaveAttribute("href", "https://ada.example/");
+    // the operator's link is for the name, so it goes to neither
+    await expect(page.locator('#author-body a[href^="https://old.example"]')).toHaveCount(0);
     await expect(theirs.locator("a")).toHaveText(["codeberg.org/example"]);
     expect(await axe(page)).toEqual([]);
     await page.goto(`${store.base}/#app/plant-diary`);
     await expect(page.locator("#detail .support .donate-btn")).toHaveAttribute("href", "https://pay.example/ada");
     await expect(page.locator("#detail .support")).toContainText("Support example");
+    await page.goto(`${store.base}/#app/tile-tangle`);
+    await expect(page.locator("#detail h1, #detail h2").first()).toContainText("Tile Tangle");
+    await expect(page.locator("#detail .donate-btn")).toHaveCount(0);
     // what the store's operator set goes on working
     await page.goto(`${store.base}/#developer/example-org`);
     await expect(page.locator("#author-body .donate-btn")).toHaveAttribute("href", "https://old.example/org");
@@ -115,18 +134,24 @@ test.describe("links on a developer's page", () => {
 
   test("one person with apps on GitHub and on Codeberg enters the links once, or different ones", async ({ page }) => {
     const other = "codeberg.org/example-org", first = { website: "https://ada.example/", donate: "https://pay.example/ada" }, second = { website: "https://ada-two.example/", donate: "https://pay.example/ada-two" };
-    await signInMastodon(page, w, ADA, "/developer");
+    await signIn(page, ADA, "/developer");
     await expect(page.locator("h1")).toHaveText("Your apps");
     w.hosts.bio[other] = (await (await page.request.get("/api/dev/claim")).json()).code;
     expect((await page.request.post("/api/dev/claim", { headers: H, data: { app: "bell-box", way: "profile" } })).status()).toBe(200);
     const accept = async (count) => {
-      await signInMastodon(page, w, RITA, "/claims");
+      await signIn(page, RITA, "/claims");
       const cards = page.locator(".mcard.links");
       await expect(cards).toHaveCount(1);
       await expect(cards.locator("h3")).toHaveText(count === 2 ? `${other}, ${PAGE}` : other);
+      if (count === 2) { // one that fails can be tried again
+        let calls = 0;
+        await page.route("**/api/claims/links", (r) => (++calls === 2 ? r.abort() : r.continue()));
+        await cards.getByRole("button", { name: "Accept" }).click();
+        await expect(cards.locator(".warn")).not.toBeEmpty();
+      }
       await cards.getByRole("button", { name: "Accept" }).click();
       await expect(cards).toHaveCount(0);
-      await signInMastodon(page, w, ADA, "/developer/links");
+      await signIn(page, ADA, "/developer/links");
     };
     const cards = page.locator("section.card");
 
@@ -203,55 +228,78 @@ test.describe("links on a developer's page", () => {
       await expect(page.locator("#detail .support .donate-btn")).toHaveAttribute("href", l.donate);
     }
 
-    await signInMastodon(page, w, ADA, "/developer");
+    await signIn(page, ADA, "/developer");
     await expect(page.locator("h1")).toHaveText("Your apps");
     expect((await put(page, "", "", other)).status()).toBe(200);
     expect((await page.request.delete("/api/dev/apps/bell-box", { headers: H })).status()).toBe(204);
     await put(page, first.website, first.donate);
-    await signInMastodon(page, w, RITA, "/claims");
+    await signIn(page, RITA, "/claims");
     await page.locator(".mcard.links").getByRole("button", { name: "Accept" }).click();
     await expect.poll(published).toEqual({ [PAGE]: first });
   });
 
   test("a no comes with its reason, a removal counts at once, and the end of the claim ends the links", async ({ page }) => {
-    await signInMastodon(page, w, ADA, "/developer/links");
+    await signIn(page, ADA, "/developer/links");
     await page.getByLabel("Website").fill("https://new.example");
     await page.click("text=Save");
-    await expect(page.locator(".say")).toContainText("stays as it is");
+    await expect(page.locator(".say")).toContainText("visitors don't see them");
     await page.click("text=Take back");
     await expect(page.locator(".badge")).toHaveCount(0);
     await expect(page.getByLabel("Website")).toHaveValue("https://ada.example/");
     await put(page, "https://new.example", "https://pay.example/ada");
-    await signInMastodon(page, w, RITA, "/claims");
+    await signIn(page, RITA, "/claims");
     await page.getByLabel("What is wrong with them?").fill("This page is empty.");
     await page.locator(".mcard.links").getByRole("button", { name: "Decline" }).click();
     await expect(page.locator(".mcard.links")).toHaveCount(0);
-    await signInMastodon(page, w, ADA, "/developer/links");
+    await signIn(page, ADA, "/developer/links");
     await expect(page.locator(".say")).toContainText("This page is empty.");
     expect((await published())[PAGE].website, "the old one stays").toBe("https://ada.example/");
-    await page.getByLabel("Website").fill("");
-    await page.click("text=Save");
+    // removing counts at once, also together with a new link that waits
+    await put(page, "", "https://new.example");
+    await expect.poll(published).toEqual({ [PAGE]: { website: "", donate: "https://pay.example/ada" } });
+    await put(page, "", "https://pay.example/ada");
+    await page.reload();
     await expect(page.locator(".say")).toHaveCount(0);
     await expect.poll(published).toEqual({ [PAGE]: { website: "", donate: "https://pay.example/ada" } });
 
-    await signInMastodon(page, w, RITA, "/claims");
+    await signIn(page, RITA, "/claims");
     const { claims } = await (await page.request.get("/api/claims")).json();
     for (const c of claims.filter((c) => c.name === "Ada")) expect((await page.request.delete(`/api/claims/${c.user_id}/${c.app_id}`, { headers: H })).status()).toBe(204);
     await expect.poll(published).toEqual({});
-    await signInMastodon(page, w, ADA, "/developer/links");
+    await signIn(page, ADA, "/developer/links");
     await expect(page.locator("main")).toContainText("You need an app in the store first");
     expect((await put(page, "", "")).status()).toBe(403);
   });
 
   test("a reviewer takes public links off a page", async ({ page }) => {
-    await signInMastodon(page, w, EVE, "/developer");
+    await signIn(page, EVE, "/developer");
     await expect(page.locator("h1")).toHaveText("Your apps");
     await put(page, "https://eve.example", "");
-    await signInMastodon(page, w, RITA, "/claims");
+    await signIn(page, RITA, "/claims");
     await page.locator(".mcard.links").getByRole("button", { name: "Accept" }).click();
     await expect.poll(published).toEqual({ [PAGE]: { website: "https://eve.example/", donate: "" } });
     await page.getByLabel(`Remove the links of ${PAGE}`).click();
     await page.click('dialog button[value="yes"]');
     await expect.poll(published).toEqual({});
+  });
+
+  test("a reviewer's yes counts for the account the app is in", async ({ page }) => {
+    await signIn(page, { username: "bob", display_name: "Bob" }, "/developer");
+    await expect(page.locator("h1")).toHaveText("Your apps");
+    const other = "codeberg.org/example-org";
+    expect((await page.request.post("/api/dev/claim/ask", { headers: H, data: { app: "bell-box", note: "I made it." } })).status()).toBe(204);
+    expect((await put(page, "https://bob.example", "", other)).status()).toBe(403);
+    await signIn(page, RITA, "/claims");
+    const card = page.locator(".mcard", { hasText: "I made it." });
+    await expect(card).toContainText(`a donation link for everything from ${other}`);
+    await card.getByRole("button", { name: "It's theirs" }).click();
+    await expect(page.locator(".person", { hasText: "Bob" })).toContainText(`Decided by a reviewer for ${other}`);
+    await signIn(page, { username: "bob", display_name: "Bob" }, "/developer");
+    await expect(page.locator("h1")).toHaveText("Your apps");
+    expect((await put(page, "https://bob.example", "", other)).status()).toBe(200);
+    expect((await put(page, "https://bob.example", "")).status()).toBe(403);
+    await signIn(page, RITA, "/claims");
+    await expect(page.locator(".mcard.links")).toContainText(`A reviewer confirmed that they own ${other}.`);
+    await fits(page);
   });
 });

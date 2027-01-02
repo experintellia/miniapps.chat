@@ -870,6 +870,7 @@ const KNOWN: &str = "(EXISTS (SELECT 1 FROM submissions s WHERE s.user_id = who)
    OR EXISTS (SELECT 1 FROM app_owners o WHERE o.user_id = who))";
 
 /// The links of one account's page, as one person set them.
+#[derive(Default)]
 pub struct Links {
     pub user_id: i64,
     pub account: String,
@@ -1030,13 +1031,15 @@ impl Db {
     }
 }
 
-/// Makes the account a manager of the app. A proof from the source replaces a weaker reason.
+/// Makes the account a manager of the app. A proof from the source replaces a weaker reason; a file in the repository
+/// doesn't replace what a reviewer decided or the proof of the whole account that the repository is in.
 fn own(c: &Connection, user_id: i64, app: &str, proof: &str, source: &str) -> Result<()> {
     c.execute(
         &format!(
             "INSERT INTO app_owners (user_id, app_id, proof, source, created_at) SELECT ?1, ?2, ?3, ?4, ?5 {ACCOUNT_EXISTS}
              ON CONFLICT(user_id, app_id) DO UPDATE SET proof = ?3, source = ?4
-               WHERE ?3 IN ('profile', 'repository')"
+               WHERE ?3 = 'profile' OR (?3 = 'repository' AND NOT (proof IN ('profile', 'reviewer')
+                 AND substr(lower(?4), 1, length(source) + 9) = 'https://' || lower(source) || '/'))"
         ),
         params![user_id, app, proof, source, now()],
     )?;
@@ -1224,7 +1227,13 @@ impl Db {
     }
 
     /// Decide an open request: (account, app), or None if it isn't open anymore. The note goes with the decision.
-    pub fn decide_claim(&self, id: i64, grant: bool) -> Result<Option<(i64, String)>> {
+    /// `account` says for an app where its source is now, such as github.com/owner: the grant is for that.
+    pub fn decide_claim(
+        &self,
+        id: i64,
+        grant: bool,
+        account: impl Fn(&str) -> String,
+    ) -> Result<Option<(i64, String)>> {
         let mut c = self.0.lock().unwrap();
         let tx = c.transaction()?;
         let found: Option<(i64, String)> = tx
@@ -1239,7 +1248,7 @@ impl Db {
                 "DELETE FROM claims_taken WHERE user_id = ?1 AND app_id = ?2",
                 params![user, app],
             )?;
-            own(&tx, *user, app, "reviewer", "")?;
+            own(&tx, *user, app, "reviewer", &account(app))?;
         }
         tx.commit()?;
         Ok(found)
@@ -2712,6 +2721,33 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_file_replaces_no_stronger_proof() {
+        let db = Db::memory().unwrap();
+        let u = db
+            .upsert_user("fedi:@a@fediverse.example", "A", Role::User)
+            .unwrap();
+        let proof = |p: &str, source: &str| {
+            db.add_owner(u.id, "list", p, source).unwrap();
+            db.claims().unwrap().remove(0).proof
+        };
+        assert_eq!(proof("submission", "7"), "submission");
+        assert_eq!(
+            proof("repository", "https://github.com/Ada/list"),
+            "repository"
+        );
+        assert_eq!(proof("profile", "github.com/Ada"), "profile");
+        assert_eq!(
+            proof("repository", "https://github.com/ada/list"),
+            "profile"
+        );
+        // the app moved to another account, so the old proof says nothing about it
+        assert_eq!(
+            proof("repository", "https://github.com/adam/list"),
+            "repository"
+        );
+    }
+
+    #[test]
     fn signing_out_ends_the_browser_not_other_devices() {
         let db = Db::memory().unwrap();
         let u = db
@@ -3864,11 +3900,15 @@ mod tests {
         db.ask_claim(again, "list", "It is mine.").unwrap();
         let q = &db.open_claim_requests().unwrap()[0];
         assert!(q.taken_before && !q.taken_from_them && !q.declined_before);
-        db.decide_claim(q.id, false).unwrap();
+        db.decide_claim(q.id, false, |_| String::new()).unwrap();
         db.ask_claim(again, "list", "Really.").unwrap();
         let q = &db.open_claim_requests().unwrap()[0];
         assert!(q.declined_before);
-        assert!(db.decide_claim(q.id, true).unwrap().is_some());
+        assert!(
+            db.decide_claim(q.id, true, |_| String::new())
+                .unwrap()
+                .is_some()
+        );
         assert_eq!(db.owned_apps(again).unwrap(), ["list"]);
         let notes: i64 =
             db.0.lock()

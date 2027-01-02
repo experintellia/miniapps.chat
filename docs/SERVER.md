@@ -426,15 +426,16 @@ request that a reviewer approves, see [SUBMISSIONS.md](SUBMISSIONS.md#changes-by
 On `/developer/links`, developers set a website and a donation link for their page in the store (`#developer/<name>`). The donation
 link also shows with each of their apps.
 
-- **Who:** only accounts that proved the whole GitHub or Forgejo account with its description, or that a reviewer confirmed. A file in
+- **Who:** only accounts that proved the whole GitHub or Forgejo account with its description, or that a reviewer confirmed for an app from it. A file in
   one repository isn't enough, because others can have access to it; the page then offers the other proof.
 - **Review:** new links wait in the database and nobody but reviewers sees them, at `/claims`. Accepting publishes them, declining deletes them, and
-  the developer sees the note. Removing a link needs no review. Reviewers can also take public links off a page.
+  the developer sees the note. Removing a link needs no review and counts at once, also when a new one is sent with it. Reviewers can also take public links off a page.
 - **Several accounts:** links belong to an account, such as `github.com/example`. Somebody who proved several accounts enters the
   links once for all of them, or different ones for each.
 - **Same name elsewhere:** if a developer's page has apps of two accounts with the same name, accounts with the same links share one row of
   buttons. Otherwise the page has a part for each, because they can be different people. If several people prove the same account, the links accepted last count.
-- **End:** when the claim ends, or the store account is deleted (also after `XDCSTORE_DELETE_UNUSED_DAYS` without a sign-in), the links go too.
+- **End:** when the claim ends, or the store account is deleted (also after `XDCSTORE_DELETE_UNUSED_DAYS` without a sign-in), the links go too. They also
+  stop showing when none of the account's apps is in the store anymore or the app moved to another account.
 
 The store reads the accepted links from the export file `developers.json`. `developers.<name>.donate` in `catalog.json` still works, and
 shows as long as the developer set no donation link. Links are https only.

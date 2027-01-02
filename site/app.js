@@ -694,8 +694,10 @@ function accountOf(app) {
   const u = new URL(link), [owner, repo] = u.pathname.slice(1).split("/");
   return owner && repo && !u.port ? `${u.hostname}/${owner}`.toLowerCase() : "";
 }
+/** What the store's operator set for a name. With different accounts of that name, nobody knows whose it is. */
+const operatorsDonateUrl = (name) => (authorParts(allApps.filter((a) => a.author === name)).length > 1 ? null : httpsLink(developers[name]?.donate));
 /** The developer's own donation link, set by themselves or by the store's operator. */
-const ownDonateUrl = (name, account) => httpsLink(devLinks[account]?.donate) || httpsLink(developers[name]?.donate);
+const ownDonateUrl = (name, account) => httpsLink(devLinks[account]?.donate) || operatorsDonateUrl(name);
 /** For an app's page: the developer's own link, else the one that came with the app. */
 const donateUrl = (app) => ownDonateUrl(app.author, accountOf(app)) || httpsLink(app.donate);
 function donateLink(name, url) {
@@ -708,8 +710,7 @@ function donateLink(name, url) {
 }
 function authorView(name) {
   const apps = allApps.filter((a) => a.author === name), parts = authorParts(apps), split = parts.length > 1;
-  // the operator's donation link is only for the name: it shows once, and not beside a developer's own
-  if (!parts.some((p) => p.donate)) parts[0].donate = httpsLink(developers[name]?.donate);
+  if (!split) parts[0].donate ||= operatorsDonateUrl(name);
   const list = (of) => [...new Set(of.map((a) => a.category))].map((cat) => el("section", { class: "block" }, // primary only, so each app is listed once
     el("div", { class: "block-head" }, el(split ? "h3" : "h2", {}, catLink(cat, catIcon(cat, 30), CATEGORY_LABEL[cat] || capitalize(cat)))),
     el("ol", { class: "chart plain", role: "list" }, ...of.filter((a) => a.category === cat).map((a) => tile(a)))));

@@ -430,7 +430,7 @@ pub async fn start(
         .db
         .claim_code(u.id, CODE_LIFE, &new_code())
         .map_err(api)?;
-    // an app that somebody sent can still be proven, which is worth more, and one that a file proved can be proven
+    // an app that somebody sent can still be proven, which is worth more, and one that is theirs can be proven
     // again with the whole account, or after it moved to another one (see links.rs); the page doesn't offer that by itself
     let mine = st.db.owned(u.id).map_err(api)?;
     let asked = st.db.my_claim_requests(u.id).map_err(api)?;
@@ -444,7 +444,7 @@ pub async fn start(
         .filter(|(id, a)| {
             !mine
                 .iter()
-                .any(|(m, proof)| m == *id && (proof == "reviewer" || Source::of(a).is_none()))
+                .any(|(m, _)| m == *id && Source::of(a).is_none())
         })
         .map(|(id, a)| match Source::of(a) {
             Some(s) => {
@@ -730,7 +730,18 @@ pub async fn decide(
     Path(id): Path<i64>,
     Json(d): Json<Decide>,
 ) -> Result<StatusCode, Failure> {
-    let Some((user, app)) = st.db.decide_claim(id, d.grant).map_err(api)? else {
+    let apps = match d.grant {
+        true => crate::developer::listed(&st).await?,
+        false => Default::default(),
+    };
+    let account = |app: &str| {
+        let a = apps
+            .get(app)
+            .and_then(|a| crate::links::account_of(&a.data));
+        a.map_or_else(String::new, |a| a.0)
+    };
+    let done = st.db.decide_claim(id, d.grant, account).map_err(api)?;
+    let Some((user, app)) = done else {
         return Err(fail(
             StatusCode::CONFLICT,
             "Somebody else decided this already, or it was withdrawn.",

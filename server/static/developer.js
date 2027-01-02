@@ -167,7 +167,7 @@ function linksCard(accounts) {
     el("div", { class: "ch" }, el("h2", { tabindex: "-1" }, several ? "For all your accounts" : main.name), waiting ? badge("links") : null),
     accounts.map((a) => el("p", { class: "sm" }, a.account, https(a.page) ? [" · ", el("a", { href: a.page, target: "_blank", rel: "noopener", "aria-label": `See your page for ${a.account}` }, "See your page")] : null)),
     declined ? el("div", { class: "say" }, el("b", {}, "A reviewer didn't accept your links."), declined.note ? `\n${declined.note}` : "") : null,
-    waiting ? el("p", { class: "say" }, "A reviewer looks at your new links first. Until then, your page stays as it is.") : null,
+    waiting ? el("p", { class: "say" }, "A reviewer looks at your new links first. Until then, visitors don't see them.") : null,
     without.length ? el("p", { class: "say" }, `${without.map((a) => a.account).join(" and ")} ${without.length > 1 ? "have" : "has"} no links yet. Save to use these there too.`) : null,
     w, g,
     el("div", { class: "row" },

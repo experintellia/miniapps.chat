@@ -21,7 +21,7 @@ use std::sync::Arc;
 const MAX: usize = 300;
 
 /// The account an app's source is in, as `host/owner` in lowercase. Like `accountOf` in site/app.js.
-fn account_of(data: &Value) -> Option<(String, String)> {
+pub fn account_of(data: &Value) -> Option<(String, String)> {
     let u = reqwest::Url::parse(data["source_code_url"].as_str()?).ok()?;
     let mut parts = u.path_segments()?;
     let (owner, repo) = (parts.next()?, parts.next()?);
@@ -41,32 +41,55 @@ fn is_proof(proof: &str) -> bool {
 }
 
 /// (user, account) for everybody who may set an account's links. An app can move to another account, and its old
-/// developer didn't prove that one: so a proof from a description only counts for the account it was found in.
+/// developer didn't prove that one: so a proof only counts for the account it was made for.
 fn proven(apps: &Apps, claims: &[Claim]) -> HashSet<(i64, String)> {
     claims
         .iter()
         .filter(|c| is_proof(&c.proof))
         .filter_map(|c| {
             let account = account_of(&apps.get(&c.app_id)?.data)?.0;
-            let same = c.proof != "profile" || c.source.to_lowercase() == account;
-            same.then_some((c.user_id, account))
+            (c.source.to_lowercase() == account).then_some((c.user_id, account))
         })
         .collect()
 }
 
 /// What the store shows: `{ "github.com/example": { "website", "donate" } }`.
 pub fn public(st: &AppState, apps: &Apps) -> anyhow::Result<Map<String, Value>> {
-    let may = proven(apps, &st.db.claims()?);
-    let all = st.db.links()?.into_iter();
-    Ok(all
+    Ok(shown(apps, &st.db.claims()?, st.db.links()?))
+}
+
+fn shown(apps: &Apps, claims: &[Claim], all: Vec<Links>) -> Map<String, Value> {
+    let may = proven(apps, claims);
+    all.into_iter()
         .filter(|l| l.live_at.is_some() && may.contains(&(l.user_id, l.account.clone())))
-        .map(|l| {
-            (
-                l.account,
-                json!({ "website": l.website, "donate": l.donate }),
-            )
+        .map(|l| (l.account.clone(), both(&l)))
+        .collect()
+}
+
+fn both(l: &Links) -> Value {
+    json!({ "website": l.website, "donate": l.donate })
+}
+
+/// What of `old` (what the store shows) can stay while the app list can't be loaded: nothing new, but what somebody took
+/// away, or what belongs to a deleted account or an ended claim, goes at once.
+pub fn still_public(st: &AppState, old: Map<String, Value>) -> anyhow::Result<Map<String, Value>> {
+    Ok(kept(old, &st.db.claims()?, &st.db.links()?))
+}
+
+fn kept(mut old: Map<String, Value>, claims: &[Claim], all: &[Links]) -> Map<String, Value> {
+    old.retain(|account, v| {
+        all.iter().any(|l| {
+            l.live_at.is_some()
+                && l.account == *account
+                && both(l) == *v
+                && claims.iter().any(|c| {
+                    c.user_id == l.user_id
+                        && is_proof(&c.proof)
+                        && c.source.to_lowercase() == *account
+                })
         })
-        .collect())
+    });
+    old
 }
 
 /// Forgets the links of accounts that this person doesn't manage anymore, after a claim ended.
@@ -196,15 +219,20 @@ pub async fn put(
     let now = live(&all, &may, &c.account);
     let (w, d) = now.map_or(("", ""), |l| (&l.website, &l.donate));
     let known = (website.is_empty() || website == w) && (donate.is_empty() || donate == d);
-    if known {
+    let less = (website.is_empty() && !w.is_empty()) || (donate.is_empty() && !d.is_empty());
+    if known || less {
+        // next to a new link, the other one still goes at once, and what the new one replaces stays until then
+        let keep = |new: &str, old: &str| if new.is_empty() { "" } else { old }.to_string();
+        let (w, d) = (keep(&website, w), keep(&donate, d));
         st.db
-            .set_links(u.id, &c.account, now.map(|l| l.user_id), &website, &donate)
-    } else {
-        st.db.send_links(u.id, &c.account, &website, &donate)
-    }
-    .map_err(api)?;
-    if known {
+            .set_links(u.id, &c.account, now.map(|l| l.user_id), &w, &d)
+            .map_err(api)?;
         st.export.dirty();
+    }
+    if !known {
+        st.db
+            .send_links(u.id, &c.account, &website, &donate)
+            .map_err(api)?;
     }
     Ok(Json(json!({ "waiting": !known })))
 }
@@ -220,9 +248,13 @@ pub fn for_reviewers(
     let show = |l: &Links, website: &str, donate: &str, at: Option<i64>| {
         let now = live(&all, &may, &l.account);
         let who = claims.iter().find(|c| c.user_id == l.user_id);
+        let proof = claims.iter().find(|c| {
+            c.user_id == l.user_id && is_proof(&c.proof) && c.source.to_lowercase() == l.account
+        });
         json!({
             "user_id": l.user_id, "account": l.account, "website": website, "donate": donate, "at": at,
             "name": who.map(|c| &c.name), "identity": who.map_or("", |c| &c.identity),
+            "proof": proof.map(|c| &c.proof),
             "now": now.map(|n| json!({ "website": n.website, "donate": n.donate })),
         })
     };
@@ -347,12 +379,66 @@ mod tests {
                 claim(1, "profile", "github.com/old"),
                 claim(2, "profile", "github.com/New"),
                 claim(3, "repository", "https://github.com/New/list"),
-                claim(4, "reviewer", ""),
+                claim(4, "reviewer", "github.com/new"),
+                claim(5, "reviewer", "github.com/old"),
+                claim(6, "reviewer", ""),
             ],
         );
         let mut who: Vec<i64> = may.iter().map(|(u, _)| *u).collect();
         who.sort();
         assert_eq!(who, [2, 4]);
+    }
+
+    #[test]
+    fn links_end_with_the_app_the_claim_or_the_account() {
+        let claim = |proof: &str, source: &str| Claim {
+            app_id: "list".into(),
+            user_id: 1,
+            name: String::new(),
+            identity: String::new(),
+            proof: proof.into(),
+            source: source.into(),
+            created_at: 0,
+        };
+        let link = || Links {
+            user_id: 1,
+            account: "github.com/ada".into(),
+            donate: "https://pay.example/".into(),
+            live_at: Some(1),
+            ..Default::default()
+        };
+        let apps =
+            |list: &str| -> Apps { Arc::new(crate::catalog::parse(list.as_bytes()).unwrap().0) };
+        let (own, file) = (
+            claim("profile", "github.com/Ada"),
+            claim("repository", "https://github.com/Ada/list"),
+        );
+        let all = shown(
+            &apps(
+                r#"{"apps": [{"id": "list", "source_code_url": "https://github.com/Ada/list"}]}"#,
+            ),
+            std::slice::from_ref(&own),
+            vec![link()],
+        );
+        assert_eq!(all.len(), 1);
+        let moved =
+            r#"{"apps": [{"id": "list", "source_code_url": "https://github.com/new/list"}]}"#;
+        for gone in [r#"{"apps": [{"id": "other"}]}"#, moved] {
+            assert!(shown(&apps(gone), std::slice::from_ref(&own), vec![link()]).is_empty());
+        }
+        // without the app list
+        assert_eq!(
+            kept(all.clone(), std::slice::from_ref(&own), &[link()]),
+            all
+        );
+        assert!(kept(all.clone(), std::slice::from_ref(&own), &[]).is_empty());
+        assert!(kept(all.clone(), &[file], &[link()]).is_empty());
+        let other = Links {
+            donate: String::new(),
+            website: "https://ada.example/".into(),
+            ..link()
+        };
+        assert!(kept(all, &[own], &[other]).is_empty());
     }
 
     #[test]
