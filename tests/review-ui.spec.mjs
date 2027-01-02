@@ -19,6 +19,7 @@ test.describe("reviewer UI", () => {
   test.use({ ...{ viewport: { width: 1280, height: 900 }, isMobile: false, hasTouch: false }, baseURL: BASE });
 
   test.beforeAll(async () => {
+    test.setTimeout(90_000); // the pipeline opens the app several times for each of the three bundles
     dir = fs.mkdtempSync(path.join(os.tmpdir(), "xs-"));
     const sub = path.join(dir, "shared-list.json");
     fs.writeFileSync(sub, JSON.stringify({ xdc_url: "https://example.org/shared-list.xdc", source_code_url: "https://github.com/experintellia/potential-octo-parakeet",
