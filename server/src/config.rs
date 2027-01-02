@@ -10,7 +10,7 @@ use std::sync::Arc;
 pub struct Config {
     /// Address to listen on, e.g. 127.0.0.1:8080 behind a reverse proxy with TLS.
     pub listen: String,
-    /// Public base URL of this service, e.g. https://review.apps.slothful.chat. Optional; when it is https,
+    /// Public base URL of this service, e.g. https://review.store.example. Optional; when it is https,
     /// cookies are marked Secure.
     pub public_url: Option<String>,
     /// SQLite database and cached review bundles live here.
@@ -45,8 +45,109 @@ pub struct Config {
     /// the pull request for them. Off by default.
     pub submit_enabled: bool,
     /// Origins (comma separated) of the store pages allowed to call /api/submit from the browser,
-    /// e.g. https://apps.slothful.chat. The store itself is static and usually on another origin.
+    /// e.g. https://store.example. The store itself is static and usually on another origin.
     pub submit_origins: Vec<String>,
+    /// XDCSTORE_SANDBOX_DOMAIN, e.g. sandbox.example.net: the emulator then runs each chat member on its
+    /// own subdomain of it (a wildcard DNS record and certificate), so apps get real storage that survives
+    /// a reload. Unset = every member runs in an opaque origin on this service's own host, with storage
+    /// kept in memory. Use a separate domain, never a subdomain of this service's or the store's domain
+    /// (see docs/SERVER.md).
+    pub sandbox_domain: Option<SandboxDomain>,
+}
+
+/// Where the emulator's member origins live. `https://` is assumed; `http://` (and a port) only for tests.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SandboxDomain {
+    pub scheme: String,
+    pub host: String,
+    pub port: Option<u16>,
+}
+
+impl SandboxDomain {
+    pub fn parse(v: &str) -> Result<Self> {
+        let v = v.trim().trim_end_matches('/').to_ascii_lowercase();
+        let (scheme, rest) = match v.split_once("://") {
+            Some((s @ ("https" | "http"), r)) => (s.to_string(), r.to_string()),
+            Some(_) => bail!("XDCSTORE_SANDBOX_DOMAIN: only https:// or http://"),
+            None => ("https".to_string(), v.clone()),
+        };
+        let (host, port) = match rest.rsplit_once(':') {
+            Some((h, p)) => (
+                h.to_string(),
+                Some(p.parse().context("XDCSTORE_SANDBOX_DOMAIN: bad port")?),
+            ),
+            None => (rest, None),
+        };
+        let label_ok = |l: &str| {
+            !l.is_empty()
+                && l.len() <= 63
+                && l.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+                && !l.starts_with('-')
+                && !l.ends_with('-')
+        };
+        if !host.contains('.') || !host.split('.').all(label_ok) {
+            bail!(
+                "XDCSTORE_SANDBOX_DOMAIN: {host:?} is not a domain name like sandbox.example.net"
+            );
+        }
+        Ok(Self { scheme, host, port })
+    }
+
+    fn port_suffix(&self) -> String {
+        self.port.map(|p| format!(":{p}")).unwrap_or_default()
+    }
+
+    /// `https://*.sandbox.example.net`, for the review page's frame-src.
+    pub fn csp_source(&self) -> String {
+        format!("{}://*.{}{}", self.scheme, self.host, self.port_suffix())
+    }
+
+    /// `https://{label}.sandbox.example.net`, filled in by the review page for each member.
+    pub fn origin_template(&self) -> String {
+        format!(
+            "{}://{{label}}.{}{}",
+            self.scheme,
+            self.host,
+            self.port_suffix()
+        )
+    }
+
+    /// The sandbox domain is only safe apart from the service: refuse to start without XDCSTORE_PUBLIC_URL
+    /// (the frames couldn't be limited to the review page) or when one host contains the other.
+    pub fn check_against(&self, public_url: Option<&str>) -> Result<()> {
+        let Some(url) = public_url else {
+            bail!(
+                "XDCSTORE_SANDBOX_DOMAIN needs XDCSTORE_PUBLIC_URL, so the emulator's frames only talk to the review page"
+            );
+        };
+        let host = url
+            .split_once("://")
+            .map_or(url, |(_, r)| r)
+            .split(['/', ':'])
+            .next()
+            .unwrap_or_default()
+            .trim_end_matches('.')
+            .to_ascii_lowercase();
+        let inside = |a: &str, b: &str| a == b || a.ends_with(&format!(".{b}"));
+        if inside(&host, &self.host) || inside(&self.host, &host) {
+            bail!(
+                "XDCSTORE_SANDBOX_DOMAIN ({}) must be a separate domain from the service ({host}); see docs/SERVER.md",
+                self.host
+            );
+        }
+        Ok(())
+    }
+
+    /// Whether a Host header names one of the member subdomains (or the sandbox domain itself).
+    pub fn owns(&self, host_header: &str) -> bool {
+        let host = host_header.trim().to_ascii_lowercase();
+        let host = match host.rsplit_once(':') {
+            Some((h, p)) if p.bytes().all(|b| b.is_ascii_digit()) => h.to_string(),
+            _ => host,
+        };
+        let host = host.trim_end_matches('.'); // "a.example.net." is the same host
+        host == self.host || host.ends_with(&format!(".{}", self.host))
+    }
 }
 
 pub struct DeltaChatLogin {
@@ -130,7 +231,7 @@ impl Config {
         let data_dir: PathBuf = var("XDCSTORE_DATA")
             .map(PathBuf::from)
             .unwrap_or_else(|| "data".into());
-        Ok(Self {
+        let cfg = Self {
             export_dir: var("XDCSTORE_EXPORT_DIR")
                 .map(PathBuf::from)
                 .unwrap_or_else(|| data_dir.join("public")),
@@ -175,7 +276,14 @@ impl Config {
                 o if o.is_empty() => origins("XDCSTORE_STORE_ORIGINS"),
                 o => o,
             },
-        })
+            sandbox_domain: var("XDCSTORE_SANDBOX_DOMAIN")
+                .map(|v| SandboxDomain::parse(&v))
+                .transpose()?,
+        };
+        if let Some(d) = &cfg.sandbox_domain {
+            d.check_against(cfg.public_url.as_deref())?;
+        }
+        Ok(cfg)
     }
 
     /// The public URL, or a guess from the listen address for local runs. Login callbacks go here.
@@ -280,6 +388,30 @@ mod tests {
             "",
         ] {
             assert_eq!(normalize_identity(bad), None, "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn sandbox_domain() {
+        let d = SandboxDomain::parse("Sandbox.Example.NET/").unwrap();
+        assert_eq!(d.csp_source(), "https://*.sandbox.example.net");
+        assert_eq!(d.origin_template(), "https://{label}.sandbox.example.net");
+        assert!(d.owns("a1-0.sandbox.example.net"));
+        assert!(d.owns("A1-0.sandbox.example.net:443"));
+        assert!(!d.owns("sandbox.example.net.evil.example"));
+        assert!(!d.owns("xsandbox.example.net"));
+        assert!(!d.owns("review.example.net"));
+        let t = SandboxDomain::parse("http://sandbox.localhost:8187").unwrap();
+        assert_eq!(t.origin_template(), "http://{label}.sandbox.localhost:8187");
+        assert!(t.owns("x-1.sandbox.localhost:8187"));
+        for bad in [
+            "localhost",
+            "ftp://sandbox.example.net",
+            "*.example.net",
+            "a..example.net",
+            "sandbox.example.net:x",
+        ] {
+            assert!(SandboxDomain::parse(bad).is_err(), "{bad}");
         }
     }
 }

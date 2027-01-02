@@ -124,6 +124,40 @@ pub fn shown_char(c: char) -> bool {
         && !matches!(c, '\u{200E}' | '\u{200F}' | '\u{061C}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}')
 }
 
+/// The staff pages' CSP; with a sandbox domain, the emulator's frames come from its subdomains.
+fn page_csp(cfg: &config::Config) -> String {
+    match &cfg.sandbox_domain {
+        Some(d) => PAGE_CSP.replace("frame-src 'self'", &format!("frame-src {}", d.csp_source())),
+        None => PAGE_CSP.to_string(),
+    }
+}
+
+/// On the sandbox domain only the emulator's files are served: apps under review never get the review
+/// UI, the API or the login on their origin.
+async fn sandbox_host_guard(
+    State(st): State<Arc<AppState>>,
+    req: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> Response {
+    if let Some(d) = &st.cfg.sandbox_domain {
+        let host = req
+            .headers()
+            .get(header::HOST)
+            .and_then(|h| h.to_str().ok())
+            .unwrap_or_default();
+        // and the other way round: an app's files never come from the service's own host, where they would
+        // run with the reviewer's session (a frame can navigate itself there)
+        if d.owns(host) != req.uri().path().starts_with("/sandbox/") {
+            return StatusCode::NOT_FOUND.into_response();
+        }
+        // a service worker could answer with pages that have no CSP and so reach the network
+        if req.headers().contains_key("service-worker") {
+            return StatusCode::NOT_FOUND.into_response();
+        }
+    }
+    next.run(req).await
+}
+
 pub fn router(state: Arc<AppState>) -> Router {
     Router::new()
         .route("/", get(|| async { Redirect::to("/review") }))
@@ -196,6 +230,10 @@ pub fn router(state: Arc<AppState>) -> Router {
             }),
         )
         .route("/sandbox/{cap}/{peer}/{*path}", get(sandbox::serve))
+        .layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            sandbox_host_guard,
+        ))
         .with_state(state)
 }
 
@@ -258,24 +296,24 @@ fn asset(ct: &'static str, body: &'static str) -> Response {
 const LOGIN_CSP: &str = "default-src 'self'; style-src 'self'; img-src 'self' data:; \
 frame-ancestors 'none'; base-uri 'none'";
 
-fn page(html: String) -> Response {
-    page_with(html, PAGE_CSP)
+fn page(st: &AppState, html: String) -> Response {
+    page_with(html, page_csp(&st.cfg))
 }
 
-fn page_with(html: String, csp: &'static str) -> Response {
+fn page_with(html: String, csp: String) -> Response {
     (
         [
             (header::CONTENT_SECURITY_POLICY, csp),
-            (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
-            (header::REFERRER_POLICY, "same-origin"),
+            (header::X_CONTENT_TYPE_OPTIONS, "nosniff".into()),
+            (header::REFERRER_POLICY, "same-origin".into()),
         ],
         Html(html),
     )
         .into_response()
 }
 
-async fn review_page() -> Response {
-    page(REVIEW_HTML.replace("__MONACO__", "/vendor/monaco/vs"))
+async fn review_page(State(st): State<Arc<AppState>>) -> Response {
+    page(&st, REVIEW_HTML.replace("__MONACO__", "/vendor/monaco/vs"))
 }
 
 #[derive(serde::Deserialize)]
@@ -318,15 +356,15 @@ async fn login_page(
             .replace("__DC__", dc)
             .replace("__FEDI__", if st.cfg.fediverse { "" } else { " hidden" })
             .replace("__PRIVACY__", &privacy_link(&st.cfg)),
-        LOGIN_CSP,
+        LOGIN_CSP.into(),
     );
     let clear = header::HeaderValue::from_static(login::CLEAR_ERROR);
     res.headers_mut().insert(header::SET_COOKIE, clear);
     res
 }
 
-async fn moderate_page() -> Response {
-    page(MODERATE_HTML.to_string())
+async fn moderate_page(State(st): State<Arc<AppState>>) -> Response {
+    page(&st, MODERATE_HTML.to_string())
 }
 
 /// " More in the privacy policy." with a link to the store's policy, when the store's address is known.
@@ -341,11 +379,15 @@ fn privacy_link(cfg: &config::Config) -> String {
 }
 
 /// Where a plain user lands after signing in on this service: who they are, and the way back.
-async fn account_page(user: Result<auth::SignedIn, Response>) -> Response {
+async fn account_page(
+    State(st): State<Arc<AppState>>,
+    user: Result<auth::SignedIn, Response>,
+) -> Response {
     let Ok(auth::SignedIn(u)) = user else {
         return Redirect::to("/login?next=/account").into_response();
     };
     page(
+        &st,
         ACCOUNT_HTML
             .replace("__NAME__", &esc(&u.name))
             .replace("__HANDLE__", &esc(&auth::handle(&u.identity))),
