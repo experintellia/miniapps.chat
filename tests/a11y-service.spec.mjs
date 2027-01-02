@@ -253,7 +253,8 @@ test.describe("accessibility of the developer pages", () => {
     await check(page, "changing the store page");
 
     await page.goto("/developer/submit");
-    await page.fill('input[name="dev_name"]', "Ada");
+    await expect(page.locator("#dev-shown"), "known from the change before").toHaveText("Ada");
+    await page.click("#dev-edit");
     await check(page, "the developer's name");
     await page.click("#dev-save");
     await check(page, "the form");
