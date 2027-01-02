@@ -153,8 +153,12 @@ print(json.dumps([
   b.replaces_pick(imp, None),
   b.replaces_pick({"xdc_url": "https://apps.example/x.xdc", "imported": "xdcget"}, {**entry, "source_code_url": "https://git.example/dev/x"}),
   b.replaces_pick({"xdc_url": "https://evil.example/x.xdc", "imported": "xdcget"}, entry),
+  # the developer takes the page over, also of an app that isn't from the official collection
+  b.replaces_pick({**imp, "imported": None, "claimed": True}, entry, official=False),
+  b.replaces_pick({**imp, "imported": None, "claimed": True, "repo": "evil/shared-list"}, entry),
+  b.replaces_pick(imp, entry, official=False),
 ]))`;
   const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
   const out = JSON.parse(execFileSync("python3", ["-c", script], { cwd: root, encoding: "utf8" }));
-  assert.deepEqual(out, [true, false, false, false, false, true, false]);
+  assert.deepEqual(out, [true, false, false, false, false, true, false, true, false, false]);
 });

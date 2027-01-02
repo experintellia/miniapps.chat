@@ -14,7 +14,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { checkSubmission, curatedIds, MAX_XDC, readCapped } from "./check.mjs";
-import { listedApps, pinnedFile, storePage } from "./listed.mjs";
+import { listedApps, pinnedFile, storePage, takenOver } from "./listed.mjs";
 import { baseShots } from "./shots.mjs";
 import { launchOptions } from "./harness.mjs";
 import { checkApp, noteResult } from "../check-polished.mjs";
@@ -149,6 +149,16 @@ for (const s of src.subs) {
     if (app) {
       listing = storePage(app);
       if (!s.previous && app.sub) s.previous = { sub: app.sub, xdc: await pinnedFile(app, download) };
+    }
+  }
+  // the developer takes the page over from catalog.json: compared with what the store shows now
+  if (sub.claimed === true && (!s.previous || s.previous.sub.listed === true)) {
+    const app = listedApps().find((x) => x.id === s.id);
+    const before = takenOver(app, s.previous?.sub);
+    if (before) {
+      const moved = before.sub.version !== app.pin.version;
+      s.isUpdate = true;
+      s.previous = { ...before, xdc: moved ? null : await pinnedFile(app, download) };
     }
   }
   const report = sub._unparsable !== undefined

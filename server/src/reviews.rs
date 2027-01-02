@@ -253,7 +253,7 @@ pub async fn apps(State(st): State<Arc<AppState>>, Moderator(_): Moderator) -> R
 }
 
 /// `path` on the store at `origin`, or None if it leads somewhere else.
-fn store_url(origin: &str, path: &str) -> Option<String> {
+pub fn store_url(origin: &str, path: &str) -> Option<String> {
     let base = reqwest::Url::parse(origin).ok()?;
     let url = base.join(path).ok()?;
     (url.origin() == base.origin()).then(|| url.into())
