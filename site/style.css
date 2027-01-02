@@ -668,6 +668,7 @@ button.info-link { border: 0; background: none; padding: 0; font: inherit; color
 .my-reviews b, .my-reviews .muted { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .my-reviews .muted { font-size: calc(13px + var(--grow)); }
 .my-reviews button > span:nth-child(2) { min-width: 0; }
+.my-reviews .mr-name { white-space: normal; margin-top: 2px; }
 
 .rv-helpful { align-self: flex-start; display: inline-flex; gap: 6px; align-items: center; border: 1px solid var(--line); background: none; color: var(--muted);
   border-radius: 999px; padding: 4px 11px; font: inherit; font-size: calc(13px + var(--grow)); cursor: pointer; }
@@ -886,3 +887,15 @@ footer .linklike::after, .intro .linklike::after, .policy .linklike::after { con
   .large-text .tile, .large-text .chart.plain .tile { grid-template-columns: 64px 1fr; align-items: start; align-content: start; }
   .large-text .tile .get-wrap { grid-column: 2; flex-direction: row; flex-wrap: wrap; gap: 4px 12px; }
 }
+
+/* ---------- Your ratings and reviews ---------- */
+.mine-head { margin: 22px var(--pad) 8px; font-size: calc(15px + var(--grow)); }
+.mine-rated { display: flex; align-items: center; gap: 8px; padding-right: 14px; }
+.my-reviews .mine-rated .mine-open { flex: 1; min-width: 0; grid-template-columns: 40px 1fr; }
+.my-reviews .mine-write { display: inline-block; width: auto; flex: none; padding: 7px 12px; border-radius: 999px; background: var(--get-bg);
+  color: var(--get-fg); font-weight: 650; font-size: calc(13px + var(--grow)); }
+.my-reviews .my-stars { display: block; margin-top: 2px; }
+.mine-more { display: block; margin: 8px var(--pad) 0; color: var(--accent); text-decoration: none; }
+.r-write.nudge { outline: 2px solid color-mix(in srgb, var(--accent) 45%, transparent); outline-offset: 2px; }
+#p-reviews-list button { align-items: start; }
+#p-reviews-list .st { margin-top: 2px; }
