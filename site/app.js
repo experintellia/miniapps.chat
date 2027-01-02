@@ -23,30 +23,17 @@ env.androidWebView = env.isAndroid && /; wv\)/.test(ua);
 env.iosWebView = env.isIOS && !/Safari\//.test(ua) && !env.standalone;
 env.probablyDeltaChatPicker = env.androidWebView || env.iosWebView;
 
-// ---------- beta: sign-in, ratings and reviews only for testers ----------
-// With <meta name="xdcstore-beta" content="on">, those parts only show in a browser that opened the store once
-// with ?beta=1 (remembered until ?beta=0). It hides the buttons, nothing more: anyone who knows the address
-// can turn it on, and what testers publish (approved reviews, rating averages) is public like later.
+// ---------- beta: app submissions only for testers ----------
+// With <meta name="xdcstore-beta" content="on">, the way to submit an app only shows in a browser that opened the
+// store once with ?beta=1 (remembered until ?beta=0). It hides the buttons, nothing more: anyone who knows the
+// address can turn it on. Sign-in, ratings, reviews and synced favourites show for everyone.
 const BETA = (() => {
   const gated = document.querySelector('meta[name="xdcstore-beta"]')?.content.trim() === "on";
   const url = new URL(location.href);
   const asked = url.searchParams.get("beta");
   try {
     if (asked === "1") localStorage.setItem("xs_beta", "1");
-    if (asked === "0") {
-      localStorage.removeItem("xs_beta");
-      // leaving the beta signs out too: afterwards there'd be no button for it
-      const token = localStorage.getItem("xs_token");
-      const service = (document.querySelector('meta[name="xdcstore-service"]')?.content || "").trim().replace(/\/+$/, "");
-      if (gated && token) {
-        localStorage.removeItem("xs_token");
-        // the favourites stay on this device: without a sign-in button nobody could get them back
-        localStorage.removeItem("xs_fav_account");
-        localStorage.removeItem("xs_fav_pending");
-        localStorage.removeItem("xs_fav_previous");
-        if (service) fetch(`${service}/api/logout`, { method: "POST", headers: { authorization: `Bearer ${token}` } }).catch(() => {});
-      }
-    }
+    if (asked === "0") localStorage.removeItem("xs_beta");
   } catch {}
   if (asked !== null) {
     url.searchParams.delete("beta");
@@ -56,10 +43,12 @@ const BETA = (() => {
   try { on = on || localStorage.getItem("xs_beta") === "1"; } catch {}
   return { gated, on, shown: !gated || on };
 })();
-// The store's service (server/), if it has one and the beta (if any) is on for this browser.
+// The store's service (server/), if it has one.
 function serviceMeta(name) {
-  return BETA.shown ? (document.querySelector(`meta[name="${name}"]`)?.content || "").trim() : "";
+  return (document.querySelector(`meta[name="${name}"]`)?.content || "").trim();
 }
+// Whether this browser shows the way to submit an app: submissions are open and, in a beta, this is a tester.
+const SUBMIT_SHOWN = serviceMeta("xdcstore-submissions") === "open" && BETA.shown;
 
 const MIME_VARIANTS = ["application/webxdc+zip", "application/octet-stream", "application/zip"];
 let shareSupport = {}; // mime -> canShare result
@@ -1481,11 +1470,12 @@ function fillImprint() {
   ] : [el("p", { class: "muted" }, "This copy of the store hasn't set its imprint details.")]));
 }
 // The privacy policy only describes what this copy of the store really does: the parts about accounts and about
-// submissions stay hidden until those are switched on in index.html (see docs/PRIVACY.md).
+// submissions stay hidden until those are switched on in index.html (see docs/PRIVACY.md). The part about
+// submissions shows for everyone once they are open, also while only testers see the way to submit: the submit
+// page can be reached without ?beta=1 too.
 function showPolicyParts() {
   const set = (name) => !!document.querySelector(`meta[name="${name}"]`)?.content.trim();
-  // in a beta, the accounts part shows for testers, who can sign in, and not for anyone else
-  const accounts = set("xdcstore-service") && BETA.shown, submissions = set("xdcstore-submissions");
+  const accounts = set("xdcstore-service"), submissions = set("xdcstore-submissions");
   const on = { accounts, submissions, "no-accounts": !accounts, any: accounts || submissions, none: !accounts && !submissions };
   for (const e of document.querySelectorAll("[data-policy]")) e.hidden = !on[e.dataset.policy];
 }
@@ -1777,8 +1767,8 @@ function renderAccount() {
   for (const s of ["#signin-card", "#account", "#name"]) $(s).classList.toggle("signed-in", !!me);
   $("#p-signin").hidden = !!me;
   $("#p-account").hidden = !me;
-  const submissions = on && document.querySelector('meta[name="xdcstore-submissions"]')?.content === "open";
-  $("#p-dev").hidden = !on;
+  const submissions = on && SUBMIT_SHOWN;
+  $("#p-dev").hidden = !on || !BETA.shown; // the developer pages are in the beta, like submitting
   if (on) $("#p-dev-link").href = `${SERVICE}/developer`;
   if (submissions) $("#p-dev-text").textContent = "Submit new ones, claim apps you made, and see their downloads and reviews.";
   $("#p-soon-submit").hidden = submissions;

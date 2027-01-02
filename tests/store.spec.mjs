@@ -899,51 +899,49 @@ test.describe("Privacy policy", () => {
     await expect(policy(page)).not.toContainText("No accounts, no cookies", { useInnerText: true });
   });
 
-  test("in a beta, only testers who opened ?beta=1 see sign-in and its policy part, until ?beta=0", async ({ page }) => {
-    await withMeta(page, { "xdcstore-service": "https://api.store.example", "xdcstore-beta": "on" });
-    const signIn = page.locator("#p-signin-dc");
-    // everyone else: the store as it was
-    await page.goto("/#profile");
-    await page.click("[data-tab=profile]");
-    await expect(page.locator("#p-signin-soon")).toBeVisible();
-    await expect(signIn).toBeDisabled();
-    await expect(page.locator("#p-dev")).toBeHidden();
-    await page.goto("/#privacy");
-    await expect(policy(page)).toContainText("No accounts, no cookies", { useInnerText: true });
-    await expect(policy(page)).not.toContainText("Delete my account", { useInnerText: true });
-    await expect(policy(page)).toContainText("Last updated 23 December 2026.", { useInnerText: true });
-    // a tester: the parameter goes from the address, and the beta stays on after reloading
-    await page.goto("/?beta=1#privacy");
-    await expect(page).toHaveURL(/\/#privacy$/);
-    await expect(policy(page)).toContainText("Delete my account", { useInnerText: true });
-    await expect(policy(page)).toContainText("Last updated 2 January 2027.", { useInnerText: true });
+  test("in a beta, sign-in and its policy part show for everyone; only the way to submit waits for ?beta=1", async ({ page }) => {
+    await withMeta(page, { "xdcstore-service": "https://api.store.example", "xdcstore-beta": "on", "xdcstore-submissions": "open" });
     await page.goto("/#profile");
     await page.click("[data-tab=profile]");
     await expect(page.locator("#p-signin-soon")).toBeHidden();
-    await expect(signIn).toBeEnabled();
-    await expect(page.locator("#p-dev-link")).toHaveAttribute("href", "https://api.store.example/developer");
-    await expect(page.locator("#p-dev")).toBeVisible();
-    // and off again
-    await page.goto("/?beta=0#profile");
-    await page.click("[data-tab=profile]");
-    await expect(page.locator("#p-signin-soon")).toBeVisible();
+    await expect(page.locator("#p-signin-dc")).toBeEnabled();
+    expect(await page.evaluate(() => SUBMIT_SHOWN)).toBe(false);
+    await expect(page.locator("#p-dev")).toBeHidden();
+    await expect(page.locator("#p-soon-submit")).toBeVisible();
+    await page.goto("/#privacy");
+    await expect(policy(page)).toContainText("Delete my account", { useInnerText: true });
+    // every visitor's browser asks our server for the ratings, signed in or not
+    await expect(policy(page)).toContainText("so it receives your IP address too, also if you never sign in", { useInnerText: true });
+    // the submit page can be reached without ?beta=1, so its part of the policy is there for everyone
+    await expect(policy(page)).toContainText("stay public", { useInnerText: true });
+    // a tester: the parameter goes from the address, and the beta stays on after reloading
+    await page.goto("/?beta=1#privacy");
+    await expect(page).toHaveURL(/\/#privacy$/);
+    await page.reload();
+    expect(await page.evaluate(() => SUBMIT_SHOWN)).toBe(true);
     await page.goto("/#profile");
     await page.click("[data-tab=profile]");
-    await expect(signIn).toBeDisabled();
+    await expect(page.locator("#p-dev-link")).toHaveAttribute("href", "https://api.store.example/developer");
+    await expect(page.locator("#p-dev-text")).toContainText("Submit new ones");
+    await expect(page.locator("#p-soon-submit")).toBeHidden();
+    // and off again, without signing out
+    await page.evaluate(() => localStorage.setItem("xs_token", "t"));
+    await page.goto("/?beta=0#profile");
+    expect(await page.evaluate(() => [SUBMIT_SHOWN, localStorage.getItem("xs_token")])).toEqual([false, "t"]);
   });
 
-  test("in a beta, visitors without ?beta=1 never contact the service", async ({ page }) => {
+  test("a first visit asks the service only for the public ratings, and the store works while it is down", async ({ page }) => {
     await withMeta(page, { "xdcstore-service": "https://api.store.example", "xdcstore-beta": "on" });
     const asked = [];
-    await page.route("https://api.store.example/**", (r) => { asked.push(r.request().url()); return r.fulfill({ status: 404, body: "" }); });
+    await page.route("https://api.store.example/**", (r) => { asked.push(new URL(r.request().url()).pathname); return r.abort("connectionrefused"); });
     for (const hash of ["", "#profile", "#privacy", "#app/md-docs"]) {
       await page.goto(`/${hash}`);
       await page.waitForLoadState("networkidle");
     }
-    expect(asked).toEqual([]);
-    // a tester's browser does (the app page's ratings and reviews)
-    await page.goto("/?beta=1#app/md-docs");
-    await expect.poll(() => asked.length).toBeGreaterThan(0);
+    expect([...new Set(asked)]).toEqual(["/public/ratings.json"]);
+    // the app page still shows, with its stars to tap
+    await expect(page.locator("#d-name")).toBeVisible();
+    await expect(page.locator("#ratings .r-stars button")).toHaveCount(5);
   });
 });
 

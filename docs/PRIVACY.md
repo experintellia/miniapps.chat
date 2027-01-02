@@ -5,8 +5,8 @@ hidden until the feature is switched on, so the page never describes something t
 
 | Part | Shown when |
 | --- | --- |
-| Our own server, accounts, ratings, reviews, synced favourites, managing your own apps | `<meta name="xdcstore-service">` in `site/index.html` is set; while `<meta name="xdcstore-beta" content="on">`, only in browsers that opened the store with `?beta=1` (the testers, who can sign in) |
-| Submissions | `<meta name="xdcstore-submissions" content="open">` in `site/index.html`; the Pages workflow sets it when the repository variable `SUBMISSIONS_OPEN` is `true` |
+| Our own server, accounts, ratings, reviews, synced favourites and managing your own apps | `<meta name="xdcstore-service">` in `site/index.html` is set, for everyone |
+| Submissions | `<meta name="xdcstore-submissions" content="open">` in `site/index.html`; the Pages workflow sets it when the repository variable `SUBMISSIONS_OPEN` is `true`. It shows for everyone, also while `<meta name="xdcstore-beta" content="on">` keeps the way to submit for browsers that opened the store with `?beta=1`, because the submit page can be reached without it |
 
 `showPolicyParts()` in `site/app.js` does this. This is a draft written from the code, not legal advice.
 
@@ -33,8 +33,7 @@ After restoring a backup, delete the accounts again that were deleted since it w
 1. Link the submit page from Profile and set the repository variable `SUBMISSIONS_OPEN` to `true`, which publishes the page
    and the policy's part about it.
 2. If the AI checks are on, set the repository variable `STORE_AI_PROVIDER` (company and country).
-3. Sending an app through the service needs sign-in: do the next list too. While the store is in its beta, visitors without
-   `?beta=1` don't see the policy's parts about our own server and accounts, so end the beta first, or tell the testers.
+3. Sending an app through the service needs sign-in: do the next list too.
 4. Put the date of that day under "Last updated" in the policy.
 
 ## Before you open sign-in

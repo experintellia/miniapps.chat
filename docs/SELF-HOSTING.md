@@ -192,8 +192,8 @@ Set it together with the variable `SUBMISSIONS_OPEN` of [step 6](#6-submissions-
 server say the same. `GITHUB_REPO` has to be the **data** repository, because that is where the pull requests go.
 For the store to link there, set `XDCSTORE_STORE_ORIGINS=https://store.example` and put the server's address into the repository variable `STORE_SERVICE_URL` (with `STORE_SERVICE_HOST`): the deploy writes it
 into the `xdcstore-service` meta tags of `site/index.html` and `site/submit/index.html`. The same variable turns on
-sign-in, ratings and reviews in the store; while `xdcstore-beta` is `on` (the default), only browsers that opened the
-store with `?beta=1` show them. Read [PRIVACY.md](PRIVACY.md) first.
+sign-in, ratings and reviews in the store, for everyone. While `xdcstore-beta` is `on` (the default), only browsers that
+opened the store with `?beta=1` show the way to submit an app. Read [PRIVACY.md](PRIVACY.md) first.
 
 ## 8. Updates
 

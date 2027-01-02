@@ -218,7 +218,7 @@ by hand; configuration wins for anyone it lists. Entries are compared the way lo
 `fedi:@Simon@Fediverse.Example` work too; an entry that is neither is skipped with a warning in the log.
 
 Someone without a role who signs in on the service's own `/login` goes back to the store (the first of
-`XDCSTORE_STORE_ORIGINS`, with `?beta=1`), and the store tab gets a token of that session from `GET /auth/session`,
+`XDCSTORE_STORE_ORIGINS`), and the store tab gets a token of that session from `GET /auth/session`,
 only for a store origin, next to the tab's own random value, and only for the service's cookie (never a store
 token). For someone without a role the service's session ends there, so signing out in the store is enough. Logins
 that end on the service's own pages only start from its `/login` (a value in its forms and in a `SameSite=Strict`
@@ -237,13 +237,11 @@ afterwards (`next`) must be a plain path on this service. Answers from Fediverse
 
 The store shows sign-in when its `<meta name="xdcstore-service">` names this service. The Pages deploy fills it
 from the repository variable `STORE_SERVICE_URL` (with `STORE_SERVICE_HOST`; see `scripts/set_service.py`), so the
-repository itself, and every fork, stays unconnected. While
-`<meta name="xdcstore-beta" content="on">` (the default), sign-in, ratings and reviews only show in a browser that
-opened the store with `?beta=1`; it stays on there (also through sign-in and reloads) until `?beta=0`, which also
-signs that browser out. The service's `/login` links to the policy with `?beta=1`, so people who sign in there read
-the part about accounts. Empty the meta
-tag to show them to everyone. The beta only hides the buttons: anyone who knows the parameter can join, and what
-testers publish (approved reviews, rating averages in the export) is as public as later.
+repository itself, and every fork, stays unconnected. Sign-in, ratings and reviews then show for everyone. While
+`<meta name="xdcstore-beta" content="on">` (the default), only the way to submit an app is a beta: it only shows in a
+browser that opened the store with `?beta=1`, and stays on there until `?beta=0`. Empty the meta tag to show it to
+everyone. The beta only hides the buttons: anyone who knows the parameter can join, and the service takes uploads
+from whoever it lets in (`XDCSTORE_SUBMIT`), beta or not.
 
 ## Ratings and the static export
 
@@ -285,8 +283,8 @@ API for the store (bearer token); every call answers `{"sync": true, "apps": ["m
 
 300 changes per person per hour. On its first sync after signing in, a device adds its favourites to the account; after that the
 account's list counts. Changes made without a connection wait on the device (`xs_fav_pending` in local storage). Signing
-out takes synced favourites off the device. They stay there when a sign-in runs out, when syncing is turned off, when
-the account is deleted and when someone leaves the beta.
+out takes synced favourites off the device. They stay there when a sign-in runs out, when syncing is turned off, and when
+the account is deleted.
 When another account signs in on a device, the earlier account's favourites go off it and aren't added to the new one, also if the
 earlier sign-in had ended. Only changes that were never sent go to the new account, because they are saved nowhere else.
 
@@ -362,7 +360,7 @@ The moderation page is `/moderate` (moderators and reviewers, cookie sign-in):
 ## Developer pages
 
 `/developer` is for everyone who can sign in, apart from the staff pages (cookie sign-in, so a store token doesn't
-open it). The store's profile links to it as "Your apps". A developer finds there:
+open it). The store's profile links to it as "Your apps", while `xdcstore-beta` is `on` only in a browser that opened the store with `?beta=1`. A developer finds there:
 
 - **Their apps**: the version in the store, updates and changes waiting for review, downloads (30 days and in total), the rating,
   the published reviews, and what is missing for the [Polished badge](POLISHED.md), with why and how from `site/polished.json`.

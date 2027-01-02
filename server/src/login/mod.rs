@@ -375,13 +375,12 @@ fn finish_in(st: &AppState, p: &Profile, ret: &Return, bound: bool, browser: &st
     }
 }
 
-/// The store's address that signs a tab in with this service's session, if the store is known. `?beta=1`: while
-/// the store runs its beta, only testers' browsers show that they're signed in.
+/// The store's address that signs a tab in with this service's session, if the store is known.
 pub fn store_continue(st: &AppState) -> Option<String> {
     st.cfg
         .store_origins
         .first()
-        .map(|o| format!("{o}/?beta=1#xs_continue"))
+        .map(|o| format!("{o}/#xs_continue"))
 }
 
 /// GET /auth/session?return_to=…&nonce=…: someone signed in on this service's own pages gets a store token
