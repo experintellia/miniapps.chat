@@ -7,12 +7,12 @@ import { test, expect } from "@playwright/test";
 import { axe } from "./axe.mjs";
 import { BIN, signInMastodon, startService, startStore } from "./service.mjs";
 
-const PORT = 8281, STORE = 4281, SVC = `http://localhost:${PORT}`;
+const PORT = 8351, STORE = 4251, SVC = `http://localhost:${PORT}`;
 const REY = { username: "rey", display_name: "Rey Viewer" }, ANN = { username: "ann", display_name: "Ann Example" };
 let svc, store;
 
 const env = { XDCSTORE_PUBLIC_URL: SVC, XDCSTORE_STAFF_PASSKEYS: "1", XDCSTORE_STORE_ORIGINS: `http://127.0.0.1:${STORE}`,
-  XDCSTORE_REVIEWERS: "fedi:@rey@127.0.0.1:8282,fedi:@zoe@127.0.0.1:8282", XDCSTORE_SUBMIT: "reviewers" };
+  XDCSTORE_REVIEWERS: "fedi:@rey@127.0.0.1:8352,fedi:@zoe@127.0.0.1:8352", XDCSTORE_SUBMIT: "reviewers" };
 
 /** A device with a screen lock. `off()` takes it away with its passkeys. */
 async function device(page) {
@@ -63,7 +63,7 @@ test.describe("one sign-in and passkeys", () => {
   test.use({ bypassCSP: true }); // for axe
 
   test.beforeAll(async () => {
-    svc = await startService({ port: PORT, mockPorts: { mastodon: 8282, misskey: 8283, loginbot: 8284 }, env });
+    svc = await startService({ port: PORT, mockPorts: { mastodon: 8352, misskey: 8353, loginbot: 8354 }, env });
     store = await startStore({ port: STORE, service: SVC });
   });
   test.afterAll(async () => { store?.stop(); await svc?.stop(); });
@@ -178,7 +178,7 @@ test.describe("one sign-in and passkeys", () => {
   });
 
   test("the operator's reset, a lost passkey, the backup code, a second passkey", async ({ page }) => {
-    expect(reset("fedi:@rey@127.0.0.1:8282")).toContain("Removed 1 passkey(s)");
+    expect(reset("fedi:@rey@127.0.0.1:8352")).toContain("Removed 1 passkey(s)");
     const first = await device(page);
     await signInHere(page, REY, "/passkey");
     const code = await firstPasskey(page);
@@ -210,7 +210,7 @@ test.describe("one sign-in and passkeys", () => {
   });
 
   test("roles need a passkey from just now, asked for in place", async ({ page }) => {
-    reset("fedi:@rey@127.0.0.1:8282");
+    reset("fedi:@rey@127.0.0.1:8352");
     const d = await device(page);
     await signInHere(page, REY, "/passkey?next=%2Fmoderate");
     await firstPasskey(page);
