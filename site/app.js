@@ -1951,7 +1951,7 @@ function openSignIn(why, after = null) {
 // Inside Delta Chat on an iPhone, every address but the store's opens in the browser, and the sign-in can't come back
 // from there. So the store starts it itself, keeps its secret, and the person types the code they get in the browser or
 // in the chat with the sign-in bot (server/src/login/handoff.rs). It is kept in local storage, because Delta Chat closes
-// the store meanwhile: { secret, url, kind, at, back, after }. On Android it is the same, with a public key as the secret.
+// the store meanwhile: { secret, url, kind, at, back, after }. On Android it has the public key, `key`, instead of the secret.
 const OPEN_SIGNIN_KEY = "xs_signin";
 function openSignInLeft() {
   try {
@@ -1992,13 +1992,13 @@ async function startCodeLogin(kind, instance) {
   for (const b of buttons) b.disabled = true;
   try {
     if (instance) try { localStorage.setItem("xs_instance", instance); } catch {}
-    const { secret, url } = await (env.androidWebView ? openOnPhone(kind, instance)
+    const started = await (env.androidWebView ? openOnPhone(kind, instance)
       : svc("/api/signin", { method: "POST", body: { kind, ...(instance && { instance }) } }));
-    keepSignIn({ secret, url, kind, at: Date.now(), back, after });
+    keepSignIn({ ...started, kind, at: Date.now(), back, after });
     $("#si-digits").value = "";
     drawSignIn();
     say("Type the code here once you have it.");
-    location.href = url; // opens the browser; the store stays where it is
+    location.href = started.url; // opens the browser; the store stays where it is
   } catch (e) { signInError(e.status ? e.message : "That didn't work. Please check your connection and try again."); }
   for (const b of buttons) b.disabled = false;
 }
@@ -2022,7 +2022,7 @@ $("#si-code").addEventListener("submit", async (e) => {
   send.disabled = true;
   try {
     if (env.androidWebView) {
-      await finishOnPhone(open.secret, code);
+      await finishOnPhone(open.key, code);
       send.disabled = false;
       return;
     }
@@ -2972,13 +2972,13 @@ async function askPhone(path, query) {
   throw Object.assign(new Error(a.body?.error || `HTTP ${a.status}`), { status: a.status, data: a.body || {} });
 }
 async function signedCall(key, m, p, b, tries = 2) {
-  const secret = await phoneKeys("readonly", (s) => s.get(key));
-  if (!secret) throw Object.assign(new Error("Please sign in again."), { status: 401 });
+  const signer = await phoneKeys("readonly", (s) => s.get(key));
+  if (!signer) throw Object.assign(new Error("Please sign in again."), { status: 401 });
   const saved = phoneSignIn(), n = (saved?.n || 0) + 1;
   if (saved?.key === key) savePhone({ ...saved, n });
   const call = b64url(new TextEncoder().encode(JSON.stringify({ n, t: Math.floor((Date.now() + phoneClock) / 1000), m, p, b })));
   const text = new TextEncoder().encode(`xdcstore signed request 1\n${SERVICE}\n${key}\n${call}`);
-  const sig = b64url(await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, secret, text));
+  const sig = b64url(await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, signer, text));
   try { return await askPhone("/api/signed", { key, call, sig }); } catch (e) {
     if (e.status !== 409 || tries < 2) throw e;
     // the clock was off, or a number was used before: now both are known
@@ -2992,7 +2992,7 @@ async function openOnPhone(kind, instance) {
   const key = b64url(await crypto.subtle.exportKey("raw", pair.publicKey));
   await phoneKeys("readwrite", (s) => { s.clear(); s.put(pair.privateKey, key); });
   const { url } = await askPhone("/api/signin/open", { key, kind, ...(instance && { instance }) });
-  return { secret: key, url };
+  return { key, url };
 }
 async function finishOnPhone(key, code) {
   await signedCall(key, "POST", "/api/signin/finish", { code });
