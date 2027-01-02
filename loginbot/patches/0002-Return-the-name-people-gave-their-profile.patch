@@ -1,0 +1,47 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 2 Jan 2027 03:58:40 +0000
+Subject: [PATCH 2/5] Return the name people gave their profile
+
+get_name() is the name the bot itself has given a contact, which is always
+empty. Don't use get_display_name(): without a name it returns the address.
+---
+ src/lib.rs          | 2 +-
+ tests/login_flow.rs | 4 ++++
+ 2 files changed, 5 insertions(+), 1 deletion(-)
+
+diff --git a/src/lib.rs b/src/lib.rs
+index a536f74..d401f01 100644
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -466,7 +466,7 @@ async fn post_token(
+                     "expires_in": 1,
+                     "info": {
+                         "id": fingerprint,
+-                        "username": contact.get_name(),
++                        "username": contact.get_authname(),
+                         "email": addr,
+                     }
+                 })),
+diff --git a/tests/login_flow.rs b/tests/login_flow.rs
+index 6db466e..095a7ec 100644
+--- a/tests/login_flow.rs
++++ b/tests/login_flow.rs
+@@ -177,6 +177,9 @@ async fn test_full_login_flow() -> Result<()> {
+ 
+     log::info!("Configuring user account…");
+     let user_ctx = configure_account(dir.path(), "user").await?;
++    user_ctx
++        .set_config(Config::Displayname, Some("Test person"))
++        .await?;
+ 
+     // Start the loginbot server on a random port
+     let db = sled::open(dir.path().join("oauth.db"))?;
+@@ -248,6 +251,7 @@ async fn test_full_login_flow() -> Result<()> {
+     let user_addr = user_ctx.get_config(Config::Addr).await?.unwrap_or_default();
+     let fingerprint = self_fingerprint(&user_ctx).await?;
+     assert_eq!(info["id"], fingerprint, "id is not the fingerprint");
++    assert_eq!(info["username"], "Test person", "profile name not returned");
+     assert_eq!(email, format!("{fingerprint}@{SHADOW_DOMAIN}"));
+     assert_ne!(email, user_addr, "real address leaked");
+     log::info!("Token exchange returned email={email}");

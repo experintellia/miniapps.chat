@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Sign in with Delta Chat</title>
+<link rel="stylesheet" href="/login.css">
+</head>
+<body>
+<main>
+  <h1>Sign in with Delta Chat</h1>
+  <section id="scan">
+    <p>Scan this code with Delta Chat on your phone. If Delta Chat is on this device, use the button.</p>
+    <div class="qr"><img id="qr" alt="QR code for signing in" hidden><span id="loading">Loading…</span></div>
+    <div class="actions" id="actions" hidden>
+      <a class="btn primary" id="open">Open in Delta Chat</a>
+      <button class="btn" id="copy" type="button">Copy link</button>
+    </div>
+    <p class="fine">Delta Chat asks whether you want to join a group. Join it to get a 6-digit code, then come back to this page.</p>
+  </section>
+  <form id="confirm" hidden>
+    <label for="code">Type the 6-digit code you got in Delta Chat.</label>
+    <input id="code" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="\s*(\d\s*){6}" title="6 digits" required>
+    <button class="btn primary">Sign in</button>
+  </form>
+  <p class="status" id="status" role="status"></p>
+  <button class="btn" id="again" type="button" hidden>Start again</button>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+
+// The same address again: if the sign-in is confirmed, the bot sends the browser back to the store
+function go() { location.pathname = "/authorize"; }
+
+function stop(message) {
+  $("scan").hidden = $("confirm").hidden = true;
+  $("status").textContent = message;
+  $("again").hidden = false;
+}
+
+/** Asks for the state of this sign-in. Returns true while nobody has scanned the code. */
+async function check() {
+  const res = await fetch("/checkStatus");
+  const answer = await res.json();
+  if (answer.waiting) return true;
+  if (answer.code_sent) {
+    $("scan").hidden = true;
+    $("confirm").hidden = false;
+    $("code").focus();
+  } else {
+    stop(res.status === 403
+      ? "Delta Chat could not confirm your profile. Please try again."
+      : "This sign-in has expired.");
+  }
+  return false;
+}
+
+async function poll() {
+  let waiting = true;
+  try { waiting = await check(); } catch { /* offline for a moment, for example while Delta Chat is in front */ }
+  if (waiting) setTimeout(poll, 2000);
+}
+
+async function start(resume) {
+  try {
+    // loaded again after the scan: phones do that when the browser was in the background
+    if (resume && (await (await fetch("/checkStatus")).json()).code_sent) return await check();
+    const { link } = await (await fetch("/requestQr")).json();
+    if (!link) return stop("Too many people are signing in right now. Please try again in a few minutes.");
+    $("open").href = link;
+    $("qr").onload = () => { $("loading").hidden = true; $("qr").hidden = false; };
+    $("qr").src = "/requestQrSvg";
+    $("actions").hidden = false;
+    poll();
+  } catch {
+    stop("The code could not be loaded.");
+  }
+}
+
+$("confirm").onsubmit = async (event) => {
+  event.preventDefault();
+  $("status").textContent = "";
+  try {
+    const res = await fetch("/confirm", { method: "POST", body: new URLSearchParams({ code: $("code").value }) });
+    const answer = await res.json();
+    if (answer.success) {
+      $("status").textContent = "Done, taking you back…";
+      go();
+    } else if (answer.tries_left) {
+      $("status").textContent = "That's not the right code. Please check it in Delta Chat.";
+      $("code").select();
+    } else {
+      stop(answer.tries_left === 0 ? "Too many wrong codes." : "This sign-in has expired.");
+    }
+  } catch { $("status").textContent = "That didn't work. Please check your connection and try again."; }
+};
+
+$("again").onclick = () => {
+  $("again").hidden = $("qr").hidden = $("actions").hidden = true;
+  $("loading").hidden = $("scan").hidden = false;
+  $("status").textContent = $("code").value = "";
+  start();
+};
+
+$("copy").onclick = async () => {
+  try {
+    await navigator.clipboard.writeText($("open").href);
+    $("copy").textContent = "Copied";
+    setTimeout(() => { $("copy").textContent = "Copy link"; }, 1500);
+  } catch { $("status").textContent = "Copying didn't work. Press and hold the button above to copy its link."; }
+};
+start(true);
+</script>
+</body>
+</html>
