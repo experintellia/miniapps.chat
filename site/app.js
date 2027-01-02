@@ -1706,18 +1706,20 @@ function renderAccount() {
     buttons.hidden = false;
     $("#p-staff").hidden = true;
     $("#p-show-handle").hidden = true;
+    $("#p-nickname").hidden = true;
     return;
   }
   avatar.textContent = (me.name.trim()[0] || "?").toUpperCase();
-  text.replaceChildren(el("b", {}, me.name), el("span", { class: "muted" }, me.handle || "Signed in with Delta Chat"));
+  text.replaceChildren(el("b", {}, me.name || "Your Delta Chat account"), el("span", { class: "muted" }, me.handle || "Signed in with Delta Chat"));
+  drawNickname();
   const toggle = $("#p-show-handle");
-  toggle.hidden = !me.handle; // Delta Chat has no handle to show
+  toggle.hidden = !me.handle; // Delta Chat has no profile to link
   if (me.handle) {
     const box = toggle.querySelector("input");
     box.checked = !!me.show_handle;
     box.onchange = async () => {
       showError(toggle, "");
-      try { await svc("/api/me", { method: "PUT", body: { show_handle: box.checked } }); me.show_handle = box.checked; }
+      try { await svc("/api/me", { method: "PUT", body: { show_handle: box.checked } }); me.show_handle = box.checked; drawNickHint(); }
       catch (e) { box.checked = !box.checked; showError(toggle, `Not saved: ${e.message}`); note(`setting: ${e.message}`); }
     };
   }
@@ -1732,6 +1734,45 @@ function renderAccount() {
         el("span", {}, el("b", {}, "Moderate reviews"), el("span", { class: "muted" }, "Written reviews waiting to be checked")), el("span", { class: "chev", "aria-hidden": "true" }, "›"))));
   }
 }
+// ---------- the name on your reviews ----------
+// What visitors see of you, said in one place so the wording is easy to change. Every sentence must stay true
+// with the profile link on or off, and for an empty name.
+const NAME_TEXT = {
+  field: "Shown on your reviews. Leave it empty to appear as Anonymous.",
+  hidden: "Other visitors can't see your account, but the store's moderators can.",
+  linked: "Your name links to your Fediverse profile, so visitors can see your account. The store's moderators can too.",
+  later: "Reviews already published keep their name; a change goes with your next review or edit. Switching to Anonymous doesn't hide what was already public under your name.",
+  write: (name, linked) => name
+    ? `Once published, it shows the name “${name}”${linked ? " with a link to your Fediverse profile" : ""}. You can change it in your profile.`
+    : "Once published, it shows as Anonymous. You can change that in your profile.",
+};
+// the name reviews get: the chosen one, else the account's own; "" means Anonymous
+const isAnonymous = (name) => name === "" || name.toLowerCase() === "anonymous"; // like db.rs
+const reviewName = () => { const n = (me.nickname == null ? me.name : me.nickname).trim(); return isAnonymous(n) ? "" : n; };
+const profileLinked = (name) => !!me.handle && !!me.show_handle && !isAnonymous(name);
+function drawNickHint() {
+  const name = $("#p-nick").value.trim();
+  $("#p-nick-hint").textContent = [NAME_TEXT.field, profileLinked(name) ? NAME_TEXT.linked : NAME_TEXT.hidden, NAME_TEXT.later].join(" ");
+}
+function drawNickname() {
+  $("#p-nickname").hidden = false;
+  $("#p-nick").value = reviewName();
+  showError($("#p-nickname"), "");
+  drawNickHint();
+}
+$("#p-nick").addEventListener("input", drawNickHint);
+$("#p-nick-save").addEventListener("click", async () => {
+  const box = $("#p-nickname"), value = $("#p-nick").value.trim();
+  showError(box, "");
+  try {
+    const res = await svc("/api/me", { method: "PUT", body: { nickname: value } });
+    me.nickname = res.nickname ?? value;
+    $("#p-nick").value = reviewName();
+    drawNickHint();
+    $("#p-nick-save").textContent = "Saved";
+    setTimeout(() => { $("#p-nick-save").textContent = "Save"; }, 1500);
+  } catch (e) { showError(box, `Not saved: ${e.message}`); note(`nickname: ${e.message}`); }
+});
 $("#p-signin-dc").addEventListener("click", () => openSignIn());
 $("#p-signin-fedi").addEventListener("click", () => { openSignIn(); setTimeout(() => $("#si-instance").focus(), 50); });
 // Deleting the account: one more tap to confirm, then everything it made is gone.
@@ -1934,7 +1975,10 @@ function reviewCard(rv) {
     el("div", { class: "rv-head" }, rv.stars ? el("span", { class: "rv-stars", role: "img", "aria-label": plural(rv.stars, "star") }, "★".repeat(rv.stars), el("i", {}, "★".repeat(5 - rv.stars))) : null,
       el("span", { class: "rv-date" }, fmtDate(rv.date))),
     ...cutOff(body, rv.id),
-    el("div", { class: "rv-foot" }, el("span", { class: "rv-who" }, el("b", {}, rv.name), rv.handle ? el("span", {}, ` ${rv.handle}`) : null),
+    el("div", { class: "rv-foot" }, el("span", { class: "rv-who" },
+      // the author chose to link their Fediverse profile
+      /^https:\/\/[^/\s]+\/@[^/\s]+$/.test(rv.profile || "") ? el("a", { href: rv.profile, target: "_blank", rel: "nofollow noopener ugc" }, el("b", {}, rv.name)) : el("b", {}, rv.name),
+      rv.handle ? el("span", {}, ` ${rv.handle}`) : null),
       SERVICE && !Object.values(myReviews).some((r) => r.id === rv.id) ? el("button", { class: "rv-report", "aria-label": `Report review by ${rv.name}`, onclick: (e) => reportReview(rv, e.currentTarget) }, "Report") : null),
     helpfulButton(rv));
 }
@@ -2068,6 +2112,7 @@ function openWrite(app) {
   writeStars = draft?.stars || mine?.stars || myRatings[app.id] || 0;
   $("#w-app").replaceChildren(icon(app, 44), el("div", {}, el("b", {}, app.name), el("span", { class: "muted" }, subtitleOf(app))));
   $("#write-title").textContent = mine ? "Edit your review" : "Write a review";
+  $("#w-who").textContent = NAME_TEXT.write(reviewName(), profileLinked(reviewName()));
   $("#w-body").value = draft?.body ?? mine?.body ?? "";
   drawCount(false);
   $("#w-error").hidden = true;
