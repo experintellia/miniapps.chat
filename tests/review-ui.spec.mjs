@@ -8,7 +8,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { BIN, startService } from "./service.mjs";
+import { BIN, startService, startHere } from "./service.mjs";
 
 const PORT = 8187;
 const BASE = `http://127.0.0.1:${PORT}`;
@@ -78,6 +78,26 @@ test.describe("reviewer UI", () => {
 
   test("API needs a reviewer session", async ({ request }) => {
     expect((await request.get("/api/submissions")).status()).toBe(401);
+  });
+
+  test("works on a phone: nothing sticks out sideways", async ({ browser }) => {
+    const page = await (await browser.newContext({ baseURL: BASE, viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })).newPage();
+    await svc.mocks.asMastodon(REVIEWER);
+    await page.goto("/login?next=/review");
+    await page.fill('input[name="instance"]', svc.mocks.mastodon);
+    await page.click("text=Continue");
+    const fits = async (what) => expect(await page.evaluate(() => document.documentElement.scrollWidth), what).toBe(390);
+    await expect(page.locator(".list a.card").first()).toBeVisible();
+    await fits("list");
+    for (const n of [9, 10]) { // an update and an import
+      await page.goto(`/review#/pr/${n}`);
+      await expect(page.locator(".pr-head")).toBeVisible();
+      for (const key of await page.locator(".tabs button").evaluateAll((all) => all.map((b) => b.dataset.key))) {
+        await page.click(`.tabs [data-key="${key}"]`);
+        await expect(page.locator(`.tabs [data-key="${key}"]`)).toHaveAttribute("aria-selected", "true");
+        await fits(`#${n} ${key}`);
+      }
+    }
   });
 
   test("sign in, test with two members, approve and merge", async ({ page }) => {
@@ -249,7 +269,7 @@ test.describe("reviewer UI", () => {
   test("only reviewers, and only with the cookie, reach the review API", async ({ request, playwright }) => {
     // a plain user
     await svc.mocks.asMastodon({ username: "pat", display_name: "Pat" });
-    await request.get(`/auth/fediverse?instance=${svc.mocks.mastodon}&next=/account`);
+    await request.get(`/auth/fediverse?start=${await startHere(request)}&instance=${svc.mocks.mastodon}&next=/account`);
     expect((await request.get("/api/submissions")).status()).toBe(403);
     // the reviewer's store token (what the static store holds) can't review either
     await svc.mocks.asMastodon(REVIEWER);
@@ -419,6 +439,6 @@ function sha256(file) {
 }
 async function signIn(request) {
   await svc.mocks.asMastodon(REVIEWER);
-  const res = await request.get(`/auth/fediverse?instance=${svc.mocks.mastodon}&next=/review`);
+  const res = await request.get(`/auth/fediverse?start=${await startHere(request)}&instance=${svc.mocks.mastodon}&next=/review`);
   expect(res.ok()).toBe(true);
 }

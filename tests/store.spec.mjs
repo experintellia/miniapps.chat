@@ -1133,3 +1133,27 @@ test("the page's security policy allows exactly its own inline scripts", async (
   await page.goto("/");
   expect(await page.evaluate(() => typeof window.early)).toBe("object"); // the inline script ran
 });
+
+test("only a page that opens slides in, and Back shows the one below at once", async ({ page }) => {
+  await page.goto("/#app/md-docs");
+  await expect(page.locator("#detail")).toBeVisible();
+  await page.evaluate(() => {
+    // the state right after each screen change, before any frame is drawn
+    window.look = () => [...document.querySelectorAll(".sheet:not([hidden])")].map((s) => [s.id, s.getAnimations().length > 0, s.inert]);
+    window.afterBack = () => new Promise((r) => { addEventListener("popstate", () => r(look()), { once: true }); back(); });
+  });
+  for (const id of ["signin", "problem"]) {
+    // the app page stays under the new one, so the home page doesn't show through
+    expect(await page.evaluate((s) => { showSheet(s); return look(); }, id)).toEqual(expect.arrayContaining([["detail", false, true], [id, true, false]]));
+    await expect(page.locator("#detail")).toBeHidden();
+    expect(await page.evaluate(() => afterBack())).toEqual([["detail", false, false]]);
+  }
+  // back before the new page has finished sliding in
+  expect(await page.evaluate(() => { showSheet("signin"); return afterBack(); })).toEqual([["detail", false, false]]);
+  await page.waitForTimeout(350);
+  await expect(page.locator("#detail")).toBeVisible();
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.evaluate(() => showSheet("signin"));
+  await expect(page.locator("#detail")).toBeHidden();
+  await expect(page.locator("#signin")).toBeVisible();
+});

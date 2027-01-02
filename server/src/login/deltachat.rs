@@ -23,6 +23,9 @@ fn callback_url(st: &crate::AppState) -> String {
 /// GET /auth/deltachat: on to the loginbot's page with the QR code.
 pub async fn start(st: S, ip: ClientIp, headers: HeaderMap, q: Q) -> Response {
     let ret = parse_return(&st, &q);
+    if let Some(r) = super::not_started_here(&ret, &headers, &q) {
+        return r;
+    }
     let Some(dc) = st.cfg.deltachat.as_ref() else {
         return fail(&ret, "Delta Chat login isn't set up on this server yet.");
     };
@@ -91,6 +94,7 @@ pub async fn callback(st: S, headers: HeaderMap, Query(cb): Query<Callback>) -> 
                 // our own call to the bot, so no browser can add it. Without it, Delta Chat accounts can
                 // rate and review but never open the staff tools, like MiAuth ones.
                 confirmed,
+                &headers,
             )
         }
         Err(e) => fail(&p.ret, &format!("Delta Chat sign-in didn't work: {e}")),

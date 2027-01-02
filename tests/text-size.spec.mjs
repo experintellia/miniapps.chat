@@ -115,7 +115,7 @@ for (const [px, width] of [[22, 390], [32, 390], [52, 390], [22, 320], [52, 320]
     await page.setViewportSize({ width, height: 780 });
     await installed(page);
     await page.route("**/operator.json", (r) => r.fulfill({ json: { name: "Example Org", address: "Example Street 1", email: "hello@store.example" } }));
-    for (const hash of ["", "#categories", "#category/game", "#profile", "#app/md-docs", "#app/data-dealer", "#app/test-game-8", "#polished", "#developer/carol", "#all", "#setup", "#webxdc", "#about", "#terms", "#privacy", "#report"]) {
+    for (const hash of ["", "#categories", "#category/game", "#profile", "#signin", "#app/md-docs", "#app/data-dealer", "#app/test-game-8", "#polished", "#developer/carol", "#all", "#setup", "#webxdc", "#about", "#terms", "#privacy", "#report"]) {
       await page.goto("about:blank");
       await open(page, hash);
       await setPhoneText(page, px);

@@ -214,6 +214,19 @@ by hand; configuration wins for anyone it lists. Entries are compared the way lo
 (fingerprints in capitals without spaces, Fediverse handles in lower case), so `dc:8a1d 2c3b …` or
 `fedi:@Simon@Fediverse.Example` work too; an entry that is neither is skipped with a warning in the log.
 
+Someone without a role who signs in on the service's own `/login` goes back to the store (the first of
+`XDCSTORE_STORE_ORIGINS`, with `?beta=1`), and the store tab gets a token of that session from `GET /auth/session`,
+only for a store origin, next to the tab's own random value, and only for the service's cookie (never a store
+token). For someone without a role the service's session ends there, so signing out in the store is enough. Logins
+that end on the service's own pages only start from its `/login` (a value in its forms and in a `SameSite=Strict`
+cookie); any other link to `/auth/…` without `return_to` leads to `/login`. Sent to `/login` from a staff page, they land on
+`/account` instead, which says that the account has no role and shows the identity to put into `XDCSTORE_REVIEWERS`
+or `XDCSTORE_MODERATORS`. A sign-in from a store whose address isn't listed warns in the log with that address.
+
+Signing out on the service's pages (`POST /logout`) or in the store (`POST /api/logout`) signs that browser out of
+both, and no other device: every session notes a random value of the browser it started in (the `xs_browser` cookie,
+as long as a store token lives, used for nothing else). Sessions from before that value end alone.
+
 A login is tied to the browser that started it (an `xs_login` cookie, `Path=/auth`, 15 minutes), so
 nobody can sign someone else in to their own account by sending them a callback link. Where to go
 afterwards (`next`) must be a plain path on this service. Answers from Fediverse servers are read up to
@@ -254,15 +267,37 @@ API for the store (bearer token): `GET /api/ratings/mine`, `PUT /api/ratings/{ap
 `{"stars": 1..5}` (404 for an app that isn't in the store), `DELETE /api/ratings/{app}`. 200 rating
 changes (including removals) per person per hour.
 
+## Favourites
+
+Without an account, favourites are only in the browser. For someone who is signed in, the service keeps them too, so they
+are the same on every device. Only their owner can read them: they are in no export and on no staff page. They are
+plain app ids per account (table `favourites`), so a later feature, such as a personal store address, can use them.
+
+API for the store (bearer token); every call answers `{"sync": true, "apps": ["md-docs", …]}`:
+- `GET /api/favourites`
+- `POST /api/favourites` with `{"add": [ids], "remove": [ids]}`. Changes instead of the whole list, so two devices don't
+  undo each other. At most 1000 per account.
+- `PUT /api/favourites` with `{"sync": bool}`, the switch "Sync favourites" in Profile, on by default. Off deletes the
+  saved favourites, and nothing is saved until it is on again.
+
+300 changes per person per hour. On its first sync after signing in, a device adds its favourites to the account; after that the
+account's list counts. Changes made without a connection wait on the device (`xs_fav_pending` in local storage). Signing
+out takes synced favourites off the device. They stay there when a sign-in runs out, when syncing is turned off, when
+the account is deleted and when someone leaves the beta.
+When another account signs in on a device, the earlier account's favourites go off it and aren't added to the new one, also if the
+earlier sign-in had ended. Only changes that were never sent go to the new account, because they are saved nowhere else.
+
 ## Written reviews and moderation
 
 Someone writes a review together with their stars (`PUT /api/reviews/{app}` with `{"stars", "body"}`,
-up to 2000 characters, 20 per person per day). Nothing is public until a moderator published it; editing
-sends it back to the queue and off the store. Readers can report a published review
-(`POST /api/reviews/{id}/report`, reasons spam / abusive / off-topic / personal-data / other), which puts
-it in front of a moderator again (not your own review; reporting again after a moderator kept it doesn't
-reopen it, an edit clears its reports). Authors see the status of their reviews (`GET /api/reviews/mine`) and,
-when one wasn't published, the reason and the moderator's note.
+up to 2000 characters, 20 per person per day). Nothing is public until a moderator published it; an edit
+goes back to the queue, and until a moderator publishes it the store keeps showing the version approved
+last. Readers can report the version the store shows (`POST /api/reviews/{id}/report`, reasons spam /
+abusive / off-topic / personal-data / other), which puts it in front of a moderator again (not your own
+review; reporting again after a moderator kept it doesn't reopen it). Reports stay through an edit as long
+as the version they are about is shown. Authors see the status of their reviews (`GET /api/reviews/mine`,
+with `published` and, while an edit waits or wasn't published, `public_body`), and when something wasn't
+published or was taken down, the reason and the moderator's note. Deleting a review removes every version.
 
 Published reviews go into the export as `reviews/<app>.json` (name, stars, text, date, helpful count),
 most helpful first, and `ratings.json` gets a `reviews` count per app so the store only fetches files
@@ -286,7 +321,7 @@ when; moderators see how many helpful votes an author gave, as one more sign of 
 Replies from developers are an idea for later and not built.
 
 People can delete their account in the store's profile ("Delete my account…", then a second tap;
-`DELETE /api/me`). That removes their ratings, reviews (with the helpful votes and reports on them),
+`DELETE /api/me`). That removes their favourites, ratings, reviews (with the helpful votes and reports on them),
 the helpful votes and reports they gave, their "link my profile" choice, their chosen name and all their sessions. The
 public files are written again in the next export round, so the store and CDN copies lose them within
 `XDCSTORE_EXPORT_SECS` plus the CDN's cache time. Reviews they moderated stay, without their name. The
@@ -306,13 +341,16 @@ The moderation page is `/moderate` (moderators and reviewers, cookie sign-in):
 - **Waiting**: new and edited reviews, oldest first. Each shows the stars, the app, the text and the
   author: server, account age, post count and their earlier reviews here, with young accounts, few posts
   and earlier rejections highlighted. Publish, or don't publish with a reason and an optional note.
-- **Reported**: published reviews with open reports. Keep published (closes the reports) or take down.
+- **Reported**: shown reviews with open reports. Keep published (closes the reports) or take down. While an
+  edit of it waits, the card is about the shown version (`"public": true`, with its `public_at` as
+  `updated_at`), and the edit stays in Waiting; an edit shows what changed from the shown version.
 - **Decided**: everything decided, newest first, to change a decision.
 - Decisions (`POST /api/moderation/reviews/{id}` with `{"action": "approve"|"reject"|"reopen",
   "updated_at", "reason"?, "note"?}`) carry the review's `updated_at` as the moderator saw it and fail
-  with 409 if the author edited it since. Nobody decides on their own review (403). `reopen` is Undo:
-  it reopens the reports the moderator's last decision closed and publishes the review again, or else
-  puts it back in Waiting. `GET /api/moderation/queue?limit=0` returns just the counts.
+  with 409 if the author edited it since. Reviewers may decide on their own reviews (the card marks
+  them), moderators may not, and reports about your own review are for somebody else, unless nobody
+  else can moderate (403 otherwise). `reopen` is Undo, once: it puts back the status, reason and shown
+  version from before the moderator's last decision and reopens the reports that decision closed. `GET /api/moderation/queue?limit=0` returns just the counts.
 - **Votes**: the newest star ratings with what was known about each account, and votes per server.
 - **People** (reviewers only): give and take the moderator and reviewer roles. Nobody can change their
   own role. A role from `XDCSTORE_REVIEWERS` / `XDCSTORE_MODERATORS` comes back at the next sign-in; the
@@ -322,6 +360,11 @@ The moderation page is `/moderate` (moderators and reviewers, cookie sign-in):
 When someone taps **Get**, the store calls `GET /api/downloads/<app>/count`, and the service adds one to that
 app's number for the day. Reviewers see the list at `/downloads`: the last 30 days and in total, per app
 (each edition is an app of its own). It is meant as a rough signal of which apps people are interested in.
+
+Delta Chat Desktop doesn't show the store's page but its own list, from the store's `xdcget-lock.json`. When counting
+is on, the download addresses in that file are `GET /api/downloads/<app>/file` on the service, which counts and
+redirects to the file in the store (`apps/<app>.xdc` next to `apps.json`, never an address from the request).
+For this, `XDCSTORE_APPS` has to be a web address, not a file.
 
 To turn it on, in this order:
 
@@ -344,12 +387,16 @@ matches what the store does. Set the date under "Last updated" in `site/index.ht
 
 - **Saved:** the app, the day and a number. No addresses, cookies or accounts. To count a client once per app
   and hour, the service holds the address in memory for up to an hour (an IPv6 address as its /64 network).
-- **Not counted:** Delta Chat Desktop's own app list, which loads the files directly, and apps shared in a chat.
+- **Not counted:** apps shared in a chat.
 - **Rough:** it counts taps, not installs. People who share one address count once per hour, and someone with many
   addresses can push a number up. To take out an app's numbers for a bad day, make a backup and then run this on the
   server, with the database from the `/data` volume:
   `sqlite3 xdcstore.sqlite "DELETE FROM downloads WHERE app_id = 'some-app' AND day = unixepoch('2027-01-31') / 86400"`
-- If the service is down, Get works as always and the tap isn't counted.
+- **If the service is down**, Get works as always and the tap isn't counted. Delta Chat Desktop's list can't do that:
+  choosing an app there fails until the service is back. The build asks the service first, and if it doesn't
+  answer, the list gets the files' own addresses and the log a warning. So during a longer outage, run the deploy
+  workflow: Desktop works again, uncounted, once it has loaded the new list (it keeps the old one for up to an
+  hour). Run it once more when the service is back.
 
 ## Forges are adapters
 

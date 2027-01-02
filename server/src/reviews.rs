@@ -57,7 +57,7 @@ pub async fn put(
         .and_then(|()| st.db.save_review(u.id, &app, &body));
     match saved {
         Ok(id) => {
-            st.export.dirty(); // the rating changed, and an edited review leaves the store until approved
+            st.export.dirty(); // the rating changed; an edit waits, and an earlier approved version stays in the store
             Json(json!({ "id": id, "status": "pending" })).into_response()
         }
         Err(e) => err(StatusCode::INTERNAL_SERVER_ERROR, e),
@@ -208,7 +208,7 @@ pub struct QueueQuery {
 /// GET /api/moderation/queue?status=waiting|reported|decided[&limit=n]
 pub async fn queue(
     State(st): State<Arc<AppState>>,
-    Moderator(_): Moderator,
+    Moderator(m): Moderator,
     Query(q): Query<QueueQuery>,
 ) -> Response {
     let which = match q.status.as_str() {
@@ -218,27 +218,58 @@ pub async fn queue(
     };
     let list = match q.limit.unwrap_or(200).clamp(0, 200) {
         0 => Ok(vec![]),
-        n => st.db.queue(which, n),
+        n => st.db.queue(which, n, m.id),
     };
     let counts = st.db.queue_counts();
     match (list, counts) {
         (Ok(l), Ok((waiting, reported))) => Json(json!({
             "reviews": l, "counts": { "waiting": waiting, "reported": reported },
             "reasons": REJECT_REASONS, "store": st.cfg.store_origins.first(),
+            // nobody else can moderate: own reviews and reports about them are this moderator's too
+            "alone": st.db.other_staff(m.id).map(|n| n == 0).unwrap_or(false),
         }))
         .into_response(),
         (Err(e), _) | (_, Err(e)) => err(StatusCode::INTERNAL_SERVER_ERROR, e),
     }
 }
 
+/// GET /api/moderation/apps: names and icons, so the team pages don't show bare ids. An icon's address is
+/// made complete with the store's own; icons from elsewhere are left out (the pages' CSP blocks them too).
+pub async fn apps(State(st): State<Arc<AppState>>, Moderator(_): Moderator) -> Response {
+    let store = st.cfg.store_origins.first();
+    let list = st.catalog.apps().await.unwrap_or_default();
+    let apps: serde_json::Map<_, _> = list
+        .iter()
+        .map(|(id, a)| {
+            let icon = a
+                .icon
+                .as_deref()
+                .zip(store)
+                .and_then(|(i, s)| store_url(s, i));
+            (id.clone(), json!({ "name": a.name, "icon": icon }))
+        })
+        .collect();
+    Json(json!({ "apps": apps })).into_response()
+}
+
+/// `path` on the store at `origin`, or None if it leads somewhere else.
+fn store_url(origin: &str, path: &str) -> Option<String> {
+    let base = reqwest::Url::parse(origin).ok()?;
+    let url = base.join(path).ok()?;
+    (url.origin() == base.origin()).then(|| url.into())
+}
+
 #[derive(Deserialize)]
 pub struct Decide {
     /// "approve", "reject", or "reopen" (undo your last decision on it)
     action: String,
-    /// The review's updated_at as the moderator saw it. If the author edited it since, nothing happens.
+    /// The review's updated_at as the moderator saw it (with `public`: public_at). If it changed since, nothing happens.
     updated_at: i64,
     reason: Option<String>,
     note: Option<String>,
+    /// From the reported list: the decision is about the version the store shows, not a waiting edit.
+    #[serde(default)]
+    public: bool,
 }
 
 /// POST /api/moderation/reviews/{id} {"action", "updated_at", "reason"?, "note"?}
@@ -248,11 +279,18 @@ pub async fn decide(
     Path(id): Path<i64>,
     Json(d): Json<Decide>,
 ) -> Response {
+    // Reviewers may decide on their own reviews (the card marks them), moderators may not. Reports about your
+    // own review are for others, unless there is nobody else.
+    let alone = match st.db.other_staff(m.id) {
+        Ok(n) => n == 0,
+        Err(e) => return err(StatusCode::INTERNAL_SERVER_ERROR, e),
+    };
+    let own = (m.role == Role::Reviewer, alone);
     let approve = match d.action.as_str() {
         "approve" => true,
         "reject" => false,
         "reopen" => {
-            let done = st.db.reopen(id, m.id, d.updated_at);
+            let done = st.db.reopen(id, m.id, d.updated_at, own);
             return decided(&st, id, &d.action, m.id, done);
         }
         _ => {
@@ -275,9 +313,16 @@ pub async fn decide(
         .as_deref()
         .map(|n| clean_text(n, 500))
         .filter(|n| !n.is_empty());
-    let done = st
-        .db
-        .moderate(id, m.id, d.updated_at, approve, reason, note.as_deref());
+    let done = st.db.moderate(
+        id,
+        m.id,
+        d.updated_at,
+        approve,
+        d.public,
+        own,
+        reason,
+        note.as_deref(),
+    );
     decided(&st, id, &d.action, m.id, done)
 }
 
@@ -301,7 +346,7 @@ fn decided(
         ),
         Ok(Moderated::Own) => err(
             StatusCode::FORBIDDEN,
-            "That's your own review. Another moderator decides on it.",
+            "That's your own review. Another moderator decides on it (reviewers may publish their own, but reports about it are for others).",
         ),
         Err(e) => err(StatusCode::INTERNAL_SERVER_ERROR, e),
     }

@@ -91,6 +91,9 @@ async fn software(c: &reqwest::Client, base: &str) -> String {
 pub async fn start(st: S, ip: ClientIp, headers: HeaderMap, q: Q) -> Response {
     let client = ip.0;
     let ret = parse_return(&st, &q);
+    if let Some(r) = super::not_started_here(&ret, &headers, &q) {
+        return r;
+    }
     if !st.cfg.fediverse {
         return fail(&ret, "Fediverse login is turned off on this server.");
     }
@@ -273,6 +276,7 @@ pub async fn callback(
                 },
                 &p.ret,
                 bound,
+                &headers,
             )
         }
         Err(e) => {

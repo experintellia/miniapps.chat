@@ -7,7 +7,7 @@ import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
-import { BIN, startService } from "./service.mjs";
+import { BIN, startService, startHere } from "./service.mjs";
 
 const PORT = 8188;
 const MASTODON = 8183;
@@ -49,7 +49,7 @@ test.describe("emulator on a sandbox domain", () => {
   // the reviewer signs in with a Fediverse account (on a mock Mastodon server)
   const signIn = async (page) => {
     await svc.mocks.asMastodon({ username: "rita", display_name: "Rita Reviewer" });
-    await page.request.get(`${BASE}/auth/fediverse?instance=${svc.mocks.mastodon}&next=/review`);
+    await page.request.get(`${BASE}/auth/fediverse?start=${await startHere(page.request, BASE)}&instance=${svc.mocks.mastodon}&next=/review`);
     await page.goto("/review");
   };
 
