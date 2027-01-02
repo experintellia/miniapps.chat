@@ -60,17 +60,26 @@ in an `EnvironmentFile`, and Caddy for TLS (`review.store.example { reverse_prox
 has a health check (`xdcstore healthcheck`, which calls `/healthz`). `server/app.json` gives Dokku the same
 health check for zero-downtime deploys.
 
-The **Service image** workflow (`.github/workflows/service-image.yml`) only runs when started by hand. It
-builds the image for amd64 and arm64 and pushes it to `ghcr.io/<owner>/miniapps-api` (or the
-`SERVICE_IMAGE` variable), tagged with the full commit SHA and `latest`. Make the package public once after
-the first build (the package's settings on GitHub → Change visibility), so the server can pull it.
+The **Service image** workflow (`.github/workflows/service-image.yml`) builds the image for amd64 and arm64
+and pushes it to `ghcr.io/<owner>/miniapps-api` (or the `SERVICE_IMAGE` variable), tagged with the full
+commit SHA and `latest`. Make the package public once after the first build (the package's settings on
+GitHub → Change visibility), so the server can pull it.
 
-With **deploy** ticked, and only when run from the default branch, it then makes one SSH call to the
-server that sends nothing but that tag. The server does the rest: limit the key there to a forced command
-that pulls `<image>:<tag>`, checks it and deploys it, so a leaked key can do nothing else. Set the
-variables `DEPLOY_HOST`, `DEPLOY_HOSTKEY` (the server's host key from `ssh-keyscan`, checked) and
-optionally `DEPLOY_USER` (default `ci`), and the secret `DEPLOY_KEY`. The deploy job uses the `production`
-environment, where required reviewers can be added.
+Once the variable `DEPLOY_HOST` is set, it runs by itself after every merge to `main` that changes what goes
+into the image: `server/`, `site/submit/schema.js`, `site/polished.json` or `.dockerignore`. It runs the
+tests for that commit first, then builds and deploys. If the tests fail, nothing is published or deployed and
+the service keeps running as it was; after a test that failed by chance, use **Re-run failed jobs** on that
+run. Without `DEPLOY_HOST`, as in a new fork, a merge builds and deploys nothing.
+
+It can also be started by hand (Actions → Service image → Run workflow), for the first image or to deploy
+again. That skips the tests, and it deploys only with **deploy** ticked and from the default branch.
+
+To deploy, it makes one SSH call to the server that sends nothing but that tag. The server does the rest:
+limit the key there to a forced command that pulls `<image>:<tag>`, checks it and deploys it, so a leaked
+key can do nothing else. Set the variables `DEPLOY_HOST`, `DEPLOY_HOSTKEY` (the server's host key from
+`ssh-keyscan`, checked) and optionally `DEPLOY_USER` (default `ci`), and the secret `DEPLOY_KEY`. The deploy
+job uses the `production` environment: add required reviewers there if every deploy should wait for
+someone's OK.
 
 With Dokku, the service's settings go in with `dokku config:set` before the first deploy, and `/data` needs
 a storage mount that belongs to user 1000. `XDCSTORE_LISTEN=0.0.0.0:8080` and `XDCSTORE_DATA=/data` are the

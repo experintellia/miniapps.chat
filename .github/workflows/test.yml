@@ -4,6 +4,7 @@ on:
   pull_request:
   push:
     branches: [main]
+  workflow_call: # service-image.yml runs these before it deploys
 
 permissions:
   contents: read
