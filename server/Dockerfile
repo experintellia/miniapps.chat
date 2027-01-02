@@ -13,6 +13,7 @@ COPY server/static static
 # listed under "paths" in service-image.yml, or changing them doesn't deploy the service
 COPY site/submit /site/submit
 COPY site/list /site/list
+COPY site/viewer.js /site/viewer.js
 COPY site/polished.json /site/polished.json
 # COPY keeps the files' old times, so touch them or cargo keeps the placeholder build
 RUN touch src/main.rs src/lib.rs && cargo build --release --locked && cp target/release/xdcstore /xdcstore

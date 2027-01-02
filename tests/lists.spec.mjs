@@ -248,6 +248,11 @@ test.describe("your own app lists", () => {
     // somebody else, without an account
     const other = await (await browser.newContext({ ...phone })).newPage();
     other.on("pageerror", (e) => errors.push(e.message));
+    await other.route("**/apps.json*", async (r) => {
+      const data = await (await r.fetch()).json();
+      for (const app of data.apps) app.screenshots = [1, 2, 3].map((n) => `screenshots/md-docs/${n}.webp`);
+      await r.fulfill({ json: data });
+    });
     await other.goto(url);
     await expect(other.locator("h1")).toHaveText("For <b>Grandma</b>");
     await expect(other.locator(".note")).toHaveText("Call me!");
@@ -259,6 +264,27 @@ test.describe("your own app lists", () => {
     await expect(other.locator(".about-app")).toContainText("Collaborative markdown editor");
     await sound(other);
     await other.reload();
+    await expect(other.locator("h1")).toHaveText("MD-Docs");
+    // its pictures open large, with the store's viewer (tests/viewer.spec.mjs)
+    const shots = other.locator(".shot"), viewer = other.locator("#viewer");
+    await shots.nth(1).tap();
+    await expect(other.locator("#viewer-title")).toHaveText("2 of 3");
+    await other.waitForFunction(() => shotViewer.now.imgs.every((img) => img.naturalWidth));
+    await sound(other);
+    await other.click("#viewer-zoom");
+    await expect(viewer).toHaveClass(/zoomed/);
+    await other.reload();
+    await expect(other.locator("#viewer-title")).toHaveText("2 of 3");
+    await other.locator("#viewer-next").focus();
+    await other.keyboard.press("Enter");
+    await expect(other.locator("#viewer-title")).toHaveText("3 of 3");
+    await other.click("#viewer-close");
+    await expect(viewer).toBeHidden();
+    await expect(shots.nth(2)).toBeFocused();
+    await shots.nth(0).tap();
+    await expect(viewer).toBeVisible();
+    await other.goBack();
+    await expect(viewer).toBeHidden();
     await expect(other.locator("h1")).toHaveText("MD-Docs");
     await other.goBack();
     await expect(other.locator("h1")).toHaveText("For <b>Grandma</b>");

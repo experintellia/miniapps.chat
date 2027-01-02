@@ -26,6 +26,7 @@ on:
       - server/**
       - site/submit/**
       - site/list/**
+      - site/viewer.js
       - site/polished.json
       - .dockerignore
   workflow_dispatch:

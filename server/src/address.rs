@@ -133,6 +133,7 @@ fn store_page(html: &str, store: &str) -> Option<(String, String)> {
         )
         .replace("<link rel=\"manifest\" href=\"manifest.webmanifest\">", "")
         .replace("src=\"app.js\"", &format!("src=\"app.js?{version}\""))
+        .replace("src=\"viewer.js\"", &format!("src=\"viewer.js?{version}\""))
         .replace(
             "href=\"style.css\"",
             &format!("href=\"style.css?{version}\""),
