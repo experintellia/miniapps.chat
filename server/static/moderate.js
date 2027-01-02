@@ -378,7 +378,7 @@ api("/api/me").then(async (m) => {
   me = m;
   $("#me").textContent = `${nameOf(m)}${ROLE[m.role] && m.role !== "user" ? ` · ${m.role}` : ""}`;
   if (m.role === "user") return noRole();
-  for (const s of ["#nav-review", "#nav-downloads"]) $(s).hidden = m.role !== "reviewer";
+  for (const s of ["#nav-review", "#nav-claims", "#nav-downloads"]) $(s).hidden = m.role !== "reviewer";
   try { ({ apps } = await api("/api/moderation/apps")); } catch {} // ids instead of names
   await show();
 }).catch(() => {});

@@ -363,6 +363,15 @@ test("provenance: the xdcget marker and curated ids only from the import's own b
   assert.deepEqual(provenance("my-app", plainSub, { pr: { head_ref: "submit/x", same_repo: false }, curated }), []);
   // an update of an app that was imported before keeps the marker
   assert.deepEqual(provenance("shared-list", sub, { pr: { head_ref: "update/shared-list", same_repo: true }, curated, previous: { sub } }), []);
+  // the app's developer takes the page over: only on the service's own branches, for any app in catalog.json
+  const claim = { ...plainSub, claimed: true };
+  const service = { head_ref: "submission/claim/other-1a2b3c4d", same_repo: true };
+  assert.deepEqual(provenance("other", claim, { pr: service, curated }), []);
+  assert.deepEqual(codes(provenance("other", claim, { pr: { ...service, same_repo: false }, curated })), ["error:claimed", "error:curated-id"]);
+  assert.deepEqual(codes(provenance("other", claim, { pr: { ...service, head_ref: "submission/other-1a2b3c4d" }, curated })), ["error:claimed", "error:curated-id"]);
+  assert.deepEqual(codes(provenance("shared-list", claim, { pr: service, curated })), ["error:claimed", "error:curated-id"]);
+  assert.deepEqual(codes(provenance("other", plainSub, { pr: service, curated })), ["error:curated-id"]);
+  assert.deepEqual(provenance("other", claim, { pr: { head_ref: "update/other", same_repo: true }, curated, previous: { sub: claim } }), []);
   // local files can't be verified
   assert.deepEqual(codes(provenance("other-app", sub, {})), ["warn:imported"]);
   // and the check reports it, so the review can't approve it

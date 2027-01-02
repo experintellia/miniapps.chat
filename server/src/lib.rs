@@ -7,8 +7,10 @@
 pub mod auth;
 pub mod bundles;
 pub mod catalog;
+pub mod claims;
 pub mod config;
 pub mod db;
+pub mod developer;
 pub mod downloads;
 pub mod export;
 pub mod forge;
@@ -46,6 +48,8 @@ pub struct AppState {
     pub logins: login::PendingLogins,
     /// The static JSON files (see export.rs).
     pub export: export::Export,
+    /// Pull requests the developer pages asked for just now.
+    pub recent: developer::Recent,
 }
 
 impl AppState {
@@ -63,6 +67,7 @@ impl AppState {
             ),
             catalog: catalog::Catalog::new(cfg.apps_source.clone()),
             counted: Default::default(),
+            recent: Default::default(),
             cfg,
         }
     }
@@ -81,9 +86,12 @@ pub struct Limits {
     /// Written reviews: 20 per person per day. Reports: 50 per person per day.
     pub reviews: limits::Limiter<i64>,
     pub reports: limits::Limiter<i64>,
-    /// Anonymous app uploads: 5 per client per hour, 50 overall per day.
-    pub submit_client: limits::Limiter,
-    pub submit_total: limits::Limiter,
+    /// Submissions: 5 per person per hour, 50 overall per day. Changes of them: 30 per person per hour.
+    pub submits: limits::Limiter<i64>,
+    pub submits_total: limits::Limiter<i64>,
+    pub edits: limits::Limiter<i64>,
+    /// Checks of a claim: 20 per person and 200 overall per hour.
+    pub claims: limits::Limiter<i64>,
 }
 
 impl Default for Limits {
@@ -96,8 +104,10 @@ impl Default for Limits {
             ratings: limits::Limiter::new(200, usize::MAX, Duration::from_secs(3600)),
             reviews: limits::Limiter::new(20, usize::MAX, Duration::from_secs(24 * 3600)),
             reports: limits::Limiter::new(50, usize::MAX, Duration::from_secs(24 * 3600)),
-            submit_client: limits::Limiter::new(5, usize::MAX, Duration::from_secs(3600)),
-            submit_total: limits::Limiter::new(usize::MAX, 50, Duration::from_secs(24 * 3600)),
+            submits: limits::Limiter::new(5, usize::MAX, Duration::from_secs(3600)),
+            submits_total: limits::Limiter::new(usize::MAX, 50, Duration::from_secs(24 * 3600)),
+            edits: limits::Limiter::new(30, usize::MAX, Duration::from_secs(3600)),
+            claims: limits::Limiter::new(20, 200, Duration::from_secs(3600)),
         }
     }
 }
@@ -113,6 +123,14 @@ const LOGIN_HTML: &str = include_str!("../static/login.html");
 const MODERATE_HTML: &str = include_str!("../static/moderate.html");
 const MODERATE_JS: &str = include_str!("../static/moderate.js");
 const ACCOUNT_HTML: &str = include_str!("../static/account.html");
+const DEVELOPER_HTML: &str = include_str!("../static/developer.html");
+const DEVELOPER_JS: &str = include_str!("../static/developer.js");
+const DEVELOPER_CSS: &str = include_str!("../static/developer.css");
+const CLAIMS_HTML: &str = include_str!("../static/claims.html");
+const CLAIMS_JS: &str = include_str!("../static/claims.js");
+const SUBMIT_HTML: &str = include_str!("../../site/submit/index.html");
+const SUBMIT_JS: &str = include_str!("../../site/submit/submit.js");
+const SUBMIT_CSS: &str = include_str!("../../site/submit/submit.css");
 const MONACO_CDN: &str = "https://cdn.jsdelivr.net/npm/monaco-editor@0.52.2/min/vs";
 
 /// sha256 of every file of that version's min/vs folder, from the npm package (npm checks its integrity).
@@ -238,12 +256,7 @@ pub fn router(state: Arc<AppState>) -> Router {
             "/static/moderate.js",
             get(|| async { asset("text/javascript; charset=utf-8", MODERATE_JS) }),
         )
-        .route(
-            "/api/submit",
-            post(submit::submit)
-                .options(submit::preflight)
-                .layer(axum::extract::DefaultBodyLimit::max(submit::MAX_BODY)),
-        )
+        .merge(developer_pages())
         .route(
             "/sandbox/{cap}/{peer}/",
             get(|s, Path((c, p)): Path<(String, usize)>| {
@@ -256,6 +269,123 @@ pub fn router(state: Arc<AppState>) -> Router {
             sandbox_host_guard,
         ))
         .with_state(state)
+}
+
+/// The developer pages and what they call, and the reviewers' list of claims. No CORS: they only work from here.
+fn developer_pages() -> Router<Arc<AppState>> {
+    let big = || axum::extract::DefaultBodyLimit::max(submit::MAX_BODY);
+    let js = "text/javascript; charset=utf-8";
+    let css = "text/css; charset=utf-8";
+    let mut r = Router::new()
+        .route("/developer/submit", get(submit_page))
+        // the form's own files, with the same relative addresses as in the store
+        .route(
+            "/developer/submit.js",
+            get(move || async move { asset(js, SUBMIT_JS) }),
+        )
+        .route(
+            "/developer/submit.css",
+            get(move || async move { asset(css, SUBMIT_CSS) }),
+        )
+        .route(
+            "/developer/schema.js",
+            get(move || async move { asset(js, SCHEMA_JS) }),
+        )
+        .route(
+            "/static/developer.js",
+            get(move || async move { asset(js, DEVELOPER_JS) }),
+        )
+        .route(
+            "/static/developer.css",
+            get(move || async move { asset(css, DEVELOPER_CSS) }),
+        )
+        .route(
+            "/static/claims.js",
+            get(move || async move { asset(js, CLAIMS_JS) }),
+        )
+        .route("/claims", get(claims_page))
+        .route("/api/dev/apps", get(developer::overview))
+        .route(
+            "/api/dev/apps/{id}",
+            get(developer::app).delete(developer::give_up),
+        )
+        .route("/api/dev/claim", get(claims::start).post(claims::claim))
+        .route("/api/dev/claim/ask", post(claims::ask))
+        .route("/api/dev/form", get(submit::form))
+        .route("/api/dev/submissions", post(submit::create).layer(big()))
+        .route(
+            "/api/dev/submissions/{n}",
+            get(developer::one)
+                .post(submit::change)
+                .delete(developer::withdraw)
+                .layer(big()),
+        )
+        .route("/api/dev/submissions/{n}/recheck", post(submit::recheck))
+        .route("/api/claims", get(claims::list))
+        .route("/api/claims/requests/{id}", post(claims::decide))
+        .route(
+            "/api/claims/{user}/{app}",
+            axum::routing::delete(claims::remove),
+        );
+    for path in [
+        "/developer",
+        "/developer/app/{id}",
+        "/developer/claim",
+        "/developer/submission/{n}",
+    ] {
+        r = r.route(path, get(developer_page));
+    }
+    r
+}
+
+/// Signed out, a developer page leads to the sign-in and back.
+async fn developer_page(
+    State(st): State<Arc<AppState>>,
+    user: Result<auth::SignedIn, Response>,
+    uri: axum::http::Uri,
+) -> Response {
+    match user {
+        Ok(_) => page(&st, DEVELOPER_HTML.into()),
+        Err(_) => to_login(&uri),
+    }
+}
+
+fn to_login(uri: &axum::http::Uri) -> Response {
+    let here = uri.path_and_query().map_or("/developer", |p| p.as_str());
+    let q: String = reqwest::Url::parse_with_params("http://x/", [("next", here)])
+        .ok()
+        .and_then(|u| u.query().map(String::from))
+        .unwrap_or_default();
+    Redirect::to(&format!("/login?{q}")).into_response()
+}
+
+/// The store's submit page (site/submit/), told to send to this service.
+async fn submit_page(
+    State(st): State<Arc<AppState>>,
+    user: Result<auth::SignedIn, Response>,
+    uri: axum::http::Uri,
+) -> Response {
+    if user.is_err() {
+        return to_login(&uri);
+    }
+    let policy = match st.cfg.store_origins.first() {
+        Some(o) => format!("{}/?beta=1#privacy", esc(o)),
+        None => "/developer".into(),
+    };
+    page(
+        &st,
+        SUBMIT_HTML
+            .replace(
+                "<meta name=\"xdcstore-mode\" content=\"static\">",
+                "<meta name=\"xdcstore-mode\" content=\"service\">",
+            )
+            .replace("../#profile", "/developer")
+            .replace("../#privacy", &policy),
+    )
+}
+
+async fn claims_page(State(st): State<Arc<AppState>>) -> Response {
+    page(&st, CLAIMS_HTML.into())
 }
 
 /// What the static store calls with its token: CORS for the store's origins.

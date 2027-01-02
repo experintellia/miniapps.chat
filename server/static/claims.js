@@ -1,0 +1,74 @@
+// Who manages which app: requests that wait for a reviewer, and every claim that counts. Names and notes are
+// written by other people, so they only ever go into the page as text.
+"use strict";
+
+const $ = (s) => document.querySelector(s);
+const main = $("#main");
+let apps = {};
+
+function el(tag, attrs = {}, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (v == null || v === false) continue;
+    if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+    else if (k === "class") e.className = v;
+    else e.setAttribute(k, v === true ? "" : v);
+  }
+  for (const k of kids.flat()) if (k != null && k !== false) e.append(k instanceof Node ? k : String(k));
+  return e;
+}
+async function api(path, { method = "GET", body } = {}) {
+  const res = await fetch(path, { method, headers: { "x-xdcstore": "1", ...(body ? { "content-type": "application/json" } : {}) }, body: body && JSON.stringify(body) });
+  if (res.status === 401) { location.href = "/login?next=/claims"; throw new Error("signed out"); }
+  if (res.status === 403) throw new Error("Only reviewers can see this.");
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+  return data;
+}
+const PROOF = { profile: "Code in the description of", repository: "File in", reviewer: "Decided by a reviewer", submission: "Sent the app, submission" };
+const who = (c) => `${c.name || "Unnamed account"} (${c.identity.replace(/^fedi:/, "").replace(/^dc:/, "Delta Chat ")})`;
+const day = (t) => new Date(t * 1000).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
+function title(id) {
+  const a = apps[id] || {};
+  return [a.icon ? el("img", { class: "app-icon-s", src: a.icon, alt: "", width: 40, height: 40 }) : el("span", { class: "app-icon-s blank", "aria-hidden": "true" }, (a.name || id)[0].toUpperCase()), a.name || id];
+}
+/** Does it, then draws the lists again; the error stays at the button's row. */
+async function run(row, said, fn) {
+  const err = row.querySelector(".warn");
+  err.textContent = "";
+  try { await fn(); await show(); $("#status").textContent = said; $("h1").focus(); } catch (e) { err.textContent = e.message; }
+}
+function request(r) {
+  const [ic, name] = title(r.app_id);
+  const card = el("article", { class: "card mcard" },
+    el("div", { class: "mhead" }, ic, el("div", {}, el("h2", { class: "app" }, name), el("span", { class: "muted small" }, `${who(r)} · ${day(r.created_at)}`))),
+    el("p", { class: "body" }, r.note), el("p", { class: "warn", role: "alert" }),
+    el("div", { class: "mactions" },
+      el("button", { class: "btn", onclick: () => run(card, "Declined", () => api(`/api/claims/requests/${r.id}`, { method: "POST", body: { grant: false } })) }, "Decline"),
+      el("button", { class: "btn primary", onclick: () => run(card, "Accepted", () => api(`/api/claims/requests/${r.id}`, { method: "POST", body: { grant: true } })) }, "It's theirs")));
+  return card;
+}
+function claim(c) {
+  const [ic, name] = title(c.app_id);
+  let asked = false;
+  const row = el("li", { class: "person" }, ic, el("div", {}, el("b", {}, name), el("p", { class: "muted small" }, who(c)),
+    el("p", { class: "muted small" }, `${PROOF[c.proof] || c.proof} ${c.source.replace("https://", "")} · ${day(c.created_at)}`), el("p", { class: "warn", role: "alert" })),
+  el("button", { class: "btn danger", "aria-label": `Take ${name} away from ${c.name || "this account"}`, onclick: (e) => {
+    if (!asked) { asked = true; e.target.textContent = "Really take away?"; e.target.removeAttribute("aria-label"); return; }
+    run(row, "Taken away", () => api(`/api/claims/${c.user_id}/${encodeURIComponent(c.app_id)}`, { method: "DELETE" }));
+  } }, "Take away"));
+  return row;
+}
+async function show() {
+  const { requests, claims } = await api("/api/claims");
+  main.replaceChildren(el("h1", { tabindex: "-1" }, "Claims"),
+    el("p", { class: "muted intro" }, "Who manages which app. They see its numbers and can send changes of its store page, which you review like any other."),
+    ...(requests.length ? requests.map(request) : [el("p", { class: "muted empty" }, "Nobody is waiting for an answer.")]),
+    ...(claims.length ? [el("h2", { class: "sub" }, "Managed apps"), el("ul", { class: "card rows" }, claims.map(claim))] : []));
+}
+(async () => {
+  const [me, known] = await Promise.all([api("/api/me"), api("/api/moderation/apps").catch(() => ({}))]);
+  $("#me").textContent = `${me.name || "Unnamed account"} · ${me.role}`;
+  apps = known.apps || {};
+  await show();
+})().catch((e) => { if (e.message !== "signed out") main.replaceChildren(el("h1", {}, "Claims"), el("p", { class: "empty" }, e.message)); });

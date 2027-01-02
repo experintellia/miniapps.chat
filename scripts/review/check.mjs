@@ -10,6 +10,12 @@ import { validate, FIELD_ORDER, BEHAVIOURS, NEEDS_UPDATES, NEEDS_REALTIME, SHARE
 /** Branch prefix of the xdcget import's pull requests (scripts/review/import-xdcget.mjs BRANCH). */
 export const IMPORT_BRANCH = "import/xdcget/";
 
+/**
+ * Branch prefix for an app whose proven developer takes its store page over from catalog.json. Only the store's
+ * service makes these (server/src/submit.rs CLAIM_BRANCH).
+ */
+export const CLAIM_BRANCH = "submission/claim/";
+
 export const MAX_XDC = 50 * 1024 * 1024;
 const BIG_XDC = 10 * 1024 * 1024;
 
@@ -352,6 +358,8 @@ async function compareWithApproved(dir, previous, files, report) {
  * an import/xdcget/<id> branch of this repository, or an update of a file that was imported before.
  * `pr` is {head_ref, same_repo} (null when checking local files), `curated` the ids
  * from curatedIds(). An app in catalog.json that isn't from the collection can't be replaced by an import either.
+ * "claimed": true (the app's developer takes the page over) is trusted in the same way, on the service's own
+ * submission/claim/<id>-… branches, and replaces any listing from catalog.json; the build checks that the source stays the same.
  */
 export function provenance(id, sub, { pr = null, curated = new Map(), previous = null } = {}) {
   const findings = [];
@@ -362,8 +370,15 @@ export function provenance(id, sub, { pr = null, curated = new Map(), previous =
     findings.push(pr
       ? { level: "error", code: "imported", text: `"imported": "xdcget" is set only by the xdcget import, on an ${IMPORT_BRANCH}${id} branch of this repository. Remove it.` }
       : { level: "warn", code: "imported", text: `"imported": "xdcget" can't be verified outside a pull request from the xdcget import.` });
-  if (curated.has(id) && !(curated.get(id) && imported && (fromImport || wasImported)))
-    findings.push({ level: "error", code: "curated-id", text: `"${id}" is the id of an app listed in catalog.json. A submission would replace that app; pick another id. (Only the xdcget import can replace a listing from the official webxdc collection.)` });
+  const fromClaim = Boolean(pr && pr.same_repo && new RegExp(`^${CLAIM_BRANCH}${id}-[0-9a-f]+$`).test(pr.head_ref));
+  const wasClaimed = previous?.sub?.claimed === true;
+  const claimed = sub.claimed === true;
+  if (claimed && !fromClaim && !wasClaimed)
+    findings.push(pr
+      ? { level: "error", code: "claimed", text: '"claimed" is set only by the store\'s developer pages, for people who showed there that the app is theirs. Remove it.' }
+      : { level: "warn", code: "claimed", text: '"claimed" can\'t be verified outside a pull request from the store\'s developer pages.' });
+  if (curated.has(id) && !(claimed && (fromClaim || wasClaimed)) && !(curated.get(id) && imported && (fromImport || wasImported)))
+    findings.push({ level: "error", code: "curated-id", text: `"${id}" is the id of an app listed in catalog.json. A submission would replace that app; pick another id. If the app is yours, claim it on the store's developer pages and change it there.` });
   return findings;
 }
 

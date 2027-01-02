@@ -99,3 +99,8 @@ input:not([type=checkbox]):not([type=radio]), textarea, select { font: inherit; 
 }
 #accept-row { margin-top: 12px; }
 .rights { align-items: flex-start; gap: 10px; font-weight: 400; } .rights input { margin-top: 2px; } .rights small { display: block; margin-top: 2px; }
+
+.closed { background: var(--surface); border-radius: 18px; padding: 24px 18px; text-align: center; }
+.from { margin: 0; color: var(--muted); }
+.fixed { display: none !important; }
+input[readonly] { color: var(--muted); }

@@ -183,7 +183,7 @@ fieldset.reject legend + * { clear: both; }
 .rows p { margin: 0; }
 .vote { display: grid; grid-template-columns: 40px minmax(0, 1fr) minmax(0, 1.5fr) auto; gap: 2px 12px; align-items: center; padding: 10px 0; overflow-wrap: anywhere; }
 .person { display: flex; gap: 12px; align-items: center; padding: 12px 0; }
-.person > div:first-child { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.person > div:not(.row) { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .person .badge { margin-left: 6px; }
 .person .row { flex-wrap: nowrap; }
 .person select { width: auto; }

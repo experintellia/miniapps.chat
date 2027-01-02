@@ -1,5 +1,7 @@
-// Guided submit form: builds catalog/<id>.json, checks it with the same rules as CI (schema.js) and
-// opens GitHub's "new file" page with it, which forks the repository and proposes a pull request.
+// Guided submit form: builds catalog/<id>.json and checks it with the same rules as CI (schema.js). In the static
+// store it opens GitHub's "new file" page with it, which forks the repository and proposes a pull request. The
+// store's service shows the same form to signed-in developers (/developer/submit) and sends it itself
+// (server/src/submit.rs), also for changes: ?app=<id> is an app in the store, ?pr=<number> an open submission.
 import { CATEGORIES, TOPICS, BEHAVIOURS, BEHAVIOUR_ICONS, BEHAVIOUR_GROUPS, SHARES_NOTHING, NEEDS_UPDATES, NEEDS_REALTIME, LIMITS, validate, toFile } from "./schema.js";
 
 const $ = (s) => document.querySelector(s);
@@ -7,11 +9,18 @@ const form = $("#form");
 const REPO = document.querySelector('meta[name="xdcstore-repo"]').content;
 const BRANCH = document.querySelector('meta[name="xdcstore-branch"]').content;
 const SERVICE = (document.querySelector('meta[name="xdcstore-service"]')?.content || "").replace(/\/+$/, "");
-let sending = false; // an upload is on its way (or done)
+const ON_SERVICE = document.querySelector('meta[name="xdcstore-mode"]')?.content === "service";
+for (const e of document.querySelectorAll("[data-mode]")) e.hidden = (e.dataset.mode === "service") !== ON_SERVICE;
+if (SERVICE && !ON_SERVICE) {
+  $("#to-service").hidden = false;
+  $("#service-link").href = `${SERVICE}/developer/submit`;
+}
+let editing = null; // what the service gave us to change: { id, sub, update, pr }
+let sending = false; // the form is on its way (or done)
 const DRAFT = "xdcstore-submit-draft";
 const PROFILE = "xdcstore-developer";
 
-// ---------- step 1: the developer profile (once; becomes part of the store account later) ----------
+// ---------- step 1: the developer profile (once) ----------
 const devForm = $("#dev");
 function loadProfile() {
   try { return JSON.parse(localStorage.getItem(PROFILE) || "null"); } catch { return null; }
@@ -52,7 +61,7 @@ function focusStep(step) {
   title.tabIndex = -1;
   title.focus();
 }
-if (SERVICE) $("#source-upload").hidden = false;
+if (ON_SERVICE) $("#source-upload").hidden = false;
 
 function el(tag, attrs = {}, ...kids) {
   const e = document.createElement(tag);
@@ -202,21 +211,17 @@ function update() {
   const upload = source === "upload";
   if (upload) {
     const file = form.elements.namedItem("xdc_file").files[0];
-    if (!file) problems.push({ text: "Choose the .xdc file.", field: control("xdc_file") });
-    else if (file.size > 20 * 1024 * 1024) problems.push({ text: "The .xdc is larger than 20 MB.", field: control("xdc_file") });
-    if (!form.elements.namedItem("accept_public").checked) problems.push({ text: "Confirm that the submission is public and stays public.", field: control("accept_public") });
+    if (!file && !editing) problems.push({ text: "Choose the .xdc file.", field: control("xdc_file") });
+    else if (file?.size > 20 * 1024 * 1024) problems.push({ text: "The .xdc is larger than 20 MB.", field: control("xdc_file") });
   }
-  $("#open-pr").hidden = upload;
-  $("#upload").hidden = !upload;
-  $("#accept-row").hidden = !upload;
-  $("#permanent-hint").hidden = upload; // uploads have the checkbox above instead
-  $("#github-hint").hidden = upload;
+  if (ON_SERVICE && !form.elements.namedItem("accept_public").checked)
+    problems.push({ text: "Confirm that the submission is public and stays public.", field: control("accept_public") });
   $("#upload").setAttribute("aria-disabled", String(problems.length > 0 || sending));
   showProblems();
   const file = toFile(sub);
   $("#preview").textContent = `catalog/${id || "<app id>"}.json\n\n${file}`;
   const link = $("#open-pr");
-  if (problems.length || upload) {
+  if (problems.length || ON_SERVICE) {
     link.removeAttribute("href");
     link.setAttribute("aria-disabled", "true");
   } else {
@@ -224,13 +229,15 @@ function update() {
     link.href = `https://github.com/${REPO}/new/${BRANCH}?${q}`;
     link.setAttribute("aria-disabled", "false");
   }
-  try { localStorage.setItem(DRAFT, JSON.stringify({ id, source, sub })); } catch { /* private mode */ }
+  if (!editing) try { localStorage.setItem(DRAFT, JSON.stringify({ id, source, sub })); } catch { /* private mode */ }
 }
 
 function restore() {
   let d;
   try { d = JSON.parse(localStorage.getItem(DRAFT) || "null"); } catch { return; }
-  if (!d) return;
+  if (d) fillIn(d);
+}
+function fillIn(d) {
   const field = (k) => form.elements.namedItem(k);
   field("app_id").value = d.id || "";
   field("source").value = d.source || "repo";
@@ -238,7 +245,7 @@ function restore() {
   const s = d.sub || {};
   if (s.name) field("app_name").value = s.name;
   if (s.upload && s.source_code_url) field("upload_source_code_url").value = s.source_code_url;
-  if (d.source === "upload" && !SERVICE) field("source").value = "repo";
+  if (d.source === "upload" && !ON_SERVICE) field("source").value = "repo";
   for (const k of ["repo", "asset", "xdc_url", "source_code_url", "subtitle", "description", "before_you_start", "category", "license", "contact_note"])
     if (s[k] && field(k)) field(k).value = s[k];
   field("screenshot_urls").value = (s.screenshot_urls || []).join("\n");
@@ -263,39 +270,85 @@ $("#copy").addEventListener("click", async () => {
   await navigator.clipboard.writeText(toFile(sub)).then(() => { $("#copy").textContent = "Copied"; }, () => { $("#copy").textContent = "Copy failed"; });
   setTimeout(() => { $("#copy").textContent = "Copy the file"; }, 2000);
 });
-// Upload: the service checks the basics and opens the pull request itself (server/src/submit.rs).
+// On the service: it checks the basics and opens the pull request itself (server/src/submit.rs).
 $("#upload").addEventListener("click", async () => {
   if (sending) return;
   if (problems.length) return goToFirstProblem();
   const { id, sub } = collect();
-  delete sub.upload;
   const body = new FormData();
   body.set("app_id", id);
   body.set("meta", JSON.stringify(sub));
   body.set("accept_public", "1");
-  body.set("xdc", form.elements.namedItem("xdc_file").files[0]);
+  if (editing?.update) body.set("update", "1");
+  const file = form.elements.namedItem("xdc_file").files[0];
+  if (sub.upload && file) body.set("xdc", file);
   const status = $("#upload-status");
   const busy = (on) => { sending = on; $("#upload").setAttribute("aria-disabled", String(on)); };
   busy(true); // not disabled, which would drop the keyboard focus
   status.textContent = "Sending…";
   try {
-    const res = await fetch(`${SERVICE}/api/submit`, { method: "POST", body });
+    const res = await fetch(`/api/dev/submissions${editing?.pr ? `/${editing.pr}` : ""}`, { method: "POST", headers: { "x-xdcstore": "1" }, body });
     const out = await res.json().catch(() => ({}));
     if (!res.ok) {
       status.textContent = [out.error || `The store answered ${res.status}.`, ...(out.problems || [])].join(" ");
       busy(false);
       return;
     }
-    status.replaceChildren("Sent. Your pull request is ", el("a", { href: out.url, target: "_blank", rel: "noopener" }, `#${out.number}`),
-      ". The checks run there; a reviewer takes it from there.");
-    try { localStorage.removeItem(DRAFT); } catch { /* private mode */ }
+    if (!editing) try { localStorage.removeItem(DRAFT); } catch { /* private mode */ }
+    location.href = `/developer/submission/${editing?.pr || out.number}`;
   } catch {
-    status.textContent = "Couldn't reach the store's service. Try again later.";
+    status.textContent = "Couldn't reach the store. Try again later.";
     busy(false);
   }
 });
+
+/** What the service says about ?app= and ?pr=, and whether submissions are open at all. */
+async function load() {
+  const q = new URLSearchParams(location.search), app = q.get("app"), pr = q.get("pr");
+  if (pr) { $("#back").href = `/developer/submission/${Number(pr)}`; $("#back").textContent = "‹ Submission"; }
+  else if (app) { $("#back").href = `/developer/app/${encodeURIComponent(app)}`; $("#back").textContent = "‹ App"; }
+  else $("#back").textContent = "‹ Your apps";
+  const ask = pr ? `?pr=${Number(pr)}` : app ? `?app=${encodeURIComponent(app)}` : "";
+  const res = await fetch(`/api/dev/form${ask}`).catch(() => null);
+  if (res?.status === 401) { location.href = `/login?next=${encodeURIComponent(location.pathname + location.search)}`; return false; }
+  const out = (await res?.json().catch(() => null)) || {};
+  if (!res?.ok || !out.open) {
+    $("#closed").textContent = !res ? "Couldn't reach the store. Try again later." : out.error || "Submissions aren't open yet.";
+    $("#closed").hidden = false;
+    for (const s of ["#dev", "#dev-summary", "#form", "#permanent", "#lead"]) $(s).hidden = true;
+    return false;
+  }
+  if (out.id) startEditing({ ...out, pr: pr ? Number(pr) : null });
+  return true;
+}
+function startEditing(e) {
+  editing = e;
+  const { sub } = e, kind = sub.repo ? (sub.forge ? "codeberg" : "repo") : sub.upload ? "upload" : "url";
+  if (sub.author) profile = { name: sub.author, ...(sub.author_url ? { url: sub.author_url } : {}), ...(sub.donate ? { donate: sub.donate } : {}) };
+  $("#title").textContent = e.pr ? "Change your submission" : "Change the store page";
+  document.title = document.title.replace("Submit an app", $("#title").textContent);
+  $("#lead").textContent = e.pr ? "The automatic checks run again, then a reviewer looks at it." : "A reviewer looks at the change before the store shows it.";
+  fillIn({ id: e.id, source: kind, sub });
+  form.elements.namedItem("app_id").readOnly = true;
+  $("#file-label").textContent = "New .xdc file, if it changed";
+  const fixed = e.update && kind !== "url";
+  // an uploaded app stays one, and the other way round
+  for (const i of form.querySelectorAll('input[name="source"]')) i.closest(".source-card").hidden = (i.value === "upload") !== (kind === "upload");
+  $("#sources").hidden = e.update || kind === "upload";
+  if (fixed && sub.repo) {
+    $("#from").textContent = `From the releases of ${sub.forge || "github.com"}/${sub.repo}. The store finds new versions by itself.`;
+    $("#from").hidden = false;
+    for (const d of form.querySelectorAll("[data-source]")) d.classList.add("fixed");
+  }
+  $("#upload").textContent = e.pr ? "Save the changes" : "Send the change";
+}
 drawTags();
 drawBehaviours();
-showProfile();
-restore();
-update();
+if (ON_SERVICE) {
+  form.hidden = devForm.hidden = true;
+  if (await load()) { if (!editing) restore(); showProfile(); update(); }
+} else {
+  showProfile();
+  restore();
+  update();
+}

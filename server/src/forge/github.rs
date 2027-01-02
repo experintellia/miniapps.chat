@@ -456,12 +456,14 @@ impl Forge for GitHub {
     }
 
     async fn read_file(&self, path: &str) -> Result<Option<Vec<u8>>> {
+        self.read_branch_file(&self.branch, path).await
+    }
+
+    async fn read_branch_file(&self, branch: &str, path: &str) -> Result<Option<Vec<u8>>> {
         let res = self
             .http
-            .get(format!(
-                "{}/repos/{}/contents/{path}?ref={}",
-                self.api, self.repo, self.branch
-            ))
+            .get(format!("{}/repos/{}/contents/{path}", self.api, self.repo))
+            .query(&[("ref", branch)])
             .bearer_auth(self.token().await?)
             .header("accept", "application/vnd.github.raw")
             .send()
@@ -471,6 +473,20 @@ impl Forge for GitHub {
             st if st.is_success() => Ok(Some(res.bytes().await?.to_vec())),
             st => bail!("GitHub API {st} reading {path}"),
         }
+    }
+
+    async fn close_pull_request(&self, number: u64) -> Result<()> {
+        self.call(
+            reqwest::Method::PATCH,
+            &format!("pulls/{number}"),
+            Some(json!({ "state": "closed" })),
+        )
+        .await?;
+        Ok(())
+    }
+
+    async fn read_token(&self) -> Option<String> {
+        self.token().await.ok()
     }
 
     fn verify_webhook(&self, headers: &HeaderMap, body: &[u8]) -> Result<WebhookEvent> {

@@ -10,7 +10,7 @@ RUN mkdir src && echo 'fn main() {}' > src/main.rs && touch src/lib.rs \
 COPY server/src src
 COPY server/static static
 # built into the binary too (include_str!, relative to server/src)
-COPY site/submit/schema.js /site/submit/schema.js
+COPY site/submit /site/submit
 COPY site/polished.json /site/polished.json
 # COPY keeps the files' old times, so touch them or cargo keeps the placeholder build
 RUN touch src/main.rs src/lib.rs && cargo build --release --locked && cp target/release/xdcstore /xdcstore

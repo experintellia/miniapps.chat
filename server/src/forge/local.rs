@@ -43,12 +43,12 @@ impl Local {
         Ok(())
     }
 
-    fn merged(&self, number: u64) -> bool {
+    fn did(&self, action: &str, number: u64) -> bool {
         std::fs::read_to_string(self.dir.join("actions.jsonl"))
             .unwrap_or_default()
             .lines()
             .filter_map(|l| serde_json::from_str::<Value>(l).ok())
-            .any(|v| v["action"] == "merge" && v["pr"] == number)
+            .any(|v| v["action"] == action && v["pr"] == number)
     }
 
     fn branches(&self) -> Map<String, Value> {
@@ -127,8 +127,10 @@ impl Local {
             author: ix["author"].as_str().unwrap_or("local").into(),
             head_sha,
             url: format!("file://{}", self.dir.join(number.to_string()).display()),
-            state: if self.merged(number) {
+            state: if self.did("merge", number) {
                 "merged".into()
+            } else if self.did("close", number) {
+                "closed".into()
             } else {
                 "open".into()
             },
@@ -335,6 +337,28 @@ impl Forge for Local {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
             Err(e) => Err(e.into()),
         }
+    }
+
+    async fn read_branch_file(&self, branch: &str, path: &str) -> Result<Option<Vec<u8>>> {
+        if path
+            .split('/')
+            .any(|c| c.is_empty() || c == "." || c == "..")
+        {
+            return Err(anyhow!("bad path {path}"));
+        }
+        // what was committed on it, else what its pull request was opened with
+        let opened = numbers(&self.dir)
+            .into_iter()
+            .filter(|n| self.index(*n).is_ok_and(|ix| head_ref(*n, &ix) == branch))
+            .map(|n| self.dir.join(n.to_string()).join("pr-files").join(path));
+        let committed = self.dir.join("branches").join(branch).join(path);
+        Ok(std::iter::once(committed)
+            .chain(opened)
+            .find_map(|p| std::fs::read(p).ok()))
+    }
+
+    async fn close_pull_request(&self, number: u64) -> Result<()> {
+        self.log(json!({ "action": "close", "pr": number }))
     }
 
     fn verify_webhook(&self, _headers: &HeaderMap, _body: &[u8]) -> Result<WebhookEvent> {

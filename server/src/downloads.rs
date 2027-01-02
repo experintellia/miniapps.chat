@@ -32,7 +32,7 @@ pub async fn forget_clients(st: Arc<AppState>) {
     }
 }
 
-fn today() -> i64 {
+pub fn today() -> i64 {
     crate::db::now() / 86400
 }
 

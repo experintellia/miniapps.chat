@@ -201,6 +201,44 @@ CREATE TABLE IF NOT EXISTS downloads (
   count INTEGER NOT NULL,
   PRIMARY KEY (app_id, day)
 ) WITHOUT ROWID;
+-- Who may manage an app on the developer pages, and how they showed that it is theirs (see claims.rs).
+CREATE TABLE IF NOT EXISTS app_owners (
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  app_id TEXT NOT NULL,
+  proof TEXT NOT NULL CHECK (proof IN ('profile', 'repository', 'reviewer', 'submission')),
+  -- where the proof was found, such as github.com/owner/repo
+  source TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (user_id, app_id)
+);
+CREATE INDEX IF NOT EXISTS app_owners_app ON app_owners(app_id);
+-- The code each account has to place with its source code. One at a time, for a week.
+CREATE TABLE IF NOT EXISTS claim_codes (
+  user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  code TEXT NOT NULL,
+  expires_at INTEGER NOT NULL
+);
+-- Claims a reviewer has to decide, because there was no automatic proof.
+CREATE TABLE IF NOT EXISTS claim_requests (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  app_id TEXT NOT NULL,
+  note TEXT NOT NULL,
+  state TEXT NOT NULL DEFAULT 'open' CHECK (state IN ('open', 'granted', 'declined')),
+  created_at INTEGER NOT NULL,
+  UNIQUE (user_id, app_id)
+);
+-- Which account sent which pull request. state is 'open' until the forge says otherwise.
+CREATE TABLE IF NOT EXISTS submissions (
+  pr INTEGER PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  app_id TEXT NOT NULL,
+  name TEXT NOT NULL,
+  is_update INTEGER NOT NULL,
+  state TEXT NOT NULL DEFAULT 'open' CHECK (state IN ('open', 'merged', 'closed', 'withdrawn')),
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS submissions_user ON submissions(user_id);
 ";
 
 fn kind_str(k: SessionKind) -> &'static str {
@@ -560,6 +598,242 @@ impl Db {
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+}
+
+/// Somebody who may manage an app, for reviewers.
+#[derive(Serialize)]
+pub struct Claim {
+    pub app_id: String,
+    pub user_id: i64,
+    pub name: String,
+    pub identity: String,
+    pub proof: String,
+    pub source: String,
+    pub created_at: i64,
+}
+
+/// A claim that waits for a reviewer.
+#[derive(Serialize)]
+pub struct ClaimRequest {
+    pub id: i64,
+    pub app_id: String,
+    pub user_id: i64,
+    pub name: String,
+    pub identity: String,
+    pub note: String,
+    pub created_at: i64,
+}
+
+/// A pull request the store opened for an account.
+#[derive(Clone, Debug, Serialize)]
+pub struct Submission {
+    pub pr: u64,
+    #[serde(skip)]
+    pub user_id: i64,
+    pub app_id: String,
+    pub name: String,
+    pub is_update: bool,
+    /// open, merged, closed or withdrawn
+    pub state: String,
+    pub created_at: i64,
+}
+
+fn submission_row(r: &rusqlite::Row) -> rusqlite::Result<Submission> {
+    Ok(Submission {
+        pr: r.get::<_, i64>(0)? as u64,
+        user_id: r.get(1)?,
+        app_id: r.get(2)?,
+        name: r.get(3)?,
+        is_update: r.get(4)?,
+        state: r.get(5)?,
+        created_at: r.get(6)?,
+    })
+}
+const SUBMISSION_COLS: &str = "pr, user_id, app_id, name, is_update, state, created_at";
+
+/// Developers: who manages which app, and who sent which submission (see developer.rs and claims.rs).
+impl Db {
+    /// The code `user_id` has to place, made by `fresh` when there is none or it ran out. With its end.
+    pub fn claim_code(&self, user_id: i64, life: i64, fresh: &str) -> Result<(String, i64)> {
+        let c = self.0.lock().unwrap();
+        c.execute(
+            "INSERT INTO claim_codes (user_id, code, expires_at) VALUES (?1, ?2, ?3)
+             ON CONFLICT(user_id) DO UPDATE SET code = ?2, expires_at = ?3 WHERE expires_at <= ?4",
+            params![user_id, fresh, now() + life, now()],
+        )?;
+        Ok(c.query_row(
+            "SELECT code, expires_at FROM claim_codes WHERE user_id = ?1",
+            [user_id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?)
+    }
+
+    pub fn add_owner(&self, user_id: i64, app: &str, proof: &str, source: &str) -> Result<()> {
+        let c = self.0.lock().unwrap();
+        c.execute(
+            "INSERT INTO app_owners (user_id, app_id, proof, source, created_at) VALUES (?1, ?2, ?3, ?4, ?5)
+             ON CONFLICT(user_id, app_id) DO NOTHING",
+            params![user_id, app, proof, source, now()],
+        )?;
+        // proven after all, so no reviewer has to look at it
+        c.execute(
+            "UPDATE claim_requests SET state = 'granted' WHERE user_id = ?1 AND app_id = ?2",
+            params![user_id, app],
+        )?;
+        Ok(())
+    }
+
+    /// True if there was such a claim.
+    pub fn remove_owner(&self, user_id: i64, app: &str) -> Result<bool> {
+        Ok(self.0.lock().unwrap().execute(
+            "DELETE FROM app_owners WHERE user_id = ?1 AND app_id = ?2",
+            params![user_id, app],
+        )? > 0)
+    }
+
+    pub fn owned_apps(&self, user_id: i64) -> Result<Vec<String>> {
+        let c = self.0.lock().unwrap();
+        let mut st =
+            c.prepare("SELECT app_id FROM app_owners WHERE user_id = ?1 ORDER BY app_id")?;
+        let rows = st.query_map([user_id], |r| r.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Every claim, newest first.
+    pub fn claims(&self) -> Result<Vec<Claim>> {
+        let c = self.0.lock().unwrap();
+        let mut st = c.prepare(
+            "SELECT o.app_id, u.id, u.name, u.identity, o.proof, o.source, o.created_at
+             FROM app_owners o JOIN users u ON u.id = o.user_id ORDER BY o.created_at DESC, o.app_id",
+        )?;
+        let rows = st.query_map([], |r| {
+            Ok(Claim {
+                app_id: r.get(0)?,
+                user_id: r.get(1)?,
+                name: r.get(2)?,
+                identity: r.get(3)?,
+                proof: r.get(4)?,
+                source: r.get(5)?,
+                created_at: r.get(6)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Ask a reviewer for an app. Asking again after a no opens the request again.
+    pub fn ask_claim(&self, user_id: i64, app: &str, note: &str) -> Result<()> {
+        self.0.lock().unwrap().execute(
+            "INSERT INTO claim_requests (user_id, app_id, note, created_at) VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT(user_id, app_id) DO UPDATE SET note = ?3, created_at = ?4, state = 'open'",
+            params![user_id, app, note, now()],
+        )?;
+        Ok(())
+    }
+
+    /// (app, state) of the requests of one account that weren't granted.
+    pub fn my_claim_requests(&self, user_id: i64) -> Result<Vec<(String, String)>> {
+        let c = self.0.lock().unwrap();
+        let mut st = c.prepare(
+            "SELECT app_id, state FROM claim_requests WHERE user_id = ?1 AND state != 'granted' ORDER BY id",
+        )?;
+        let rows = st.query_map([user_id], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn open_claim_requests(&self) -> Result<Vec<ClaimRequest>> {
+        let c = self.0.lock().unwrap();
+        let mut st = c.prepare(
+            "SELECT q.id, q.app_id, u.id, u.name, u.identity, q.note, q.created_at
+             FROM claim_requests q JOIN users u ON u.id = q.user_id WHERE q.state = 'open' ORDER BY q.created_at",
+        )?;
+        let rows = st.query_map([], |r| {
+            Ok(ClaimRequest {
+                id: r.get(0)?,
+                app_id: r.get(1)?,
+                user_id: r.get(2)?,
+                name: r.get(3)?,
+                identity: r.get(4)?,
+                note: r.get(5)?,
+                created_at: r.get(6)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Decide an open request: (account, app), or None if it isn't open anymore.
+    pub fn decide_claim(&self, id: i64, grant: bool) -> Result<Option<(i64, String)>> {
+        let state = if grant { "granted" } else { "declined" };
+        Ok(self
+            .0
+            .lock()
+            .unwrap()
+            .query_row(
+                "UPDATE claim_requests SET state = ?2 WHERE id = ?1 AND state = 'open' RETURNING user_id, app_id",
+                params![id, state],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?)
+    }
+
+    pub fn add_submission(&self, s: &Submission) -> Result<()> {
+        self.0.lock().unwrap().execute(
+            "INSERT OR REPLACE INTO submissions (pr, user_id, app_id, name, is_update, state, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![s.pr as i64, s.user_id, s.app_id, s.name, s.is_update, s.state, s.created_at],
+        )?;
+        Ok(())
+    }
+
+    pub fn set_submission(&self, pr: u64, state: &str) -> Result<()> {
+        self.0.lock().unwrap().execute(
+            "UPDATE submissions SET state = ?2 WHERE pr = ?1",
+            params![pr as i64, state],
+        )?;
+        Ok(())
+    }
+
+    /// The submissions of one account, newest first.
+    pub fn submissions(&self, user_id: i64) -> Result<Vec<Submission>> {
+        let c = self.0.lock().unwrap();
+        let mut st = c.prepare(&format!(
+            "SELECT {SUBMISSION_COLS} FROM submissions WHERE user_id = ?1 ORDER BY created_at DESC, pr DESC"
+        ))?;
+        let rows = st.query_map([user_id], submission_row)?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Submission `pr`, if this account sent it.
+    pub fn submission(&self, pr: u64, user_id: i64) -> Result<Option<Submission>> {
+        Ok(self
+            .0
+            .lock()
+            .unwrap()
+            .query_row(
+                &format!(
+                    "SELECT {SUBMISSION_COLS} FROM submissions WHERE pr = ?1 AND user_id = ?2"
+                ),
+                params![pr as i64, user_id],
+                submission_row,
+            )
+            .optional()?)
+    }
+
+    /// Downloads of one app per day, after day `after`, and in total.
+    pub fn app_downloads(&self, app: &str, after: i64) -> Result<(Vec<(i64, i64)>, i64)> {
+        let c = self.0.lock().unwrap();
+        let mut st = c.prepare(
+            "SELECT day, count FROM downloads WHERE app_id = ?1 AND day > ?2 ORDER BY day",
+        )?;
+        let days = st
+            .query_map(params![app, after], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()?;
+        let total = c.query_row(
+            "SELECT COALESCE(SUM(count), 0) FROM downloads WHERE app_id = ?1",
+            [app],
+            |r| r.get(0),
+        )?;
+        Ok((days, total))
     }
 }
 
@@ -1284,6 +1558,13 @@ impl Db {
         )?;
         tx.execute("DELETE FROM reviews WHERE user_id = ?1", [user_id])?;
         tx.execute("DELETE FROM ratings WHERE user_id = ?1", [user_id])?;
+        // apps stay listed without an owner; the public pull requests stay too
+        for table in ["app_owners", "claim_codes", "claim_requests", "submissions"] {
+            tx.execute(
+                &format!("DELETE FROM {table} WHERE user_id = ?1"),
+                [user_id],
+            )?;
+        }
         tx.execute("DELETE FROM sessions WHERE user_id = ?1", [user_id])?;
         tx.execute(
             "UPDATE reviews SET moderated_by = NULL WHERE moderated_by = ?1",
