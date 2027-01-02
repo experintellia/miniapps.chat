@@ -50,8 +50,8 @@
     <p><a href="../#privacy">Privacy policy</a></p>
   </div>
 
-  <!-- Step 1, once: the developer profile. Kept in this browser. -->
-  <form id="dev" class="dev" novalidate>
+  <!-- Step 1, once: the developer profile. Kept in this browser. Both forms stay hidden until submit.js has set them up. -->
+  <form id="dev" class="dev" novalidate hidden>
     <fieldset>
       <legend>Your developer profile</legend>
       <p class="hint" style="margin:0">Before your first app: how you show up in the store, on every app you submit. You fill this in once; only the name is required.</p>
@@ -69,7 +69,7 @@
     <button type="button" class="link" id="dev-edit">Edit profile</button>
   </div>
 
-  <form id="form" novalidate>
+  <form id="form" novalidate hidden>
     <fieldset>
       <legend>The app</legend>
       <label>App id <small>Lowercase letters, digits and dashes. Becomes the file name and part of the store address.</small>

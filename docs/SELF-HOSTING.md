@@ -163,7 +163,7 @@ If your data is on Forgejo, set up [a bot account](#data-on-forgejo) instead.
 
 ### Start it
 
-Build the image with the **Service image** workflow, or yourself with `docker build -f server/Dockerfile -t my-store-server .`
+Build the image by starting the **Service image** workflow by hand, or yourself with `docker build -f server/Dockerfile -t my-store-server .`
 Then, with the settings in a file `server.env` that only you can read:
 
 ```sh
@@ -247,6 +247,8 @@ What doesn't work with data on Forgejo yet:
 - **Checks in the data repository**: put the new commit into `.github/code-commit`, in a pull request. On Forgejo it is
   `.forgejo/code-commit`; compare `submission.yml` with the one in `docs/forgejo/` too.
 - **Server**: build a new image, then stop the old container and start the new one with the same volume. Make a backup first.
+  Or let the **Service image** workflow deploy by itself after each merge that changes the server: see
+  [SERVER.md](SERVER.md#container-image).
 
 If the code says it reads another `format` than your `store.json` has, the data layout has changed. The build stops and your
 published store stays as it was.
