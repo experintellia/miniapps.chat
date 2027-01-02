@@ -1,4 +1,4 @@
-//! In-memory rate limits (login attempts, anonymous submissions).
+//! In-memory rate limits (login attempts, submissions, claims).
 //!
 //! Nothing here is written to disk: client addresses are only held in memory for the length of the
 //! window and are forgotten on restart. That matches the plan in issue #24 to store no IP addresses.

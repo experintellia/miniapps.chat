@@ -236,6 +236,12 @@ CREATE TABLE IF NOT EXISTS claim_requests (
   created_at INTEGER NOT NULL,
   UNIQUE (user_id, app_id)
 );
+-- Apps a reviewer took away from an account. Only a reviewer can give them back.
+CREATE TABLE IF NOT EXISTS claims_taken (
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  app_id TEXT NOT NULL,
+  PRIMARY KEY (user_id, app_id)
+);
 -- Which account sent which pull request. state is 'open' until the forge says otherwise.
 CREATE TABLE IF NOT EXISTS submissions (
   pr INTEGER PRIMARY KEY,
@@ -687,8 +693,25 @@ impl Db {
         )?)
     }
 
+    /// Does nothing if a reviewer took the app away from this account, unless a reviewer gives it back.
     pub fn add_owner(&self, user_id: i64, app: &str, proof: &str, source: &str) -> Result<()> {
         let c = self.0.lock().unwrap();
+        if proof == "reviewer" {
+            c.execute(
+                "DELETE FROM claims_taken WHERE user_id = ?1 AND app_id = ?2",
+                params![user_id, app],
+            )?;
+        } else if c
+            .query_row(
+                "SELECT 1 FROM claims_taken WHERE user_id = ?1 AND app_id = ?2",
+                params![user_id, app],
+                |_| Ok(()),
+            )
+            .optional()?
+            .is_some()
+        {
+            return Ok(());
+        }
         c.execute(
             "INSERT INTO app_owners (user_id, app_id, proof, source, created_at) VALUES (?1, ?2, ?3, ?4, ?5)
              ON CONFLICT(user_id, app_id) DO NOTHING",
@@ -708,6 +731,25 @@ impl Db {
             "DELETE FROM app_owners WHERE user_id = ?1 AND app_id = ?2",
             params![user_id, app],
         )? > 0)
+    }
+
+    /// A reviewer ends a claim, and the account can't claim the app by itself again. False if there was none.
+    pub fn take_away(&self, user_id: i64, app: &str) -> Result<bool> {
+        if !self.remove_owner(user_id, app)? {
+            return Ok(false);
+        }
+        self.0.lock().unwrap().execute(
+            "INSERT OR IGNORE INTO claims_taken (user_id, app_id) VALUES (?1, ?2)",
+            params![user_id, app],
+        )?;
+        Ok(true)
+    }
+
+    pub fn taken_away(&self, user_id: i64) -> Result<Vec<String>> {
+        let c = self.0.lock().unwrap();
+        let mut st = c.prepare("SELECT app_id FROM claims_taken WHERE user_id = ?1")?;
+        let rows = st.query_map([user_id], |r| r.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
     pub fn owned_apps(&self, user_id: i64) -> Result<Vec<String>> {
@@ -1673,7 +1715,13 @@ impl Db {
         tx.execute("DELETE FROM reviews WHERE user_id = ?1", [user_id])?;
         tx.execute("DELETE FROM ratings WHERE user_id = ?1", [user_id])?;
         // apps stay listed without an owner; the public pull requests stay too
-        for table in ["app_owners", "claim_codes", "claim_requests", "submissions"] {
+        for table in [
+            "app_owners",
+            "claim_codes",
+            "claim_requests",
+            "claims_taken",
+            "submissions",
+        ] {
             tx.execute(
                 &format!("DELETE FROM {table} WHERE user_id = ?1"),
                 [user_id],

@@ -644,6 +644,7 @@ pub async fn webhook(State(st): State<Arc<AppState>>, headers: HeaderMap, body: 
         Ok(WebhookEvent::PullRequest(n)) => {
             tracing::info!("webhook: pull request #{n} changed");
             st.recent.forget(n);
+            st.recent.forget_open().await;
             StatusCode::NO_CONTENT.into_response()
         }
         Ok(ev) => {

@@ -12,7 +12,7 @@
 use crate::AppState;
 use crate::claims::{Host, Source};
 use crate::db::{Submission, User};
-use crate::developer::{Developer, Failure, api, fail, forge, sent};
+use crate::developer::{Developer, Failure, api, fail, forge, look, sent};
 use crate::forge::{NewPullRequest, PullRequest};
 use axum::Json;
 use axum::extract::{Multipart, Path, Query, State};
@@ -571,6 +571,9 @@ fn on_base(
                 "This app comes from a link. To move it to a repository, please write to the store's reviewers.".into(),
             ]));
         }
+        for k in ["repo", "forge", "asset", "upload"] {
+            sub.remove(k);
+        }
         same = sub["xdc_url"] == base["xdc_url"];
     } else {
         for k in SOURCE {
@@ -624,7 +627,8 @@ pub async fn create(
         ));
     }
     let file = format!("catalog/{id}.json");
-    let open = st.forge.open_submissions().await.map_err(forge)?;
+    look(&st, u.id)?;
+    let open = st.recent.open(&st, u.id).await?;
     if let Some(pr) = open.iter().find(|p| p.touched.contains(&file)) {
         return Err(fail(
             StatusCode::CONFLICT,
@@ -642,6 +646,12 @@ pub async fn create(
             ));
         }
         let (base, taking_over) = base_of(&st, &id).await?;
+        if xdc.is_some() && !base.contains_key("upload") {
+            return Err(problems(vec![
+                "This app comes from its repository or a link, so a file can't replace it here."
+                    .into(),
+            ]));
+        }
         (on_base(sub, &base, xdc.is_some())?, taking_over)
     } else {
         let catalog = read_value(&st, "catalog.json").await?;
@@ -700,6 +710,7 @@ pub async fn create(
         files: files_of(&id, sub, xdc),
     };
     let pr = st.forge.open_pull_request(new).await.map_err(forge)?;
+    st.recent.forget_open().await;
     st.db
         .add_submission(&Submission {
             pr: pr.number,
@@ -717,11 +728,24 @@ pub async fn create(
     ))
 }
 
+/// Somebody who doesn't manage an app anymore can only withdraw the changes they sent.
+fn still_manages(st: &AppState, s: &Submission) -> Result<(), Failure> {
+    let owned = st.db.owned_apps(s.user_id).map_err(api)?;
+    if !s.is_update || owned.contains(&s.app_id) {
+        return Ok(());
+    }
+    Err(fail(
+        StatusCode::FORBIDDEN,
+        "You don't manage this app anymore, so you can only withdraw this.",
+    ))
+}
+
 /// An open submission of this account: its pull request and its catalog file.
 async fn open_one(
     st: &AppState,
     s: &Submission,
 ) -> Result<(PullRequest, Map<String, Value>), Failure> {
+    look(st, s.user_id)?;
     st.recent.forget(s.pr);
     let pr = st.forge.pull_request(s.pr).await.map_err(forge)?;
     if s.state != "open" || pr.state != "open" {
@@ -776,6 +800,7 @@ pub async fn change(
 ) -> Result<StatusCode, Failure> {
     enabled(&st)?;
     let s = sent(&st, &u, n)?;
+    still_manages(&st, &s)?;
     let Sent { id, sub, xdc, .. } = read_form(form).await?;
     if id != s.app_id {
         return Err(fail(
@@ -817,6 +842,7 @@ pub async fn recheck(
 ) -> Result<StatusCode, Failure> {
     enabled(&st)?;
     let s = sent(&st, &u, n)?;
+    still_manages(&st, &s)?;
     let (pr, sub) = open_one(&st, &s).await?;
     push(&st, &u, &pr, files_of(&s.app_id, sub, None), "Check again").await
 }
@@ -847,6 +873,7 @@ pub async fn form(
                 "You don't manage this app. Claim it first.",
             ));
         }
+        look(&st, u.id)?;
         let (mut sub, taking_over) = base_of(&st, &id).await?;
         if taking_over {
             let apps = crate::developer::listed(&st).await?;

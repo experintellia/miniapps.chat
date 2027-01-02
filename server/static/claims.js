@@ -51,7 +51,7 @@ function request(r) {
 function claim(c) {
   const [ic, name] = title(c.app_id);
   let asked = false;
-  const row = el("li", { class: "person" }, ic, el("div", {}, el("b", {}, name), el("p", { class: "muted small" }, who(c)),
+  const row = el("li", { class: "person" }, ic, el("div", {}, el("b", {}, name), " ", c.proof === "submission" ? el("span", { class: "badge warn" }, "Not proven") : null, el("p", { class: "muted small" }, who(c)),
     el("p", { class: "muted small" }, `${PROOF[c.proof] || c.proof} ${c.source.replace("https://", "")} · ${day(c.created_at)}`), el("p", { class: "warn", role: "alert" })),
   el("button", { class: "btn danger", "aria-label": `Take ${name} away from ${c.name || "this account"}`, onclick: (e) => {
     if (!asked) { asked = true; e.target.textContent = "Really take away?"; e.target.removeAttribute("aria-label"); return; }

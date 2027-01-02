@@ -58,6 +58,20 @@ test.describe("developer pages", () => {
     const code = await page.locator(".opt.on .codebox code").textContent();
     expect(code).toMatch(/^xdc-claim-[a-z2-9]{12}$/);
     w.hosts.bio["github.com/example"] = `I make small apps. ${code}`;
+    const claim = (app) => page.request.post("/api/dev/claim", { headers: H, data: { app, way: "profile" } });
+    // not proof enough: an account or a repository that is newer than the listed version, or a repository that moved
+    const made = w.hosts.made, source = "github.com/example/plant-diary";
+    w.hosts.made = "2026-12-30T00:00:00Z";
+    expect((await claim("plant-diary")).status()).toBe(409);
+    w.hosts.made = made;
+    for (const differs of [{ full_name: "example-two/plant-diary" }, { created_at: "2026-12-30T00:00:00Z" }]) {
+      w.hosts.repos[source] = differs;
+      const res = await claim("plant-diary");
+      expect([res.status(), (await res.json()).ask]).toEqual([409, true]);
+    }
+    delete w.hosts.repos[source];
+    expect((await claim("old-garden")).status(), "the app that was picked isn't an exception").toBe(409);
+    expect((await (await page.request.get("/api/dev/apps")).json()).apps).toEqual([]);
     await page.click("text=Check now");
     // the third app is older than the account, so it may be from somebody who had the name before
     await expect(page.locator("h1")).toHaveText("2 apps are yours");
@@ -76,6 +90,9 @@ test.describe("developer pages", () => {
     w.hosts.files["codeberg.org/example-org/bell-box"] = text.split("\n")[1];
     expect((await (await claim()).json()).error).toContain("not the sentence");
     w.hosts.files["codeberg.org/example-org/bell-box"] = text;
+    w.hosts.repos["codeberg.org/example-org/bell-box"] = { created_at: "2026-12-30T00:00:00Z" };
+    expect((await claim()).status(), "a new repository with an old release").toBe(409);
+    delete w.hosts.repos["codeberg.org/example-org/bell-box"];
     // somebody took over the name of a deleted repository: its releases are new, or there are none
     for (const released of ["2026-12-20T00:00:00Z", null]) {
       w.hosts.released = released;
@@ -181,9 +198,29 @@ test.describe("developer pages", () => {
     await signInMastodon(page, w, ADA, "/developer");
     expect((await page.request.post("/api/dev/submissions", form("tile-tangle", change({ claimed: true }), { update: "1" }))).status()).toBe(422);
     expect((await page.request.post("/api/dev/submissions", form("plant-diary", change(), { update: "1" }))).status()).toBe(409);
+    const { repo, ...sent } = change({ upload: true });
+    expect((await page.request.post("/api/dev/submissions", form("tile-tangle", sent, { update: "1", xdc: file }))).status(), "no file instead of the repository").toBe(422);
     const res = await page.request.post("/api/dev/submissions", form("tile-tangle", change({ repo: "eve/other" }), { update: "1" }));
     expect(res.status()).toBe(201);
     expect(JSON.parse(w.file(2, "catalog/tile-tangle.json").data)).toMatchObject({ repo: "example/tile-tangle", version: "2.0.1", claimed: true });
+
+    // a reviewer takes the app away: no more changes, and the same code doesn't bring it back
+    await signInMastodon(page, w, RITA, "/claims");
+    const { claims } = await (await page.request.get("/api/claims")).json();
+    const ada = claims.find((c) => c.app_id === "tile-tangle").user_id;
+    expect((await page.request.delete(`/api/claims/${ada}/tile-tangle`, { headers: H })).status()).toBe(204);
+    await signInMastodon(page, w, ADA, "/developer");
+    expect((await page.request.post("/api/dev/submissions/2", form("tile-tangle", change()))).status()).toBe(403);
+    expect((await page.request.post("/api/dev/submissions/2/recheck", { headers: H })).status()).toBe(403);
+    const again = await page.request.post("/api/dev/claim", { headers: H, data: { app: "tile-tangle", way: "profile" } });
+    expect([again.status(), (await again.json()).ask]).toEqual([409, true]);
+    const others = await (await page.request.post("/api/dev/claim", { headers: H, data: { app: "plant-diary", way: "profile" } })).json();
+    expect(others.claimed.map((a) => a.id)).toEqual(["plant-diary"]);
+    // but a reviewer can give it back
+    expect((await page.request.post("/api/dev/claim/ask", { headers: H, data: { app: "tile-tangle", note: "It is mine." } })).status()).toBe(204);
+    await signInMastodon(page, w, RITA, "/claims");
+    await page.click("text=It's theirs");
+    await expect(page.locator(".person", { hasText: "Tile Tangle" })).toContainText("Decided by a reviewer");
   });
 
   test("sends a new app from a repository, answers a reviewer, and manages it once it is in", async ({ page }) => {
@@ -245,6 +282,8 @@ test.describe("developer pages", () => {
       await expect(page.locator(".badge.ok")).toHaveText("Approved", { timeout: 500 });
     }).toPass({ timeout: 15_000 }); // the forge is asked again after ten seconds
     expect((await (await page.request.get("/api/dev/apps")).json()).apps.map((a) => a.id)).toEqual(["soup-poll"]);
+    await signInMastodon(page, w, RITA, "/claims");
+    await expect(page.locator(".person", { hasText: "soup-poll" })).toContainText("Not proven");
   });
 
   test("sends a file, replaces it and withdraws it", async ({ page }) => {

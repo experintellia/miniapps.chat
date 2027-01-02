@@ -152,7 +152,8 @@ ones to `main/`.
 Rate limits (in memory only, nothing is stored): starting a sign-in, 20 per client and 2000 overall per
 15 minutes; registering the app on a Fediverse server we haven't seen, 5 per client, 3 per domain and 500
 overall per hour; submissions, 5 per account per hour and 50 overall per day, with at most
-5 open ones per account; changes to an open submission, 30 per account per hour; claims, 20 per account and 200 overall per hour.
+5 open ones per account; changes to an open submission, 30 per account per hour; claims, 20 per account and 200 overall per hour;
+questions to the forge for the developer pages, 300 per account and 1000 overall per hour.
 
 ## Login and roles
 
@@ -368,12 +369,15 @@ Each account gets a code such as `xdc-claim-…`, valid for a week and only for 
   apps from that repository. The file says what it allows, so nobody merges it without knowing.
 
 The claim counts at once, and the code can be removed afterwards. Names of deleted accounts can be taken by others, so the
-service also checks that the release in the store is still there and isn't newer than the store's copy, and, for the other apps
-of an account, that the account is older than they are. If that fails, or the source is somewhere else, the developer can
-**ask a reviewer** with a note.
+service also checks that the repository is older than the version in the store and still has its release. For the account
+description, the account has to be older too, and the repository has to belong to it today (it may have been renamed or given
+away). Every app that the claim covers is checked like this, except that only the chosen one's release is looked up. If that
+fails, or the source is somewhere else, the developer can **ask a reviewer** with a note.
 
-Reviewers see requests and all claims at `/claims`, and can confirm, decline and end them. Several accounts can manage one app.
-A new app that someone sent from `/developer` belongs to their account once it is in the store.
+Reviewers see requests and all claims at `/claims`, and can confirm, decline and end them. An account can't claim an app again by
+itself that a reviewer took away, and can't change what it sent for it. Several accounts can manage one app.
+Whoever sent a new app from `/developer` manages it once it is in the store. Nobody proved that the source is theirs then, so `/claims`
+marks these as *Not proven*.
 The service calls `api.github.com` and `codeberg.org` for this, without a token.
 
 What a claim allows: seeing the numbers, and proposing a new store page. It never changes the store by itself. A change is a pull

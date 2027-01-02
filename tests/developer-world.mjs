@@ -42,6 +42,7 @@ export async function startWorld({ port, side, mockPorts, env = {} }) {
     made: "2020-05-01T00:00:00Z",
     files: {}, // "github.com/example/plant-diary" -> text of xdc-claim.txt
     released: "2026-11-12T10:00:00Z",
+    repos: {}, // "github.com/example/plant-diary" -> what differs: { full_name, created_at }
     asked: [],
   };
   const server = http.createServer((req, res) => {
@@ -55,8 +56,14 @@ export async function startWorld({ port, side, mockPorts, env = {} }) {
       const [, host, rest] = m;
       hosts.asked.push(`${host}/${rest}`);
       const s = rest.split("/"), org = s[1]?.endsWith("-org"), bio = hosts.bio[`${host}/${s[1]}`];
-      if (s[0] === "users" && bio !== undefined) return send(200, host === "github.com" ? { type: org ? "Organization" : "User", bio: org ? null : bio, created_at: hosts.made } : { description: org ? "" : bio, created: hosts.made });
+      if (s[0] === "users" && s.length === 2 && bio !== undefined) return send(200, host === "github.com" ? { type: org ? "Organization" : "User", bio: org ? null : bio, created_at: hosts.made } : { description: org ? "" : bio, created: hosts.made });
       if (s[0] === "orgs" && bio !== undefined) return send(200, { description: bio });
+      const repo = (src) => { const [owner, name] = src.split("/").slice(-2); return { full_name: `${owner}/${name}`, created_at: "2018-06-01T00:00:00Z", ...hosts.repos[src] }; };
+      if (s[0] === "users" && s[2] === "repos") {
+        const all = APPS.map((a) => a.source_code_url.replace("https://", "")).filter((u) => u.startsWith(`${host}/${s[1]}/`)).map(repo);
+        return send(200, all.filter((r) => r.full_name.startsWith(`${s[1]}/`)));
+      }
+      if (s[0] === "repos" && s.length === 3) return send(200, repo(`${host}/${s[1]}/${s[2]}`));
       if (s[0] === "repos" && s[3] === "releases") return hosts.released ? send(200, { tag_name: s[5], published_at: hosts.released }) : send(404, {});
       const file = s.at(-1) === "xdc-claim.txt" && hosts.files[`${host}/${s[1]}/${s[2]}`];
       if (file) return send(200, file, "text/plain");

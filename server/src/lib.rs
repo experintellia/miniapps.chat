@@ -94,6 +94,8 @@ pub struct Limits {
     pub edits: limits::Limiter<i64>,
     /// Checks of a claim: 20 per person and 200 overall per hour.
     pub claims: limits::Limiter<i64>,
+    /// questions to the forge for the developer pages
+    pub looks: limits::Limiter<i64>,
 }
 
 impl Default for Limits {
@@ -111,6 +113,7 @@ impl Default for Limits {
             submits_total: limits::Limiter::new(usize::MAX, 50, Duration::from_secs(24 * 3600)),
             edits: limits::Limiter::new(30, usize::MAX, Duration::from_secs(3600)),
             claims: limits::Limiter::new(20, 200, Duration::from_secs(3600)),
+            looks: limits::Limiter::new(300, 1000, Duration::from_secs(3600)),
         }
     }
 }

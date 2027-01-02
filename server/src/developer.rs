@@ -17,6 +17,7 @@ use axum::http::{StatusCode, header, request::Parts};
 use axum::response::{IntoResponse, Response};
 use serde_json::{Map, Value, json};
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -81,27 +82,77 @@ pub fn icon(st: &AppState, app: &App) -> Option<String> {
     crate::reviews::store_url(st.cfg.store_origins.first()?, app.icon.as_deref()?)
 }
 
-/// Pull requests asked for in the last ten seconds, so looking at a page again doesn't ask the forge again.
+/// Counts one look at the forge for this account. Its hourly quota is for everyone, reviewers too.
+pub fn look(st: &AppState, user: i64) -> Result<(), Failure> {
+    if st.limits.looks.take(Some(user)) {
+        return Ok(());
+    }
+    Err(fail(
+        StatusCode::TOO_MANY_REQUESTS,
+        "That was a lot at once. Please wait a while and try again.",
+    ))
+}
+
+/// A pull request and the folder with its review results, if there are any yet.
+type Seen = (PullRequest, Option<PathBuf>);
+
+/// What the forge said a moment ago, so looking at a page again doesn't ask it again: pull requests for ten
+/// seconds, the list of open ones for a minute. A webhook or a change from here makes it forget.
 #[derive(Default)]
-pub struct Recent(Mutex<HashMap<u64, (Instant, PullRequest)>>);
+pub struct Recent {
+    seen: Mutex<HashMap<u64, (Instant, Seen)>>,
+    open: tokio::sync::Mutex<Option<(Instant, Vec<PullRequest>)>>,
+}
 
 impl Recent {
-    async fn get(&self, st: &AppState, n: u64) -> anyhow::Result<PullRequest> {
+    async fn get(&self, st: &AppState, viewer: i64, n: u64) -> anyhow::Result<Seen> {
         let fresh = |t: &Instant| t.elapsed() < Duration::from_secs(10);
-        if let Some((t, pr)) = self.0.lock().unwrap().get(&n)
+        if let Some((t, seen)) = self.seen.lock().unwrap().get(&n)
             && fresh(t)
         {
-            return Ok(pr.clone());
+            return Ok(seen.clone());
+        }
+        if look(st, viewer).is_err() {
+            anyhow::bail!("account {viewer} asked too often");
         }
         let pr = st.forge.pull_request(n).await?;
-        let mut all = self.0.lock().unwrap();
+        let dir = if pr.state == "open" {
+            bundles::ensure(st.forge.as_ref(), &st.cfg.data_dir, &pr, true)
+                .await
+                .unwrap_or_else(|e| {
+                    tracing::warn!("review results of #{n}: {e:#}");
+                    None
+                })
+        } else {
+            None
+        };
+        let mut all = self.seen.lock().unwrap();
         all.retain(|_, (t, _)| fresh(t));
-        all.insert(n, (Instant::now(), pr.clone()));
-        Ok(pr)
+        all.insert(n, (Instant::now(), (pr.clone(), dir.clone())));
+        Ok((pr, dir))
+    }
+
+    /// The open submissions. One question to the forge at a time; who waited gets the same answer.
+    pub async fn open(&self, st: &AppState, viewer: i64) -> Result<Vec<PullRequest>, Failure> {
+        let mut known = self.open.lock().await;
+        if let Some((t, all)) = &*known
+            && t.elapsed() < Duration::from_secs(60)
+        {
+            return Ok(all.clone());
+        }
+        look(st, viewer)?;
+        let all = st.forge.open_submissions().await.map_err(forge)?;
+        *known = Some((Instant::now(), all.clone()));
+        Ok(all)
     }
 
     pub fn forget(&self, n: u64) {
-        self.0.lock().unwrap().remove(&n);
+        self.seen.lock().unwrap().remove(&n);
+    }
+
+    /// Something was opened, closed or merged.
+    pub async fn forget_open(&self) {
+        *self.open.lock().await = None;
     }
 }
 
@@ -114,22 +165,22 @@ impl Recent {
 /// - listed: it is in the store
 /// - closed: turned down
 /// - withdrawn
-async fn progress(st: &AppState, n: u64, app: &str, known: &str) -> anyhow::Result<Value> {
+async fn progress(
+    st: &AppState,
+    viewer: i64,
+    n: u64,
+    app: &str,
+    known: &str,
+) -> anyhow::Result<Value> {
     if known == "withdrawn" || known == "closed" {
         return Ok(json!({ "status": known }));
     }
-    let pr = st.recent.get(st, n).await?;
+    let (pr, dir) = st.recent.get(st, viewer, n).await?;
     let mut out = json!({ "url": pr.url });
     if pr.state != "open" {
         out["status"] = pr.state.clone().into();
         return Ok(out);
     }
-    let dir = bundles::ensure(st.forge.as_ref(), &st.cfg.data_dir, &pr, true)
-        .await
-        .unwrap_or_else(|e| {
-            tracing::warn!("review results of #{n}: {e:#}");
-            None
-        });
     let report = dir.filter(|_| bundles::valid_app_id(app)).and_then(|d| {
         let raw = std::fs::read(d.join(app).join("report.json")).ok()?;
         serde_json::from_slice::<Value>(&raw).ok()
@@ -173,7 +224,7 @@ async fn progress(st: &AppState, n: u64, app: &str, known: &str) -> anyhow::Resu
 async fn submission(st: &AppState, s: &Submission, apps: &Apps) -> Result<Value, Failure> {
     let mut out = json!(s);
     let mut state = s.state.clone();
-    match progress(st, s.pr, &s.app_id, &state).await {
+    match progress(st, s.user_id, s.pr, &s.app_id, &state).await {
         Ok(p) => {
             let now = p["status"].as_str().unwrap_or_default();
             if state == "open" && (now == "merged" || now == "closed") {
@@ -296,10 +347,16 @@ pub async fn app(
     let file = format!("catalog/{id}.json");
     // everything open about this app, also the updates the store found by itself
     let mut waiting = vec![];
-    match st.forge.open_submissions().await {
+    match st.recent.open(&st, u.id).await {
         Ok(all) => {
             for pr in all.iter().filter(|p| p.catalog_files.contains(&file)) {
-                let mut p = progress(&st, pr.number, &id, "open").await.map_err(forge)?;
+                let mut p = match progress(&st, u.id, pr.number, &id, "open").await {
+                    Ok(p) => p,
+                    Err(e) => {
+                        tracing::warn!("submission #{}: {e:#}", pr.number);
+                        json!({ "status": "unknown" })
+                    }
+                };
                 p["pr"] = pr.number.into();
                 p["mine"] = st
                     .db
@@ -311,7 +368,7 @@ pub async fn app(
                 waiting.push(p);
             }
         }
-        Err(e) => tracing::warn!("open submissions: {e:#}"),
+        Err(_) => tracing::warn!("no list of open submissions"),
     }
     let day = crate::downloads::today();
     let (days, total) = st.db.app_downloads(&id, day - 30).map_err(api)?;
@@ -380,7 +437,8 @@ pub async fn one(
     let s = sent(&st, &u, n)?;
     let mut out = submission(&st, &s, &apps).await?;
     if s.state == "open"
-        && let Ok(pr) = st.recent.get(&st, n).await
+        && let Ok((pr, _)) = st.recent.get(&st, u.id, n).await
+        && look(&st, u.id).is_ok()
         && let Ok(Some(f)) = st
             .forge
             .read_branch_file(&pr.head_ref, &format!("catalog/{}.json", s.app_id))
@@ -399,6 +457,7 @@ pub async fn withdraw(
     Path(n): Path<u64>,
 ) -> Result<StatusCode, Failure> {
     let s = sent(&st, &u, n)?;
+    look(&st, u.id)?;
     let pr = st.forge.pull_request(n).await.map_err(forge)?;
     st.recent.forget(n);
     if s.state != "open" || pr.state != "open" {
@@ -409,6 +468,7 @@ pub async fn withdraw(
     }
     st.forge.close_pull_request(n).await.map_err(forge)?;
     st.db.set_submission(n, "withdrawn").map_err(api)?;
+    st.recent.forget_open().await;
     if pr.same_repo
         && pr.head_ref.starts_with(crate::submit::BRANCH)
         && let Err(e) = st.forge.delete_branch(&pr.head_ref).await

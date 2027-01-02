@@ -7,7 +7,9 @@
 //!
 //! The name of a deleted account or repository can be taken by somebody else. So the release that the store lists
 //! must still be there with its old date, and for other apps of the same account, that account must be older than
-//! their listed release. When that can't be confirmed, a reviewer decides.
+//! their listed release. A repository that was renamed or given away still answers under its old address, so the
+//! account only counts for repositories that are its own today. When something can't be confirmed, or a reviewer
+//! took the app away from this account before, a reviewer decides.
 
 use crate::AppState;
 use crate::auth::Reviewer;
@@ -177,6 +179,26 @@ static HTTP: LazyLock<reqwest::Client> = LazyLock::new(|| {
         .unwrap_or_default()
 });
 
+/// A repository, as both hosts describe it.
+#[derive(Deserialize)]
+struct Repo {
+    full_name: String,
+    created_at: Value,
+}
+
+impl Repo {
+    /// It is at this address itself, not moved elsewhere.
+    fn is(&self, s: &Source) -> bool {
+        self.full_name
+            .eq_ignore_ascii_case(&format!("{}/{}", s.owner, s.repo))
+    }
+
+    /// It was there when the listed version came out. The dates of releases can be made up, this one can't.
+    fn older_than(&self, app: &App) -> bool {
+        not_after(&self.created_at, &app.data["released_at"])
+    }
+}
+
 /// The public API of one of the two hosts.
 struct Api<'a> {
     st: &'a AppState,
@@ -192,9 +214,20 @@ impl Api<'_> {
         }
     }
 
-    /// The answer's body (at most 256 KB), or None for 404.
     async fn get(&self, path: &[&str], raw: bool) -> Result<Option<Vec<u8>>> {
+        self.get_up_to(256 * 1024, path, None, raw).await
+    }
+
+    /// The answer's body (at most `max` bytes), or None for 404.
+    async fn get_up_to(
+        &self,
+        max: usize,
+        path: &[&str],
+        query: Option<&str>,
+        raw: bool,
+    ) -> Result<Option<Vec<u8>>> {
         let mut url = reqwest::Url::parse(&self.base())?;
+        url.set_query(query);
         url.path_segments_mut()
             .map_err(|()| anyhow::anyhow!("bad address"))?
             .extend(path);
@@ -228,7 +261,7 @@ impl Api<'_> {
         let mut body = vec![];
         while let Some(chunk) = res.chunk().await? {
             body.extend_from_slice(&chunk);
-            if body.len() > 256 * 1024 {
+            if body.len() > max {
                 bail!("{} sent too much", self.host.name());
             }
         }
@@ -261,6 +294,41 @@ impl Api<'_> {
             about.push_str(org["description"].as_str().unwrap_or_default());
         }
         Ok((about, user[made].clone()))
+    }
+
+    /// The public repositories that belong to this account today.
+    async fn repos(&self, owner: &str) -> Result<Vec<Repo>> {
+        let (size, per_page) = match self.host {
+            Host::GitHub => (100, "per_page"),
+            Host::Codeberg => (50, "limit"),
+        };
+        let mut all = vec![];
+        for page in 1..=10 {
+            let query = format!("{per_page}={size}&page={page}");
+            let body = self
+                .get_up_to(
+                    4 * 1024 * 1024,
+                    &["users", owner, "repos"],
+                    Some(&query),
+                    false,
+                )
+                .await?;
+            let list: Vec<Repo> = match body {
+                Some(b) => serde_json::from_slice(&b)?,
+                None => vec![],
+            };
+            let last = list.len() < size;
+            all.extend(list);
+            if last {
+                break;
+            }
+        }
+        Ok(all)
+    }
+
+    async fn repo(&self, s: &Source) -> Result<Option<Repo>> {
+        let body = self.get(&["repos", &s.owner, &s.repo], false).await?;
+        Ok(body.map(|b| serde_json::from_slice(&b)).transpose()?)
     }
 
     async fn file(&self, s: &Source) -> Result<Option<String>> {
@@ -422,27 +490,52 @@ pub async fn claim(
         }
         Value::Null
     };
+    let ask = |why: &str| {
+        Failure(
+            StatusCode::CONFLICT,
+            json!({ "ask": true, "error": format!("The code is there, but {why}. A reviewer has to look at it, so please ask one below.") }),
+        )
+    };
+    let taken = st.db.taken_away(u.id).map_err(api)?;
+    if taken.contains(&c.app) {
+        return Err(ask("a reviewer took this app away from you before"));
+    }
+    let repos = if profile {
+        host.repos(&source.owner).await.map_err(silent)?
+    } else {
+        // moved repositories count here: the file is in the one where the releases are now
+        Vec::from_iter(host.repo(&source).await.map_err(silent)?)
+    };
+    let proves = |s: &Source, a: &App| {
+        if profile {
+            s.same_account(&source)
+                && not_after(&made, &a.data["released_at"])
+                && repos.iter().any(|r| r.is(s) && r.older_than(a))
+        } else {
+            s.same_repo(&source) && repos.iter().any(|r| r.older_than(a))
+        }
+    };
+    if !proves(&source, app) {
+        return Err(ask(if profile {
+            "the account or the repository is newer than the version in the store, or the repository belongs to somebody else now"
+        } else {
+            "the repository is newer than the version in the store"
+        }));
+    }
     if !host
         .has_listed_release(&source, app)
         .await
         .map_err(silent)?
     {
-        return Err(Failure(
-            StatusCode::CONFLICT,
-            json!({ "ask": true, "error": "The code is there, but the version in the store isn't a release of this repository (anymore). A reviewer has to look at it, so please ask one below." }),
+        return Err(ask(
+            "the version in the store isn't a release of this repository (anymore)",
         ));
     }
     let proof = if profile { "profile" } else { "repository" };
     let mut got = vec![];
     for (id, a) in apps.iter() {
         let Some(s) = Source::of(a) else { continue };
-        let ok = *id == c.app
-            || if profile {
-                s.same_account(&source) && not_after(&made, &a.data["released_at"])
-            } else {
-                s.same_repo(&source)
-            };
-        if ok {
+        if proves(&s, a) && !taken.contains(id) {
             let what = if profile { s.account() } else { s.url() };
             st.db.add_owner(u.id, id, proof, &what).map_err(api)?;
             got.push((id.clone(), a.name.clone()));
@@ -529,13 +622,13 @@ pub async fn decide(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// DELETE /api/claims/{user}/{app}: take a claim away.
+/// DELETE /api/claims/{user}/{app}: take a claim away. Only a reviewer can give it back.
 pub async fn remove(
     State(st): State<Arc<AppState>>,
     Reviewer(me): Reviewer,
     Path((user, app)): Path<(i64, String)>,
 ) -> Result<StatusCode, Failure> {
-    if !st.db.remove_owner(user, &app).map_err(api)? {
+    if !st.db.take_away(user, &app).map_err(api)? {
         return Err(fail(StatusCode::NOT_FOUND, "This claim is gone already."));
     }
     tracing::info!(
