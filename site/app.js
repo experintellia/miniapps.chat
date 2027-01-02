@@ -1802,7 +1802,7 @@ const NAME_TEXT = {
   hidden: "Visitors see this name. They can't see your account.",
   linked: "Visitors see this name and can open your Fediverse profile from it.",
   moderators: "The store's moderators can always see your account.",
-  later: "Published reviews keep their old name until you edit them.",
+  later: "Published reviews keep their old name until you edit them and a moderator approves the edit.",
   past: "Switching to Anonymous doesn't hide what was already public under your name.",
   write: (name, linked) => name ? `Published as “${name}”${linked ? " with a link to your Fediverse profile" : ""}` : "Published as Anonymous",
 };
