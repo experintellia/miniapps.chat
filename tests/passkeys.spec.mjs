@@ -15,10 +15,10 @@ const env = { XDCSTORE_PUBLIC_URL: SVC, XDCSTORE_STAFF_PASSKEYS: "1", XDCSTORE_S
   XDCSTORE_REVIEWERS: "fedi:@rey@127.0.0.1:8352,fedi:@zoe@127.0.0.1:8352", XDCSTORE_SUBMIT: "reviewers" };
 
 /** A device with a screen lock. `off()` takes it away with its passkeys. */
-async function device(page) {
+async function device(page, more = {}) {
   const cdp = await page.context().newCDPSession(page);
   await cdp.send("WebAuthn.enable");
-  const options = { protocol: "ctap2", transport: "internal", hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true };
+  const options = { protocol: "ctap2", transport: "internal", hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true, ...more };
   const { authenticatorId: id } = await cdp.send("WebAuthn.addVirtualAuthenticator", { options });
   return { verified: (on) => cdp.send("WebAuthn.setUserVerified", { authenticatorId: id, isUserVerified: on }), off: () => cdp.send("WebAuthn.removeVirtualAuthenticator", { authenticatorId: id }) };
 }
@@ -209,6 +209,42 @@ test.describe("one sign-in and passkeys", () => {
       await expect(page).toHaveURL("http://localhost:8355/review");
       expect(await queue(page)).toBe(200);
     } finally { shop.stop(); await off.stop(); }
+  });
+
+  test("a password manager that fails gets a clear message, and one that works a passkey", async ({ page }) => {
+    reset("fedi:@rey@127.0.0.1:8352");
+    // like a password manager's extension, which puts itself in front of the browser
+    await page.addInitScript(() => {
+      const real = {};
+      for (const f of ["create", "get"]) {
+        real[f] = navigator.credentials[f].bind(navigator.credentials);
+        navigator.credentials[f] = async (o) => { (window.asked ??= []).push(o.publicKey); return "answer" in window ? window.answer : real[f](o); };
+      }
+    });
+    await device(page, { defaultBackupEligibility: true, defaultBackupState: true }); // synced, as theirs are
+    await signInHere(page, REY, "/passkey");
+    const add = page.getByRole("button", { name: "Add passkey" });
+    for (const answer of [null, {}, { id: "a", rawId: new ArrayBuffer(1), response: {} }]) {
+      await page.evaluate((a) => { window.answer = a; }, answer);
+      await add.click();
+      await expect(page.locator(".err")).toContainText("Your password manager didn't give us a passkey");
+      await expect(add).toBeEnabled();
+    }
+    await fine(page);
+    const q = await page.evaluate(() => window.asked[0]);
+    expect(q.pubKeyCredParams[0].alg).toBe(-7);
+    expect(q.extensions).toEqual({ credProps: true });
+    await page.evaluate(() => { delete window.answer; });
+    await firstPasskey(page);
+    await expect(page.locator(".keys li")).toHaveCount(1);
+    await page.getByRole("button", { name: "Sign out" }).click();
+    await signInHere(page, REY, "/passkey");
+    await page.evaluate(() => { window.answer = null; });
+    await page.getByRole("button", { name: "Use passkey" }).click();
+    await expect(page.locator(".err")).toContainText("Your password manager didn't give us a passkey");
+    await page.evaluate(() => { delete window.answer; });
+    await page.getByRole("button", { name: "Use passkey" }).click();
+    await expect(page.locator(".keys li")).toHaveCount(1);
   });
 
   test("the operator's reset, a lost passkey, the backup code, a second passkey", async ({ page }) => {

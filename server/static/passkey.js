@@ -14,22 +14,29 @@ const passkeys = (() => {
     if (!res.ok) throw Object.assign(new Error(data.error || "That didn't work. Please try again."), { status: res.status, data });
     return data;
   }
-  /** The browser's own dialog. Its errors say nothing useful to people. */
-  async function device(ask) {
+  /** The browser's own dialog, or the one of a password manager. Their errors say nothing useful to people. Password
+      managers put themselves in front of the browser, and when they fail some answer with nothing, or only a part:
+      `parts` are the ones needed. */
+  async function device(ask, parts) {
     if (!window.PublicKeyCredential) throw new Error("This browser can't use passkeys. Please try another one.");
-    try { return await ask(); } catch (e) {
-      if (e.name === "InvalidStateError") throw new Error("This device already has a passkey for your account.");
+    let c;
+    try { c = await ask(); } catch (e) {
+      if (e?.name === "InvalidStateError") throw new Error("This device already has a passkey for your account.");
       throw new Error("No passkey was used. Please try again.");
     }
+    if (!c?.id || !c.rawId || !parts.every((p) => c.response?.[p])) {
+      throw new Error("Your password manager didn't give us a passkey. Try again, or close its window and use this device or a security key instead.");
+    }
+    return c;
   }
   /** Uses a passkey of this account; throws if that didn't work out. */
   async function confirm() {
     const { publicKey: q } = await post("/api/passkeys/confirm");
     q.challenge = bytes(q.challenge);
     for (const c of q.allowCredentials) c.id = bytes(c.id);
-    const c = await device(() => navigator.credentials.get({ publicKey: q }));
+    const c = await device(() => navigator.credentials.get({ publicKey: q }), ["authenticatorData", "clientDataJSON", "signature"]);
     const r = c.response;
-    await post("/api/passkeys/confirm/finish", { id: c.id, rawId: text(c.rawId), type: c.type, extensions: {},
+    await post("/api/passkeys/confirm/finish", { id: c.id, rawId: text(c.rawId), type: "public-key", extensions: {},
       response: { authenticatorData: text(r.authenticatorData), clientDataJSON: text(r.clientDataJSON), signature: text(r.signature), userHandle: text(r.userHandle) } });
   }
   /** Makes a passkey. Resolves to { backup_code } */
@@ -38,8 +45,8 @@ const passkeys = (() => {
     q.challenge = bytes(q.challenge);
     q.user.id = bytes(q.user.id);
     for (const c of q.excludeCredentials || []) c.id = bytes(c.id);
-    const c = await device(() => navigator.credentials.create({ publicKey: q }));
-    return post("/api/passkeys/add/finish", { name: here(), credential: { id: c.id, rawId: text(c.rawId), type: c.type, extensions: {},
+    const c = await device(() => navigator.credentials.create({ publicKey: q }), ["attestationObject", "clientDataJSON"]);
+    return post("/api/passkeys/add/finish", { name: here(), credential: { id: c.id, rawId: text(c.rawId), type: "public-key", extensions: {},
       response: { attestationObject: text(c.response.attestationObject), clientDataJSON: text(c.response.clientDataJSON) } } });
   }
   /** What the passkey is called in the list: where it was made. */

@@ -194,6 +194,19 @@ pub async fn list(State(st): State<Arc<AppState>>, Member(s): Member) -> Respons
     .into_response()
 }
 
+/// The question the way most sites ask it. webauthn-rs asks for rarer things (ES384 first, a key that isn't stored on the
+/// device, two extensions hardly anybody knows), and password managers are only tried with the usual ones.
+/// What is checked in the answer stays the same.
+fn usual(mut question: serde_json::Value) -> serde_json::Value {
+    let q = &mut question["publicKey"];
+    if let Some(algs) = q["pubKeyCredParams"].as_array_mut() {
+        algs.sort_by_key(|a| a["alg"] != -7); // ES256 is the one everything can do
+    }
+    q["authenticatorSelection"]["residentKey"] = json!("preferred");
+    q["extensions"] = json!({ "credProps": true });
+    question
+}
+
 /// POST /api/passkeys/add: the question for navigator.credentials.create().
 pub async fn add_start(State(st): State<Arc<AppState>>, Member(s): Member) -> Response {
     let (w, rows) = match (webauthn(&st), st.db.passkeys(s.user.id)) {
@@ -228,7 +241,10 @@ pub async fn add_start(State(st): State<Arc<AppState>>, Member(s): Member) -> Re
     match w.start_passkey_registration(handle, &label, &label, Some(have)) {
         Ok((question, state)) => {
             st.passkeys.ask(&s.hash, Asked::Add(Box::new(state)));
-            Json(question).into_response()
+            match serde_json::to_value(question) {
+                Ok(q) => Json(usual(q)).into_response(),
+                Err(e) => broken(e),
+            }
         }
         Err(e) => broken(e),
     }
@@ -522,6 +538,26 @@ mod tests {
         assert!(db.session("full").unwrap().is_none(), "the old token ended");
         let s = db.session("new").unwrap().unwrap();
         assert!(s.passkey_ok() && !s.backup_recent(0));
+    }
+
+    #[test]
+    fn asks_like_other_sites() {
+        let url = Url::parse("https://api.store.example").unwrap();
+        let w = WebauthnBuilder::new("api.store.example", &url)
+            .and_then(|b| b.build())
+            .unwrap();
+        let (q, _) = w
+            .start_passkey_registration(Uuid::new_v4(), "a", "a", None)
+            .unwrap();
+        let q = usual(serde_json::to_value(q).unwrap());
+        let q = &q["publicKey"];
+        assert_eq!(q["pubKeyCredParams"][0]["alg"], -7);
+        assert!(q["pubKeyCredParams"].as_array().unwrap().len() > 1);
+        assert_eq!(
+            q["authenticatorSelection"],
+            json!({ "residentKey": "preferred", "requireResidentKey": false, "userVerification": "required" })
+        );
+        assert_eq!(q["extensions"], json!({ "credProps": true }));
     }
 
     #[test]
