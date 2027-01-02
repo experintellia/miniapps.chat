@@ -5,6 +5,7 @@ export default defineConfig({
   testMatch: "*.spec.mjs", // *.test.mjs are node --test unit tests
   timeout: 20_000,
   fullyParallel: true,
+  workers: process.env.CI ? 3 : undefined, // GitHub's runners have 4 cores; by itself Playwright uses half of them
   reporter: process.env.CI ? [["list"], ["github"]] : "list",
   use: {
     baseURL: "http://127.0.0.1:4173/",
