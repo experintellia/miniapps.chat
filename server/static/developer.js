@@ -34,6 +34,11 @@ function show(title, ...kids) {
   document.title = `${title} · xdc store`;
   main.replaceChildren(...kids.flat(Infinity).filter(Boolean));
 }
+/** After a redraw that took away what was used. */
+function focusTitle() {
+  $("h1").tabIndex = -1;
+  $("h1").focus();
+}
 /** Runs `fn` for a button; what goes wrong shows below it. */
 function action(label, cls, fn) {
   const err = el("p", { class: "err", role: "alert", hidden: true });
@@ -100,12 +105,12 @@ async function home() {
       el("a", { class: `btn${d.open ? "" : " primary"}`, href: "/developer/claim" }, "Claim an app")),
     empty ? el("div", { class: "card hello" }, el("p", {}, el("b", {}, "Is an app of yours in the store already? "), "Claim it, and you see its downloads, ratings and reviews here."),
       el("p", {}, el("b", {}, "Made something new? "), d.open ? "Submit it. Best from a repository with releases, then updates come to the store by themselves." : "Submitting opens soon.")) : null,
-    subs.length ? [el("h2", { class: "sect" }, "Submissions"), el("ul", { class: "card rows" }, subs.map((s) => row(`/developer/submission/${s.pr}`, icon(s.icon),
+    subs.length ? [el("h2", { class: "sect" }, "Submissions"), el("ul", { class: "card rows", role: "list" }, subs.map((s) => row(`/developer/submission/${s.pr}`, icon(s.icon),
       el("b", {}, s.name), el("p", { class: "sm" }, `${s.is_update ? "Change" : "New app"} · sent ${date(s.created_at * 1000)}`), badge(s.status))))] : null,
-    asked.length ? [el("h2", { class: "sect" }, "Claims"), el("ul", { class: "card rows" }, asked.map((r) => row(r.state === "declined" ? `/developer/claim?app=${encodeURIComponent(r.id)}` : null, icon(r.icon),
+    asked.length ? [el("h2", { class: "sect" }, "Claims"), el("ul", { class: "card rows", role: "list" }, asked.map((r) => row(r.state === "declined" ? `/developer/claim?app=${encodeURIComponent(r.id)}` : null, icon(r.icon),
       el("b", {}, r.name), r.state === "open" ? el("span", { class: "badge info" }, "A reviewer looks at it")
         : [el("span", { class: "badge" }, "Not accepted"), r.provable ? el("p", { class: "sm" }, "You can still show it with your repository.") : null])))] : null,
-    d.apps.length ? [el("h2", { class: "sect" }, "In the store"), el("ul", { class: "card rows" }, d.apps.map((a) => (a.gone
+    d.apps.length ? [el("h2", { class: "sect" }, "In the store"), el("ul", { class: "card rows", role: "list" }, d.apps.map((a) => (a.gone
       ? row(null, icon(), el("b", {}, a.name), el("p", { class: "sm" }, "Not in the store anymore, or not yet"))
       : row(`/developer/app/${encodeURIComponent(a.id)}`, icon(a.icon), el("b", {}, a.name),
         el("p", { class: "sm" }, [a.version && `Version ${a.version.replace(/^v/, "")}`, a.rating ? `★ ${a.rating.average.toFixed(1)} (${many(a.rating.count, "rating")})` : "No ratings yet"].filter(Boolean).join(" · ")),
@@ -152,7 +157,7 @@ function chart(first, days) {
 }
 function versions(a) {
   const own = a.waiting?.find((w) => w.mine);
-  return el("section", { class: "card" }, el("h2", {}, "Versions"), el("ul", { class: "vers" },
+  return el("section", { class: "card" }, el("h2", {}, "Versions"), el("ul", { class: "vers", role: "list" },
     a.waiting ? null : el("li", { class: "ver" }, el("p", { class: "sm" }, "We can't see right now whether a change is waiting for a review. Please look again in a minute.")),
     (a.waiting || []).map((w) => el("li", { class: "ver" }, el("div", {}, el("b", {}, w.version && w.version !== a.version ? w.version.replace(/^v/, "") : "A change"),
       el("p", { class: "sm" }, w.mine ? "Sent by you" : "Not sent from this account", " · ",
@@ -169,7 +174,7 @@ function polishedCard(a) {
   if (!p) return el("section", { class: "card" }, head, el("p", {}, "Nobody has looked at this app for the badge yet."), more);
   const v = (x) => String(x || "").replace(/^v/, "");
   const old = p.version && a.version && v(p.version) !== v(a.version);
-  const items = (list) => el("ul", { class: "missing" }, list.map((m) => el("li", {}, el("b", {}, m.title), el("p", {}, m.text), m.details ? el("p", { class: "sm" }, m.details) : null)));
+  const items = (list) => el("ul", { class: "missing", role: "list" }, list.map((m) => el("li", {}, el("b", {}, m.title), el("p", {}, m.text), m.details ? el("p", { class: "sm" }, m.details) : null)));
   const ideas = Array.isArray(p.ideas) ? p.ideas : [];
   const n = p.big.length;
   return el("section", { class: "card", id: "polished" }, el("div", { class: "ch" }, head, p.badge ? el("span", { class: "badge ok" }, "Has the badge") : n ? el("span", { class: "badge" }, `${n} to go`) : null),
@@ -196,7 +201,7 @@ async function oneApp(id) {
           el("p", { class: "sm" }, "Taps on “Get” in the store, each visitor once an hour. Only you and the store's reviewers see these numbers.")]
           : el("p", { class: "sm" }, "This store doesn't count downloads."))),
       el("div", {}, el("section", { class: "card" }, el("div", { class: "ch" }, el("h2", {}, "Ratings"), r ? el("span", {}, el("b", {}, `★ ${r.average.toFixed(1)}`), el("span", { class: "sm" }, ` from ${r.count}`)) : null),
-        r ? el("ul", { class: "dist" }, [5, 4, 3, 2, 1].map((s) => { const n = r.histogram[s - 1]; const bar = el("i", {}); bar.style.width = `${(100 * n) / most}%`;
+        r ? el("ul", { class: "dist", role: "list" }, [5, 4, 3, 2, 1].map((s) => { const n = r.histogram[s - 1]; const bar = el("i", {}); bar.style.width = `${(100 * n) / most}%`;
           return el("li", { "aria-label": `${many(s, "star")}: ${n}` }, el("span", {}, `${s} ★`), el("span", { class: "track" }, bar), el("span", {}, n)); })) : el("p", { class: "sm" }, "No ratings yet."),
         el("h2", {}, "Reviews"), a.reviews.length ? a.reviews.map((v) => el("article", { class: "rev" }, v.stars ? stars(v.stars) : null,
           el("span", { class: "sm" }, ` ${v.name} · ${date(v.date * 1000)}`), el("p", {}, v.body))) : el("p", { class: "sm" }, "No reviews yet.")),
@@ -214,7 +219,7 @@ async function claim() {
   const wanted = new URLSearchParams(location.search).get("app");
   const first = d.apps.find((a) => a.id === wanted);
   if (first) return claimApp(d, first);
-  const list = el("ul", { class: "card rows" });
+  const list = el("ul", { class: "card rows", role: "list" });
   const draw = (q) => {
     const words = q.toLowerCase().split(/[\s/]+/).filter((w) => w && !/^(https?:|github\.com|codeberg\.org)$/.test(w));
     const hits = d.apps.filter((a) => words.every((w) => `${a.name} ${a.id} ${a.source || ""}`.toLowerCase().includes(w)));
@@ -222,17 +227,23 @@ async function claim() {
       el("div", {}, el("b", {}, a.name), el("p", { class: "sm" }, (a.source || "No public source code").replace("https://", ""))), chevron()))));
     if (!hits.length) list.append(el("li", { class: "none" }, "No app in the store matches."));
     else if (hits.length > 30) list.append(el("li", { class: "none sm" }, `${hits.length - 30} more. Type a few letters to find yours.`));
+    return hits.length;
   };
+  let typing; // screen readers hear the count once typing pauses
   draw("");
   show("Claim an app", back(), el("h1", {}, "Claim an app"),
     el("p", { class: "lead" }, "Is an app of yours in the store, but somebody else added it? Show that its source code is yours. Then you see its numbers here and can change its store page."),
     el("label", { class: "find" }, el("span", { class: "visually-hidden" }, "Find your app"),
-      el("input", { type: "search", placeholder: "App, or your name on GitHub or Codeberg", autocomplete: "off", oninput: (e) => draw(e.target.value) })), list);
+      el("input", { type: "search", placeholder: "App, or your name on GitHub or Codeberg", autocomplete: "off", oninput: (e) => {
+        const n = draw(e.target.value);
+        clearTimeout(typing);
+        typing = setTimeout(() => say(n ? many(n, "app") : "No app in the store matches."), 500);
+      } })), list);
 }
 function copyButton(text) {
   const b = el("button", { class: "btn", type: "button", onclick: async () => {
     try { await navigator.clipboard.writeText(text); b.textContent = "Copied"; say("Copied"); }
-    catch { b.textContent = "Select it"; }
+    catch { b.textContent = "Select it"; say("Copying didn't work. Select the text instead."); }
     setTimeout(() => { b.textContent = "Copy"; }, 1500);
   } }, "Copy");
   return b;
@@ -303,7 +314,7 @@ async function submission(n) {
   const open = ["checking", "failed", "changes", "waiting"].includes(s.status), over = s.status === "listed" || s.status === "approved";
   const step = (mark, cls, title, ...kids) => el("li", {}, el("span", { class: `dot ${cls}`, "aria-hidden": "true" }, mark), el("div", {}, el("b", {}, title), ...kids));
   const edit = (label, cls) => el("a", { class: `btn ${cls}`, href: `/developer/submit?pr=${n}` }, label);
-  const again = () => (s.upload ? null : action("Check again", "btn", async () => { await api(`/api/dev/submissions/${n}/recheck`, { method: "POST" }); await submission(n); say("The checks run again"); }));
+  const again = () => (s.upload ? null : action("Check again", "btn", async () => { await api(`/api/dev/submissions/${n}/recheck`, { method: "POST" }); await submission(n); focusTitle(); say("The checks run again"); }));
   const list = (items) => (items?.length ? el("ul", { class: "finds" }, items.map((t) => el("li", {}, t))) : null);
   const buttons = (first) => el("div", { class: "row" }, edit(s.upload ? "Send a new file or text" : "Change it", first ? "primary" : ""), again());
   const how = s.upload ? "Send a new file." : "Publish a new release and check again.";
@@ -321,15 +332,14 @@ async function submission(n) {
   show(s.name, back(), el("div", { class: "head" }, icon(s.icon, "l"), el("div", {}, el("h1", {}, s.name),
     el("p", { class: "sm" }, [s.is_update ? "Change of an app in the store" : "New app", s.version && `version ${s.version.replace(/^v/, "")}`].filter(Boolean).join(" · ")))),
   el("section", { class: "card" }, el("div", { class: "ch" }, el("h2", {}, "Where it is"), badge(s.status)),
-    s.status === "unknown" ? el("p", {}, "We can't read it right now. Please try again in a few minutes.") : el("ol", { class: "steps" }, steps),
+    s.status === "unknown" ? el("p", {}, "We can't read it right now. Please try again in a few minutes.") : el("ol", { class: "steps", role: "list" }, steps),
     s.status === "waiting" ? buttons(false) : null),
   el("p", { class: "sm after" }, "Submissions are public. ", https(s.url) ? el("a", { href: s.url, target: "_blank", rel: "noopener" }, s.forge === "github" ? "See it on GitHub" : "See the public page") : null),
   open ? action("Withdraw this submission", "btn danger", async () => {
     if (!await sure("Withdraw this submission?", "Nobody reviews it then. What you sent stays visible in the public history.", "Withdraw")) return;
     await api(`/api/dev/submissions/${n}`, { method: "DELETE" });
     await submission(n);
-    $("h1").tabIndex = -1;
-    $("h1").focus();
+    focusTitle();
     say("Withdrawn");
   }) : null);
 }
