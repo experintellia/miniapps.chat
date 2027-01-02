@@ -21,6 +21,7 @@ pub mod limits;
 pub mod links;
 pub mod live;
 pub mod login;
+pub mod passkeys;
 pub mod polished;
 pub mod ratings;
 pub mod review;
@@ -54,6 +55,9 @@ pub struct AppState {
     pub logins: login::PendingLogins,
     /// Sign-ins that end with a typed code
     pub handoffs: login::handoff::Handoffs,
+    /// One-time codes that open this service's pages from the store
+    pub open_codes: login::open::Codes,
+    pub passkeys: passkeys::Passkeys,
     /// The static JSON files (see export.rs).
     pub export: export::Export,
     /// Pull requests the developer pages asked for just now.
@@ -75,6 +79,8 @@ impl AppState {
             limits: Default::default(),
             logins: Default::default(),
             handoffs: Default::default(),
+            open_codes: Default::default(),
+            passkeys: passkeys::Passkeys::new(&cfg),
             export: export::Export::new(
                 cfg.export_dir.clone(),
                 std::time::Duration::from_secs(cfg.export_secs),
@@ -127,6 +133,8 @@ pub struct Limits {
     /// Questions to the forge for the developer pages (each is up to five calls of an hourly quota that
     /// approvals need, too): 120 per person, 600 overall per hour.
     pub looks: limits::Limiter<i64>,
+    /// Tries of a passkey or the backup code: 60 per person per hour.
+    pub passkeys: limits::Limiter<i64>,
     /// Everything the developer pages ask the service: 600 per address per hour.
     pub developer_ip: limits::Limiter,
 }
@@ -157,6 +165,7 @@ impl Default for Limits {
             asks_ip: limits::Limiter::new(20, usize::MAX, DAY),
             links: limits::Limiter::new(30, usize::MAX, DAY),
             looks: limits::Limiter::new(120, 600, HOUR),
+            passkeys: limits::Limiter::new(60, usize::MAX, HOUR),
             developer_ip: limits::Limiter::new(600, usize::MAX, HOUR),
         }
     }
@@ -174,6 +183,9 @@ const MODERATE_HTML: &str = include_str!("../static/moderate.html");
 const MODERATE_JS: &str = include_str!("../static/moderate.js");
 const CODE_HTML: &str = include_str!("../static/code.html");
 const CODE_JS: &str = include_str!("../static/code.js");
+const PASSKEY_HTML: &str = include_str!("../static/passkey.html");
+const PASSKEY_PAGE_JS: &str = include_str!("../static/passkey-page.js");
+const PASSKEY_JS: &str = include_str!("../static/passkey.js");
 const ACCOUNT_HTML: &str = include_str!("../static/account.html");
 const DEVELOPER_HTML: &str = include_str!("../static/developer.html");
 const DEVELOPER_JS: &str = include_str!("../static/developer.js");
@@ -251,6 +263,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/auth/deltachat", get(login::deltachat::start))
         .route("/auth/deltachat/callback", get(login::deltachat::callback))
         .route("/auth/session", get(login::session))
+        .route("/auth/open", get(login::open::redeem))
         .route(
             "/auth/code",
             get(login::handoff::code_page).post(login::handoff::answer),
@@ -318,6 +331,7 @@ pub fn router(state: Arc<AppState>) -> Router {
             get(|| async { asset("text/javascript; charset=utf-8", MODERATE_JS) }),
         )
         .merge(developer_pages())
+        .merge(passkey_pages())
         .route(
             "/sandbox/{cap}/{peer}/",
             get(|s, Path((c, p)): Path<(String, usize)>| {
@@ -350,6 +364,35 @@ async fn log_request(req: axum::extract::Request, next: axum::middleware::Next) 
     let res = next.run(req).await;
     tracing::debug!(target: "xdcstore::requests", "{method} {path}: {} after {:?}", res.status().as_u16(), started.elapsed());
     res
+}
+
+fn passkey_pages() -> Router<Arc<AppState>> {
+    let js = "text/javascript; charset=utf-8";
+    Router::new()
+        .route("/passkey", get(passkey_page))
+        .route(
+            "/static/passkey.js",
+            get(move || async move { asset(js, PASSKEY_JS) }),
+        )
+        .route(
+            "/static/passkey-page.js",
+            get(move || async move { asset(js, PASSKEY_PAGE_JS) }),
+        )
+        .route("/api/passkeys", get(passkeys::list))
+        .route(
+            "/api/passkeys/{id}",
+            axum::routing::delete(passkeys::remove),
+        )
+        .route("/api/passkeys/add", post(passkeys::add_start))
+        .route("/api/passkeys/add/finish", post(passkeys::add_finish))
+        .route("/api/passkeys/confirm", post(passkeys::confirm_start))
+        .route(
+            "/api/passkeys/confirm/finish",
+            post(passkeys::confirm_finish),
+        )
+        .route("/api/passkeys/backup", post(passkeys::new_backup))
+        .route("/api/passkeys/backup/use", post(passkeys::use_backup))
+        .layer(axum::middleware::from_fn(no_store))
 }
 
 /// The developer pages and what they call, and the reviewers' list of claims. No CORS: they only work from here.
@@ -451,15 +494,52 @@ async fn no_store(req: axum::extract::Request, next: axum::middleware::Next) -> 
 async fn developer_page(
     State(st): State<Arc<AppState>>,
     user: Result<auth::SignedIn, Response>,
+    headers: HeaderMap,
     uri: axum::http::Uri,
 ) -> Response {
     match user {
         Ok(_) => page(&st, team_page(&st.cfg, DEVELOPER_HTML)),
-        Err(_) => to_login(&uri),
+        Err(_) => to_login(&st, &headers, &uri),
     }
 }
 
-fn to_login(uri: &axum::http::Uri) -> Response {
+/// A page for reviewers and moderators, or the step that is missing. Without a role, the page itself says so.
+fn staff_page(
+    st: &AppState,
+    headers: &HeaderMap,
+    uri: &axum::http::Uri,
+    html: impl FnOnce() -> String,
+) -> Response {
+    match auth::team(st, headers) {
+        auth::Team::SignedOut => to_login(st, headers, uri),
+        auth::Team::Confirm | auth::Team::Add => {
+            let here = uri.path_and_query().map_or("/review", |p| p.as_str());
+            Redirect::to(&format!("/passkey?next={}", login::urlencode(here))).into_response()
+        }
+        auth::Team::NoRole | auth::Team::In(_) => page(st, html()),
+    }
+}
+
+async fn passkey_page(
+    State(st): State<Arc<AppState>>,
+    headers: HeaderMap,
+    uri: axum::http::Uri,
+) -> Response {
+    if !st.cfg.staff_passkeys {
+        return Redirect::to("/review").into_response();
+    }
+    if auth::cookie_session(&st, &headers).is_none() {
+        let here = uri.path_and_query().map_or("/passkey", |p| p.as_str());
+        return Redirect::to(&format!("/login?next={}", login::urlencode(here))).into_response();
+    }
+    page(&st, team_page(&st.cfg, PASSKEY_HTML))
+}
+
+/// To the sign-in and back, or through the store if somebody is signed in there in this browser (login/open.rs).
+fn to_login(st: &AppState, headers: &HeaderMap, uri: &axum::http::Uri) -> Response {
+    if let Some(to) = login::open::through_store(st, headers, uri) {
+        return Redirect::to(&to).into_response();
+    }
     let here = uri.path_and_query().map_or("/developer", |p| p.as_str());
     let q: String = reqwest::Url::parse_with_params("http://x/", [("next", here)])
         .ok()
@@ -472,10 +552,11 @@ fn to_login(uri: &axum::http::Uri) -> Response {
 async fn submit_page(
     State(st): State<Arc<AppState>>,
     user: Result<auth::SignedIn, Response>,
+    headers: HeaderMap,
     uri: axum::http::Uri,
 ) -> Response {
     if user.is_err() {
-        return to_login(&uri);
+        return to_login(&st, &headers, &uri);
     }
     let policy = match st.cfg.store_origins.first() {
         Some(o) => format!("{}/?beta=1#privacy", esc(o)),
@@ -501,8 +582,12 @@ async fn submit_page(
     )
 }
 
-async fn claims_page(State(st): State<Arc<AppState>>) -> Response {
-    page(&st, team_page(&st.cfg, CLAIMS_HTML))
+async fn claims_page(
+    State(st): State<Arc<AppState>>,
+    headers: HeaderMap,
+    uri: axum::http::Uri,
+) -> Response {
+    staff_page(&st, &headers, &uri, || team_page(&st.cfg, CLAIMS_HTML))
 }
 
 /// What the static store calls with its token: CORS for the store's origins.
@@ -531,6 +616,7 @@ fn store_api(state: Arc<AppState>) -> Router<Arc<AppState>> {
             "/api/signin/finish",
             post(login::handoff::finish).options(|| async {}),
         )
+        .route("/api/open", post(login::open::ask).options(|| async {}))
         .route("/api/logout", post(auth::store_logout).options(|| async {}))
         .route("/api/ratings/mine", get(ratings::mine).options(|| async {}))
         .route(
@@ -628,17 +714,25 @@ fn page_with(html: String, csp: String) -> Response {
             (header::CONTENT_SECURITY_POLICY, csp),
             (header::X_CONTENT_TYPE_OPTIONS, "nosniff".into()),
             (header::REFERRER_POLICY, "same-origin".into()),
+            // never for the apps under review in the emulator's frames
+            (
+                header::HeaderName::from_static("permissions-policy"),
+                "publickey-credentials-get=(self), publickey-credentials-create=(self)".into(),
+            ),
         ],
         Html(html),
     )
         .into_response()
 }
 
-async fn review_page(State(st): State<Arc<AppState>>) -> Response {
-    page(
-        &st,
-        team_page(&st.cfg, REVIEW_HTML).replace("__MONACO__", "/vendor/monaco/vs"),
-    )
+async fn review_page(
+    State(st): State<Arc<AppState>>,
+    headers: HeaderMap,
+    uri: axum::http::Uri,
+) -> Response {
+    staff_page(&st, &headers, &uri, || {
+        team_page(&st.cfg, REVIEW_HTML).replace("__MONACO__", "/vendor/monaco/vs")
+    })
 }
 
 #[derive(serde::Deserialize)]
@@ -655,8 +749,12 @@ fn esc(s: &str) -> String {
 
 /// The sign-in page of this service (reviewers, moderators). The store has its own sign-in sheet that
 /// goes straight to /auth/….
-async fn downloads_page(State(st): State<Arc<AppState>>) -> Response {
-    page(&st, team_page(&st.cfg, DOWNLOADS_HTML))
+async fn downloads_page(
+    State(st): State<Arc<AppState>>,
+    headers: HeaderMap,
+    uri: axum::http::Uri,
+) -> Response {
+    staff_page(&st, &headers, &uri, || team_page(&st.cfg, DOWNLOADS_HTML))
 }
 
 async fn login_page(
@@ -756,19 +854,29 @@ pub fn code_page(
     res
 }
 
-async fn moderate_page(State(st): State<Arc<AppState>>) -> Response {
-    page(&st, team_page(&st.cfg, MODERATE_HTML))
+async fn moderate_page(
+    State(st): State<Arc<AppState>>,
+    headers: HeaderMap,
+    uri: axum::http::Uri,
+) -> Response {
+    staff_page(&st, &headers, &uri, || team_page(&st.cfg, MODERATE_HTML))
 }
 
 /// A page for the team or for developers, with the way back to the store in its header, when the store's address is known.
 fn team_page(cfg: &config::Config, html: &str) -> String {
     let link = cfg.store_origins.first().map(|o| {
         format!(
-            "<a class=\"to-store\" href=\"{}/#profile\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M14.71 6.71a.996.996 0 0 0-1.41 0L8.71 11.3a.996.996 0 0 0 0 1.41l4.59 4.59a.996.996 0 1 0 1.41-1.41L10.83 12l3.88-3.88c.39-.39.38-1.03 0-1.41z\"/></svg>Store</a>",
+            "<a class=\"to-store\" href=\"{}/#xs_continue=quiet\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M14.71 6.71a.996.996 0 0 0-1.41 0L8.71 11.3a.996.996 0 0 0 0 1.41l4.59 4.59a.996.996 0 1 0 1.41-1.41L10.83 12l3.88-3.88c.39-.39.38-1.03 0-1.41z\"/></svg>Store</a>",
             esc(o)
         )
     });
+    let passkey = if cfg.staff_passkeys {
+        "<a class=\"link\" href=\"/passkey\">Passkeys</a>"
+    } else {
+        ""
+    };
     html.replace("__STORE__", &link.unwrap_or_default())
+        .replace("__PASSKEYS__", passkey)
 }
 
 /// " More in the privacy policy." with a link to the store's policy, when the store's address is known.

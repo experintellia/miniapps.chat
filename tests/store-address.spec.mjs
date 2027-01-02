@@ -33,7 +33,7 @@ test.describe("personal store address", () => {
   test.beforeAll(async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "xs-list-"));
     fs.writeFileSync(path.join(dir, "apps.json"), JSON.stringify({ apps: [{ id: "md-docs", name: "MD-Docs" }] }));
-    fs.writeFileSync(path.join(dir, "xdcget-lock.json"), JSON.stringify(["md-docs", "halvsies", "other"].map((app_id) => ({ app_id, name: app_id }))));
+    fs.writeFileSync(path.join(dir, "xdcget-lock.json"), JSON.stringify(["halvsies", "md-docs", "other"].map((app_id) => ({ app_id, name: app_id, date: "2026-01-02T03:04:05Z", description: "Tagline" }))));
     svc = await startService({ port: PORT, mockPorts: { mastodon: MASTODON, misskey: 8343, loginbot: 8344 },
       env: { XDCSTORE_STORE_ORIGINS: `http://127.0.0.1:${STORE}`, XDCSTORE_APPS: path.join(dir, "apps.json") } });
     store = await startStore({ port: STORE, service: svc.base });
@@ -85,7 +85,8 @@ test.describe("personal store address", () => {
   test("Desktop gets a list of them, and nothing else can be done with the key", async () => {
     const key = first.split("=")[1], get = (p, o) => fetch(svc.base + p, o);
     const list = await (await get(`/my/${key}/xdcget-lock.json`)).json();
-    expect(list.map((a) => a.app_id)).toEqual(["md-docs"]);
+    // sorted as Desktop does it
+    expect(list.sort((a, b) => new Date(b.date) - new Date(a.date)).map((a) => a.name)).toEqual(["♥ md-docs", "halvsies", "other"]);
     expect(await (await get(`/my/${key}/favourites.json`)).json()).toEqual({ apps: ["md-docs"] }); // no name, no account
     for (const p of ["/api/me", "/api/favourites", "/api/address"]) expect((await get(p, { headers: { authorization: `Bearer ${key}` } })).status).toBe(401);
     expect((await get(`/my/${"0".repeat(64)}/favourites.json`)).status).toBe(404);

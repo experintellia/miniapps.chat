@@ -14,6 +14,7 @@ export async function startService({ port, mockPorts, env = {}, dir = fs.mkdtemp
   const proc = spawn(BIN, [], { stdio: "inherit", env: { ...process.env,
     XDCSTORE_FORGE: "local", XDCSTORE_LOCAL_DIR: path.join(dir, "forge"), XDCSTORE_DATA: path.join(dir, "data"),
     XDCSTORE_LISTEN: `127.0.0.1:${port}`, XDCSTORE_PUBLIC_URL: base, XDCSTORE_INSECURE_FEDIVERSE: "1",
+    XDCSTORE_STAFF_PASSKEYS: "0", // passkeys.spec.mjs turns them on
     XDCSTORE_DELTACHAT_URL: mocks.loginbot, XDCSTORE_DELTACHAT_CLIENT_ID: "store", XDCSTORE_DELTACHAT_CLIENT_SECRET: "s3cret",
     ...env } });
   fs.mkdirSync(path.join(dir, "forge"), { recursive: true });

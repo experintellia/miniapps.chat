@@ -1815,8 +1815,9 @@ async function svc(path, { method = "GET", body, token } = {}) {
 (function takeLoginFragment() {
   const m = location.hash.match(/^#xs_(token|error)=([^&]*)(?:&n=([a-z0-9]*))?$/i);
   if (!m) return;
-  let back = "", nonce = "";
+  let back = "", nonce = "", quiet = false;
   try {
+    quiet = !!sessionStorage.getItem("xs_quiet"); sessionStorage.removeItem("xs_quiet");
     back = sessionStorage.getItem("xs_back") || ""; sessionStorage.removeItem("xs_back");
     nonce = sessionStorage.getItem("xs_nonce") || ""; sessionStorage.removeItem("xs_nonce");
   } catch {}
@@ -1827,7 +1828,7 @@ async function svc(path, { method = "GET", body, token } = {}) {
     try { if (storeToken()) localStorage.setItem("xs_fav_previous", storeToken()); } catch {}
     setStoreToken(m[2]);
   }
-  else try { loginError = decodeURIComponent(m[2]); } catch { loginError = "Signing in didn't work."; }
+  else if (!quiet) try { loginError = decodeURIComponent(m[2]); } catch { loginError = "Signing in didn't work."; }
 })();
 // Signed in on the service's own /login: it sends people without a staff role back here with #xs_continue, and
 // this tab asks the service for a token of that session (GET /auth/session, with the service's cookie and this
@@ -1837,6 +1838,38 @@ if (location.hash === "#xs_continue") {
   // also with a token already here: it may have run out, and the service's session is the newer sign-in
   if (SERVICE) { signinFrom = "#profile"; startLogin("session"); }
 }
+// The same from "‹ Store" on the service's pages, for somebody who may be signed in here already, or nowhere
+if (location.hash === "#xs_continue=quiet") {
+  history.replaceState(null, "", location.pathname + location.search + "#profile");
+  const ask = () => {
+    signinFrom = "#profile";
+    try { sessionStorage.setItem("xs_quiet", "1"); } catch {}
+    startLogin("session");
+  };
+  if (SERVICE && !env.iosWebView) storeToken() ? svc("/api/me").catch((e) => { if (e.status === 401) ask(); }) : ask();
+}
+// The service's own pages (your apps, the team pages) without signing in there again: the service gives this sign-in
+// a one-time address, which works only in this browser (server/src/login/open.rs).
+async function openService(path) {
+  const { url } = await svc("/api/open", { method: "POST", body: { next: path } });
+  if (!url.startsWith(`${SERVICE}/`)) throw new Error("not the service's address");
+  return url;
+}
+// Somebody opened such a page some other way, and the service sent them here because of this sign-in
+if (SERVICE && location.hash.startsWith("#xs_open=")) {
+  let path = "/";
+  try { path = decodeURIComponent(location.hash.slice(9)); } catch {}
+  history.replaceState(null, "", location.pathname + location.search + "#profile");
+  const signIn = `${SERVICE}/login?next=${encodeURIComponent(path)}`;
+  (storeToken() ? openService(path) : Promise.resolve(signIn)).catch(() => signIn).then((url) => location.replace(url));
+}
+document.addEventListener("click", (e) => {
+  const a = e.target.closest?.("#p-dev-link, #p-staff-list a");
+  // in Delta Chat these open in the browser, which has a sign-in of its own
+  if (!a || e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || env.iosWebView || env.androidWebView || !storeToken()) return;
+  e.preventDefault();
+  openService(a.href.slice(SERVICE.length)).catch(() => a.href).then((url) => { location.href = url; });
+});
 // What to do after signing in (rate, or open the review sheet), for this opening of the sign-in sheet only: it is
 // kept for the way back from the service only when a sign-in really starts (startLogin), so leaving the sheet, with
 // its back button or the browser's, forgets it.
@@ -2139,7 +2172,10 @@ $("#p-delete-yes").addEventListener("click", async () => {
   try {
     await svc("/api/me", { method: "DELETE" });
   } catch (e) {
-    return showError($("#p-delete-confirm"), `Not deleted: ${e.message}`);
+    if (!e.data?.passkey) return showError($("#p-delete-confirm"), `Not deleted: ${e.message}`);
+    // somebody from the team: only with their passkey, on the service's page for it
+    showError($("#p-delete-confirm"), "Your account has a passkey, so you delete it on the page for your passkeys. ");
+    return $("#p-delete-confirm").nextElementSibling.append(el("a", { href: `${SERVICE}/passkey` }, "Open it"));
   }
   myRatings = {}; myReviews = {}; myHelpful = new Set();
   drafts.clear();

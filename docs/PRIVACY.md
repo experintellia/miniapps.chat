@@ -17,7 +17,8 @@ into the policy of an open store if something really enforces it.
 
 | What | Period | Enforced by |
 | --- | --- | --- |
-| Accounts nobody signs in to | deleted after 24 months | the service, once a day: accounts with no sign-in for `XDCSTORE_DELETE_UNUSED_DAYS` (default 730) are deleted like with "Delete my account" |
+| Accounts nobody signs in to | deleted after 24 months | the service, once a day: accounts with no sign-in for `XDCSTORE_DELETE_UNUSED_DAYS` (default 730) are deleted like with "Delete my account". Accounts with a role (reviewer, moderator) are kept |
+| Passkeys of reviewers and moderators (public key, name, when added and last used) and the hash of their backup code | until they remove them or delete the account | the service (`passkeys.rs`) |
 | Logs of the service and the web server in front of it | 14 days | **you**: nothing in this repository limits them. Container logs are often limited by size, not by time, and the system log (`/var/log/syslog`) can keep a copy for weeks, so check both. Backups can hold logs for 7 more days. The service's log names accounts by number only (sign-ins, moderation decisions, role changes), never by name, handle or key |
 | What the Delta Chat sign-in bot knows (name, chat address, key, messages) | 30 days after the last contact | the bot of `loginbot/` (`LOGINBOT_FORGET_AFTER_DAYS`). Deleting a store account doesn't tell the bot, so it forgets that person after the same 30 days |
 | Backups of the server | 7 days | the backup settings of the server. Longer backups need a longer period in the policy |

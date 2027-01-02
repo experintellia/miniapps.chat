@@ -8,6 +8,10 @@ async fn main() -> Result<()> {
     if std::env::args().nth(1).as_deref() == Some("healthcheck") {
         return healthcheck().await;
     }
+    // `xdcstore reset-passkeys <identity>`: for whoever runs the server, when somebody lost every way in
+    if std::env::args().nth(1).as_deref() == Some("reset-passkeys") {
+        return reset_passkeys(std::env::args().nth(2).as_deref().unwrap_or_default());
+    }
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()),
@@ -65,6 +69,23 @@ async fn shutdown() {
     let term = std::future::pending::<()>();
     tokio::select! { _ = ctrl_c => {}, _ = term => {} }
     tracing::info!("shutting down");
+}
+
+fn reset_passkeys(who: &str) -> Result<()> {
+    let id = config::normalize_identity(who).ok_or_else(|| {
+        anyhow::anyhow!(
+            "usage: xdcstore reset-passkeys <identity>, with the identity as in XDCSTORE_REVIEWERS"
+        )
+    })?;
+    let file = config::Config::from_env()?.data_dir.join("xdcstore.sqlite");
+    anyhow::ensure!(file.exists(), "no database at {}", file.display());
+    match db::Db::open(&file)?.reset_passkeys(&id)? {
+        Some(n) => println!(
+            "Removed {n} passkey(s) and the backup code of {id}, and signed it out everywhere. It can add a new passkey after signing in."
+        ),
+        None => anyhow::bail!("no account {id}"),
+    }
+    Ok(())
 }
 
 async fn healthcheck() -> Result<()> {

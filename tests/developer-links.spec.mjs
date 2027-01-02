@@ -25,6 +25,7 @@ test.describe("links on a developer's page", () => {
   async function signIn(page, who, next) {
     const known = sessions[who.username];
     if (!known) {
+      await page.context().clearCookies(); // a new sign-in in the same browser would end the one before
       await signInMastodon(page, w, who, next);
       await expect(page).toHaveURL(w.base + next);
       sessions[who.username] = await page.context().cookies();

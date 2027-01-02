@@ -32,7 +32,7 @@ function row(app, top, known) {
 async function load() {
   const res = await fetch("/api/downloads");
   if (res.status === 401) { location.href = "/login?next=/downloads"; return; }
-  if (res.status === 403) { $("#note").textContent = "Only reviewers can see this."; return; }
+  if (res.status === 403 && !res.headers.get("x-passkey")) { $("#note").textContent = "Only reviewers can see this."; return; }
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const { apps, counting } = await res.json();
   const json = (path) => fetch(path).then((r) => (r.ok ? r.json() : {}), () => ({}));

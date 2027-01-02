@@ -151,7 +151,11 @@ test.describe("login", () => {
         await expect(page).toHaveURL(`${store.base}/#profile`);
         await expect(page.locator("#signin-card")).toHaveClass(/signed-in/);
         await expect(page.locator("#signin-card .signin-text")).toContainText("Ren");
-        // the service's own session ended with that: signing out in the store is enough
+        // signed in on both sides; signing out in the store is enough
+        expect((await page.request.get(`${svc.base}/api/me`)).status()).toBe(200);
+        await page.click("#p-account-row");
+        await page.click("#p-signout");
+        await expect(page.locator("#signin-card")).not.toHaveClass(/signed-in/);
         expect((await page.request.get(`${svc.base}/api/me`)).status()).toBe(401);
         // so a later #xs_continue asks to sign in again
         await page.goto(`${beta.base}/#xs_continue`);

@@ -1,0 +1,146 @@
+// /passkey: using a passkey to get to the team pages (?next=…), adding the first one, and looking after them.
+"use strict";
+
+const main = document.querySelector("#main");
+const params = new URLSearchParams(location.search);
+// only ever a page of this service
+const next = (() => {
+  try {
+    const u = new URL(params.get("next") || "", location.origin);
+    return params.get("next")?.startsWith("/") && u.origin === location.origin ? u.pathname + u.search + location.hash : null; // browsers keep the #… through a redirect
+  } catch { return null; }
+})();
+let state, recovered = false; // with the backup code, just now
+
+function el(tag, attrs = {}, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (v == null || v === false) continue;
+    if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+    else if (k === "class") e.className = v;
+    else e.setAttribute(k, v === true ? "" : v);
+  }
+  for (const k of kids.flat()) if (k != null && k !== false) e.append(k instanceof Node ? k : String(k));
+  return e;
+}
+const say = (t) => { document.querySelector("#status").textContent = t; };
+async function api(path, method = "GET", body) {
+  const res = await fetch(path, { method, headers: { "x-xdcstore": "1", ...(body ? { "content-type": "application/json" } : {}) }, body: body && JSON.stringify(body) })
+    .catch(() => { throw new Error("Couldn't reach the store. Are you online?"); });
+  if (res.status === 401) { signInAgain(); return new Promise(() => {}); }
+  const data = res.status === 204 ? {} : await res.json().catch(() => ({}));
+  if (!res.ok) throw Object.assign(new Error(data.error || "That didn't work. Please try again."), { status: res.status });
+  return data;
+}
+/** A full sign-in, then back here. `lost`: to go on with the backup code. */
+function signInAgain(lost) {
+  const q = new URLSearchParams({ ...(next && { next }), ...(lost && { lost: "1" }) });
+  location.href = `/login?next=${encodeURIComponent(`/passkey${q.size ? `?${q}` : ""}`)}`;
+}
+/** A button that shows below itself what went wrong. */
+function button(label, cls, fn) {
+  const err = el("p", { class: "err", role: "alert", hidden: true });
+  const b = el("button", { type: "button", class: `btn ${cls}`, onclick: async () => {
+    b.disabled = true;
+    err.hidden = true;
+    try { await fn(); } catch (e) { err.textContent = e.message; err.hidden = false; }
+    b.disabled = false;
+  } }, label);
+  return [b, err];
+}
+function show(title, text, ...kids) {
+  const h = el("h1", { tabindex: "-1" }, title);
+  const again = !!main.querySelector("h1");
+  main.replaceChildren(h, text && el("p", { class: "muted" }, text), ...kids.flat().filter(Boolean));
+  if (again) h.focus();
+}
+const go = () => location.replace(next || (state.role === "reviewer" ? "/review" : "/moderate"));
+const date = (t) => new Date(t * 1000).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
+
+async function load() {
+  try { state = await api("/api/passkeys"); } catch (e) {
+    return show("Passkeys", e.status === 404 ? "Passkeys are only for the store's team. Your account doesn't have a role." : e.message);
+  }
+  if (!state.works) return show("Passkeys don't work here yet", "The team pages stay closed until this server has an https address. Whoever runs the server finds the details in its log.");
+  if (!state.passkeys.length) return first();
+  if (params.get("lost") && !state.open) return lost();
+  if (!state.open) return ask();
+  if (next) return go();
+  manage();
+}
+
+function first() {
+  const why = el("p", {}, "A passkey is your fingerprint, face or screen lock, or a security key. Nobody can review or moderate with your sign-in alone.");
+  if (!state.just_signed_in) {
+    return show("Add a passkey", "Reviewing and moderating need a passkey from now on.",
+      el("section", { class: "auth-card" }, why, el("p", { class: "fine" }, "To be sure it's you, sign in once more. You do this only the first time."),
+        button("Sign in again", "primary big", () => signInAgain())));
+  }
+  show("Add a passkey", "Reviewing and moderating need a passkey from now on.",
+    el("section", { class: "auth-card" }, why, button("Add passkey", "primary big", add)));
+}
+async function add() {
+  const { backup_code: code } = await passkeys.add();
+  if (code) return backup(code);
+  await load();
+  say("Passkey added.");
+}
+function backup(code) {
+  const id = el("code", { class: "identity", id: "backup" }, code);
+  const copy = button("Copy", "", async () => {
+    try { await navigator.clipboard.writeText(code); say("Copied."); copy[0].textContent = "Copied"; } catch { getSelection().selectAllChildren(id); }
+  });
+  show("Keep this backup code", "If you lose your passkey, you can add a new one with it. It works once.",
+    el("section", { class: "auth-card" }, id, copy, el("p", { class: "fine" }, "You won't see it again. Keep it in a password manager or on paper, and give it to nobody."),
+      recovered ? el("p", { class: "fine" }, "Your lost passkey still counts. Remove it under “Passkeys” at the top of the team pages.") : null,
+      button("I saved it", "primary big", () => (next ? go() : load()))));
+}
+function ask() {
+  show("Confirm it's you", "Reviewing and moderating need your passkey. It then counts for 12 hours.",
+    el("section", { class: "auth-card" }, button("Use passkey", "primary big", async () => { await passkeys.confirm(); await load(); })),
+    el("p", { class: "fine after" }, "Your passkey is on another phone? Choose that in your browser's window and scan the QR code. ",
+      el("button", { type: "button", class: "link inline", onclick: lost }, "I lost my passkey")));
+}
+function lost() {
+  if (!state.just_signed_in) {
+    return show("Lost your passkey?", "You can add a new one with your backup code.",
+      el("section", { class: "auth-card" }, el("p", {}, "First sign in once more, then type the code."), button("Sign in again", "primary big", () => signInAgain(true))),
+      noCode());
+  }
+  const input = el("input", { id: "code", autocomplete: "off", autocapitalize: "off", spellcheck: "false", required: true });
+  const [send, err] = button("Continue", "primary big", async () => {
+    await api("/api/passkeys/backup/use", "POST", { code: input.value });
+    recovered = true;
+    show("Add a new passkey", "The backup code is used up. You get a new one with the new passkey.",
+      el("section", { class: "auth-card" }, button("Add passkey", "primary big", add)));
+  });
+  show("Lost your passkey?", "Type the backup code you got with your first passkey.",
+    el("form", { class: "auth-card", onsubmit: (e) => { e.preventDefault(); send.click(); } }, el("label", { for: "code" }, "Backup code"), input, send, err), noCode());
+}
+const noCode = () => el("p", { class: "fine after" }, "No backup code either? Whoever runs the server can reset your passkeys.");
+
+function manage() {
+  const last = state.passkeys.length === 1;
+  const row = (k) => {
+    const [b, err] = button("Remove", "danger", async () => {
+      await api(`/api/passkeys/${k.id}`, "DELETE");
+      await load();
+      say("Passkey removed.");
+    });
+    b.setAttribute("aria-label", `Remove: ${k.name}`);
+    return el("li", {}, el("div", {}, el("b", {}, k.name), el("p", { class: "fine" }, `Added ${date(k.created_at)}, last used ${date(k.used_at || k.created_at)}`), err), last ? null : b);
+  };
+  const gone = el("details", { class: "fine after" }, el("summary", {}, "Delete my account"),
+    el("p", {}, "This deletes your account with its ratings, reviews, favourites and passkeys, here and in the store. It can't be undone."),
+    button("Delete my account", "danger", async () => {
+      await api("/api/me", "DELETE");
+      location.href = "/login";
+    }));
+  show("Passkeys", "For reviewing and moderating.",
+    last ? el("p", { class: "notice" }, "Add a second passkey on another device, so you can still get in if you lose this one.") : null,
+    el("section", { class: "auth-card" }, el("ul", { class: "keys" }, state.passkeys.map(row)), button("Add another passkey", "primary big", add)),
+    el("section", { class: "auth-card" }, el("p", {}, el("b", {}, "Backup code"), el("br"), state.backup ? "You have one. A new one replaces it." : "You have none at the moment."),
+      button("Make a new code", "big", async () => backup((await api("/api/passkeys/backup", "POST")).backup_code))),
+    gone);
+}
+load();

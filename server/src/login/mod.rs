@@ -16,6 +16,7 @@ pub mod deltachat;
 pub mod fediverse;
 pub mod handoff;
 pub mod net;
+pub mod open;
 
 use crate::AppState;
 use crate::auth;
@@ -363,6 +364,8 @@ fn finish_in(st: &AppState, p: &Profile, ret: &Return, bound: bool, browser: &st
             browser,
         ) {
             Ok(cookie) => {
+                // whoever was signed in here or in the store before isn't anymore, so both show the same person
+                let _ = st.db.end_others_in(browser, user.id);
                 let to = match (user.role, path.as_str()) {
                     // no staff role: back to the store, which then asks for a token of this session
                     // (`session`), so the person is signed in there too
@@ -398,9 +401,8 @@ pub fn store_continue(st: &AppState) -> Option<String> {
 /// in the fragment next to the store's random value, so no other site can get it, and a link made by someone
 /// else only hands people their own session. Without a session, the store shows the sign-in sheet.
 ///
-/// Only the cookie counts, never a store token, so a token can't be swapped for new ones. For someone without a
-/// role the cookie session ends here: from now on they are signed in in the store only, and signing out there
-/// is enough, also on a shared computer.
+/// Only the cookie counts, never a store token, so a token can't be swapped for new ones. Both sessions then have
+/// the same browser value, so signing out on either side ends both, also on a shared computer.
 pub async fn session(
     st: S,
     headers: HeaderMap,
@@ -421,29 +423,19 @@ pub async fn session(
         _ => return fail(&ret, "You're signed out here. Please sign in again."),
     };
     let browser = auth::browser_of(&headers);
-    let token = match auth::start_store_session(&st, &user, &browser) {
+    let tied = cookie.map(|c| st.db.set_browser(&auth::hash(&c), &browser));
+    let token = match tied
+        .unwrap_or(Ok(()))
+        .and_then(|()| auth::start_store_session(&st, &user, &browser))
+    {
         Ok(t) => t,
         Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
     };
-    let to = (
+    (
         [(header::SET_COOKIE, auth::browser_cookie(&st, &browser))],
         Redirect::to(&format!("{url}#xs_token={token}&n={nonce}")),
-    );
-    if user.role != Role::User {
-        return to.into_response();
-    }
-    if let Some(c) = cookie {
-        let _ = st.db.delete_session(&auth::hash(&c));
-    }
-    let gone = format!(
-        "{}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0",
-        auth::COOKIE
-    );
-    let mut res = to.into_response();
-    if let Ok(v) = HeaderValue::from_str(&gone) {
-        res.headers_mut().append(header::SET_COOKIE, v);
-    }
-    res
+    )
+        .into_response()
 }
 
 /// This service's start page for a role.

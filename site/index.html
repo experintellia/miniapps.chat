@@ -515,7 +515,7 @@
         <p class="muted">Put it into Delta Chat under <b>Settings → Advanced → App Picker URL</b>. The store there then shows your favourites, also where you can't sign in.</p>
         <div id="ad-have" hidden>
           <section class="si-card"><h3>Phone or tablet</h3><code id="ad-phone" class="ad-url"></code><button type="button" class="si-btn primary" id="ad-copy-phone">Copy phone address</button></section>
-          <section class="si-card"><h3>Computer</h3><p class="muted">Delta Chat there lists only your favourites. Changes can take more than an hour to show up.</p><code id="ad-desktop" class="ad-url"></code><button type="button" class="si-btn primary" id="ad-copy-desktop">Copy computer address</button></section>
+          <section class="si-card"><h3>Computer</h3><p class="muted">Delta Chat there lists your favourites first, with a ♥ and a made-up date. Changes can take more than an hour to show up.</p><code id="ad-desktop" class="ad-url"></code><button type="button" class="si-btn primary" id="ad-copy-desktop">Copy computer address</button></section>
         </div>
         <ul class="menu" role="list" id="ad-facts">
           <li><span class="mi green" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#i-eye"/></svg></span><span><b>Can only read</b><span class="muted">It shows your favourites. It can't change them, rate or review.</span></span></li>
@@ -762,7 +762,7 @@
             for your reviews (or none, for Anonymous), which we save too;</li>
           <li>what identifies your account: your Fediverse handle, or for Delta Chat the fingerprint of your encryption key;</li>
           <li>for a Fediverse account, its server, when it was created and how many posts it has, if the server says so;</li>
-          <li>when you first and last signed in, your settings, and your role if you help run the store.</li>
+          <li>when you first and last signed in, your settings, and your role if you help run the store. For the team also the passkeys: a public key, its name, when it was added and last used, and a scrambled backup code. Your fingerprint or face never leaves your device.</li>
         </ul>
         <p>With Delta Chat, you scan a code and your app exchanges a few messages with our own sign-in bot on our server. The bot
           sees your profile name, your chat address and your key, and forgets them 30 days after your last contact with it, also if you delete your account before that. We don't save the address with your
@@ -821,7 +821,7 @@
         <ul>
           <li>You can delete single ratings, reviews and favourites at any time. “Delete my account” in Profile deletes your account with its
             ratings, reviews, favourites, helpful votes, reports, sign-ins, what we saved about the apps you manage, and the links on your page as a developer. The apps themselves stay in the store. The public pages follow within a few minutes. Only an empty entry with the account's number and the date it was created stays, so that no number is given out twice.</li>
-          <li>If you don't sign in for 24 months, we delete your account in the same way. We have no address to warn you at.</li>
+          <li>If you don't sign in for 24 months, we delete your account in the same way. We have no address to warn you at. Accounts of the store's team are kept while they have a role.</li>
           <li>Backups of the server are overwritten after 7 days. Deleted data can still be in them until then.</li>
           <li>A sign-in ends after 180 days, or after 30 days on the pages for reviewers and moderators.</li>
           <li>If you reviewed apps for the store, your decisions stay in our records without your name. Comments that

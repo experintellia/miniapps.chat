@@ -1,0 +1,88 @@
+// Passkeys on the team pages. A request that needs a passkey (again) is answered with the header x-passkey: then this
+// asks for it right there and sends the request once more, so nothing somebody typed is lost.
+"use strict";
+
+const passkeys = (() => {
+  const send = window.fetch.bind(window);
+  const bytes = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+  const text = (b) => (b ? btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "") : undefined);
+
+  async function post(path, body) {
+    const res = await send(path, { method: "POST", headers: { "x-xdcstore": "1", "content-type": "application/json" }, body: body && JSON.stringify(body) })
+      .catch(() => { throw new Error("Couldn't reach the store. Are you online?"); });
+    const data = res.status === 204 ? {} : await res.json().catch(() => ({}));
+    if (!res.ok) throw Object.assign(new Error(data.error || "That didn't work. Please try again."), { status: res.status, data });
+    return data;
+  }
+  /** The browser's own dialog. Its errors say nothing useful to people. */
+  async function device(ask) {
+    if (!window.PublicKeyCredential) throw new Error("This browser can't use passkeys. Please try another one.");
+    try { return await ask(); } catch (e) {
+      if (e.name === "InvalidStateError") throw new Error("This device already has a passkey for your account.");
+      throw new Error("No passkey was used. Please try again.");
+    }
+  }
+  /** Uses a passkey of this account; throws if that didn't work out. */
+  async function confirm() {
+    const { publicKey: q } = await post("/api/passkeys/confirm");
+    q.challenge = bytes(q.challenge);
+    for (const c of q.allowCredentials) c.id = bytes(c.id);
+    const c = await device(() => navigator.credentials.get({ publicKey: q }));
+    const r = c.response;
+    await post("/api/passkeys/confirm/finish", { id: c.id, rawId: text(c.rawId), type: c.type, extensions: {},
+      response: { authenticatorData: text(r.authenticatorData), clientDataJSON: text(r.clientDataJSON), signature: text(r.signature), userHandle: text(r.userHandle) } });
+  }
+  /** Makes a passkey. Resolves to { backup_code } */
+  async function add() {
+    const { publicKey: q } = await post("/api/passkeys/add");
+    q.challenge = bytes(q.challenge);
+    q.user.id = bytes(q.user.id);
+    for (const c of q.excludeCredentials || []) c.id = bytes(c.id);
+    const c = await device(() => navigator.credentials.create({ publicKey: q }));
+    return post("/api/passkeys/add/finish", { name: here(), credential: { id: c.id, rawId: text(c.rawId), type: c.type, extensions: {},
+      response: { attestationObject: text(c.response.attestationObject), clientDataJSON: text(c.response.clientDataJSON) } } });
+  }
+  /** What the passkey is called in the list: where it was made. */
+  function here() {
+    const ua = navigator.userAgent;
+    const os = [[/iPhone/, "iPhone"], [/iPad/, "iPad"], [/Android/, "Android"], [/CrOS/, "Chromebook"], [/Mac OS X/, "Mac"], [/Windows/, "Windows"], [/Linux/, "Linux"]].find(([r]) => r.test(ua));
+    return `Made on ${os ? os[1] : "an unknown device"}`;
+  }
+
+  let open = null; // one dialog, also when several requests need it at once
+  /** Resolves to true once a passkey was used, to false if the person cancels. */
+  function dialog() {
+    open ??= new Promise((done) => {
+      const d = document.createElement("dialog");
+      d.setAttribute("aria-labelledby", "pk-title");
+      d.setAttribute("aria-describedby", "pk-text");
+      d.innerHTML = `<h2 id="pk-title">Confirm it's you</h2><p id="pk-text">This needs your passkey. What you typed stays here.</p>
+        <p class="err" role="alert" hidden></p><div class="mactions"><button type="button" class="btn">Cancel</button><button type="button" class="btn primary">Use passkey</button></div>`;
+      const [cancel, use] = d.querySelectorAll("button"), err = d.querySelector(".err");
+      let ok = false;
+      cancel.onclick = () => d.close();
+      use.onclick = async () => {
+        use.disabled = true;
+        err.hidden = true;
+        try { await confirm(); ok = true; d.close(); } catch (e) {
+          if (e.status === 401) { location.reload(); return; }
+          err.textContent = e.message;
+          err.hidden = false;
+        }
+        use.disabled = false;
+      };
+      d.onclose = () => { d.remove(); open = null; done(ok); };
+      document.body.append(d);
+      d.showModal();
+      use.focus();
+    });
+    return open;
+  }
+  window.fetch = async (what, init) => {
+    const res = await send(what, init);
+    const need = res.headers.get("x-passkey");
+    if (need === "add") location.href = `/passkey?next=${encodeURIComponent(location.pathname + location.search)}`;
+    return need === "confirm" && (await dialog()) ? send(what, init) : res;
+  };
+  return { confirm, add };
+})();
