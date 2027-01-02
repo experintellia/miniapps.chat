@@ -108,7 +108,10 @@ test.describe("developer pages", () => {
     // somebody took over the name of a deleted repository: its releases are new, or there are none
     for (const released of ["2026-12-20T00:00:00Z", null]) {
       w.hosts.released = released;
+      // the error text of the round before is still there, so wait for this round's answer
+      const answer = page.waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname === "/api/dev/claim");
       await page.click("text=Check now");
+      await answer;
       await expect(page.locator(".err").first()).toContainText("A reviewer has to look at it");
       await expect(page.locator("details.ask")).toHaveAttribute("open", "");
     }
