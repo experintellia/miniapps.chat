@@ -1769,8 +1769,8 @@ const chevron = () => el("span", { class: "chev", "aria-hidden": "true" }, "›"
 // Who is signed in. The icon is the service they signed in with: the store shows no avatars.
 function drawIdentity(iconBox, text) {
   const fedi = !!me.handle;
-  iconBox.className = fedi ? "mi violet" : "mi logo";
-  iconBox.replaceChildren(fedi ? useIcon("i-at").firstChild : el("img", { src: "messengers/deltachat.png", alt: "" }));
+  iconBox.className = fedi ? "mi violet" : "mi blue";
+  iconBox.replaceChildren(useIcon(fedi ? "i-fediverse" : "i-chatmail").firstChild);
   text.replaceChildren(el("b", {}, me.name || "Your Delta Chat account"), el("span", { class: "muted" }, me.handle || "Signed in with Delta Chat"));
 }
 function renderAccount() {
