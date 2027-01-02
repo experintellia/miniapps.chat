@@ -32,6 +32,11 @@ pub struct PullRequest {
     pub state: String,
     /// Branch the pull request comes from.
     pub head_ref: String,
+    /// Branch it would merge into, when that isn't the store's own (a fork can
+    /// pick any branch of the catalog repository, such as another submission's): the
+    /// list of changed files is relative to that branch, so whatever else is on it would go unseen. Can't
+    /// be approved. None for the normal case.
+    pub other_base: Option<String>,
     /// True when that branch is in the catalog repository itself (opened by the submission service or
     /// someone with write access), false for forks. The store can only push to its own branches.
     pub same_repo: bool,
@@ -49,7 +54,11 @@ pub struct PullRequest {
 /// What CI produced for a pull request (scripts/review/run.mjs): either a zip to unpack or a
 /// directory that already holds index.json and one folder per app.
 pub enum Bundle {
-    Zip(Vec<u8>),
+    /// The zip, and the forge's id for it (see `Forge::review_bundle_id`).
+    Zip {
+        id: String,
+        bytes: Vec<u8>,
+    },
     Dir(PathBuf),
 }
 
@@ -84,6 +93,13 @@ pub trait Forge: Send + Sync {
 
     /// The review bundle CI made for exactly this head commit, or None if it isn't there (yet).
     async fn review_bundle(&self, pr: &PullRequest) -> Result<Option<Bundle>>;
+
+    /// The id of the bundle `review_bundle` would return now. CI can make another one for the same commit
+    /// (the AI parts come later, or someone runs the checks again), and a new id says so. None when there is
+    /// none, or when the forge has no ids.
+    async fn review_bundle_id(&self, _pr: &PullRequest) -> Result<Option<String>> {
+        Ok(None)
+    }
 
     /// Open a pull request from a new branch in the catalog repository.
     async fn open_pull_request(&self, new: NewPullRequest) -> Result<PullRequest>;

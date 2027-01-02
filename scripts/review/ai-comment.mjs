@@ -7,7 +7,8 @@ export function plain(s, max = 600) {
     .replace(/@/g, "@\u200b")
     .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
     .replace(/https?:\/\//gi, (m) => m.replace("//", "/\u200b/"))
-    .replace(/[|`*_~#]/g, (c) => `\\${c}`)
+    .replace(/www\./gi, (m) => `${m.slice(0, 3)}\u200b.`) // GitHub links these too
+    .replace(/[\\|`*_~#[\]]/g, (c) => `\\${c}`)
     .replace(/\s*\n\s*/g, " ");
 }
 

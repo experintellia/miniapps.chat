@@ -50,6 +50,9 @@ async function fromPr(repo, pr, sha) {
   const info = await gh(`repos/${repo}/pulls/${pr}`);
   // a run for one commit (an ai-review label covers the commit it was added at) must not check a later push
   if (sha && info.head.sha !== sha) throw new Error(`pull request #${pr} moved from ${sha} to ${info.head.sha} since this run was started; not checking it`);
+  // the list of changes is relative to the base branch, so on any other one it isn't all that would be merged
+  const store = info.base.repo.default_branch;
+  if (info.base.ref !== store) throw new Error(`pull request #${pr} goes to the branch ${info.base.ref}; submissions go to ${store}`);
   const files = [];
   for (let page = 1; ; page++) {
     const batch = await gh(`repos/${repo}/pulls/${pr}/files?per_page=100&page=${page}`);

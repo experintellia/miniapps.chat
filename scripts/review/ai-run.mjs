@@ -25,7 +25,7 @@ const bundle = process.argv[at + 1];
 const prevAt = process.argv.indexOf("--previous");
 const previous = prevAt > 0 && process.env.AI_FRESH !== "1" ? process.argv[prevAt + 1] : null;
 const cfg = aiConfig();
-console.log(`AI: ${cfg.enabled ? `${cfg.provider} / ${cfg.model}` : "off (no token)"}`);
+console.log(`AI: ${cfg.enabled ? `${cfg.provider} / ${cfg.model} (${cfg.auth === "federation" ? "federation" : "key"})` : "off (no token)"}`);
 
 const indexPath = path.join(bundle, "index.json");
 const index = JSON.parse(fs.readFileSync(indexPath, "utf8"));
@@ -51,7 +51,7 @@ function aiKey(cfg, dir) {
   const report = JSON.parse(fs.readFileSync(path.join(dir, "report.json"), "utf8"));
   if (!report.sha256) return null;
   const s = report.submission || {};
-  const listing = { name: s.name, subtitle: s.subtitle, description: s.description, category: s.category, behaviour: s.behaviour };
+  const listing = { name: s.name, subtitle: s.subtitle, description: s.description, before_you_start: s.before_you_start, category: s.category, behaviour: s.behaviour };
   return crypto.createHash("sha256").update(JSON.stringify({ xdc: report.sha256, provider: cfg.provider, model: cfg.model, listing })).digest("hex");
 }
 

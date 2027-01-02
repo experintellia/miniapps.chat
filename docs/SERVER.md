@@ -44,6 +44,39 @@ GITHUB_WEBHOOK_SECRET=... XDCSTORE_DATA=/var/lib/xdcstore \
 On a VPS (a small Hetzner one is plenty): a system user, the binary, a systemd unit with these variables
 in an `EnvironmentFile`, and Caddy for TLS (`review.apps.slothful.chat { reverse_proxy 127.0.0.1:8080 }`).
 
+## Container image
+
+`server/Dockerfile` builds the service as an image (build from the repository root:
+`docker build -f server/Dockerfile .`). It runs as user 1000, keeps everything in the `/data` volume
+(database, cached review bundles, the editor's files), listens on port 8080, stops cleanly on SIGTERM and
+has a health check (`xdcstore healthcheck`, which calls `/healthz`). `server/app.json` gives Dokku the same
+health check for zero-downtime deploys.
+
+The **Service image** workflow (`.github/workflows/service-image.yml`) only runs when started by hand. It
+builds the image for amd64 and arm64 and pushes it to `ghcr.io/<owner>/miniapps-api` (or the
+`SERVICE_IMAGE` variable), tagged with the full commit SHA and `latest`. Make the package public once after
+the first build (the package's settings on GitHub → Change visibility), so the server can pull it.
+
+With **deploy** ticked, and only when run from the default branch, it then makes one SSH call to the
+server that sends nothing but that tag. The server does the rest: limit the key there to a forced command
+that pulls `<image>:<tag>`, checks it and deploys it, so a leaked key can do nothing else. Set the
+variables `DEPLOY_HOST`, `DEPLOY_HOSTKEY` (the server's host key from `ssh-keyscan`, checked) and
+optionally `DEPLOY_USER` (default `ci`), and the secret `DEPLOY_KEY`. The deploy job uses the `production`
+environment, where required reviewers can be added.
+
+With Dokku, the service's settings go in with `dokku config:set` before the first deploy, and `/data` needs
+a storage mount that belongs to user 1000. `XDCSTORE_LISTEN=0.0.0.0:8080` and `XDCSTORE_DATA=/data` are the
+image's defaults; set `XDCSTORE_TRUST_PROXY=1`, `XDCSTORE_PUBLIC_URL` and `GITHUB_REPO`, and the secrets
+(the GitHub App's ID, private key and webhook secret, the reviewer token) only on the server. The private
+key can be one line with `\n` for the line breaks.
+
+With `XDCSTORE_TRUST_PROXY=1` the service takes the **last** address in `X-Forwarded-For`, the one the
+proxy in front of it added. With two proxies (Caddy in front of Dokku's nginx), nginx by default puts
+its own view there, `127.0.0.1`, and every visitor would share one rate limit. Let nginx pass on what
+Caddy sent: `dokku nginx:set --global x-forwarded-for-value '$http_x_forwarded_for'` (then
+`dokku proxy:build-config --all`), and make sure the outer proxy sets the header itself rather than
+passing on a client's.
+
 Try it without GitHub: make a bundle with `node scripts/review/run.mjs --out /tmp/forge/1 --xdc app.xdc
 catalog/app.json`, then run with `XDCSTORE_FORGE=local XDCSTORE_LOCAL_DIR=/tmp/forge`. Merges, comments
 and commits are written to `/tmp/forge/actions.jsonl` instead, committed files to `branches/`, merged

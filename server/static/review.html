@@ -13,14 +13,16 @@
   <form method="post" action="/logout"><button class="link">Sign out</button></form>
 </header>
 <main id="main"><p class="muted">Loading…</p></main>
-<dialog id="dlg">
+<dialog id="dlg" aria-labelledby="dlg-title" aria-describedby="dlg-text">
   <form method="dialog">
     <h3 id="dlg-title"></h3>
     <p id="dlg-text" class="muted"></p>
-    <textarea id="dlg-note" rows="5" placeholder="Note"></textarea>
+    <textarea id="dlg-note" rows="5" placeholder="Note" aria-label="Note" aria-describedby="dlg-error"></textarea>
+    <p id="dlg-error" class="warn" role="alert"></p>
     <div class="row end"><button value="cancel" class="btn">Cancel</button><button value="ok" id="dlg-ok" class="btn primary">OK</button></div>
   </form>
 </dialog>
+<div id="status" class="visually-hidden" role="status"></div>
 <script src="/static/review.js"></script>
 </body>
 </html>

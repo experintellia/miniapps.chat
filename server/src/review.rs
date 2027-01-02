@@ -44,7 +44,7 @@ pub async fn detail(
 ) -> ApiResult {
     let pr = st.forge.pull_request(n).await.map_err(internal)?;
     let decisions = st.db.decisions(n).map_err(internal)?;
-    let Some(dir) = bundles::ensure(st.forge.as_ref(), &st.cfg.data_dir, &pr)
+    let Some(dir) = bundles::ensure(st.forge.as_ref(), &st.cfg.data_dir, &pr, true)
         .await
         .map_err(internal)?
     else {
@@ -85,7 +85,7 @@ pub async fn detail(
         }));
     }
     Ok(
-        Json(json!({ "pr": pr, "bundle": index, "apps": apps, "decisions": decisions, "unreviewed": unreviewed }))
+        Json(json!({ "pr": pr, "bundle": index, "bundle_id": bundles::bundle_id(&dir), "apps": apps, "decisions": decisions, "unreviewed": unreviewed }))
             .into_response(),
     )
 }
@@ -101,7 +101,7 @@ async fn bundle_dir(
     n: u64,
 ) -> Result<(crate::forge::PullRequest, std::path::PathBuf), Response> {
     let pr = st.forge.pull_request(n).await.map_err(internal)?;
-    let dir = bundles::ensure(st.forge.as_ref(), &st.cfg.data_dir, &pr)
+    let dir = bundles::ensure(st.forge.as_ref(), &st.cfg.data_dir, &pr, false)
         .await
         .map_err(internal)?
         .ok_or_else(|| {
@@ -193,6 +193,9 @@ fn image_type(name: &str) -> &'static str {
 pub struct Approve {
     /// The head commit the reviewer looked at; the merge is refused if the PR moved since.
     head_sha: String,
+    /// The `bundle_id` the reviewer was shown; refused if the checks ran again since.
+    #[serde(default)]
+    bundle_id: String,
     /// Approved screenshot files per app, in the order they should appear in the store.
     #[serde(default)]
     screenshots: BTreeMap<String, Vec<String>>,
@@ -218,6 +221,22 @@ pub async fn approve(
         return Err(err(
             StatusCode::CONFLICT,
             "the pull request has new commits since you opened it; reload and review again",
+        ));
+    }
+    // before the list of changed files, which is relative to that branch: merging would bring along
+    // everything else that is on it, such as somebody's upload that nobody reviewed
+    if let Some(base) = &pr.other_base {
+        return Err(err(
+            StatusCode::CONFLICT,
+            format!(
+                "this pull request goes to the branch {base}, not to the store's; the developer has to change its base branch"
+            ),
+        ));
+    }
+    if bundles::bundle_id(&dir) != body.bundle_id {
+        return Err(err(
+            StatusCode::CONFLICT,
+            "the checks ran again since you opened this; reload and look at the new results",
         ));
     }
     // from the forge's list of changed files, not from the bundle: approving merges the whole pull

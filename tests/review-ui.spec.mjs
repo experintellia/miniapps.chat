@@ -24,7 +24,7 @@ test.describe("reviewer UI", () => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), "xs-"));
     const sub = path.join(dir, "shared-list.json");
     fs.writeFileSync(sub, JSON.stringify({ xdc_url: "https://example.org/shared-list.xdc", source_code_url: "https://github.com/experintellia/potential-octo-parakeet",
-      subtitle: "A shared shopping list", description: "Add items together.", category: "organisation", behaviour: ["collaborative", "realtime"] }));
+      subtitle: "A shared shopping list", description: "Add items together.", category: "organisation", license: "MIT", rights_confirmed: true, behaviour: ["collaborative", "realtime"] }));
     const bundle = path.join(dir, "forge", "7");
     execFileSync("node", ["scripts/review/run.mjs", "--out", bundle, "--xdc", "tests/fixtures/shared-list.xdc", sub], { stdio: "inherit", env: { ...process.env, AI_API_KEY: "" } });
     const ix = JSON.parse(fs.readFileSync(path.join(bundle, "index.json"), "utf8"));
@@ -38,16 +38,19 @@ test.describe("reviewer UI", () => {
     // and one that quietly removes another app
     fs.cpSync(bundle, path.join(dir, "forge", "11"), { recursive: true });
     fs.writeFileSync(path.join(dir, "forge", "11", "index.json"), JSON.stringify({ ...ix, title: "Add Shared List quietly", author: "eve-dev", head_sha: "1111111111111111", removed: ["victim-app"] }));
+    // and one that goes to somebody else's upload branch instead of the store's
+    fs.cpSync(bundle, path.join(dir, "forge", "12"), { recursive: true });
+    fs.writeFileSync(path.join(dir, "forge", "12", "index.json"), JSON.stringify({ ...ix, title: "Add Shared List sideways", author: "eve-dev", head_sha: "1212121212121212", same_repo: false, other_base: "submission/other-1a2b3c4d" }));
     // an update of an approved app: v1 is approved and pinned, the pull request brings v2
     const prev = path.join(dir, "approved");
     fs.mkdirSync(prev);
     fs.writeFileSync(path.join(prev, "shared-list.json"), JSON.stringify({ upload: true, sha256: sha256("tests/fixtures/shared-list.xdc"),
-      subtitle: "A shared shopping list", description: "Add items together.", category: "organisation", behaviour: ["collaborative", "realtime"] }));
+      subtitle: "A shared shopping list", description: "Add items together.", category: "organisation", license: "MIT", rights_confirmed: true, behaviour: ["collaborative", "realtime"] }));
     fs.copyFileSync("tests/fixtures/shared-list.xdc", path.join(prev, "shared-list.xdc"));
     const upd = path.join(dir, "forge", "9");
     const updSub = path.join(dir, "update", "shared-list.json");
     fs.mkdirSync(path.dirname(updSub));
-    fs.writeFileSync(updSub, JSON.stringify({ upload: true, subtitle: "A shared shopping list", description: "Add items together.", category: "organisation", behaviour: ["collaborative", "realtime"], donate: "https://pay.example/eve" }));
+    fs.writeFileSync(updSub, JSON.stringify({ upload: true, subtitle: "A shared shopping list", description: "Add items together.", category: "organisation", license: "MIT", rights_confirmed: true, behaviour: ["collaborative", "realtime"], donate: "https://pay.example/eve" }));
     execFileSync("node", ["scripts/review/run.mjs", "--out", upd, "--xdc", "tests/fixtures/shared-list-v2.xdc", "--previous", path.join(prev, "shared-list.json"), updSub], { stdio: "inherit", env: { ...process.env, AI_API_KEY: "" } });
     const uix = JSON.parse(fs.readFileSync(path.join(upd, "index.json"), "utf8"));
     fs.writeFileSync(path.join(upd, "index.json"), JSON.stringify({ ...uix, title: "Update Shared List", author: "alice-dev", head_sha: "9999aaaa9999aaaa" }));
@@ -73,7 +76,7 @@ test.describe("reviewer UI", () => {
     await expect(page.locator("section.card .badge.ok")).toHaveText("checks passed");
 
     await page.click('button[data-key="test"]');
-    const alice = page.frameLocator('iframe[title="Member 1"]'), bob = page.frameLocator('iframe[title="Member 2"]');
+    const alice = page.frameLocator('iframe[title="Alice (member 1)"]'), bob = page.frameLocator('iframe[title="Bob (member 2)"]');
     await alice.locator("#item").fill("Milk");
     await alice.locator("#f button").click();
     await expect(bob.locator("li")).toHaveText("Milk (Alice)");
@@ -92,6 +95,21 @@ test.describe("reviewer UI", () => {
 
     await page.click('button[data-key="shots"]');
     await expect(page.locator(".shot.on")).toHaveCount(1);
+    // the tabs work with the arrow keys, and a screenshot's checkbox keeps the focus when the pictures are redrawn
+    await page.press('button[data-key="shots"]', "ArrowRight");
+    await expect(page.locator('button[data-key="code"]')).toBeFocused();
+    await page.press('button[data-key="code"]', "ArrowLeft");
+    await expect(page.locator('button[data-key="shots"]')).toHaveAttribute("aria-selected", "true");
+    for (let i = 0; i < 2; i++) await page.locator(".shot input").first().press("Space");
+    await expect(page.locator(".shot input").first()).toBeFocused();
+    await expect(page.locator(".shot.on")).toHaveCount(1);
+    // a required note keeps the dialog open; Escape never counts as the last answer
+    await page.click("text=Request changes");
+    await page.click("#dlg-ok");
+    await expect(page.locator("#dlg-error")).toHaveText("Please write a note.");
+    await page.evaluate(() => { document.querySelector("#dlg").returnValue = "ok"; });
+    await page.keyboard.press("Escape");
+    await expect(page.locator("#dlg")).toBeHidden();
     await page.click("text=Approve and merge");
     await page.click("#dlg-ok");
     await expect(page.locator(".toast")).toHaveText("Approved and merged.");
@@ -129,6 +147,30 @@ test.describe("reviewer UI", () => {
     expect(actions().length).toBe(before);
   });
 
+  test("a pull request to another branch says so and can't be approved", async ({ page, request }) => {
+    await page.goto("/review");
+    await page.fill('input[name="token"]', "t0ken");
+    await page.click("button.primary");
+    await page.click('.list a.card:has-text("sideways")');
+    await expect(page.locator("#other-base")).toContainText("submission/other-1a2b3c4d");
+    await expect(page.locator("text=Approve and merge")).toBeDisabled();
+    await signIn(request);
+    const before = actions().length;
+    const res = await request.post("/api/submissions/12/approve", { headers: { "x-xdcstore": "1" },
+      data: { head_sha: "1212121212121212", screenshots: {} } });
+    expect(res.status()).toBe(409);
+    expect((await res.json()).error).toContain("submission/other-1a2b3c4d");
+    expect(actions().length).toBe(before);
+  });
+
+  test("approving is refused when the checks ran again since", async ({ request }) => {
+    await signIn(request);
+    const res = await request.post("/api/submissions/10/approve", { headers: { "x-xdcstore": "1" },
+      data: { head_sha: "1010101010101010", bundle_id: "older", screenshots: {} } });
+    expect(res.status()).toBe(409);
+    expect((await res.json()).error).toContain("ran again");
+  });
+
   test("a pull request that removes another app says so and can't be approved", async ({ page, request }) => {
     await signIn(page.request);
     await page.goto("/review");
@@ -154,7 +196,7 @@ test.describe("reviewer UI", () => {
     await expect(page.locator(".change.changed")).toContainText("index.html");
     await expect(page.locator(".change.added")).toContainText("style.css");
     await expect(page.locator(".change:not(.same)")).toHaveCount(2);
-    await expect(page.locator(".change.same")).toHaveCount(2);
+    await expect(page.locator(".change.same")).toHaveCount(3); // icon.png, LICENSE, manifest.toml
     await signIn(request);
     const before = actions().length;
     expect((await request.post("/api/submissions/9/approve", { headers: { "x-xdcstore": "1" }, data: { head_sha: "9999aaaa9999aaaa", screenshots: {} } })).status()).toBe(200);
@@ -166,13 +208,13 @@ test.describe("reviewer UI", () => {
     fs.mkdirSync(path.join(dir, "forge", "main"), { recursive: true });
     fs.copyFileSync("catalog.json", path.join(dir, "forge", "main", "catalog.json"));
     const res = await request.post("/api/submit", { multipart: { app_id: "md-docs", accept_public: "1",
-      meta: JSON.stringify({ name: "Docs", author: "Mallory", subtitle: "Docs", description: "Docs.", category: "office" }),
+      meta: JSON.stringify({ name: "Docs", author: "Mallory", subtitle: "Docs", description: "Docs.", category: "office", license: "MIT", rights_confirmed: true }),
       xdc: { name: "x.xdc", mimeType: "application/octet-stream", buffer: fs.readFileSync("tests/fixtures/shared-list.xdc") } } });
     expect(res.status()).toBe(409);
   });
 
   test("upload an .xdc and the service opens the pull request", async ({ request }) => {
-    const meta = { name: "Fresh List", author: "Ada", subtitle: "Another list", description: "Lists.", category: "organisation" };
+    const meta = { name: "Fresh List", author: "Ada", subtitle: "Another list", description: "Lists.", category: "organisation", license: "MIT", rights_confirmed: true };
     const form = (over = {}) => ({ app_id: "fresh-list", meta: JSON.stringify(meta), accept_public: "1",
       xdc: { name: "fresh.xdc", mimeType: "application/octet-stream", buffer: fs.readFileSync("tests/fixtures/shared-list.xdc") }, ...over });
     const bad = await request.post("/api/submit", { multipart: form({ accept_public: "0", app_id: "-x" }) });
