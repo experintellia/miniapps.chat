@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Sign in with Delta Chat</title>
+<link rel="stylesheet" href="/login.css">
+</head>
+<body>
+<main>
+  <h1>Sign in with Delta Chat</h1>
+  <p id="intro">Scan this code with Delta Chat on your phone. If Delta Chat is on this device, use the button.</p>
+  <div class="qr" id="frame"><img id="qr" alt="QR code for signing in" hidden><span id="loading">Loading…</span></div>
+  <div class="actions" id="actions" hidden>
+    <a class="btn primary" id="open">Open in Delta Chat</a>
+    <button class="btn" id="copy" type="button">Copy link</button>
+  </div>
+  <p class="status" id="status" role="status"></p>
+  <button class="btn" id="again" type="button" hidden>Start again</button>
+  <p class="fine">Delta Chat asks whether you want to join a group. Join it, then come back to this page. You can delete the group afterwards.</p>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+let timer;
+
+// The same address again: the bot sees the scan and sends the browser back to the store
+function go() { location.pathname = "/authorize"; }
+
+function stop(message) {
+  clearTimeout(timer);
+  $("frame").hidden = $("actions").hidden = true;
+  $("status").textContent = message;
+  $("again").hidden = false;
+}
+
+async function check() {
+  try {
+    const res = await fetch("/checkStatus");
+    const answer = await res.json();
+    if (answer.success) {
+      $("status").textContent = "Done, taking you back…";
+      return go();
+    }
+    if (answer.error) {
+      return stop(res.status === 403
+        ? "Delta Chat could not confirm your profile. Please try again."
+        : "This sign-in has expired.");
+    }
+  } catch { /* offline for a moment, for example while Delta Chat is in front */ }
+  timer = setTimeout(check, 2000);
+}
+
+async function start() {
+  try {
+    const res = await fetch("/requestQr");
+    const { link } = await res.json();
+    $("open").href = link;
+    $("qr").onload = () => { $("loading").hidden = true; $("qr").hidden = false; };
+    $("qr").src = "/requestQrSvg";
+    $("actions").hidden = false;
+    check();
+  } catch {
+    stop("The code could not be loaded.");
+  }
+}
+
+$("again").onclick = go;
+$("copy").onclick = async () => {
+  try {
+    await navigator.clipboard.writeText($("open").href);
+    $("copy").textContent = "Copied";
+    setTimeout(() => { $("copy").textContent = "Copy link"; }, 1500);
+  } catch { $("status").textContent = "Copying didn't work. Press and hold the button above to copy its link."; }
+};
+start();
+</script>
+</body>
+</html>
