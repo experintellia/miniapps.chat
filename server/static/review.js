@@ -124,8 +124,9 @@ async function showWaiting(id) {
   const rows = (list) => el("table", { class: "kv looks" }, change ? el("tr", {}, el("th", {}, "Field"), el("th", {}, "Before"), el("th", {}, "Now")) : null,
     list.map((k) => el("tr", {}, el("th", { scope: "row" }, FIELDS[k] || k), change ? el("td", {}, text(before[k])) : null, el("td", {}, text(k === "repo" && sub.repo ? `https://${sub.forge || "github.com"}/${sub.repo}` : sub[k])))));
   const changed = change ? keys.filter((k) => !same(k)) : keys, rest = change ? keys.filter(same) : [];
-  const files = w.files || [], count = (k) => files.filter((f) => f.kind === k).length, closed = files.filter((f) => f.kind === "other");
-  const at = (name) => `/api/waiting/${id}/file/${name.split("/").map(encodeURIComponent).join("/")}`;
+  const files = w.files || [], now = files.filter((f) => f.change !== "removed"), count = (k) => now.filter((f) => f.kind === k).length;
+  const fresh = now.filter((f) => f.change !== "same"), closed = fresh.filter((f) => f.kind === "other"), changes = (k) => files.filter((f) => f.change === k).length;
+  const at = (name, where = "file") => `/api/waiting/${id}/${where}/${name.split("/").map(encodeURIComponent).join("/")}`;
   const decide = async (ok, note) => {
     for (const b of [yes, no]) b.disabled = true;
     try {
@@ -166,11 +167,14 @@ async function showWaiting(id) {
     w.broken ? el("p", { class: "card warn" }, w.broken) : null,
     w.shots.length ? el("section", { class: "card look", id: "shots" }, el("h2", {}, "Screenshots"), w.shots.map((s, i) => covered({ name: `Screenshot ${i + 1}`, ...s }, `/api/waiting/${id}/shot/${i}`))) : null,
     files.length ? el("section", { class: "card look", id: "app-files" }, el("h2", {}, "The app's files"),
-      el("p", { class: "muted" }, [`${files.length} file${files.length === 1 ? "" : "s"}`, ...sum, `${kb(w.size)} together`].join(" · ")),
+      el("p", { class: "muted" }, [`${now.length} file${now.length === 1 ? "" : "s"}`, ...sum, `${kb(w.size)} together`].join(" · ")),
       el("p", { class: "muted", id: "fetched" }, "Downloaded when this was sent", sub.repo && w.version ? [" from ", el("a", { href: releaseOf(sub, w.version), target: "_blank", rel: "noopener noreferrer" }, `release ${w.version}`)] : "", ". Only exactly this file gets through."),
-      closed.length ? el("div", { class: "warn note-box", id: "closed-files" }, el("b", {}, `${closed.length} file${closed.length === 1 ? "" : "s"} can't be shown here: `), closed.slice(0, 20).map((f) => `${f.name} (${kb(f.size)})`).join(", "), closed.length > 20 ? ` and ${closed.length - 20} more` : "") : null,
+      w.compared ? el("p", { id: "compared" }, !fresh.length && !changes("removed") ? "All files are the same as in the version in the store."
+        : counts(changes, changes("same"), `the version in the store${w.compared.version ? `, ${w.compared.version}` : ""}`)) : null,
+      w.not_compared ? el("p", { class: "warn note-box", id: "not-compared" }, "The version in the store couldn't be loaded, so nothing is compared. Reload to try again, or look at it like a new app.") : null,
+      closed.length ? el("div", { class: "warn note-box", id: "closed-files" }, el("b", {}, `${closed.length} ${w.compared ? "new or changed " : ""}file${closed.length === 1 ? "" : "s"} can't be shown here: `), closed.slice(0, 20).map((f) => `${f.name} (${kb(f.size)})`).join(", "), closed.length > 20 ? ` and ${closed.length - 20} more` : "") : null,
       w.unlisted ? el("p", { class: "warn note-box", id: "unlisted" }, `${kb(w.unlisted)} in the .xdc belong to none of its files. Something may be hidden there.`) : null,
-      fileView(at, files), el("div", { class: "row", style: "margin-top:12px" }, test))
+      fileView(at, files, Boolean(w.compared)), el("div", { class: "row", style: "margin-top:12px" }, test))
       : !w.broken && !w.size ? el("p", { class: "card", id: "same-file" }, "The app's file doesn't change: it stays the one that is in the store or in the open submission.") : null,
     el("div", { class: "row end look-actions" }, no, yes),
   ].filter(Boolean));
@@ -227,39 +231,56 @@ function hex(bytes) {
   return out.join("\n");
 }
 const drawing = (text) => new Blob([text], { type: "image/svg+xml" });
-/** Every file of a waiting app. Nothing is opened until someone picks it. */
-function fileView(at, files) {
+const MEDIA = ["picture", "video", "audio"];
+/** Every file of a waiting app. Nothing is opened until someone picks it. With `compared`, each says what happened to it
+ * since the version in the store, and a text shows its changes line by line. */
+function fileView(at, files, compared) {
   const pane = el("div", { class: "editor looking", tabindex: "-1" }, el("p", { class: "muted" }, "Pick a file to look into it."));
+  const lines = el("div", { class: "lines" }), diff = differ(lines, ["in the store", "as sent"]);
+  const svgOf = (url) => async () => drawing(await (await load(url)).text());
+  const media = (f, name, url, kind = f.kind, size = f.size) => covered({ name, kind, size }, kind === "svg" ? svgOf(url) : url);
+  /** The same picture, sound or video before and now. What is in the store was looked at already, but stays covered with the rest. */
+  const both = (f) => [f.change === "removed" ? null : media(f, compared ? `${f.name}, as sent` : f.name, at(f.name)),
+    f.change === "removed" || (f.change === "changed" && [...MEDIA, "svg"].includes(f.before_kind)) ? media(f, `${f.name}, in the store`, at(f.name, "before"), f.before_kind || f.kind, f.before_size ?? f.size) : null].filter(Boolean);
   const show = async (f, btn) => {
     for (const b of list.querySelectorAll("button")) b.setAttribute("aria-current", String(b === btn));
-    if (["picture", "video", "audio"].includes(f.kind)) return pane.replaceChildren(covered(f, at(f.name)));
+    diff.close();
+    if (MEDIA.includes(f.kind)) return pane.replaceChildren(...both(f));
     try {
-      const blob = await load(at(f.name));
+      const gone = f.change === "removed", blob = await load(at(f.name, gone ? "before" : "file"));
       if (btn.getAttribute("aria-current") !== "true") return; // another one was picked meanwhile
       if (f.kind === "other") return pane.replaceChildren(el("p", {}, el("b", {}, f.name), ` can't be shown here (${kb(f.size)}). It starts like this:`), el("pre", { tabindex: "0", role: "region", "aria-label": f.name }, hex(new Uint8Array(await blob.slice(0, 4096).arrayBuffer()))));
       const text = await blob.text();
-      const inside = [...text.matchAll(/data:(image|video|audio)\/[\w.+-]+(?:;[\w=-]+)*,[A-Za-z0-9+/=%._~!*'()-]*/g)].map((m) => m[0]);
+      const was = f.change === "changed" && ["text", "svg"].includes(f.before_kind) ? await (await load(at(f.name, "before"))).text() : "";
+      if (btn.getAttribute("aria-current") !== "true") return;
+      const all = [...text.matchAll(/data:(image|video|audio)\/[\w.+-]+(?:;[\w=-]+)*,[A-Za-z0-9+/=%._~!*'()-]*/g)].map((m) => m[0]);
+      const inside = was ? all.filter((d) => !was.includes(d)) : all; // the others are in the store already
+      const noted = f.inside && (inside.length || all.length < f.inside), many = was ? inside.length || f.inside : f.inside;
       pane.replaceChildren(...[
-        f.kind === "svg" ? covered(f, () => drawing(text)) : null,
-        f.inside ? el("p", { class: "warn note-box" }, `${f.inside} picture${f.inside === 1 ? " or sound is" : "s or sounds are"} written into this file.${inside.length < f.inside ? " Some of them can't be shown here." : ""}`) : null,
+        ...(f.kind === "svg" ? both(f) : []),
+        noted ? el("p", { class: "warn note-box" }, `${many} ${was && inside.length ? "new " : ""}picture${many === 1 ? " or sound is" : "s or sounds are"} written into this file.${all.length < f.inside ? " Some of them can't be shown here." : ""}`) : null,
         ...inside.slice(0, 200).map((d, i) => covered({ name: `Number ${i + 1}`, kind: { image: "picture", video: "video", audio: "audio" }[d.slice(5, 10)], size: d.length }, () => fromData(d))),
-        el("pre", { tabindex: "0", role: "region", "aria-label": f.name }, text)].filter(Boolean));
+        compared ? lines : el("pre", { tabindex: "0", role: "region", "aria-label": f.name }, text)].filter(Boolean));
+      if (compared) { lines.replaceChildren(); await diff.show(f.name, gone ? text : f.change === "same" ? text : was, gone ? "" : text); }
     } catch (e) { failed(e); }
   };
-  const list = el("div", { class: "files", role: "group", "aria-label": "Files" }, files.map((f) => {
+  const note = (f) => [f.inside ? `${f.inside} inside` : "", KINDS[f.kind]].filter(Boolean).join(" · ");
+  const tree = compared ? fileTree(files.map((f) => ({ ...f, kind: f.change, note: note(f) })), (f, b) => show(files.find((x) => x.name === f.name && x.change === f.change), b)) : null;
+  const list = tree ? tree.list : el("div", { class: "files", role: "group", "aria-label": "Files" }, files.map((f) => {
     const b = el("button", { "data-file": f.name, onclick: () => show(f, b) }, el("span", {}, f.name),
-      el("small", {}, [f.inside ? `${f.inside} inside` : "", KINDS[f.kind], kb(f.size)].filter(Boolean).join(" · ")));
+      el("small", {}, [note(f), kb(f.size)].filter(Boolean).join(" · ")));
     return b;
   }));
-  const pictures = files.filter((f) => f.kind === "picture" || f.kind === "svg");
+  const pictures = files.filter((f) => (f.kind === "picture" || f.kind === "svg") && f.change !== "same");
   if (pictures.length > 1) {
     const b = el("button", { id: "all-pictures", onclick: () => {
       for (const o of list.querySelectorAll("button")) o.setAttribute("aria-current", String(o === b));
-      pane.replaceChildren(...pictures.map((f) => covered(f, f.kind === "svg" ? async () => drawing(await (await load(at(f.name))).text()) : at(f.name))));
-    } }, el("span", {}, "All pictures"), el("small", {}, String(pictures.length)));
+      diff.close();
+      pane.replaceChildren(...pictures.flatMap(both));
+    } }, el("span", {}, compared ? "All changed pictures" : "All pictures"), el("small", {}, String(pictures.length)));
     list.prepend(b);
   }
-  return el("div", { class: "code" }, list, pane);
+  return el("div", {}, tree?.only, el("div", { class: "code" }, list, pane));
 }
 function fromData(d) {
   const [head, body] = [d.slice(5, d.indexOf(",")), d.slice(d.indexOf(",") + 1)];
@@ -924,18 +945,10 @@ function listingView(changes) {
       el("tr", {}, ...["Field", "Approved version", "This pull request"].map((t) => el("th", { scope: "col" }, t))),
       changes.map((c) => el("tr", {}, el("th", { scope: "row" }, c.field), el("td", {}, show(c.before)), el("td", {}, show(c.after))))));
 }
-function changesView(n, app, ch) {
-  const enc = (name) => name.split("/").map(encodeURIComponent).join("/");
-  const size = (b) => (b >= 10240 ? `${(b / 1024).toFixed(0)} KB` : b >= 1024 ? `${(b / 1024).toFixed(1)} KB` : `${b} B`);
-  const rows = [
-    ...ch.changed.map((f) => ({ ...f, kind: "changed" })),
-    ...ch.added.map((f) => ({ ...f, kind: "added" })),
-    ...ch.removed.map((f) => ({ ...f, kind: "removed" })),
-  ];
-  // every file of the new version plus the removed ones, as a folder tree; unchanged files are listed
-  // too (muted), folders without changes start collapsed
-  const kindOf = new Map(rows.map((f) => [f.name, f]));
-  const all = [...rows, ...(app.report.files || []).filter((f) => !kindOf.has(f.name)).map((f) => ({ ...f, kind: "same" }))];
+const MARKS = { changed: "M", added: "A", removed: "D", same: "" };
+/** Files as a folder tree. `kind` says what happened to each since the version in the store: changed, added, removed or
+ * same. Changes come first; folders without changes start collapsed, and everything unchanged can be hidden. */
+function fileTree(all, show) {
   const root = { dirs: new Map(), files: [] };
   for (const f of all) {
     const parts = f.name.split("/");
@@ -944,25 +957,49 @@ function changesView(n, app, ch) {
       if (!node.dirs.has(d)) node.dirs.set(d, { dirs: new Map(), files: [] });
       node = node.dirs.get(d);
     }
-    node.files.push({ ...f, base: parts.at(-1) });
+    node.files.push({ f, base: parts.at(-1) });
   }
-  const changes = (node) => node.files.filter((f) => f.kind !== "same").length + [...node.dirs.values()].reduce((n, d) => n + changes(d), 0);
+  const changes = (node) => node.files.filter(({ f }) => f.kind !== "same").length + [...node.dirs.values()].reduce((n, d) => n + changes(d), 0);
   const list = el("div", { class: "files tree", role: "group", "aria-label": "Files" });
-  const pane = el("div", { class: "editor" });
+  const fileButton = ({ f, base }, depth) => {
+    const b = el("button", { class: `change ${f.kind}`, "data-file": f.name, style: `padding-left:${8 + depth * 14}px`, onclick: () => {
+      for (const o of list.querySelectorAll("button")) o.setAttribute("aria-current", String(o === b));
+      show(f, b);
+    } },
+      el("span", {}, el("b", { class: `mark ${f.kind}`, title: f.kind, "aria-hidden": "true" }, MARKS[f.kind]), " ", base,
+        f.kind === "same" ? null : el("span", { class: "visually-hidden" }, `, ${f.kind}, `)),
+      el("small", {}, [f.note, f.kind === "changed" ? `${sized(f.before_size)} → ${sized(f.size)}` : sized(f.size), f.minified && "minified"].filter(Boolean).join(" · ")));
+    return b;
+  };
+  const byName = (a, b) => a.localeCompare(b);
+  const draw = (node, depth) => [
+    ...[...node.dirs.entries()].sort(([a, x], [b, y]) => !changes(x) - !changes(y) || byName(a, b)).map(([name, d]) => {
+      const n = changes(d);
+      return el("details", { class: `dir${n ? "" : " same"}`, open: n > 0 },
+        el("summary", { style: `padding-left:${8 + depth * 14}px` }, el("span", {}, `${name}/`), n ? el("small", { class: "count" }, `${n} change${n > 1 ? "s" : ""}`) : el("small", {}, "unchanged")),
+        ...draw(d, depth + 1));
+    }),
+    ...node.files.sort((a, b) => (a.f.kind === "same") - (b.f.kind === "same") || byName(a.base, b.base)).map((f) => fileButton(f, depth)),
+  ];
+  list.append(...draw(root, 0));
+  const some = all.some((f) => f.kind === "same") && all.some((f) => f.kind !== "same");
+  const only = some ? el("label", { class: "check only-changes" }, el("input", { type: "checkbox", onchange: (e) => list.classList.toggle("only", e.target.checked) }), " Only changes") : null;
+  return { list, only, first: list.querySelector(".change.changed") || list.querySelector(".change:not(.same)") };
+}
+const sized = (b) => (b >= 10240 ? `${(b / 1024).toFixed(0)} KB` : b >= 1024 ? `${(b / 1024).toFixed(1)} KB` : `${b} B`);
+
+/** Shows two texts line by line in `pane`. Returns a function that does; without Monaco it shows the new text. */
+function differ(pane, labels) {
   let editor = null;
-  const show = async (f, btn) => {
-    for (const b of list.querySelectorAll(".change")) b.setAttribute("aria-current", String(b === btn));
-    if (f.binary) { editor?.dispose(); editor = null; pane.replaceChildren(el("p", { class: "muted", style: "padding:16px" }, `Binary file, ${f.kind}.`)); return; }
-    const get = async (where) => (await fetch(`/api/submissions/${n}/${app.id}/${where}/${enc(f.name)}`)).text();
-    const [before, after] = await Promise.all([f.kind === "added" ? "" : get("previous"), f.kind === "removed" ? "" : get("file")]);
-    // (for an unchanged file both sides are the same, so the diff view just shows it)
-    const lang = LANG[f.name.split(".").pop().toLowerCase()] || "plaintext";
+  const close = () => { const m = editor?.getModel(); editor?.dispose(); m?.original.dispose(); m?.modified.dispose(); editor = null; };
+  const show = async (name, before, after) => {
+    const lang = LANG[name.split(".").pop().toLowerCase()] || "plaintext";
     try {
       const monaco = await loadMonaco();
       const dark = matchMedia("(prefers-color-scheme: dark)").matches;
-      if (!editor) { pane.replaceChildren(); editor = monaco.editor.createDiffEditor(pane, { readOnly: true, originalEditable: false, automaticLayout: true, theme: dark ? "vs-dark" : "vs", renderSideBySide: pane.clientWidth > 700, scrollBeyondLastLine: false }); }
-      editor.getOriginalEditor().updateOptions({ ariaLabel: `${f.name}, approved version` });
-      editor.getModifiedEditor().updateOptions({ ariaLabel: `${f.name}, this pull request` });
+      if (!editor) { pane.replaceChildren(); editor = monaco.editor.createDiffEditor(pane, { readOnly: true, originalEditable: false, automaticLayout: true, theme: dark ? "vs-dark" : "vs", renderSideBySide: pane.clientWidth > 700, diffWordWrap: "on", wordWrap: "on", scrollBeyondLastLine: false }); }
+      editor.getOriginalEditor().updateOptions({ ariaLabel: `${name}, ${labels[0]}` });
+      editor.getModifiedEditor().updateOptions({ ariaLabel: `${name}, ${labels[1]}` });
       const old = editor.getModel();
       editor.setModel({ original: monaco.editor.createModel(before, lang), modified: monaco.editor.createModel(after, lang) });
       old?.original.dispose(); old?.modified.dispose();
@@ -970,40 +1007,37 @@ function changesView(n, app, ch) {
       // in this version, so the whole file stays and the change is scrolled into view instead)
       const reveal = editor.onDidUpdateDiff(() => {
         reveal.dispose();
-        const first = editor.getLineChanges()?.[0];
+        const first = editor?.getLineChanges()?.[0];
         if (first) editor.getModifiedEditor().revealLineInCenter(first.modifiedStartLineNumber);
       });
     } catch {
       editor = null;
-      pane.replaceChildren(el("pre", { tabindex: "0", role: "region", "aria-label": f.name }, after || before));
+      pane.replaceChildren(el("p", { class: "warn note-box" }, "The comparison line by line couldn't be loaded. This is the whole file."), el("pre", { tabindex: "0", role: "region", "aria-label": name }, after || before));
     }
   };
-  const fileButton = (f, depth) => {
-    const b = el("button", { class: `change ${f.kind}`, style: `padding-left:${8 + depth * 14}px`, onclick: () => show(f, b) },
-      el("span", {}, el("b", { class: `mark ${f.kind}`, title: f.kind, "aria-hidden": "true" }, { changed: "M", added: "A", removed: "D", same: "" }[f.kind]), " ", f.base,
-        f.kind === "same" ? null : el("span", { class: "visually-hidden" }, `, ${f.kind}, `)),
-      el("small", {}, f.kind === "changed" ? `${size(f.before_size)} → ${size(f.size)}` : size(f.size), f.minified ? " · minified" : ""));
-    return b;
-  };
-  const byName = (a, b) => a.localeCompare(b);
-  const draw = (node, depth) => [
-    ...[...node.dirs.entries()].sort(([a], [b]) => byName(a, b)).map(([name, d]) => {
-      const n = changes(d);
-      return el("details", { class: "dir", open: n > 0 },
-        el("summary", { style: `padding-left:${8 + depth * 14}px` }, el("span", {}, `${name}/`), n ? el("small", { class: "count" }, `${n} change${n > 1 ? "s" : ""}`) : el("small", {}, "unchanged")),
-        ...draw(d, depth + 1));
-    }),
-    ...node.files.sort((a, b) => (a.kind === "same") - (b.kind === "same") || byName(a.base, b.base)).map((f) => fileButton(f, depth)),
-  ];
-  list.append(...draw(root, 0));
-  const firstChange = list.querySelector(".change.changed") || list.querySelector(".change:not(.same)");
-  if (firstChange) setTimeout(() => firstChange.click(), 0);
-  const same = ch.from.sha256 === ch.to.sha256;
-  const summary = el("p", {}, same
+  return { show, close };
+}
+
+const counts = (n, same, version) => `Files: ${n("changed")} changed, ${n("added")} added, ${n("removed")} removed, ${same} unchanged since ${version}.`;
+function changesView(n, app, ch) {
+  const enc = (name) => name.split("/").map(encodeURIComponent).join("/");
+  const rows = ["changed", "added", "removed"].flatMap((kind) => ch[kind].map((f) => ({ ...f, kind })));
+  // every file of the new version plus the removed ones
+  const known = new Set(rows.map((f) => f.name));
+  const all = [...rows, ...(app.report.files || []).filter((f) => !known.has(f.name)).map((f) => ({ ...f, kind: "same" }))];
+  const pane = el("div", { class: "editor" }), diff = differ(pane, ["approved version", "this pull request"]);
+  const { list, only, first } = fileTree(all, async (f) => {
+    if (f.binary) { diff.close(); pane.replaceChildren(el("p", { class: "muted", style: "padding:16px" }, `Binary file, ${f.kind}.`)); return; }
+    const get = async (where) => (await fetch(`/api/submissions/${n}/${app.id}/${where}/${enc(f.name)}`)).text();
+    const [before, after] = await Promise.all([f.kind === "added" ? "" : get("previous"), f.kind === "removed" ? "" : get("file")]);
+    await diff.show(f.name, before, after); // (for an unchanged file both sides are the same, so it just shows it)
+  });
+  if (first) setTimeout(() => first.click(), 0);
+  const summary = el("p", {}, ch.from.sha256 === ch.to.sha256
     ? "The .xdc is identical to the approved version."
-    : `${ch.changed.length} changed, ${ch.added.length} added, ${ch.removed.length} removed, ${ch.unchanged} unchanged file(s) since the approved version${ch.from.version ? ` ${ch.from.version}` : ""}.`);
+    : counts((k) => ch[k].length, ch.unchanged, `the approved version${ch.from.version ? ` ${ch.from.version}` : ""}`));
   const hint = rows.some((f) => f.minified) ? el("p", { class: "muted" }, "Minified files are hard to read in a diff, but which files changed, and how much, still tells you a lot.") : null;
-  return el("div", {}, summary, hint || "", rows.length ? el("div", { class: "code" }, list, pane) : "");
+  return el("div", {}, summary, hint || "", rows.length ? [only || "", el("div", { class: "code" }, list, pane)] : "");
 }
 
 // ---------- routing ----------

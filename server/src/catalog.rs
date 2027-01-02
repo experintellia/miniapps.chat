@@ -102,6 +102,18 @@ impl Catalog {
         st.apps.clone()
     }
 
+    /// A file of the store: `path` is relative to its app list, as in the list.
+    pub async fn file(&self, path: &str) -> Result<Vec<u8>> {
+        let source = self.source.as_deref().context("no app list")?;
+        if source.starts_with("http://") || source.starts_with("https://") {
+            let url = crate::reviews::store_url(source, path).context("not on the store")?;
+            return read(&url).await;
+        }
+        let dir = std::path::Path::new(source).parent().context("no folder")?;
+        let file = crate::bundles::safe_join(dir, path).context("not in the store's folder")?;
+        Ok(tokio::fs::read(file).await?)
+    }
+
     /// The Forgejo servers that the store takes apps from, besides GitHub: "forgejo_servers" in its data's store.json,
     /// which the build copies into the app list. Only whoever runs the store extends it.
     pub async fn forgejo_servers(&self) -> Vec<String> {
