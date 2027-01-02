@@ -5,7 +5,7 @@ hidden until the feature is switched on, so the page never describes something t
 
 | Part | Shown when |
 | --- | --- |
-| Our own server, accounts, ratings and reviews, managing your own apps | `<meta name="xdcstore-service">` in `site/index.html` is set; while `<meta name="xdcstore-beta" content="on">`, only in browsers that opened the store with `?beta=1` (the testers, who can sign in) |
+| Our own server, accounts, ratings, reviews, synced favourites, managing your own apps | `<meta name="xdcstore-service">` in `site/index.html` is set; while `<meta name="xdcstore-beta" content="on">`, only in browsers that opened the store with `?beta=1` (the testers, who can sign in) |
 | Submissions | `<meta name="xdcstore-submissions" content="open">` in `site/index.html`; the Pages workflow sets it when the repository variable `SUBMISSIONS_OPEN` is `true` |
 
 `showPolicyParts()` in `site/app.js` does this. This is a draft written from the code, not legal advice.
@@ -21,6 +21,7 @@ into the policy of an open store if something really enforces it.
 | Logs of the service and the web server in front of it | 14 days | **missing**: set it on the server. Container logs are often limited by size, not by time, and the system log (`/var/log/syslog`) can keep a copy for weeks, so check both. Backups can hold logs for 7 more days. The service's log names accounts by number only (sign-ins, moderation decisions, role changes), never by name, handle or key |
 | What the Delta Chat sign-in bot knows (name, chat address, key, messages) | 30 days after the last contact | the bot of `loginbot/` (`LOGINBOT_FORGET_AFTER_DAYS`, #95). Deleting a store account doesn't tell the bot, so it forgets that person after the same 30 days |
 | Backups of the server | 7 days | the backup settings of the server. Longer backups need a longer period in the policy |
+| Synced favourites | until the person removes them, turns off “Sync favourites” or deletes the account (also after 24 months unused) | the service (`favourites.rs`) |
 | Sign-ins | 180 days (store), 30 days (staff pages) | the service (`auth.rs`) |
 | IP addresses for rate limits | up to a day, in memory only | the service (`limits.rs`) |
 
@@ -50,6 +51,8 @@ After restoring a backup, delete the accounts again that were deleted since it w
 
 - **A copy of their data:** there is no download button. Answer by email, within a month. Make sure that the person
   owns the account first, for example with a message from that account.
+- **Synced favourites:** part of a copy of someone's data. They are only in the database (table `favourites`); moderators
+  have no page that shows them, and the policy promises that.
 - **Deleting an account:** the button in Profile does it. By email, check the same way who is asking.
 - **Who manages an app:** reviewers see it at `/claims` on the service and can end it there. "Delete my account" removes an
   account's claims, requests and the record of what it sent; the apps stay listed and the pull requests stay public.

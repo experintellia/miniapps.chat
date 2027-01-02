@@ -141,7 +141,7 @@ Counterpoints raised there, worth keeping in mind:
   counts, submissions and moderation. Fits together with the tag database. Until then the store
   stays a static site.
 - **Order of user features**:
-  1. favourites stored locally in the browser, no login (done);
+  1. favourites stored locally in the browser, no login (done), synced between devices when signed in (done);
   2. login + ratings and reviews;
   3. app submission from the Profile tab.
 - **Login via Delta Chat** as the auth method for the store website. The Delta Chat forum already
