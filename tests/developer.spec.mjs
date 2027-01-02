@@ -223,6 +223,20 @@ test.describe("developer pages", () => {
     await expect(page.locator(".person", { hasText: "Tile Tangle" })).toContainText("Decided by a reviewer");
   });
 
+  test("the form shows up only once its script has loaded, so nothing typed gets lost", async ({ page }) => {
+    await signInMastodon(page, w, { username: "sam", display_name: "Sam" }, "/developer");
+    await expect(page.locator("main >> text=Submit an app")).toBeVisible();
+    let load;
+    const held = new Promise((r) => { load = r; });
+    await page.route("**/submit.js", async (route) => { await held; await route.continue(); });
+    await page.goto("/developer/submit", { waitUntil: "commit" });
+    await expect(page.locator("#title")).toBeVisible();
+    await expect(page.locator("#dev")).toBeHidden();
+    await expect(page.locator("#form")).toBeHidden();
+    load();
+    await expect(page.locator("#dev")).toBeVisible();
+  });
+
   test("sends a new app from a repository, answers a reviewer, and manages it once it is in", async ({ page }) => {
     test.setTimeout(60_000);
     await signInMastodon(page, w, { username: "sam", display_name: "Sam" }, "/developer");
