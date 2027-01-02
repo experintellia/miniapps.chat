@@ -86,6 +86,7 @@ const STATUS = {
   first: ["Waiting for a first look", "info"], rejected: ["Not accepted", ""],
   checking: ["Being checked", "info"], failed: ["Needs a fix", "error"], changes: ["Changes asked for", "warn"],
   waiting: ["Waiting for review", "info"], approved: ["Approved", "ok"], listed: ["In the store", "ok"], gone: ["Not in the store anymore", ""],
+  links: ["Waiting for a reviewer", "info"],
   closed: ["Not accepted", ""], withdrawn: ["Withdrawn", ""], unknown: ["Can't be read right now", ""],
 };
 const badge = (status) => { const [text, cls] = STATUS[status] || STATUS.unknown; return el("span", { class: `badge ${cls}` }, text); };
@@ -118,7 +119,74 @@ async function home() {
       ? row(null, icon(), el("b", {}, a.name), el("p", { class: "sm" }, "Not in the store anymore, or not yet"))
       : row(`/developer/app/${encodeURIComponent(a.id)}`, icon(a.icon), el("b", {}, a.name),
         el("p", { class: "sm" }, [a.version && `Version ${a.version.replace(/^v/, "")}`, a.rating ? `★ ${a.rating.average.toFixed(1)} (${many(a.rating.count, "rating")})` : "No ratings yet"].filter(Boolean).join(" · ")),
-        d.counting ? el("p", { class: "sm" }, `${many(a.downloads.month, "download")} in 30 days`) : null))))] : null);
+        d.counting ? el("p", { class: "sm" }, `${many(a.downloads.month, "download")} in 30 days`) : null))))] : null,
+    d.links.length ? [el("h2", { class: "sect" }, "Your page in the store"), el("ul", { class: "card rows", role: "list" }, row("/developer/links", linkIcon(),
+      el("b", {}, "Website and donation link"), ...linksState(d.links)))] : null);
+}
+
+// ---------- the links on your page in the store ----------
+const linkIcon = () => el("span", { class: "ico blank", "aria-hidden": "true" }, svg("svg", { viewBox: "0 0 24 24" },
+  svg("path", { d: "M17 7h-4v2h4a3 3 0 0 1 0 6h-4v2h4a5 5 0 0 0 0-10Zm-6 8H7a3 3 0 0 1 0-6h4V7H7a5 5 0 0 0 0 10h4v-2Zm-3-4h8v2H8v-2Z" })));
+function linksState(accounts) {
+  const has = accounts.filter((a) => a.website || a.donate);
+  const hosts = has.flatMap((a) => [a.website, a.donate]).filter(Boolean).map((u) => new URL(u).hostname);
+  return [el("p", { class: "sm" }, hosts.length ? [...new Set(hosts)].join(", ") : "Visitors see them above your apps."),
+    accounts.some((a) => a.waiting) ? badge("links") : accounts.some((a) => a.declined) ? badge("rejected") : null];
+}
+/** What somebody entered last: what waits, or else what is public. */
+const entered = (a) => a.waiting || a;
+const filled = (a) => Boolean(entered(a).website || entered(a).donate);
+const unproven = (a) => el("section", { class: "card" }, el("div", { class: "ch" }, el("h2", {}, a.name)), el("p", { class: "sm" }, a.account),
+  el("p", {}, `You manage an app from here, but the store doesn't know yet that the whole account “${a.name}” is yours. Show it with a code in the account's description, then you can set its links.`),
+  el("a", { class: "btn wide", href: `/developer/claim?app=${encodeURIComponent(a.app)}` }, "Show that it's yours"));
+/** The links of one account, or of several that have the same ones. */
+function linksCard(accounts) {
+  const main = accounts.find(filled) || accounts[0], from = entered(main), several = accounts.length > 1;
+  const waiting = accounts.some((a) => a.waiting), declined = accounts.find((a) => a.declined)?.declined;
+  const without = filled(main) ? accounts.filter((a) => !filled(a)) : [];
+  const id = accounts[0].account.replace(/[^a-z0-9]/g, "-");
+  const field = (name, label, hint) => {
+    const input = el("input", { id: `${id}-${name}`, type: "url", inputmode: "url", autocomplete: "off", autocapitalize: "none", spellcheck: "false", maxlength: 300, placeholder: "https://", value: from[name], "aria-describedby": `${id}-${name}-hint` });
+    return [input, el("div", { class: "lfield" }, el("label", { for: input.id }, label), input, el("p", { class: "sm", id: `${id}-${name}-hint` }, hint))];
+  };
+  const [website, w] = field("website", "Website", "Your homepage, blog or profile.");
+  const [donate, g] = field("donate", "Donation link", "For example Liberapay, Ko-fi or Open Collective. It shows on your page and with each of your apps.");
+  // "ada.example" is what people type
+  const full = (input) => { const v = input.value.trim(); return !v || /^[a-z][a-z0-9+.-]*:/i.test(v) ? v : `https://${v}`; };
+  const send = async (links, said) => {
+    let waits = false;
+    for (const a of accounts) {
+      const { website, donate } = links(a);
+      waits = (await api("/api/dev/links", { method: "PUT", body: { account: a.account, website, donate } })).waiting || waits;
+    }
+    await linksPage(!several);
+    $(`#${id} h2`).focus();
+    say(waits ? "Sent to a reviewer" : said);
+  };
+  return el("section", { class: "card", id },
+    el("div", { class: "ch" }, el("h2", { tabindex: "-1" }, several ? "For all your accounts" : main.name), waiting ? badge("links") : null),
+    accounts.map((a) => el("p", { class: "sm" }, a.account, https(a.page) ? [" · ", el("a", { href: a.page, target: "_blank", rel: "noopener", "aria-label": `See your page for ${a.account}` }, "See your page")] : null)),
+    declined ? el("div", { class: "say" }, el("b", {}, "A reviewer didn't accept your links."), declined.note ? `\n${declined.note}` : "") : null,
+    waiting ? el("p", { class: "say" }, "A reviewer looks at your new links first. Until then, visitors don't see them.") : null,
+    without.length ? el("p", { class: "say" }, `${without.map((a) => a.account).join(" and ")} ${without.length > 1 ? "have" : "has"} no links yet. Save to use these there too.`) : null,
+    w, g,
+    el("div", { class: "row" },
+      action(waiting ? "Send again" : "Save", "btn primary", () => send(() => ({ website: full(website), donate: full(donate) }), "Saved")),
+      waiting ? action("Take back", "btn", () => send((a) => a, "Taken back")) : null));
+}
+/** Somebody with several accounts enters the links once for all, unless they want different ones. */
+async function linksPage(apart) {
+  const { accounts } = await api("/api/dev/links");
+  const mine = accounts.filter((a) => a.proven), several = mine.length > 1;
+  const differ = new Set(mine.filter(filled).map((a) => JSON.stringify([entered(a).website, entered(a).donate]))).size > 1;
+  const draw = (apart) => show("Website and donation link", back(), el("h1", {}, "Website and donation link"),
+    el("p", { class: "lead" }, "Visitors see these on your page in the store. A reviewer looks at new links before they show. Removing one counts at once."),
+    accounts.length ? null : el("section", { class: "card" }, el("p", {}, "You need an app in the store first. If one is yours already, claim it."),
+      el("a", { class: "btn wide", href: "/developer/claim" }, "Claim an app")),
+    several && !apart ? linksCard(mine) : mine.map((a) => linksCard([a])),
+    several ? el("button", { class: "btn wide", onclick: () => { draw(!apart); focusTitle(); } }, apart ? "Use the same links for all accounts" : "Use different links for each account") : null,
+    accounts.filter((a) => !a.proven).map(unproven));
+  draw(several && (apart || differ));
 }
 
 // ---------- one app ----------
@@ -227,7 +295,7 @@ async function claim() {
   const list = el("ul", { class: "card rows", role: "list" });
   const draw = (q) => {
     const words = q.toLowerCase().split(/[\s/]+/).filter((w) => w && !/^(https?:|github\.com|codeberg\.org)$/.test(w));
-    const hits = d.apps.filter((a) => words.every((w) => `${a.name} ${a.id} ${a.source || ""}`.toLowerCase().includes(w)));
+    const hits = d.apps.filter((a) => !a.mine && words.every((w) => `${a.name} ${a.id} ${a.source || ""}`.toLowerCase().includes(w)));
     list.replaceChildren(...hits.slice(0, 30).map((a) => el("li", {}, el("a", { class: "arow", href: `?app=${encodeURIComponent(a.id)}` }, icon(a.icon),
       el("div", {}, el("b", {}, a.name), el("p", { class: "sm" }, (a.source || "No public source code").replace("https://", ""))), chevron()))));
     if (!hits.length) list.append(el("li", { class: "none" }, "No app in the store matches."));
@@ -258,8 +326,8 @@ function claimApp(d, a) {
   const head = [back("/developer/claim", "Another app"), el("div", { class: "head" }, icon(a.icon, "l"), el("div", {}, el("h1", {}, `Claim ${a.name}`),
     a.source ? el("p", { class: "sm" }, a.source.replace("https://", "")) : null))];
   if (!a.host) return show(`Claim ${a.name}`, ...head, ask);
-  const beside = d.apps.filter((x) => x.id !== a.id && x.host === a.host && `${x.owner}/${x.repo}`.toLowerCase() === `${a.owner}/${a.repo}`.toLowerCase()).length;
-  const others = d.apps.filter((x) => x.id !== a.id && x.host === a.host && x.owner.toLowerCase() === a.owner.toLowerCase()).length;
+  const beside = d.apps.filter((x) => !x.mine && x.id !== a.id && x.host === a.host && `${x.owner}/${x.repo}`.toLowerCase() === `${a.owner}/${a.repo}`.toLowerCase()).length;
+  const others = d.apps.filter((x) => !x.mine && x.id !== a.id && x.host === a.host && x.owner.toLowerCase() === a.owner.toLowerCase()).length;
   let way = "profile";
   const code = (text) => el("div", { class: "codebox" }, el("code", {}, text), copyButton(text));
   const opt = (value, title, ...kids) => {
@@ -383,7 +451,7 @@ async function waiting(id) {
 }
 
 const [, , page, arg] = location.pathname.split("/");
-const route = { app: async () => oneApp(decodeURIComponent(arg)), claim, submission: () => submission(Number(arg)), waiting: () => waiting(Number(arg)) }[page] || home;
+const route = { app: async () => oneApp(decodeURIComponent(arg)), claim, links: () => linksPage(), submission: () => submission(Number(arg)), waiting: () => waiting(Number(arg)) }[page] || home;
 $(`#nav-${page === "claim" ? "claim" : "apps"}`).setAttribute("aria-current", "page");
 // Back shows a page as it was; what is on it may have changed since
 addEventListener("pageshow", (e) => { if (e.persisted) location.reload(); });

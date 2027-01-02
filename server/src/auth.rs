@@ -243,7 +243,11 @@ pub async fn me(
                 ),
                 _ => (0, 0),
             };
-            json!({ "waiting": waiting, "reported": reported, "claims": claims, "submissions": submissions })
+            let links = match u.role {
+                Role::Reviewer => st.db.links_waiting().unwrap_or(0),
+                _ => 0,
+            };
+            json!({ "waiting": waiting, "reported": reported, "claims": claims, "links": links, "submissions": submissions })
         });
     axum::Json(json!({
         "queue": queue,
