@@ -207,7 +207,7 @@ Part of the one small service (see [SERVER.md](SERVER.md)). A reviewer opens a p
 
 **Approve and merge** first commits, on top of the reviewed commit, the catalog file **pinned** to the
 reviewed `.xdc` (its `sha256`, and the release tag as `version`) and the approved screenshots
-(`site/screenshots/<app id>/`), then merges, and comments on the pull request. Everything is pinned to the
+(`screenshots/<app id>/`), then merges, and comments on the pull request. Everything is pinned to the
 reviewed commit, so a later push can't slip through. For pull requests from the repository itself the
 commit goes on their branch; forks can't be pushed to, so their reviewed commit is copied to a
 `review/pr-<n>` branch, gets the commit there and is merged from it (GitHub then shows the pull request as

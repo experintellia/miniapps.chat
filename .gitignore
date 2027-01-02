@@ -8,5 +8,7 @@ site/operator.json
 site/screenshots/auto/
 node_modules/
 site/screenshots/readme/
+# a checkout of the app data repository (scripts/store_data.py)
+/data
 test-results/
 playwright-report/

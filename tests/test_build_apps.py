@@ -28,9 +28,10 @@ class Build(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root = pathlib.Path(tmp.name)
         (self.root / "catalog").mkdir()
-        old = build.ROOT, build.OUT
-        self.addCleanup(lambda: (setattr(build, "ROOT", old[0]), setattr(build, "OUT", old[1])))
-        build.ROOT, build.OUT = self.root, self.root / "site" / "apps"
+        (self.root / "pins.json").write_text("{}")
+        old = build.ROOT, build.DATA, build.PINS, build.OUT
+        self.addCleanup(lambda: [setattr(build, k, v) for k, v in zip(("ROOT", "DATA", "PINS", "OUT"), old)])
+        build.ROOT, build.DATA, build.PINS, build.OUT = self.root, self.root, self.root / "pins.json", self.root / "site" / "apps"
         build.OUT.mkdir(parents=True)
 
     def catalog(self, data):
@@ -84,9 +85,10 @@ class Build(unittest.TestCase):
         self.assertIsNone(app["source_code_url"])
 
     def test_curated_ids_cannot_be_taken(self):
-        real = json.loads((ROOT / "catalog.json").read_text())["apps"]
+        real = [{"repo": "experintellia/md-docs"}, {"repo": "experintellia/Halvsies"}, {"repo": "ada/shop", "asset": "shop-hq.xdc"},
+                {"xdcget": "Ada-List"}]
         ids = {build.curated_id(i) for i in real}
-        self.assertLessEqual({"md-docs", "halvsies", "ordered-shopping-list", "data-dealer-casual", "data-dealer-hq"}, ids)
+        self.assertLessEqual({"md-docs", "halvsies", "shop-hq", "ada-list"}, ids)
         kept = build.without_collisions(real, [{"id": "md-docs"}, {"id": "new-app"}])
         self.assertEqual([i["id"] for i in kept], ["new-app"])
 

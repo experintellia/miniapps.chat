@@ -128,7 +128,7 @@ test.describe("reviewer UI", () => {
     // pinned catalog file and screenshots are committed to the pull request's branch, then merged
     expect(actions.map((a) => a.action)).toEqual(["commit", "merge", "comment"]);
     expect(actions[0]).toMatchObject({ branch: "submission/pr-7", parent: "abc123def4567890",
-      files: ["catalog/shared-list.json", "site/screenshots/shared-list/1.jpg"] });
+      files: ["catalog/shared-list.json", "screenshots/shared-list/1.jpg"] });
     expect(actions[1]).toMatchObject({ pr: 7, sha: actions[0].sha });
     const pinned = JSON.parse(fs.readFileSync(path.join(dir, "forge", "main", "catalog", "shared-list.json"), "utf8"));
     expect(pinned.sha256).toBe(sha256("tests/fixtures/shared-list.xdc"));
@@ -219,7 +219,7 @@ test.describe("reviewer UI", () => {
 
   test("an upload can't take the id of an app in catalog.json", async ({ request }) => {
     fs.mkdirSync(path.join(dir, "forge", "main"), { recursive: true });
-    fs.copyFileSync("catalog.json", path.join(dir, "forge", "main", "catalog.json"));
+    fs.writeFileSync(path.join(dir, "forge", "main", "catalog.json"), JSON.stringify({ apps: [{ repo: "me/md-docs", asset: "md-docs.xdc" }] }));
     const res = await request.post("/api/submit", { multipart: { app_id: "md-docs", accept_public: "1",
       meta: JSON.stringify({ name: "Docs", author: "Mallory", subtitle: "Docs", description: "Docs.", category: "office", license: "MIT", rights_confirmed: true }),
       xdc: { name: "x.xdc", mimeType: "application/octet-stream", buffer: fs.readFileSync("tests/fixtures/shared-list.xdc") } } });

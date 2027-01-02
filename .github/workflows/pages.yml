@@ -20,6 +20,16 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      # The app data can be in its own repository (scripts/store_data.py). Until the repository variable
+      # DATA_REPO (owner/name) is set, the store is built from the data in this repository. catalog-check.yml
+      # starts this workflow when the data changed.
+      - name: Get the app data from its own repository
+        if: vars.DATA_REPO != ''
+        uses: actions/checkout@v7
+        with:
+          repository: ${{ vars.DATA_REPO }}
+          path: data
+          persist-credentials: false
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
@@ -57,6 +67,9 @@ jobs:
           npm ci --no-audit --no-fund
           npx playwright install --with-deps chromium
           node scripts/screenshots.mjs
+      - name: Say which version of the app data this is, for catalog-check.yml
+        if: vars.DATA_REPO != ''
+        run: git -C data rev-parse HEAD > site/data-version.txt
       - uses: actions/upload-pages-artifact@v5
         with:
           path: site

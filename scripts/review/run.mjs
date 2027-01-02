@@ -16,8 +16,8 @@ import { createRequire } from "node:module";
 import { checkSubmission, curatedIds } from "./check.mjs";
 import { baseShots } from "./shots.mjs";
 import { launchOptions } from "./harness.mjs";
+import { DATA } from "../data.mjs";
 
-const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../..");
 const CATALOG_FILE = /^catalog\/([^/]+)\.json$/;
 const CATALOG_XDC = /^catalog\/([^/]+)\.xdc$/;
 
@@ -133,7 +133,7 @@ if (!a.noShots && src.subs.length) {
   browser = await chromium.launch(launchOptions());
 }
 // the ids of the apps in catalog.json, from the base branch this runs on
-const curated = curatedIds(JSON.parse(fs.readFileSync(path.join(ROOT, "catalog.json"), "utf8")));
+const curated = curatedIds(JSON.parse(fs.readFileSync(path.join(DATA, "catalog.json"), "utf8")));
 const pr = a.pr ? { head_ref: src.head_ref, same_repo: src.same_repo } : null;
 const apps = [];
 for (const s of src.subs) {

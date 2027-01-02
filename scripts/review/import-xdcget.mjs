@@ -21,8 +21,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { CATEGORIES, TOPICS, BEHAVIOURS, LIMITS, ID_RE, LICENSE_RE, validate, toFile } from "../../site/submit/schema.js";
 import { IMPORT_BRANCH, licenseFilesInRepo } from "./check.mjs";
+import { DATA } from "../data.mjs";
 
-const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../..");
 export const LOCK = "https://apps.testrun.org/xdcget-lock.json";
 export const BRANCH = IMPORT_BRANCH;
 export const LABEL = "xdcget-import";
@@ -168,7 +168,7 @@ export function licenseFromText(text) {
 }
 
 /** The licence of a GitHub or Forgejo/Gitea repository: {license (SPDX id or null), files (licence files at the top)}. */
-export async function licenseOf(src, pinned = null, root = ROOT, id = null) {
+export async function licenseOf(src, pinned = null, root = DATA, id = null) {
   // already checked when the app was pinned (scripts/pin_apps.py --licenses): licence id and its text
   if (pinned && LICENSE_RE.test(pinned) && id && fs.existsSync(path.join(root, "licenses", `${id}.txt`))) return { license: pinned, files: [`licenses/${id}.txt`] };
   const forge = src.forge || "github.com";
@@ -205,7 +205,7 @@ export async function licenseOf(src, pinned = null, root = ROOT, id = null) {
 }
 
 /** What the store already has: ids in catalog/, and source repos of reviewed apps and hand-picked ones. */
-export function existing(root = ROOT) {
+export function existing(root = DATA) {
   const ids = new Set(), repos = new Set();
   const dir = path.join(root, "catalog");
   for (const f of fs.existsSync(dir) ? fs.readdirSync(dir).filter((n) => n.endsWith(".json")) : []) {
@@ -320,7 +320,7 @@ async function main() {
       const src = sourceOf(entry.source_code_url);
       if (!src) continue;
       try {
-        const lic = await licenseOf(src, have.pins[entry.app_id]?.license, ROOT, entry.app_id);
+        const lic = await licenseOf(src, have.pins[entry.app_id]?.license, DATA, entry.app_id);
         const why = !lic.files.length ? "no licence file at the top of the repository" : !lic.license ? `the forge doesn't recognise the licence in ${lic.files.join(", ")}` : null;
         if (why) unlicensed.push({ ...entry, why });
       } catch (e) {
@@ -351,7 +351,7 @@ async function main() {
     let lic = { license: null, files: [] };
     if (src) {
       try {
-        lic = await licenseOf(src, have.pins[entry.app_id]?.license, ROOT, entry.app_id);
+        lic = await licenseOf(src, have.pins[entry.app_id]?.license, DATA, entry.app_id);
       } catch (e) {
         console.warn(`${entry.app_id}: the repository couldn't be read (${e.message}); the checks will look again`);
         lic.files = ["?"];
