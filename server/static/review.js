@@ -243,8 +243,8 @@ function fileView(at, files, compared) {
   const both = (f) => [f.change === "removed" ? null : media(f, compared ? `${f.name}, as sent` : f.name, at(f.name)),
     f.change === "removed" || (f.change === "changed" && [...MEDIA, "svg"].includes(f.before_kind)) ? media(f, `${f.name}, in the store`, at(f.name, "before"), f.before_kind || f.kind, f.before_size ?? f.size) : null].filter(Boolean);
   const show = async (f, btn) => {
-    for (const b of list.querySelectorAll("button")) b.setAttribute("aria-current", String(b === btn));
     diff.close();
+    pane.replaceChildren(el("p", { class: "muted" }, "Loading …")); // never the last file under this one's name
     if (MEDIA.includes(f.kind)) return pane.replaceChildren(...both(f));
     try {
       const gone = f.change === "removed", blob = await load(at(f.name, gone ? "before" : "file"));
@@ -262,7 +262,7 @@ function fileView(at, files, compared) {
         ...inside.slice(0, 200).map((d, i) => covered({ name: `Number ${i + 1}`, kind: { image: "picture", video: "video", audio: "audio" }[d.slice(5, 10)], size: d.length }, () => fromData(d))),
         compared ? lines : el("pre", { tabindex: "0", role: "region", "aria-label": f.name }, text)].filter(Boolean));
       if (compared) { lines.replaceChildren(); await diff.show(f.name, gone ? text : f.change === "same" ? text : was, gone ? "" : text); }
-    } catch (e) { failed(e); }
+    } catch (e) { if (btn.getAttribute("aria-current") === "true") pane.replaceChildren(el("p", { class: "warn", role: "alert" }, e.message)); }
   };
   const note = (f) => [f.inside ? `${f.inside} inside` : "", KINDS[f.kind]].filter(Boolean).join(" · ");
   const tree = compared ? fileTree(files.map((f) => ({ ...f, kind: f.change, note: note(f) })), (f, b) => show(files.find((x) => x.name === f.name && x.change === f.change), b)) : null;
@@ -274,13 +274,12 @@ function fileView(at, files, compared) {
   const pictures = files.filter((f) => (f.kind === "picture" || f.kind === "svg") && f.change !== "same");
   if (pictures.length > 1) {
     const b = el("button", { id: "all-pictures", onclick: () => {
-      for (const o of list.querySelectorAll("button")) o.setAttribute("aria-current", String(o === b));
       diff.close();
       pane.replaceChildren(...pictures.flatMap(both));
     } }, el("span", {}, compared ? "All changed pictures" : "All pictures"), el("small", {}, String(pictures.length)));
     list.prepend(b);
   }
-  return el("div", {}, tree?.only, el("div", { class: "code" }, list, pane));
+  return el("div", {}, tree?.only, fileBrowser(list, pane));
 }
 function fromData(d) {
   const [head, body] = [d.slice(5, d.indexOf(",")), d.slice(d.indexOf(",") + 1)];
@@ -904,20 +903,86 @@ function loadMonaco() {
 
 const LANG = { js: "javascript", mjs: "javascript", html: "html", htm: "html", css: "css", json: "json", md: "markdown", svg: "xml", toml: "ini", txt: "plaintext" };
 
+// ---------- file list and the open file ----------
+const phone = matchMedia("(max-width: 800px)"); // the same width as in review.css
+/** The list of files with the open one beside it. On a phone the list has the page to itself, and a file opens over the
+ * whole screen, with steps to the next one (only through the changes, if there are any). Back closes it, the browser's too. */
+function fileBrowser(list, pane) {
+  const box = el("div", { class: "code" }, list, pane);
+  const mark = el("span"), name = el("h2", { id: `file-${++browsers}` }), place = el("span", { class: "muted", role: "status" });
+  const prev = el("button", { class: "btn", onclick: () => step(-1) }, "‹ Previous"), next = el("button", { class: "btn", onclick: () => step(1) }, "Next ›");
+  const sheet = el("dialog", { class: "file-sheet", "aria-labelledby": name.id },
+    el("div", { class: "sheet-head" }, el("button", { class: "backlink", onclick: () => history.back() }, "‹ Files"), mark, name),
+    el("div", { class: "sheet-foot" }, prev, place, next));
+  const current = () => list.querySelector('button[aria-current="true"]');
+  const stops = () => {
+    const files = [...list.querySelectorAll("button[data-file]")], changed = files.filter((b) => b.matches(".change:not(.same)"));
+    return changed.length ? changed : files;
+  };
+  const near = (way) => {
+    const at = current(), side = way > 0 ? Node.DOCUMENT_POSITION_FOLLOWING : Node.DOCUMENT_POSITION_PRECEDING;
+    const there = stops().filter((b) => at && at.compareDocumentPosition(b) & side);
+    return way > 0 ? there[0] : there.at(-1);
+  };
+  const label = () => {
+    const at = current(), all = stops(), i = all.indexOf(at), what = all[0]?.matches(".change") ? " changes" : "";
+    name.textContent = at?.dataset.file || at?.querySelector("span")?.textContent || "";
+    mark.replaceChildren(at?.querySelector(".mark")?.cloneNode(true) || "");
+    place.textContent = i < 0 ? "" : `${i + 1} of ${all.length}${all.length > 1 ? what : ""}`;
+    prev.disabled = !near(-1);
+    next.disabled = !near(1);
+  };
+  const step = (way) => {
+    near(way)?.click();
+    pane.scrollTop = 0;
+    const used = way > 0 ? next : prev;
+    if (used.disabled) (way > 0 ? prev : next).focus(); // the focus must not get lost on a button that went grey
+  };
+  const close = () => {
+    removeEventListener("popstate", close);
+    if (!sheet.open) return;
+    sheet.close();
+    box.append(pane);
+    sheet.remove();
+    const at = current();
+    at?.focus({ preventScroll: true });
+    at?.scrollIntoView({ block: "nearest" });
+  };
+  sheet.addEventListener("cancel", (e) => { e.preventDefault(); history.back(); });
+  phone.addEventListener("change", () => { if (sheet.open && !phone.matches) history.back(); });
+  list.addEventListener("click", (e) => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    if (phone.matches && !sheet.open) {
+      sheet.querySelector(".sheet-head").after(pane); // before the file is loaded, so that it is drawn for this size
+      box.append(sheet);
+      sheet.showModal();
+      history.pushState({ file: true }, "");
+      addEventListener("popstate", close);
+    }
+    for (const o of list.querySelectorAll("button")) o.setAttribute("aria-current", String(o === b));
+    label();
+  }, true);
+  return box;
+}
+let browsers = 0;
+/** What makes room for the code on a phone. */
+const slim = () => (phone.matches ? { minimap: { enabled: false }, fontSize: 12, lineNumbersMinChars: 3, glyphMargin: false, folding: false, lineDecorationsWidth: 12, renderOverviewRuler: false, overviewRulerLanes: 0, scrollbar: { verticalScrollbarSize: 8 } } : {});
+
 /** The files of an app; `at` gives the address of one. */
 function codeView(at, files) {
   const list = el("div", { class: "files", role: "group", "aria-label": "Files" });
   const pane = el("div", { class: "editor" });
   let editor = null;
   const show = async (f, btn) => {
-    for (const b of list.children) b.setAttribute("aria-current", String(b === btn));
     const res = await fetch(at(f.name));
     const text = await res.text();
+    if (btn.getAttribute("aria-current") !== "true") return; // another one was picked meanwhile
     const lang = LANG[f.name.split(".").pop().toLowerCase()] || "plaintext";
     try {
       const monaco = await loadMonaco();
       const dark = matchMedia("(prefers-color-scheme: dark)").matches;
-      if (!editor) { pane.replaceChildren(); editor = monaco.editor.create(pane, { readOnly: true, domReadOnly: true, automaticLayout: true, minimap: { enabled: true }, theme: dark ? "vs-dark" : "vs", wordWrap: "on", scrollBeyondLastLine: false }); }
+      if (!editor) { pane.replaceChildren(); editor = monaco.editor.create(pane, { readOnly: true, domReadOnly: true, automaticLayout: true, minimap: { enabled: true }, theme: dark ? "vs-dark" : "vs", wordWrap: "on", scrollBeyondLastLine: false, ...slim() }); }
       editor.updateOptions({ ariaLabel: f.name });
       const old = editor.getModel();
       editor.setModel(monaco.editor.createModel(text, lang));
@@ -927,12 +992,12 @@ function codeView(at, files) {
     }
   };
   for (const f of files) {
-    const b = el("button", { onclick: () => show(f, b) }, el("span", {}, f.name), el("small", {}, f.size > 1024 ? `${(f.size / 1024).toFixed(0)} KB` : `${f.size} B`));
+    const b = el("button", { "data-file": f.name, onclick: () => show(f, b) }, el("span", {}, f.name), el("small", {}, f.size > 1024 ? `${(f.size / 1024).toFixed(0)} KB` : `${f.size} B`));
     list.append(b);
   }
   const first = files.find((f) => f.name === "index.html") || files[0];
-  if (first) setTimeout(() => show(first, [...list.children][files.indexOf(first)]), 0);
-  return el("div", { class: "code" }, list, pane);
+  if (first && !phone.matches) setTimeout(() => list.children[files.indexOf(first)].click(), 0);
+  return fileBrowser(list, pane);
 }
 
 // ---------- update review: what changed since the approved version ----------
@@ -962,10 +1027,7 @@ function fileTree(all, show) {
   const changes = (node) => node.files.filter(({ f }) => f.kind !== "same").length + [...node.dirs.values()].reduce((n, d) => n + changes(d), 0);
   const list = el("div", { class: "files tree", role: "group", "aria-label": "Files" });
   const fileButton = ({ f, base }, depth) => {
-    const b = el("button", { class: `change ${f.kind}`, "data-file": f.name, style: `padding-left:${8 + depth * 14}px`, onclick: () => {
-      for (const o of list.querySelectorAll("button")) o.setAttribute("aria-current", String(o === b));
-      show(f, b);
-    } },
+    const b = el("button", { class: `change ${f.kind}`, "data-file": f.name, style: `padding-left:${8 + depth * 14}px`, onclick: () => show(f, b) },
       el("span", {}, el("b", { class: `mark ${f.kind}`, title: f.kind, "aria-hidden": "true" }, MARKS[f.kind]), " ", base,
         f.kind === "same" ? null : el("span", { class: "visually-hidden" }, `, ${f.kind}, `)),
       el("small", {}, [f.note, f.kind === "changed" ? `${sized(f.before_size)} → ${sized(f.size)}` : sized(f.size), f.minified && "minified"].filter(Boolean).join(" · ")));
@@ -997,7 +1059,7 @@ function differ(pane, labels) {
     try {
       const monaco = await loadMonaco();
       const dark = matchMedia("(prefers-color-scheme: dark)").matches;
-      if (!editor) { pane.replaceChildren(); editor = monaco.editor.createDiffEditor(pane, { readOnly: true, originalEditable: false, automaticLayout: true, theme: dark ? "vs-dark" : "vs", renderSideBySide: pane.clientWidth > 700, diffWordWrap: "on", wordWrap: "on", scrollBeyondLastLine: false }); }
+      if (!editor) { pane.replaceChildren(); editor = monaco.editor.createDiffEditor(pane, { readOnly: true, originalEditable: false, automaticLayout: true, theme: dark ? "vs-dark" : "vs", renderSideBySide: pane.clientWidth > 700, diffWordWrap: "on", wordWrap: "on", scrollBeyondLastLine: false, ...slim() }); }
       editor.getOriginalEditor().updateOptions({ ariaLabel: `${name}, ${labels[0]}` });
       editor.getModifiedEditor().updateOptions({ ariaLabel: `${name}, ${labels[1]}` });
       const old = editor.getModel();
@@ -1026,18 +1088,19 @@ function changesView(n, app, ch) {
   const known = new Set(rows.map((f) => f.name));
   const all = [...rows, ...(app.report.files || []).filter((f) => !known.has(f.name)).map((f) => ({ ...f, kind: "same" }))];
   const pane = el("div", { class: "editor" }), diff = differ(pane, ["approved version", "this pull request"]);
-  const { list, only, first } = fileTree(all, async (f) => {
+  const { list, only, first } = fileTree(all, async (f, btn) => {
     if (f.binary) { diff.close(); pane.replaceChildren(el("p", { class: "muted", style: "padding:16px" }, `Binary file, ${f.kind}.`)); return; }
     const get = async (where) => (await fetch(`/api/submissions/${n}/${app.id}/${where}/${enc(f.name)}`)).text();
     const [before, after] = await Promise.all([f.kind === "added" ? "" : get("previous"), f.kind === "removed" ? "" : get("file")]);
+    if (btn.getAttribute("aria-current") !== "true") return; // another one was picked meanwhile
     await diff.show(f.name, before, after); // (for an unchanged file both sides are the same, so it just shows it)
   });
-  if (first) setTimeout(() => first.click(), 0);
+  if (first && !phone.matches) setTimeout(() => first.click(), 0);
   const summary = el("p", {}, ch.from.sha256 === ch.to.sha256
     ? "The .xdc is identical to the approved version."
     : counts((k) => ch[k].length, ch.unchanged, `the approved version${ch.from.version ? ` ${ch.from.version}` : ""}`));
   const hint = rows.some((f) => f.minified) ? el("p", { class: "muted" }, "Minified files are hard to read in a diff, but which files changed, and how much, still tells you a lot.") : null;
-  return el("div", {}, summary, hint || "", rows.length ? [only || "", el("div", { class: "code" }, list, pane)] : "");
+  return el("div", {}, summary, hint || "", rows.length ? [only || "", fileBrowser(list, pane)] : "");
 }
 
 // ---------- routing ----------

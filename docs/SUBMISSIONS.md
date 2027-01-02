@@ -336,6 +336,7 @@ change of an open submission) first waits on the service: the texts in its datab
 it goes to GitHub, and neither the checks nor the AI see it. That goes for everybody, also for developers who claimed an app.
 
 - Reviewers find it at `/review` under "Waiting for a first look", with all texts, what changed, and every file in the `.xdc`.
+  On a phone a file opens over the whole screen, with **Previous** and **Next** through the changed files (or through all of them for a new app).
   What can't be shown is listed with its type and size. If the sender has no accepted app yet (sent from `/developer` or claimed), pictures, videos and sounds stay
   covered, and aren't even loaded, until the reviewer uncovers that one or presses **Show all pictures**. From everyone else they show right away.
   Nothing plays and the app doesn't start by itself, and **Turn it down** works without opening anything. Pictures written into other files (`data:`
