@@ -11,6 +11,7 @@ pub mod config;
 pub mod db;
 pub mod downloads;
 pub mod export;
+pub mod favourites;
 pub mod forge;
 pub mod limits;
 pub mod login;
@@ -78,6 +79,7 @@ pub struct Limits {
     pub fedi_app_domains: limits::Limiter<String>,
     /// Rating changes: 200 per person (by user id, no addresses) per hour.
     pub ratings: limits::Limiter<i64>,
+    pub favourites: limits::Limiter<i64>,
     /// Written reviews: 20 per person per day. Reports: 50 per person per day.
     pub reviews: limits::Limiter<i64>,
     pub reports: limits::Limiter<i64>,
@@ -94,6 +96,7 @@ impl Default for Limits {
             fedi_apps: limits::Limiter::new(5, 500, Duration::from_secs(3600)),
             fedi_app_domains: limits::Limiter::new(3, usize::MAX, Duration::from_secs(3600)),
             ratings: limits::Limiter::new(200, usize::MAX, Duration::from_secs(3600)),
+            favourites: limits::Limiter::new(300, usize::MAX, Duration::from_secs(3600)),
             reviews: limits::Limiter::new(20, usize::MAX, Duration::from_secs(24 * 3600)),
             reports: limits::Limiter::new(50, usize::MAX, Duration::from_secs(24 * 3600)),
             submit_client: limits::Limiter::new(5, usize::MAX, Duration::from_secs(3600)),
@@ -219,6 +222,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         )
         .route("/api/downloads", get(downloads::list))
         .route("/api/downloads/{app}/count", get(downloads::count))
+        .route("/api/downloads/{app}/file", get(downloads::file))
         .route("/webhook", post(review::webhook))
         .route("/public/{*path}", get(export::serve))
         .route("/api/moderation/votes", get(ratings::votes))
@@ -275,6 +279,13 @@ fn store_api(state: Arc<AppState>) -> Router<Arc<AppState>> {
             "/api/ratings/{app}",
             axum::routing::put(ratings::put)
                 .delete(ratings::delete)
+                .options(|| async {}),
+        )
+        .route(
+            "/api/favourites",
+            get(favourites::get)
+                .post(favourites::change)
+                .put(favourites::setting)
                 .options(|| async {}),
         )
         .route("/api/reviews/mine", get(reviews::mine).options(|| async {}))

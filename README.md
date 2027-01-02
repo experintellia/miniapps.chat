@@ -43,7 +43,7 @@ file into Delta Chat is much shakier.
 ## What's in this repo
 
 - `site/`: the store, an installable PWA in plain HTML/JS with no build step. Editor's picks,
-  categories, search, app and developer pages, favourites saved on the device, and a platform
+  categories, search, app and developer pages, favourites saved on the device (and synced when signed in), and a platform
   test report you can copy.
 - `scripts/build_apps.py`: fetches the pinned files, writes
   `site/apps.json` and `site/xdcget-lock.json` (the list Delta Chat Desktop's app picker reads), and tags each app by detected webxdc API usage (a first sketch of

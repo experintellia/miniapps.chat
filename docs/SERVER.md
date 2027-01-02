@@ -254,6 +254,26 @@ API for the store (bearer token): `GET /api/ratings/mine`, `PUT /api/ratings/{ap
 `{"stars": 1..5}` (404 for an app that isn't in the store), `DELETE /api/ratings/{app}`. 200 rating
 changes (including removals) per person per hour.
 
+## Favourites
+
+Without an account, favourites are only in the browser. For someone who is signed in, the service keeps them too, so they
+are the same on every device. Only their owner can read them: they are in no export and on no staff page. They are
+plain app ids per account (table `favourites`), so a later feature, such as a personal store address, can use them.
+
+API for the store (bearer token); every call answers `{"sync": true, "apps": ["md-docs", …]}`:
+- `GET /api/favourites`
+- `POST /api/favourites` with `{"add": [ids], "remove": [ids]}`. Changes instead of the whole list, so two devices don't
+  undo each other. At most 1000 per account.
+- `PUT /api/favourites` with `{"sync": bool}`, the switch "Sync favourites" in Profile, on by default. Off deletes the
+  saved favourites, and nothing is saved until it is on again.
+
+300 changes per person per hour. On its first sync after signing in, a device adds its favourites to the account; after that the
+account's list counts. Changes made without a connection wait on the device (`xs_fav_pending` in local storage). Signing
+out takes synced favourites off the device. They stay there when a sign-in runs out, when syncing is turned off, when
+the account is deleted and when someone leaves the beta.
+When another account signs in on a device, the earlier account's favourites go off it and aren't added to the new one, also if the
+earlier sign-in had ended. Only changes that were never sent go to the new account, because they are saved nowhere else.
+
 ## Written reviews and moderation
 
 Someone writes a review together with their stars (`PUT /api/reviews/{app}` with `{"stars", "body"}`,
@@ -288,7 +308,7 @@ when; moderators see how many helpful votes an author gave, as one more sign of 
 Replies from developers are an idea for later and not built.
 
 People can delete their account in the store's profile ("Delete my account…", then a second tap;
-`DELETE /api/me`). That removes their ratings, reviews (with the helpful votes and reports on them),
+`DELETE /api/me`). That removes their favourites, ratings, reviews (with the helpful votes and reports on them),
 the helpful votes and reports they gave, their "link my profile" choice, their chosen name and all their sessions. The
 public files are written again in the next export round, so the store and CDN copies lose them within
 `XDCSTORE_EXPORT_SECS` plus the CDN's cache time. Reviews they moderated stay, without their name. The
@@ -328,6 +348,11 @@ When someone taps **Get**, the store calls `GET /api/downloads/<app>/count`, and
 app's number for the day. Reviewers see the list at `/downloads`: the last 30 days and in total, per app
 (each edition is an app of its own). It is meant as a rough signal of which apps people are interested in.
 
+Delta Chat Desktop doesn't show the store's page but its own list, from the store's `xdcget-lock.json`. When counting
+is on, the download addresses in that file are `GET /api/downloads/<app>/file` on the service, which counts and
+redirects to the file in the store (`apps/<app>.xdc` next to `apps.json`, never an address from the request).
+For this, `XDCSTORE_APPS` has to be a web address, not a file.
+
 To turn it on, in this order:
 
 1. Set `XDCSTORE_APPS` on the server, or `XDCSTORE_STORE_ORIGINS` (then it is `<first origin>/apps.json`).
@@ -349,12 +374,16 @@ matches what the store does. Set the date under "Last updated" in `site/index.ht
 
 - **Saved:** the app, the day and a number. No addresses, cookies or accounts. To count a client once per app
   and hour, the service holds the address in memory for up to an hour (an IPv6 address as its /64 network).
-- **Not counted:** Delta Chat Desktop's own app list, which loads the files directly, and apps shared in a chat.
+- **Not counted:** apps shared in a chat.
 - **Rough:** it counts taps, not installs. People who share one address count once per hour, and someone with many
   addresses can push a number up. To take out an app's numbers for a bad day, make a backup and then run this on the
   server, with the database from the `/data` volume:
   `sqlite3 xdcstore.sqlite "DELETE FROM downloads WHERE app_id = 'some-app' AND day = unixepoch('2027-01-31') / 86400"`
-- If the service is down, Get works as always and the tap isn't counted.
+- **If the service is down**, Get works as always and the tap isn't counted. Delta Chat Desktop's list can't do that:
+  choosing an app there fails until the service is back. The build asks the service first, and if it doesn't
+  answer, the list gets the files' own addresses and the log a warning. So during a longer outage, run the deploy
+  workflow: Desktop works again, uncounted, once it has loaded the new list (it keeps the old one for up to an
+  hour). Run it once more when the service is back.
 
 ## Forges are adapters
 
