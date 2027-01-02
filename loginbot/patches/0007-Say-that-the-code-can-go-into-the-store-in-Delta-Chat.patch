@@ -1,0 +1,26 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 2 Jan 2027 11:30:00 +0000
+Subject: [PATCH 7] Say that the code can go into the store in Delta Chat
+
+People who sign in from the store inside Delta Chat never see the login page.
+---
+ src/lib.rs | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/src/lib.rs b/src/lib.rs
+index 3176f0c..1a165c5 100644
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -382,7 +382,7 @@ async fn check_attempt(state: &AppState, group: ChatId) -> Result<Progress, Erro
+     let mut msg = Message::new(Viewtype::Text);
+     msg.set_text(format!(
+         "{code} is your code to sign in to {site}.\n\n\
+-         Type it only on {host}, on the page where you started. \
++         Type it only where you started: on {host}, or in the apps of your own Delta Chat. \
+          Don't give it to anybody else: they could sign in as you.\n\n\
+          You can delete this chat afterwards."
+     ));
+-- 
+2.43.0
+

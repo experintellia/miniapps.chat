@@ -93,6 +93,11 @@ pub async fn start(st: S, ip: ClientIp, headers: HeaderMap, q: Q) -> Response {
     if let Some(r) = super::not_started_here(&ret, &headers, &q) {
         return r;
     }
+    if let Return::Code(id) = &ret
+        && !st.handoffs.waits(id)
+    {
+        return fail(&ret, "This sign-in has expired.");
+    }
     if !st.cfg.fediverse {
         return fail(&ret, "Fediverse login is turned off on this server.");
     }

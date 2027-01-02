@@ -528,8 +528,22 @@
       <h2 id="signin-title" class="big">Sign in</h2>
       <p class="muted" id="signin-why">To rate and review apps and sync your favourites. No password and no email.</p>
       <p id="signin-error" class="si-error" role="alert" hidden></p>
+      <!-- inside Delta Chat on Android nothing can be sent to the service (docs/delta-chat-xdc-handling.md) -->
+      <section id="si-android" class="si-card" hidden>
+        <p>Signing in doesn't work inside Delta Chat on Android yet. Open the store in your browser to sign in, rate and review.</p>
+        <p><a class="si-btn primary" id="si-browser" href="./">Open in the browser</a></p>
+      </section>
+      <!-- inside Delta Chat on iPhone the sign-in can't come back here by itself, so it ends with a code -->
+      <form id="si-code" class="si-card" hidden>
+        <ol id="si-code-steps" role="list"></ol>
+        <label for="si-digits" class="w-label">Your 6-digit code</label>
+        <input id="si-digits" class="text-field" inputmode="numeric" autocomplete="one-time-code" placeholder="000 000" required>
+        <button class="si-btn primary" id="si-code-send">Sign in</button>
+        <div class="row"><a class="si-btn" id="si-code-open" href="#">Open the link again</a><button type="button" class="si-btn" id="si-code-again">Start again</button></div>
+      </form>
+      <div id="si-start">
       <section class="si-card">
-        <div class="si-head"><span class="mi blue" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#i-chatmail"/></svg></span><div><h3>Delta Chat</h3><p class="muted">Scan a QR code, or tap the link on this phone.</p></div></div>
+        <div class="si-head"><span class="mi blue" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#i-chatmail"/></svg></span><div><h3>Delta Chat</h3><p class="muted" id="si-dc-how">Scan a QR code, or tap the link on this phone.</p></div></div>
         <button id="si-dc" class="si-btn primary">Sign in with Delta Chat</button>
       </section>
       <section class="si-card">
@@ -545,6 +559,7 @@
       <p class="si-keep"><b>What the store keeps:</b> your name, your Fediverse handle or the key of your Delta Chat profile, when your account was made and how many posts it has (to spot fake ratings), your ratings and reviews, and your favourites, so they are the same on all your devices.
          Only you can see your favourites in the store, and you can turn that off in your account.
         You choose the name on your reviews, or stay Anonymous. No email address and no IP addresses. More in the <a href="#privacy">privacy policy</a>.</p>
+      </div>
     </div>
   </div>
 
@@ -814,7 +829,8 @@
         (§ 25(2) TDDDG).<span data-policy="accounts" hidden> None of it is sent anywhere, except your favourites while you are signed in and sync them.</span> Clearing this site's data in your browser removes it. The Platform test report stays on your device
         unless you copy it yourself.</p>
       <p data-policy="accounts" hidden>If you sign in, your browser also keeps a sign-in key, the name of your Fediverse server, your account's number, what your profile page shows about you (such as your name and how many apps you rated) and the changes to your favourites that weren't sent yet, and until
-        you close the tab a rating or review you started. The sign-in pages on our own server use cookies that are needed for
+        you close the tab a rating or review you started. While you sign in inside Delta Chat, it also keeps a random key for that sign-in, and the
+        rating you started, for up to 25 minutes. The sign-in pages on our own server use cookies that are needed for
         signing in and out and nothing else. One of them holds a random value that ties the sign-ins of this browser together,
         so that signing out in one place signs you out everywhere in this browser; it stays up to 180 days after your last
         sign-in here, also after signing out. Signing out in the store removes the key, what your profile page showed and your synced favourites from the device. If you sign out on our server's own pages, or a

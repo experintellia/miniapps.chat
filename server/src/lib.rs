@@ -51,6 +51,8 @@ pub struct AppState {
     pub counted: downloads::Counted,
     /// Logins in progress on another server (see login/mod.rs).
     pub logins: login::PendingLogins,
+    /// Sign-ins that end with a typed code
+    pub handoffs: login::handoff::Handoffs,
     /// The static JSON files (see export.rs).
     pub export: export::Export,
     /// Pull requests the developer pages asked for just now.
@@ -71,6 +73,7 @@ impl AppState {
             caps: Default::default(),
             limits: Default::default(),
             logins: Default::default(),
+            handoffs: Default::default(),
             export: export::Export::new(
                 cfg.export_dir.clone(),
                 std::time::Duration::from_secs(cfg.export_secs),
@@ -165,6 +168,8 @@ const DOWNLOADS_JS: &str = include_str!("../static/downloads.js");
 const LOGIN_HTML: &str = include_str!("../static/login.html");
 const MODERATE_HTML: &str = include_str!("../static/moderate.html");
 const MODERATE_JS: &str = include_str!("../static/moderate.js");
+const CODE_HTML: &str = include_str!("../static/code.html");
+const CODE_JS: &str = include_str!("../static/code.js");
 const ACCOUNT_HTML: &str = include_str!("../static/account.html");
 const DEVELOPER_HTML: &str = include_str!("../static/developer.html");
 const DEVELOPER_JS: &str = include_str!("../static/developer.js");
@@ -242,6 +247,14 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/auth/deltachat", get(login::deltachat::start))
         .route("/auth/deltachat/callback", get(login::deltachat::callback))
         .route("/auth/session", get(login::session))
+        .route(
+            "/auth/code",
+            get(login::handoff::code_page).post(login::handoff::answer),
+        )
+        .route(
+            "/static/code.js",
+            get(|| async { asset("text/javascript", CODE_JS) }),
+        )
         .route("/review", get(review_page))
         .route(
             "/static/review.js",
@@ -502,6 +515,14 @@ fn store_api(state: Arc<AppState>) -> Router<Arc<AppState>> {
             "/api/reviews/{id}/helpful",
             post(reviews::helpful).options(|| async {}),
         )
+        .route(
+            "/api/signin",
+            post(login::handoff::start).options(|| async {}),
+        )
+        .route(
+            "/api/signin/finish",
+            post(login::handoff::finish).options(|| async {}),
+        )
         .route("/api/logout", post(auth::store_logout).options(|| async {}))
         .route("/api/ratings/mine", get(ratings::mine).options(|| async {}))
         .route(
@@ -655,6 +676,66 @@ async fn login_page(
     res.headers_mut().insert(header::SET_COOKIE, clear);
     res.headers_mut()
         .append(header::SET_COOKIE, login::start_cookie(&st, &start));
+    res
+}
+
+/// The page a sign-in for the store inside Delta Chat ends on (login/handoff.rs): first whether the person wants
+/// a code, then the code. Without a sign-in of this browser it says what happened.
+pub fn code_page(
+    st: &AppState,
+    shown: Option<login::handoff::Shown>,
+    error: Option<String>,
+) -> Response {
+    let body = match shown {
+        Some(login::handoff::Shown { who, code }) => {
+            let who = if who.is_empty() {
+                "your Delta Chat account"
+            } else {
+                &who
+            };
+            let no = r#"<form method="post" class="stack"><input type="hidden" name="answer" value="no"><button class="btn big">I didn't start this</button></form>"#;
+            match code {
+                Some(c) => format!(
+                    r#"<h1>Your code</h1>
+<p class="muted">Go back to Delta Chat, open the apps again and type this code.</p>
+<section class="auth-card"><p class="signin-code" id="code">{} {}</p><button class="btn primary big" id="copy" type="button">Copy code</button><p class="fine">Works once, for 10 minutes. Signs in <b>{}</b>.</p></section>
+<p class="visually-hidden" role="status" id="said"></p>
+<p class="notice bad"><b>Never send this code to anyone.</b> Whoever has it can sign in as you. Type it only in Delta Chat on your own device.</p>
+{no}"#,
+                    &c[..3],
+                    &c[3..],
+                    esc(who)
+                ),
+                None => format!(
+                    r#"<h1>Sign in inside Delta Chat?</h1>
+<p class="muted">You are <b>{}</b>. If you just tapped “Sign in” in the store inside Delta Chat, get a code for it here.</p>
+<form method="post" class="stack"><input type="hidden" name="answer" value="yes"><button class="btn primary big">Show my code</button></form>
+{no}
+<p class="fine after">If somebody sent you a link to this page, don't go on: they want to sign in as you.</p>"#,
+                    esc(who)
+                ),
+            }
+        }
+        None => format!(
+            r#"<h1>{}</h1>
+<p class="muted">{} To sign in, go back to the store inside Delta Chat and start again.</p>"#,
+            if error.is_some() {
+                "That didn't work"
+            } else {
+                "No code here"
+            },
+            esc(error.as_deref().unwrap_or(
+                "There is no open sign-in in this browser. It was used, cancelled, or took too long."
+            ))
+        ),
+    };
+    // with_icon and the name first, so nothing in a person's name is taken for a placeholder
+    let html = named(st, with_icon(&st.cfg, CODE_HTML)).replace("__BODY__", &body);
+    let mut res = page_with(html, page_csp(&st.cfg));
+    res.headers_mut().insert(
+        header::CACHE_CONTROL,
+        header::HeaderValue::from_static("no-store"),
+    );
     res
 }
 
