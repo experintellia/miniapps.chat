@@ -74,6 +74,7 @@ const passkeys = (() => {
     const ask = async () => (await post("/api/passkeys/add")).publicKey;
     let q;
     try { q = await ask(); } catch (e) {
+      if (e.data?.passkey === "sign-in") { await signInFirst(); return null; }
       if (e.data?.passkey !== "confirm") throw e;
       // the last time was too long ago: first the one they have, then the new one. Some browsers only ask again after
       // another tap, so there is a button for that
@@ -137,10 +138,17 @@ const passkeys = (() => {
     open ??= step("Confirm it's you", why, "Use passkey", confirm).then((r) => { open = null; return !!r; });
     return open;
   }
+  /** Their passkey works, but the device didn't check who it is, and this needs more. Goes away to sign in, or the
+      person cancels. */
+  function signInFirst() {
+    return step("Sign in again first", "Your passkey didn't check that it's you (with a PIN, fingerprint or screen lock). So that nobody can take over your account, this also needs a new sign-in with Delta Chat or your Fediverse server.",
+      "Sign in again", () => { location.href = `/login?next=${encodeURIComponent(location.pathname + location.search)}`; return new Promise(() => {}); });
+  }
   window.fetch = async (what, init) => {
     const res = await send(what, init);
     const need = res.headers.get("x-passkey");
     if (need === "add") location.href = `/passkey?next=${encodeURIComponent(location.pathname + location.search)}`;
+    if (need === "sign-in") await signInFirst();
     return need === "confirm" && (await dialog()) ? send(what, init) : res;
   };
   return { confirm, add, signIn };

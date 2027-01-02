@@ -224,21 +224,7 @@ fn may_add(s: &Session, team: bool, rows: &[PasskeyRow], extra: i64) -> Result<(
     if s.backup_recent(extra) {
         return Ok(());
     }
-    may_change(s, extra)
-}
-
-/// What allows changing the passkeys of somebody from the team. A minute at their unlocked password manager isn't
-/// enough, or somebody could lock them out for good: without the device's check it also needs a new full sign-in.
-fn may_change(s: &Session, extra: i64) -> Result<(), Response> {
-    if !s.passkey_recent_plus(extra) {
-        return Err(needs_passkey("confirm"));
-    }
-    if s.passkey_checked || s.just_signed_in(extra) {
-        return Ok(());
-    }
-    let text = "Your passkey didn't check that it's you (with a PIN, fingerprint or screen lock). Please sign in again first.";
-    let body = Json(json!({ "error": text, "sign_in": true }));
-    Err((StatusCode::FORBIDDEN, body).into_response())
+    auth::lasting(s, extra)
 }
 
 /// The session goes on with a new token, now with the passkey. `save` gets its hash, and says whether that worked.
@@ -573,7 +559,8 @@ pub struct SignIn {
     credential: PublicKeyCredential,
 }
 
-/// The passkey `c` was made with, its account, and whether the device checked the person, if it is one of ours and the answer is right.
+/// The passkey `c` was made with, its account, and whether the device checked the person, if it is one of ours and the
+/// answer is right.
 fn who(
     st: &AppState,
     w: &WebauthnCore,
@@ -680,7 +667,7 @@ pub async fn remove(
     // one from before the role goes like one of somebody without a role
     let easy = s.just_signed_in(0) || (!team && s.any_passkey_recent(0));
     let may = if team {
-        may_change(&s, 0)
+        auth::lasting(&s, 0)
     } else {
         Err(needs_passkey("confirm"))
     };
@@ -729,7 +716,7 @@ fn make_backup(st: &AppState, user: i64) -> anyhow::Result<String> {
 
 /// POST /api/passkeys/backup: a new backup code; the old one stops working.
 pub async fn new_backup(State(st): State<Arc<AppState>>, Member(s): Member) -> Response {
-    if let Err(res) = may_change(&s, 0) {
+    if let Err(res) = auth::lasting(&s, 0) {
         return res;
     }
     match make_backup(&st, s.user.id) {

@@ -291,7 +291,7 @@ Accounts are still made with Delta Chat or the Fediverse only, and that way keep
 10 minutes and signs the account out in all other browsers, so somebody who got their account back can throw out a passkey that isn't theirs.
 
 The service asks the device to check that it's really the person (PIN, fingerprint, screen lock) but doesn't insist, because 1Password's browser add-on can't do that
-everywhere. Such a passkey counts like any other, for the team pages too, so whoever gets at a reviewer's unlocked password manager can review. They can't lock the reviewer out: changing passkeys or the backup code of somebody from the team then also needs a sign-in on `/login` from the last 10 minutes. A passkey that was checked when it was
+everywhere. Such a passkey counts like any other, for the team pages too, so whoever gets at a reviewer's unlocked password manager can review. They can't take over for good: changing passkeys or the backup code, giving roles and deleting the account of somebody from the team then also need a sign-in on `/login` from the last 10 minutes. A passkey that was checked when it was
 added needs the check every time.
 
 ### Passkeys for the team pages

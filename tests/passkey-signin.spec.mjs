@@ -153,15 +153,31 @@ test.describe("signing in with a passkey alone", () => {
     await page.getByRole("button", { name: "Sign in with a passkey" }).click();
     await expect(page).toHaveURL(`${SVC}/review`);
     expect(await queue(page)).toBe(200);
-    // but changing passkeys needs a new full sign-in, so nobody is locked out by a minute at their password manager
+    // but changing passkeys needs a new full sign-in, so nobody takes over with a minute at their password manager
     const change = (button) => page.getByRole("button", { name: button }).click();
     for (const what of ["Add another passkey", "Make a new code"]) {
       await page.goto(`${SVC}/passkey`);
       await change(what);
-      await expect(page.getByRole("heading", { name: "Sign in again first" })).toBeVisible();
+      await expect(page.getByRole("dialog")).toContainText("Sign in again first");
     }
     await fine(page);
-    expect(await page.evaluate(async () => (await fetch("/api/passkeys/1", { method: "DELETE", headers: { "x-xdcstore": "1" } })).status)).toBe(403);
+    for (const url of ["/api/passkeys/1", "/api/me"]) expect(await status(page, url, "DELETE"), url).toBe(403);
+    // the same for giving roles
+    await page.goto(`${SVC}/moderate`);
+    await page.getByRole("tab", { name: "People" }).click();
+    await page.fill("input[type=search]", "Ann");
+    const ann = page.locator(".person", { hasText: "Ann Example" });
+    await ann.locator("select").selectOption("moderator");
+    await ann.getByRole("button", { name: /^Save role/ }).click();
+    await expect(page.getByRole("dialog")).toContainText("Sign in again first");
+    await change("Cancel");
+    await expect(page.locator(".toast")).toContainText("Please sign in again first");
+    await page.reload();
+    await page.getByRole("tab", { name: "People" }).click();
+    await page.fill("input[type=search]", "Ann");
+    await expect(ann.locator("select")).toHaveValue("user");
+    await page.goto(`${SVC}/passkey`);
+    await change("Make a new code");
     await change("Sign in again");
     await page.fill('input[name="instance"]', svc.mocks.mastodon);
     await page.click("text=Continue");
