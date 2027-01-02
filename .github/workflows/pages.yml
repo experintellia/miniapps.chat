@@ -20,6 +20,19 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      # The app data is in its own repository, named by the repository variable DATA_REPO (owner/name).
+      # catalog-check.yml starts this workflow when the data changed.
+      - name: Is there a data repository?
+        if: vars.DATA_REPO == ''
+        run: |
+          echo "::error::Set the repository variable DATA_REPO to the owner/name of the app data repository (see README.md)"
+          exit 1
+      - name: Get the app data from its own repository
+        uses: actions/checkout@v7
+        with:
+          repository: ${{ vars.DATA_REPO }}
+          path: data
+          persist-credentials: false
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
@@ -36,6 +49,7 @@ jobs:
       - name: Store name (from a repository variable, so forks choose their own) and address
         run: python3 scripts/set_store_name.py
         env:
+          DATA_REPO: ${{ vars.DATA_REPO }}
           STORE_BASE_URL: ${{ steps.pages.outputs.base_url }}
           STORE_NAME: ${{ vars.STORE_NAME }}
       - name: Imprint details (from repository variables, never from the repo)
@@ -59,6 +73,13 @@ jobs:
           npm ci --no-audit --no-fund
           npx playwright install --with-deps chromium
           node scripts/screenshots.mjs
+      - name: Say which version of the app data this is, for catalog-check.yml
+        run: git -C data rev-parse HEAD > site/data-version.txt
+      # Nothing links to the submit page yet, but its address would work. To open submissions, set the
+      # repository variable SUBMISSIONS_OPEN to true and run this workflow again.
+      - name: Leave out the submit page while submissions are closed
+        if: vars.SUBMISSIONS_OPEN != 'true'
+        run: rm -r site/submit
       - uses: actions/upload-pages-artifact@v5
         with:
           path: site

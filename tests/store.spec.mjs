@@ -149,6 +149,25 @@ test.describe("Store name", () => {
     await expect(page.locator("#about")).toContainText('Tom & "Jo" <apps> is a community-run store');
   });
 
+  test("links to the app data follow the data repository of the store", async ({ page }, info) => {
+    fs.mkdirSync(path.join(info.outputDir, "submit"), { recursive: true });
+    fs.copyFileSync("site/submit/index.html", path.join(info.outputDir, "submit", "index.html"));
+    const run = (DATA_REPO) => execFileSync("python3", ["scripts/set_store_name.py", info.outputDir], { env: { ...process.env, DATA_REPO }, stdio: "pipe" });
+    fs.copyFileSync("site/manifest.webmanifest", path.join(info.outputDir, "manifest.webmanifest"));
+    fs.copyFileSync("site/index.html", path.join(info.outputDir, "index.html"));
+    expect(() => run('ada/"><script>')).toThrow(/owner\/name/);
+    run("ada/my-apps");
+    const read = (f) => fs.readFileSync(path.join(info.outputDir, f), "utf8");
+    for (const f of ["index.html", "submit/index.html"]) {
+      expect(read(f)).toContain('<meta name="xdcstore-repo" content="ada/my-apps">');
+      expect(read(f)).not.toContain("miniapps.chat-data");
+    }
+    await page.route("http://127.0.0.1:4173/", (r) => r.fulfill({ contentType: "text/html", body: read("index.html") }));
+    await open(page, "#polished");
+    await expect(page.locator("#polished-results")).toHaveAttribute("href", "https://github.com/ada/my-apps/blob/main/APP-REVIEWS.md");
+    expect(await page.evaluate(() => DATA_REPO)).toBe("https://github.com/ada/my-apps");
+  });
+
   test("links to the store preview with its name, address and picture", async ({}, info) => {
     fs.mkdirSync(path.join(info.outputDir, "app"), { recursive: true });
     const { html } = deploy(info.outputDir, "My store", "https://social.example/store");
@@ -159,13 +178,15 @@ test.describe("Store name", () => {
     expect(deploy(info.outputDir, "", "https://social.example/store/").html).toContain('content="https://social.example/store/app/store.jpg"');
   });
 
-  test("without STORE_NAME a fork shows the neutral name, not someone else's", async ({}, info) => {
+  test("without STORE_NAME a fork shows the neutral name, not someone else's", async ({ page }, info) => {
     fs.mkdirSync(info.outputDir, { recursive: true });
     const { html, manifest } = deploy(info.outputDir, "");
     expect(manifest.name).toBe("xdc store");
     expect(html).toContain("<title>xdc store</title>");
     expect(html).toContain('<meta property="og:image" content="icons/icon-512.png">');
-    expect(html.replace(/<[^>]*>/g, "")).not.toContain("miniapps.chat"); // the text; links to the source code may
+    const text = await page.evaluate((h) => new DOMParser().parseFromString(h, "text/html").documentElement.textContent, html);
+    expect(text).toContain("About this store");
+    expect(text).not.toContain("miniapps.chat"); // the text; links to the source code may
   });
 });
 

@@ -116,10 +116,12 @@ async function showPr(n) {
   const allOk = data.apps.length && data.apps.every((a) => a.report.ok) && !unreviewed.length && !pr.other_base;
   const picks = new Map(); // app id -> ordered list of approved screenshot files
   const pages = new Map(); // app id -> the store page editor's state
+  const badges = new Map(); // app id -> the Polished checklist's state
   const approve = el("button", { class: "btn primary", disabled: !allOk || pr.state !== "open", onclick: async () => {
     const shots = Object.fromEntries([...picks].map(([id, list]) => [id, [...list]]));
     const count = Object.values(shots).flat().length;
     const listing = {}, edited = [], open = [];
+    const polished = Object.fromEntries([...badges].filter(([, b]) => b.answers.size).map(([id, b]) => [id, Object.fromEntries(b.answers)]));
     for (const [id, page] of pages) {
       const changes = pageChanges(page);
       if (changes) { listing[id] = changes; edited.push(id); }
@@ -128,12 +130,14 @@ async function showPr(n) {
       open.push(...pageTodo(page, picks).filter((t) => !t.done).map((t) => `${id}: ${t.text}`));
     }
     const text = `This merges #${pr.number} into the store and adds ${count} screenshot(s)${edited.length ? `, with your edits to the store page of ${edited.join(", ")}` : ""}. The store updates on its next build.`
+      + [...badges.values()].map((b) => (b.answers.size ? `\n\n${badgeOutcome(b)}` : "")).join("")
       + (open.length ? `\n\nNot done yet on the store page: ${open.join("; ")}.` : "");
     const note = await ask(open.length ? "Approve with an unfinished store page?" : "Approve and merge?", text, { ok: open.length ? "Approve anyway" : "Approve and merge" });
     if (note === null) return;
     approve.disabled = true;
     try {
-      const r = await api(`/api/submissions/${n}/approve`, { head_sha: pr.head_sha, bundle_id: data.bundle_id, screenshots: shots, listing, note });
+      const r = await api(`/api/submissions/${n}/approve`, { head_sha: pr.head_sha, bundle_id: data.bundle_id, screenshots: shots, listing, polished, note });
+      for (const b of badges.values()) { b.answers.clear(); b.save(); }
       toast(r.problems.length ? `Merged, but: ${r.problems.join("; ")}` : "Approved and merged.");
       await showPr(n);
       focusTitle();
@@ -147,7 +151,7 @@ async function showPr(n) {
   } }, "Request changes");
   head.append(el("div", { class: "row" }, changes, approve));
 
-  const sections = data.apps.map((app) => appSection(n, app, picks, pages));
+  const sections = data.apps.map((app) => appSection(n, app, picks, pages, badges));
   const hist = data.decisions.length ? el("div", { class: "card" }, el("h3", {}, "History"),
     data.decisions.map((d) => el("div", {}, `${new Date(d.at * 1000).toLocaleString()}: ${d.by} ${d.decision === "approve" ? "approved" : "requested changes"} ${d.app_id} at ${d.head_sha.slice(0, 12)}${d.note ? `: ${d.note}` : ""}`))) : null;
   const notes = [];
@@ -160,13 +164,13 @@ async function showPr(n) {
 /** An xdcget import whose provenance the checks confirmed (an error on the "imported" marker means it came from any other pull request). */
 const isImport = (report) => (report.submission || {}).imported === "xdcget" && !(report.findings || []).some((f) => f.code === "imported" && f.level === "error");
 
-function appSection(n, app, picks, pages) {
+function appSection(n, app, picks, pages, badges) {
   const r = app.report, sub = r.submission || {};
   const ch = app.changes && app.changes.from ? app.changes : null;
   const listing = r.listing_changes || [];
   const imported = isImport(r);
   const tabs = [...(ch || listing.length ? [["changes", "Changes"]] : []), ...(imported ? [["store", "Store page"]] : []), ["checks", "Checks"], ["ai", "AI report"],
-    ["test", "Test"], ["shots", "Screenshots"], ...(imported ? [] : [["store", "Store page"]]), ["code", "Code"]];
+    ["test", "Test"], ["shots", "Screenshots"], ...(imported ? [] : [["store", "Store page"]]), ["polished", "Polished"], ["code", "Code"]];
   const body = el("div", { role: "tabpanel", id: `panel-${app.id}` });
   const bar = el("div", { class: "tabs", role: "tablist", "aria-label": `Review of ${sub.name || app.id}` });
   tabKeys(bar);
@@ -191,11 +195,13 @@ function appSection(n, app, picks, pages) {
     code: () => codeView(n, app),
     changes: () => el("div", {}, listingView(listing), ch ? changesView(n, app, ch) : ""),
     store: () => storeView(n, app, page, picks),
+    polished: () => polishedView(badges.get(app.id)),
   };
   // build the screenshot picks right away so Approve sends the defaults even if the tab is never opened
   defaultPicks(app, picks);
   if (!pages.has(app.id)) pages.set(app.id, newPage(app));
   const page = pages.get(app.id);
+  if (!badges.has(app.id)) badges.set(app.id, newBadge(app));
   const s = el("section", { class: "card", style: "margin-bottom:16px" },
     el("div", { class: "row" },
       el("h2", { style: "margin:0" }, sub.name || r.manifest?.name || app.id),
@@ -456,18 +462,122 @@ function storePreview(n, app, page, picks) {
   ];
 }
 
+// ---------- Polished: the badge's checklist ----------
+// The criteria come from site/polished.json. The automatic checks are filled in, the reviewer answers the rest.
+// The answers go with Approve, which writes the record polished/<app id>.json. Without any answer nothing is
+// written, so an update keeps the badge it has.
+const SECTIONS = (await fetch("/static/polished.json").then((r) => r.json())).sections;
+const ANSWERS = [["reviewer", "Met"], ["no", "Not met"], ["skip", "Doesn't apply"]];
+const GUIDE = "https://github.com/experintellia/miniapps.chat/blob/main/docs/REVIEWING.md";
+
+/** The answers are also kept in this browser, for this exact .xdc: testing takes a while, and new check results need a reload. */
+function newBadge(app) {
+  const checks = app.polished || {};
+  const key = `polished ${app.report.sha256} ${app.report.submission?.before_you_start || ""}`;
+  let kept = {};
+  try { kept = JSON.parse(localStorage.getItem(key)) || {}; } catch { /* starts empty */ }
+  const known = new Set(SECTIONS.flatMap((s) => s.items.map((i) => i.id)));
+  return { id: app.id, name: app.report.submission?.name || app.report.manifest?.name || app.id, results: checks.results || {}, problem: checks.problem,
+    errors: checks.errors || [], previous: checks.previous, listed: checks.listed, ran: Boolean(app.polished),
+    answers: new Map(Object.entries(kept).filter(([id]) => known.has(id))),
+    save() {
+      try { this.answers.size ? localStorage.setItem(key, JSON.stringify(Object.fromEntries(this.answers))) : localStorage.removeItem(key); } catch { /* only until the page closes */ }
+    } };
+}
+
+/** The titles of the required criteria that aren't met, and of those still open (the same rule as server/src/polished.rs). */
+function unmet(answer) {
+  const out = { no: [], open: [] };
+  for (const s of SECTIONS) if (!s.bonus) for (const i of s.items) {
+    const a = answer(i.id);
+    if (a === "no") out.no.push(i.title); else if (!a) out.open.push(i.title);
+  }
+  return out;
+}
+const answerOf = (badge, id) => badge.answers.get(id) || badge.results[id]?.answer || null;
+const hasBadge = (badge) => {
+  if (!badge.previous?.checks) return false;
+  const { no, open } = unmet((id) => badge.previous.checks[id]);
+  return !no.length && !open.length;
+};
+
+/** One sentence: what approving does to the badge. */
+function badgeOutcome(badge) {
+  const { no, open } = unmet((id) => answerOf(badge, id)), had = hasBadge(badge);
+  if (!badge.answers.size) return had ? `${badge.name} keeps its Polished badge.` : "No checklist is saved, because you haven't answered anything here.";
+  if (!no.length && !open.length) return `${badge.name} ${had ? "keeps its" : "gets the"} Polished badge.`;
+  const why = [no.length && `${no.length} not met`, open.length && `${open.length} not answered`].filter(Boolean).join(", ");
+  return `${badge.name} ${had ? "loses its" : "doesn't get the"} Polished badge: ${why}.`;
+}
+
+function polishedView(badge) {
+  const status = el("p", { class: "polished-status", role: "status" });
+  const clear = el("button", { class: "link", type: "button", onclick: () => { badge.answers.clear(); refresh(); $("button", rows[0].buttons).focus(); } }, "Clear my answers");
+  const rows = [];
+  const refresh = () => {
+    badge.save();
+    const text = badgeOutcome(badge);
+    if (status.textContent !== text) status.textContent = text; // or screen readers would repeat it at every answer
+    clear.hidden = !badge.answers.size;
+    for (const r of rows) {
+      const a = answerOf(badge, r.id);
+      r.mark.textContent = { auto: "✓", reviewer: "✓", skip: "–", no: "✗" }[a] || "○";
+      r.mark.className = `mark ${{ auto: "met", reviewer: "met", no: "unmet" }[a] || ""}`;
+      for (const b of r.buttons.children) b.setAttribute("aria-pressed", String(badge.answers.get(r.id) === b.dataset.answer));
+    }
+  };
+  const row = (i, section) => {
+    const auto = badge.results[i.id];
+    const mark = el("span", { "aria-hidden": "true" });
+    const buttons = el("div", { class: "row answers", role: "group", "aria-label": i.title }, ANSWERS
+      .filter(([a]) => a !== "skip" || i.may_skip || section.bonus)
+      .map(([a, label]) => el("button", { class: "chip", type: "button", "data-answer": a, onclick: () => {
+        if (badge.answers.get(i.id) === a) badge.answers.delete(i.id); else badge.answers.set(i.id, a);
+        refresh();
+      } }, label)));
+    rows.push({ id: i.id, mark, buttons });
+    return el("li", { "data-criterion": i.id }, mark,
+      el("div", {}, el("b", {}, i.title), el("div", { class: "muted" }, i.text),
+        auto ? el("div", { class: `auto ${auto.answer === "no" ? "warn" : ""}` },
+          `Automatic check: ${{ auto: "passed", no: "not met" }[auto.answer] || "please look"}, ${auto.why}`) : null),
+      buttons);
+  };
+  const had = badge.previous ? el("p", { class: "muted" }, `The last checklist is from ${badge.previous.reviewed}${badge.previous.version ? `, version ${badge.previous.version}` : ""}. `
+    + "You only need to answer here to review the app again: then this checklist, which starts over, replaces the old one.") : null;
+  const notes = [
+    !badge.ran && "The automatic checks for Polished didn't run for this commit, so those points are open too.",
+    badge.problem && `The automatic checks stopped: ${badge.problem}`,
+    badge.errors.length && `Errors on the console: ${badge.errors.slice(0, 5).join("; ")}`,
+    badge.listed && `In the public results (reviews.json) this app is listed as "${badge.listed}". Approving doesn't change that.`,
+  ].filter(Boolean);
+  const root = el("div", { class: "polished" },
+    el("p", { class: "muted" }, "Optional: an app doesn't need the badge to be approved. Use the app in the Test tab with two members first. ",
+      el("a", { href: GUIDE, target: "_blank", rel: "noopener" }, "How to test")),
+    had, notes.map((t) => el("p", { class: "warn" }, t)),
+    el("div", { class: "row between" }, status, clear),
+    SECTIONS.map((s) => [el("h3", {}, s.title, s.bonus ? el("span", { class: "muted" }, " (never required)") : null),
+      s.examples ? el("details", {}, el("summary", {}, "What to expect from which app"),
+        el("table", { class: "kv" }, s.examples.map(([kind, expected]) => el("tr", {}, el("td", {}, kind), el("td", {}, expected))))) : null,
+      el("ul", { class: "criteria" }, s.items.map((i) => row(i, s)))]).flat());
+  refresh();
+  return root;
+}
+
 // ---------- emulator: several chat members side by side ----------
 function emulatorView(app) {
   const wrap = el("div", { class: "emu" });
   const log = el("div", { class: "log", role: "log", tabindex: "0", "aria-label": "Event log" });
   let chat;
-  const start = (members) => { chat?.stop(); chat = new Chat(app.sandbox, members, wrap, log); };
+  const start = (members) => { chat?.stop(); chat = new Chat(app, members, wrap, log); };
   const count = el("select", { "aria-label": "Chat members", onchange: () => start(Number(count.value)) },
     [2, 3, 4].map((k) => el("option", { value: k }, `${k} members`)));
   const view = el("div", {},
-    el("p", { class: "muted" }, "Each frame is one chat member running the app in a sandbox. Updates and realtime data go between them like in a chat. Storage is in memory and resets on Reset."),
+    el("p", { class: "muted" }, `Each frame is one chat member running the app in a sandbox. Updates and realtime data go between them like in a chat. ${app.sandbox_origin
+      ? "Each member has its own storage, which stays when you reopen the app and is cleared on Reset."
+      : "Storage is in memory: it resets when you reopen the app or press Reset, and IndexedDB isn't available."}`),
     el("div", { class: "row", style: "margin-bottom:10px" }, count,
       el("button", { class: "btn", onclick: () => start(Number(count.value)) }, "Reset"),
+      el("button", { class: "btn", onclick: () => chat.reopen() }, "Reopen app"),
       el("button", { class: "btn", onclick: (e) => {
         chat.offline = !chat.offline;
         if (!chat.offline) chat.flush();
@@ -480,26 +590,36 @@ function emulatorView(app) {
 }
 
 class Chat {
-  constructor(base, members, wrap, log) {
+  constructor(app, members, wrap, log) {
     this.updates = []; this.serial = 0; this.log = log; this.offline = false; this.queue = [];
     this.frames = []; this.listening = new Set(); this.realtime = new Set();
+    // with a sandbox domain every member gets its own origin; a new random label per chat clears storage
+    const label = Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => b.toString(36).padStart(2, "0")).join("");
+    this.origins = Array.from({ length: members }, (_, i) => app.sandbox_origin ? app.sandbox_origin.replace("{label}", `${label}-${i}`) : null);
     this.onmsg = (e) => this.handle(e);
     window.addEventListener("message", this.onmsg);
     log.replaceChildren();
     wrap.replaceChildren(...Array.from({ length: members }, (_, i) => {
-      const f = el("iframe", { sandbox: "allow-scripts allow-forms allow-modals allow-pointer-lock", src: `${base}/${i}/index.html`, title: `${["Alice", "Bob", "Carol", "Dave"][i]} (member ${i + 1})` });
+      const f = el("iframe", { sandbox: `allow-scripts allow-forms allow-modals allow-pointer-lock${this.origins[i] ? " allow-same-origin" : ""}`,
+        src: `${this.origins[i] || ""}${app.sandbox}/${i}/index.html`, title: `${["Alice", "Bob", "Carol", "Dave"][i]} (member ${i + 1})` });
       this.frames.push(f);
       return el("div", { class: "peer" }, el("h4", {}, ["Alice", "Bob", "Carol", "Dave"][i]), f);
     }));
   }
+  /** Close and open the app in every member, like leaving the chat and coming back; the updates stay. */
+  reopen() {
+    this.listening.clear(); this.realtime.clear();
+    for (const f of this.frames) f.src = f.src;
+    this.write("app reopened in every member");
+  }
   stop() { window.removeEventListener("message", this.onmsg); }
   write(text) { this.log.prepend(el("div", {}, `${new Date().toLocaleTimeString()} ${text}`)); }
-  send(i, msg) { this.frames[i].contentWindow?.postMessage({ __xdcemu: 1, ...msg }, "*"); }
+  send(i, msg) { this.frames[i].contentWindow?.postMessage({ __xdcemu: 1, ...msg }, this.origins[i] || "*"); }
   flush() { for (const q of this.queue.splice(0)) this.deliver(q); }
   deliver(u) { for (const i of this.listening) this.send(i, { type: "update", update: u }); }
   handle(e) {
     const i = this.frames.findIndex((f) => f.contentWindow === e.source);
-    if (i < 0 || !e.data?.__xdcemu) return;
+    if (i < 0 || (this.origins[i] && e.origin !== this.origins[i]) || !e.data?.__xdcemu) return;
     const d = e.data, who = ["Alice", "Bob", "Carol", "Dave"][i];
     if (d.type === "listen") {
       this.listening.add(i);

@@ -4,6 +4,12 @@ The code behind [miniapps.chat](https://miniapps.chat), a community-run store fo
 [webxdc](https://webxdc.org) mini apps: small apps you share in a chat and use together,
 in Delta Chat and other messengers that support webxdc.
 
+**Looking for the apps?** They are in [miniapps.chat-data](https://github.com/experintellia/miniapps.chat-data): which
+apps are listed, their versions, screenshots and review results. Ask there for another look at your app. This repository
+is the store's code, and the place for ideas and problems with the store itself. ([How the two fit together](#app-data))
+
+**Want a store of your own?** [Run your own store](docs/SELF-HOSTING.md) goes from the fork to the finished store, step by step.
+
 > **Status: prototype.** The store works, but nothing here is stable yet.
 > Expect things to be renamed, rewritten or thrown away.
 
@@ -36,11 +42,6 @@ file into Delta Chat is much shakier.
 
 ## What's in this repo
 
-- `catalog.json`: the listed apps with their category, tags, tagline and editor's picks. Apps come from
-  a GitHub repo's releases or from the official collection's list; the build downloads each
-  `.xdc` and the store serves it itself.
-- `pins.json`: the exact version, checksum and download links of each app. The build ships nothing
-  else, so new releases wait until someone moves the pin (see [Update an app](#update-an-app)).
 - `site/`: the store, an installable PWA in plain HTML/JS with no build step. Editor's picks,
   categories, search, app and developer pages, favourites saved on the device, and a platform
   test report you can copy.
@@ -51,12 +52,13 @@ file into Delta Chat is much shakier.
   description and icon for link previews in chats. It sends people on to `#app/<id>`. The share buttons use these links.
 - **Polished badge**: marks apps that look good and integrate cleanly with webxdc. The criteria and how to
   review an app: [docs/POLISHED.md](docs/POLISHED.md) and [docs/REVIEWING.md](docs/REVIEWING.md). `scripts/check-polished.mjs` runs the automatic checks,
-  the reviewer's answers are in `polished/`.
+  the reviewer's answers are in `polished/` of the app data.
 - `.github/workflows/pages.yml`: builds and deploys `site/` to GitHub Pages on push to `main`.
+  `catalog-check.yml` starts it when the app data changed.
 
-- `catalog/` + `site/submit/`: app submissions. Developers fill in the guided
-  [submit page](site/submit/), which opens a pull request with `catalog/<id>.json`.
-- `scripts/review/` + `.github/workflows/submission.yml`: checks every submission pull request
+- `site/submit/`: app submissions. Developers fill in the guided
+  [submit page](site/submit/), which opens a pull request with `catalog/<id>.json` in the data repository.
+- `scripts/review/`: checks every submission pull request; the data repository's `submission.yml` runs it
   (unpack, validate, webxdc API use, AI suspiciousness report, AI screenshots) and uploads a review bundle.
   See [docs/SUBMISSIONS.md](docs/SUBMISSIONS.md).
 - `server/`: the one small service (Rust + SQLite). Today the review UI: test the app with several chat
@@ -69,6 +71,7 @@ real phones: [docs/delta-chat-xdc-handling.md](docs/delta-chat-xdc-handling.md).
 ## Run locally
 
 ```sh
+git clone https://github.com/experintellia/miniapps.chat-data data   # or the data of your own store
 pip install pillow   # optional: small icons for the lists, so they load faster
 python3 scripts/build_apps.py
 python3 -m http.server -d site 8000
@@ -86,7 +89,8 @@ python3 scripts/pin_apps.py md-docs    # move this app to its newest release
 python3 scripts/pin_apps.py            # pin apps newly added to catalog.json
 ```
 
-Try the new version, then commit the changed `pins.json` in a pull request. If a download no longer
+The changes are in `data/`. Try the new version, then commit the changed `pins.json` in a pull request to the
+data repository. If a download no longer
 matches its checksum, the build tries the other links and the store's own previous copy. If none
 matches, it leaves the app out and prints a warning. `pinned/<app id>.xdc` holds files that have no
 lasting download address. Set `GITHUB_TOKEN` to avoid API rate limits.
@@ -99,10 +103,25 @@ licence can't be looked up, the pin doesn't move. `license` in `catalog.json` wi
 apps whose README names more than one licence. To read the licences of the pinned versions again, for example
 when a host couldn't be reached: `python3 scripts/pin_apps.py --licenses [app id ...]`.
 
+## App data
+
+What the store lists is in a repository of its own, so that a pull request for an app can never change the
+store's code. Its README says what is where: `catalog.json`, `pins.json`, `reviews.json`, `catalog/`, `pinned/`,
+`licenses/`, `polished/` and `screenshots/`, plus a `store.json` with `{ "format": 1 }`. All scripts look for a
+checkout of it in `data/` (ignored by git), or in the folder named by the environment variable `STORE_DATA`.
+
+The Pages workflow gets it from the repository named by the repository variable `DATA_REPO`, for example
+`experintellia/miniapps.chat-data`, and fails without that variable. `.github/workflows/catalog-check.yml` looks once an
+hour whether the data changed and deploys the store if so.
+
+The build treats the data as untrusted: it stops at symbolic links, odd names and anything but pictures in
+`screenshots/`. `python3 scripts/check_data.py` checks that the data fits together (pins, licences, badges,
+review results).
+
 ## GitHub Pages
 
-In the repo settings, set *Pages → Build and deployment → Source* to **GitHub Actions**.
-After that every push to `main` deploys to GitHub Pages. experintellia's store
+In the repo settings, set *Pages → Build and deployment → Source* to **GitHub Actions**, and
+the repository variable `DATA_REPO` to your [data repository](#app-data). After that every push to `main` deploys to GitHub Pages. experintellia's store
 is at <https://miniapps.chat>.
 
 A fork is served at `https://<owner>.github.io/<repo>/` unless you set your own domain under
@@ -167,3 +186,12 @@ Unit tests for the submission checks: `npm run test:unit`. The service: `cd serv
 review UI end to end: `XDCSTORE_BIN=server/target/debug/xdcstore npx playwright test tests/review-ui.spec.mjs`.
 
 CI runs them on every pull request and on pushes to `main`.
+
+## Licence
+
+The code is licensed under the [GNU Affero General Public License, version 3](LICENSE) (`AGPL-3.0-only`). You may use,
+change and share it. If you pass on a changed version, or let people use it over a network, you have to offer them its
+source code under the same licence. To contribute, see [CONTRIBUTING.md](CONTRIBUTING.md).
+
+This doesn't cover the apps in the store, which have their own licences, the logos of the messengers in `site/messengers/`,
+which belong to their projects, or the [Material icons](https://github.com/google/material-design-icons) (Apache-2.0).

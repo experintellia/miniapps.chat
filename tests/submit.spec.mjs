@@ -35,7 +35,7 @@ test("offers the pull request only once the file is valid", async ({ page }) => 
   await expect(link).toHaveAttribute("aria-disabled", "false");
 
   const url = new URL(await link.getAttribute("href"));
-  expect(url.origin + url.pathname).toBe("https://github.com/experintellia/potential-octo-parakeet/new/main");
+  expect(url.origin + url.pathname).toBe("https://github.com/experintellia/miniapps.chat-data/new/main");
   expect(url.searchParams.get("filename")).toBe("catalog/shared-list.json");
   const file = JSON.parse(url.searchParams.get("value"));
   expect(file).toEqual({

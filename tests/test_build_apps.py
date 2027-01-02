@@ -28,9 +28,10 @@ class Build(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root = pathlib.Path(tmp.name)
         (self.root / "catalog").mkdir()
-        old = build.ROOT, build.OUT
-        self.addCleanup(lambda: (setattr(build, "ROOT", old[0]), setattr(build, "OUT", old[1])))
-        build.ROOT, build.OUT = self.root, self.root / "site" / "apps"
+        (self.root / "pins.json").write_text("{}")
+        old = build.ROOT, build.DATA, build.PINS, build.OUT
+        self.addCleanup(lambda: [setattr(build, k, v) for k, v in zip(("ROOT", "DATA", "PINS", "OUT"), old)])
+        build.ROOT, build.DATA, build.PINS, build.OUT = self.root, self.root, self.root / "pins.json", self.root / "site" / "apps"
         build.OUT.mkdir(parents=True)
 
     def catalog(self, data):
@@ -64,6 +65,15 @@ class Build(unittest.TestCase):
         self.submission("swapped-app", xdc(""), sha256="0" * 64)
         self.assertEqual([a["id"] for a in build.build_catalog_apps()], ["reviewed-app"])
 
+    def test_a_submission_cannot_show_another_folder(self):
+        self.catalog({"apps": []})
+        (self.root / "site" / "secret").mkdir()
+        (self.root / "site" / "secret" / "1.png").write_bytes(b"x")
+        self.submission("one-app", xdc(""), screenshots="../secret")
+        (self.root / "catalog" / "list.json").write_text("[]")
+        (self.root / "catalog" / "odd name.json").write_text("{}")
+        self.assertEqual([(a["id"], a["screenshots"]) for a in build.build_catalog_apps()], [("one-app", [])])
+
     def test_another_forge_cannot_change_source_or_author(self):
         """The server of a self-hosted repo belongs to the submitter: after the review it may answer anything."""
         data = xdc("")
@@ -84,9 +94,10 @@ class Build(unittest.TestCase):
         self.assertIsNone(app["source_code_url"])
 
     def test_curated_ids_cannot_be_taken(self):
-        real = json.loads((ROOT / "catalog.json").read_text())["apps"]
+        real = [{"repo": "experintellia/md-docs"}, {"repo": "experintellia/Halvsies"}, {"repo": "ada/shop", "asset": "shop-hq.xdc"},
+                {"xdcget": "Ada-List"}]
         ids = {build.curated_id(i) for i in real}
-        self.assertLessEqual({"md-docs", "halvsies", "ordered-shopping-list", "data-dealer-casual", "data-dealer-hq"}, ids)
+        self.assertLessEqual({"md-docs", "halvsies", "shop-hq", "ada-list"}, ids)
         kept = build.without_collisions(real, [{"id": "md-docs"}, {"id": "new-app"}])
         self.assertEqual([i["id"] for i in kept], ["new-app"])
 

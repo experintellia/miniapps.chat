@@ -6,29 +6,25 @@
 // review record polished/<id>.json. --all lists how every built app does, to find candidates.
 //
 // A check answers "auto" (passed), "no" (failed) or null (a reviewer has to look). It opens the app in
-// headless Chromium without network. It can't tell whether a feature works, so a reviewer still tests the app.
+// headless Chromium without network (review/harness.mjs). The submission checks run it too, for the review UI.
+// It can't tell whether a feature works, so a reviewer still tests the app.
 // Needs playwright and `unzip`.
-import { STUB, serve } from "./xdc-page.mjs";
+import { STUB, launchOptions, serve } from "./review/harness.mjs";
+import { DATA, ROOT } from "./data.mjs";
 import { execFileSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { createRequire } from "node:module";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { pathToFileURL } from "node:url";
 
 // require() so a globally installed playwright (NODE_PATH) works too
 const { chromium } = createRequire(import.meta.url)("playwright");
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const CRITERIA = JSON.parse(fs.readFileSync(path.join(ROOT, "site", "polished.json"), "utf8"));
-const LOCAL = "127.0.0.1";
 
-export const launch = () => chromium.launch({
-  // no other host resolves, which also covers what request interception doesn't see (WebSocket, workers).
-  // A proxy from the environment would look names up itself, so it is off
-  args: ["--no-proxy-server", `--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE ${LOCAL}`, "--force-webrtc-ip-handling-policy=disable_non_proxied_udp"],
-});
+export const launch = () => chromium.launch(launchOptions());
 
 function textFiles(dir) {
   return fs.readdirSync(dir, { recursive: true, withFileTypes: true })
@@ -61,18 +57,19 @@ async function look(page, browser) {
 }
 
 /** Open the app at phone size in one colour scheme and note what happens. */
-async function openApp(browser, url, colorScheme, wait) {
-  const ctx = await browser.newContext({ viewport: { width: 360, height: 720 }, hasTouch: true, colorScheme, serviceWorkers: "block" });
+async function openApp(browser, origin, colorScheme, wait) {
+  const ctx = await browser.newContext({ viewport: { width: 360, height: 720 }, hasTouch: true, colorScheme, serviceWorkers: "block",
+    proxy: { server: origin } }); // the app's own server, which refuses everything else
   try {
     const outside = new Set(), errors = [];
-    const seen = (u) => { const { protocol, hostname, host } = new URL(u); if (/^(https?|wss?):$/.test(protocol) && hostname !== LOCAL) outside.add(host); };
-    await ctx.route("**/*", (r) => { seen(r.request().url()); return new URL(r.request().url()).hostname === LOCAL ? r.continue() : r.abort(); });
+    const seen = (u) => { const { protocol, host } = new URL(u); if (/^(https?|wss?):$/.test(protocol) && host !== new URL(origin).host) outside.add(host); };
+    await ctx.route("**/*", (r) => { seen(r.request().url()); return new URL(r.request().url()).origin === origin ? r.continue() : r.abort(); });
     await ctx.addInitScript(STUB);
     const page = await ctx.newPage();
     page.on("websocket", (ws) => seen(ws.url()));
     page.on("pageerror", (e) => errors.push(e.message));
     page.on("dialog", (d) => d.dismiss().catch(() => {}));
-    await page.goto(url, { timeout: 15000 }).catch((e) => errors.push(String(e.message).split("\n")[0]));
+    await page.goto(`${origin}/index.html`, { timeout: 15000 }).catch((e) => errors.push(String(e.message).split("\n")[0]));
     await page.waitForTimeout(wait);
     let pixels = await look(page, browser);
     if (pixels.spread < 2) { // big apps can still be loading
@@ -109,8 +106,8 @@ export async function checkApp(browser, dir, size, { wait = 3000 } = {}) {
   const srv = await serve(dir);
   let light, dark;
   try {
-    const url = `http://${LOCAL}:${srv.address().port}/index.html`;
-    [light, dark] = await Promise.all([openApp(browser, url, "light", wait), openApp(browser, url, "dark", wait)]);
+    const origin = `http://127.0.0.1:${srv.address().port}`;
+    [light, dark] = await Promise.all([openApp(browser, origin, "light", wait), openApp(browser, origin, "dark", wait)]);
   } finally {
     srv.close();
     srv.closeAllConnections();
@@ -204,7 +201,7 @@ async function main() {
       for (const [k, r] of Object.entries(results)) console.log(`  ${mark[r.answer] || "?"} ${k}: ${r.why}`);
       for (const e of errors.slice(0, 5)) console.log(`  ! error on the console: ${e}`);
       if (!write) return;
-      const out = path.join(ROOT, "polished", `${id}.json`);
+      const out = path.join(DATA, "polished", `${id}.json`);
       const previous = fs.existsSync(out) ? JSON.parse(fs.readFileSync(out, "utf8")) : null;
       const sha256 = crypto.createHash("sha256").update(fs.readFileSync(file)).digest("hex");
       const version = built.find((a) => a.id === id && a.sha256 === sha256)?.version ?? null;

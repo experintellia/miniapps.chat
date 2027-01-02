@@ -16,8 +16,9 @@ import { createRequire } from "node:module";
 import { checkSubmission, curatedIds } from "./check.mjs";
 import { baseShots } from "./shots.mjs";
 import { launchOptions } from "./harness.mjs";
+import { checkApp, noteResult } from "../check-polished.mjs";
+import { DATA } from "../data.mjs";
 
-const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../..");
 const CATALOG_FILE = /^catalog\/([^/]+)\.json$/;
 const CATALOG_XDC = /^catalog\/([^/]+)\.xdc$/;
 
@@ -133,7 +134,7 @@ if (!a.noShots && src.subs.length) {
   browser = await chromium.launch(launchOptions());
 }
 // the ids of the apps in catalog.json, from the base branch this runs on
-const curated = curatedIds(JSON.parse(fs.readFileSync(path.join(ROOT, "catalog.json"), "utf8")));
+const curated = curatedIds(JSON.parse(fs.readFileSync(path.join(DATA, "catalog.json"), "utf8")));
 const pr = a.pr ? { head_ref: src.head_ref, same_repo: src.same_repo } : null;
 const apps = [];
 for (const s of src.subs) {
@@ -145,6 +146,7 @@ for (const s of src.subs) {
         xdc: a.xdc ? { data: fs.readFileSync(a.xdc), url: `file:${path.basename(a.xdc)}` } : s.xdc, previous: s.previous, pr, curated });
   const dir = path.join(a.out, s.id);
   const shots = browser && report.files ? await baseShots(browser, dir) : { shots: [], notes: ["no screenshots"] };
+  if (browser && report.files) fs.writeFileSync(path.join(dir, "polished.json"), JSON.stringify(await polishedChecks(browser, dir, s.id, report), null, 2) + "\n");
   apps.push({ id: s.id, ok: report.ok, update: s.isUpdate, errors: report.findings.filter((f) => f.level === "error").length,
     warnings: report.findings.filter((f) => f.level === "warn").length, ai_risk: null, screenshots: shots.shots.length,
     sha256: report.sha256 || null, version: report.version || null, update_from: report.update?.from || null });
@@ -161,6 +163,27 @@ if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_S
 if (!src.subs.length && !src.removed.length) console.log("no submission files in this change");
 // a failed check is a result for the reviewer, not a crash: exit non-zero so the PR shows it
 process.exitCode = apps.every((x) => x.ok) ? 0 : 1;
+
+/**
+ * For the Polished tab of the review UI: the automatic checks of the badge, the record of an earlier review
+ * (polished/<id>.json) and the app's result in reviews.json. Only a help for the reviewer, so it never fails the
+ * submission; an app that hangs is given up on.
+ */
+async function polishedChecks(browser, dir, id, report) {
+  const read = (file) => { try { return JSON.parse(fs.readFileSync(path.join(DATA, file), "utf8")); } catch { return null; } };
+  const out = { results: {}, errors: [], previous: read(`polished/${id}.json`), listed: read("reviews.json")?.apps?.[id]?.result ?? null };
+  let timer;
+  try {
+    const late = new Promise((_, no) => { timer = setTimeout(() => no(new Error("the app took too long")), 90_000); });
+    Object.assign(out, await Promise.race([checkApp(browser, path.join(dir, "files"), report.size), late]));
+  } catch (e) {
+    out.problem = String(e.message || e).split("\n")[0];
+  } finally {
+    clearTimeout(timer);
+  }
+  Object.assign(out.results, noteResult(report.submission));
+  return out;
+}
 
 function writeBroken(out, id) {
   const dir = path.join(out, id);

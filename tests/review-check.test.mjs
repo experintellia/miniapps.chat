@@ -77,8 +77,8 @@ test("links in the manifest: https only, and odd lines are reported", () => {
 });
 
 test("apps in catalog.json keep their ids", async () => {
-  const curated = curatedIds(JSON.parse(fs.readFileSync(new URL("../catalog.json", import.meta.url), "utf8")));
-  for (const id of ["md-docs", "halvsies", "ordered-shopping-list", "data-dealer-casual", "data-dealer-hq", "alr86-bakht"]) assert.ok(curated.has(id), id);
+  const curated = curatedIds({ apps: [{ repo: "experintellia/md-docs" }, { repo: "experintellia/Halvsies" }, { repo: "ada/shop", asset: "shop-hq.xdc" }, { xdcget: "Ada-List" }] });
+  for (const id of ["md-docs", "halvsies", "shop-hq", "ada-list"]) assert.ok(curated.has(id), id);
   const out = fs.mkdtempSync(path.join(os.tmpdir(), "rk-"));
   const r = await checkSubmission("md-docs", { upload: true, subtitle: "s", description: "d", category: "office" }, out, { curated, xdc: { data: fs.readFileSync(FIXTURE), url: "x" } });
   assert.equal(r.ok, false);
@@ -115,8 +115,10 @@ test("a renamed or deleted app in a pull request is reported", () => {
       if (/\\.json\\?ref=b/.test(u)) return new Response("", { status: 404 });
       return new Response(${JSON.stringify(JSON.stringify(sub))});
     };`);
+  const data = fs.mkdtempSync(path.join(os.tmpdir(), "rd-"));
+  fs.writeFileSync(path.join(data, "catalog.json"), '{"apps":[]}');
   const check = (to, base) => spawnSync(process.execPath, ["--import", mock, "scripts/review/run.mjs", "--out", path.join(out, to), "--pr", "5", "--repo", "store/catalog", "--no-shots"],
-    { cwd: new URL("..", import.meta.url).pathname, env: { ...process.env, BASE: base } });
+    { cwd: new URL("..", import.meta.url).pathname, env: { ...process.env, BASE: base, STORE_DATA: data } });
   check("b", "main");
   const ix = JSON.parse(fs.readFileSync(path.join(out, "b", "index.json"), "utf8"));
   assert.deepEqual(ix.removed.sort(), ["other-app", "victim-app"]);
