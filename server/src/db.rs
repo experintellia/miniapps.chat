@@ -326,6 +326,8 @@ const ADDED_COLUMNS: &[(&str, &str, &str)] = &[
     ("users", "nickname", "TEXT"),
     ("users", "favourites_sync", "INTEGER NOT NULL DEFAULT 1"),
     ("reports", "resolved_at", "INTEGER"),
+    // the name an app was registered under; '' (from before this column) means "register again"
+    ("fedi_apps", "client_name", "TEXT NOT NULL DEFAULT ''"),
     // sessions from before store tokens were all cookie sessions
     ("sessions", "kind", "TEXT NOT NULL DEFAULT 'cookie'"),
     // the browser a session was started in (auth::BROWSER), so signing out on one side ends the other too
@@ -536,18 +538,20 @@ impl Db {
         Ok(n == 1)
     }
 
-    /// The app registered on a server, unless it is older than `max_age` seconds: servers may forget
-    /// apps, so they are registered again now and then.
+    /// The app registered on a server as `name`, unless it is older than `max_age` seconds: servers may forget
+    /// apps, so they are registered again now and then. Also after the store was renamed, because servers show
+    /// the name people registered with.
     pub fn fedi_app(
         &self,
         instance: &str,
         redirect_uri: &str,
+        name: &str,
         max_age: i64,
     ) -> Result<Option<(String, String)>> {
         let c = self.0.lock().unwrap();
         Ok(c.query_row(
-            "SELECT client_id, client_secret FROM fedi_apps WHERE instance = ?1 AND redirect_uri = ?2 AND created_at > ?3",
-            params![instance, redirect_uri, now() - max_age],
+            "SELECT client_id, client_secret FROM fedi_apps WHERE instance = ?1 AND redirect_uri = ?2 AND created_at > ?3 AND client_name = ?4",
+            params![instance, redirect_uri, now() - max_age, name],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )
         .optional()?)
@@ -566,13 +570,14 @@ impl Db {
         &self,
         instance: &str,
         redirect_uri: &str,
+        name: &str,
         id: &str,
         secret: &str,
     ) -> Result<()> {
         self.0.lock().unwrap().execute(
-            "INSERT OR REPLACE INTO fedi_apps (instance, redirect_uri, client_id, client_secret, created_at)
-             VALUES (?1, ?2, ?3, ?4, ?5)",
-            params![instance, redirect_uri, id, secret, now()],
+            "INSERT OR REPLACE INTO fedi_apps (instance, redirect_uri, client_id, client_secret, created_at, client_name)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![instance, redirect_uri, id, secret, now(), name],
         )?;
         Ok(())
     }
@@ -2548,18 +2553,36 @@ mod tests {
     #[test]
     fn old_app_registrations_are_renewed() {
         let db = Db::memory().unwrap();
-        db.save_fedi_app("social.example", "cb", "id1", "s1")
+        db.save_fedi_app("social.example", "cb", "My store", "id1", "s1")
             .unwrap();
-        assert!(db.fedi_app("social.example", "cb", 3600).unwrap().is_some());
+        assert!(
+            db.fedi_app("social.example", "cb", "My store", 3600)
+                .unwrap()
+                .is_some()
+        );
         db.0.lock()
             .unwrap()
             .execute("UPDATE fedi_apps SET created_at = created_at - 7200", [])
             .unwrap();
-        assert!(db.fedi_app("social.example", "cb", 3600).unwrap().is_none());
-        db.save_fedi_app("social.example", "cb", "id2", "s2")
+        assert!(
+            db.fedi_app("social.example", "cb", "My store", 3600)
+                .unwrap()
+                .is_none()
+        );
+        db.save_fedi_app("social.example", "cb", "My store", "id2", "s2")
             .unwrap();
+        // a renamed store registers again, under its new name
+        assert!(
+            db.fedi_app("social.example", "cb", "New name", 3600)
+                .unwrap()
+                .is_none()
+        );
         db.forget_fedi_app("social.example", "id2").unwrap();
-        assert!(db.fedi_app("social.example", "cb", 3600).unwrap().is_none());
+        assert!(
+            db.fedi_app("social.example", "cb", "My store", 3600)
+                .unwrap()
+                .is_none()
+        );
     }
 
     #[test]
