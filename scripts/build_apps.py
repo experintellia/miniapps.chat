@@ -26,6 +26,7 @@ import pathlib
 import re
 import sys
 import tomllib
+import urllib.error
 import urllib.parse
 import urllib.request
 import zipfile
@@ -506,6 +507,43 @@ def build_catalog_apps() -> list[dict]:
 DESKTOP_CATEGORY = {"game": "game"}
 
 
+class _StayHere(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args):
+        return None
+
+
+def redirect_of(url: str) -> str | None:
+    """Where `url` sends people, asked with a HEAD request, which the service doesn't count."""
+    req = urllib.request.Request(url, method="HEAD", headers={"User-Agent": "xdc-store-build"})
+    try:
+        with urllib.request.build_opener(_StayHere).open(req, timeout=TIMEOUT_S):
+            return None
+    except urllib.error.HTTPError as e:
+        return e.headers.get("Location")
+
+
+def desktop_urls(apps: list[dict], base: str) -> dict[str, str]:
+    """The download address of each app in Delta Chat Desktop's list. With STORE_DOWNLOADS_URL it is the store's
+    service, which counts the download and sends Desktop on to the file. Desktop has no second address to try,
+    so if the service doesn't answer right now, the list gets the files' own addresses."""
+    direct = {a["id"]: base + a["xdc"] for a in apps}
+    service = os.environ.get("STORE_DOWNLOADS_URL", "").strip().rstrip("/")
+    if not service or not apps:
+        return direct
+    counted = {i: f"{service}/api/downloads/{i}/file" for i in direct}
+    first = apps[0]["id"]
+    try:
+        if not service.startswith("https://"):
+            raise ValueError("STORE_DOWNLOADS_URL must start with https://")
+        target = redirect_of(counted[first])
+        if target != direct[first]:
+            raise ValueError(f"{counted[first]} leads to {target}, not to {direct[first]}")
+    except Exception as e:  # never worth a broken store
+        print(f"::warning::downloads from Delta Chat Desktop's app list are not counted: {e}", file=sys.stderr)
+        return direct
+    return counted
+
+
 def write_desktop_lock(apps: list[dict]) -> None:
     """Write site/xdcget-lock.json for Delta Chat Desktop's app picker.
 
@@ -518,6 +556,7 @@ def write_desktop_lock(apps: list[dict]) -> None:
     base = os.environ.get("STORE_BASE_URL", "https://experintellia.github.io/potential-octo-parakeet/")
     if not base.endswith("/"):
         base += "/"
+    urls = desktop_urls(apps, base)
     lock = []
     for a in apps:
         first_sentence = a["description"].split(". ")[0].rstrip(".")
@@ -525,7 +564,7 @@ def write_desktop_lock(apps: list[dict]) -> None:
         lock.append({
             "app_id": a["id"],
             "tag_name": a["version"] or "",
-            "url": base + a["xdc"],
+            "url": urls[a["id"]],
             "date": a["released_at"] or "",
             # desktop lists each edition separately, so say what this one is
             "description": f"{tagline}\n" + (f"{a['before_you_start']} " if a.get("before_you_start") else "") + a["description"]

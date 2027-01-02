@@ -142,6 +142,11 @@ just downloads the file.
   the tagline on the first line.
 - **Download:** for a custom store it downloads `url` from the list entry through the core and
   saves it as `cache_relname`, then attaches it to the chat.
+  When the store counts downloads, `url` is an address of the store's service that redirects to the file
+  ([SERVER.md](SERVER.md#download-counts)). The core follows up to 10 redirects and takes the target as it is, so it must
+  be a full address (`src/net/http.rs`, `main` on 2027-01-02). It saves the file under the *last* address and looks
+  it up under the first, so a redirected app is downloaded each time and always current. Without a redirect,
+  the core keeps a `.xdc` for 35 days after its last use and doesn't ask for a newer one.
 - Fields it reads: `app_id, tag_name, url, date, description, short_description?,
   source_code_url (must be a valid URL, the author is taken from its path), name, category,
   cache_relname, size, icon_relname`.
