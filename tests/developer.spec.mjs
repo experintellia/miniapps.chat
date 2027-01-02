@@ -343,7 +343,7 @@ test.describe("developer pages", () => {
     await page.click("#upload");
     await expect(page.locator("#upload-status")).toContainText("Another account is signed in");
     await signInMastodon(other, w, { username: "sam", display_name: "Sam" }, "/developer");
-    await other.close();
+    await expect(other).toHaveURL(/\/developer$/); // signed in; the tab stays open, because closing it here sometimes hung in CI
     await page.click("#upload");
     await expect(page).toHaveURL(/\/developer\/waiting\/\d+$/);
 

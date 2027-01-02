@@ -98,9 +98,9 @@ test.describe("accessibility with the service", () => {
     await check(page, "deleting a review");
     await page.goto(`${store.base}/#profile`);
     await page.reload();
-    await expect(page.locator("#p-reviews")).toBeVisible();
+    await expect(page.locator("#p-ratings")).toBeVisible();
     await check(page, "profile");
-    for (const [row, title] of [["#p-ratings-row", "your ratings"], ["#p-reviews-row", "your reviews"], ["#p-name-row", "name"], ["#p-account-row", "account"]]) {
+    for (const [row, title] of [["#p-ratings-row", "your ratings and reviews"], ["#p-name-row", "name"], ["#p-account-row", "account"]]) {
       await page.click(row);
       await expect(page.locator(".sheet:not([hidden])")).toBeVisible();
       await check(page, title);
