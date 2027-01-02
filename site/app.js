@@ -805,7 +805,6 @@ function renderMyRatings() {
   const rated = Object.entries(myRatings).map(([id, n]) => [findApp(id), n]).filter(([a]) => a);
   $("#p-ratings").hidden = !rated.length;
   $("#p-ratings-sum").textContent = `${rated.length} app${rated.length === 1 ? "" : "s"} rated`;
-  $("#p-mine").hidden = $("#p-ratings").hidden && $("#p-reviews").hidden;
   $("#p-ratings-list").replaceChildren(...rated.map(([a, n]) => {
     const t = tile(a);
     t.querySelector(".tile-text").append(el("span", { class: "my-stars", role: "img", "aria-label": `You gave ${n} stars` }, "★".repeat(n), el("i", {}, "★".repeat(5 - n))));
@@ -818,7 +817,8 @@ function renderProfile() {
   // favourites saved before an app got editions point at an edition id
   const favs = [...new Set(getFavs().map((id) => allApps.find((a) => a.id === id || (a.editions && a.editions.some((e) => e.id === id)))))].filter(Boolean);
   $("#fav-list").replaceChildren(...(favs.length ? favs.map((a) => tile(a))
-    : [el("li", { class: "empty" }, "Tap the heart on an app to save it here.")]));
+    : [el("li", { class: "empty-card" }, useIcon("i-heart"),
+      el("span", {}, el("b", {}, "No favourites yet"), el("span", { class: "muted" }, "Tap the heart on an app to save it here.")))]));
 }
 
 // ---------- navigation ----------
@@ -835,7 +835,7 @@ for (const sh of document.querySelectorAll(".sheet")) {
   sh.append(scroll);
 }
 const scrollBox = (id) => $(`#${id} .sheet-scroll`);
-const SHEET_HASH = { setup: "#setup", test: "#test", allapps: "#all", webxdc: "#webxdc", about: "#about", imprint: "#imprint", problem: "#report", terms: "#terms", privacy: "#privacy", polished: "#polished", polishedapps: "#polished-apps", signin: "#signin", write: "#write", myratings: "#my-ratings", myreviews: "#my-reviews" };
+const SHEET_HASH = { setup: "#setup", test: "#test", allapps: "#all", webxdc: "#webxdc", about: "#about", imprint: "#imprint", problem: "#report", terms: "#terms", privacy: "#privacy", polished: "#polished", polishedapps: "#polished-apps", signin: "#signin", write: "#write", myratings: "#my-ratings", myreviews: "#my-reviews", account: "#account", name: "#name" };
 let nav = { tab: "discover", cat: null, sheet: null, d: 0 };
 let openSheet = null;
 function hashOf(s) {
@@ -1694,31 +1694,34 @@ function showError(near, text) {
   near.after(el("p", { class: "si-error inline-error" }, text));
   say(text);
 }
+// A symbol from the sprite in index.html, and as the coloured tile of a menu row
+function useIcon(id) {
+  const s = el("span", { class: "sym", "aria-hidden": "true" });
+  s.innerHTML = `<svg viewBox="0 0 24 24"><use href="#${id}"/></svg>`;
+  return s;
+}
+function tileIcon(colour, id) { const s = useIcon(id); s.className = `mi ${colour}`; return s; }
+const chevron = () => el("span", { class: "chev", "aria-hidden": "true" }, "›");
+// Who is signed in. The icon is the service they signed in with: the store shows no avatars.
+function drawIdentity(iconBox, text) {
+  const fedi = !!me.handle;
+  iconBox.className = fedi ? "mi violet" : "mi logo";
+  iconBox.replaceChildren(fedi ? useIcon("i-at").firstChild : el("img", { src: "messengers/deltachat.png", alt: "" }));
+  text.replaceChildren(el("b", {}, me.name || "Your Delta Chat account"), el("span", { class: "muted" }, me.handle || "Signed in with Delta Chat"));
+}
 function renderAccount() {
-  const card = $("#signin-card");
   const on = !!SERVICE;
   $("#p-signin-dc").disabled = !on;
   $("#p-signin-fedi").disabled = !on;
-  $("#p-signin-soon").hidden = on;
-  $("#p-soon-ratings").hidden = on;
-  $("#p-soon-reviews").hidden = on;
-  card.classList.toggle("signed-in", !!me);
-  const avatar = card.querySelector(".signin-avatar");
-  const text = card.querySelector(".signin-text");
-  const buttons = card.querySelector(".signin-buttons");
-  if (!me) {
-    avatar.textContent = "";
-    avatar.innerHTML = '<svg viewBox="0 0 24 24"><path d="M12 12a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9Zm0 2c-4.4 0-8 2.2-8 5v2h16v-2c0-2.8-3.6-5-8-5Z"/></svg>';
-    text.replaceChildren(el("b", {}, "Sign in to rate and review"),
-      el("span", { class: "muted" }, "With Delta Chat or your Fediverse account. No password, no email."));
-    buttons.hidden = false;
-    $("#p-staff").hidden = true;
-    $("#p-show-handle").hidden = true;
-    $("#p-nickname").hidden = true;
-    return;
-  }
-  avatar.textContent = (me.name.trim()[0] || "?").toUpperCase();
-  text.replaceChildren(el("b", {}, me.name || "Your Delta Chat account"), el("span", { class: "muted" }, me.handle || "Signed in with Delta Chat"));
+  for (const s of ["#p-signin-soon", "#p-soon-ratings", "#p-soon-reviews"]) $(s).hidden = on;
+  for (const s of ["#signin-card", "#account", "#name"]) $(s).classList.toggle("signed-in", !!me);
+  $("#p-signin").hidden = !!me;
+  $("#p-account").hidden = !me;
+  const staff = me?.role === "reviewer" || me?.role === "moderator";
+  $("#p-staff").hidden = !staff;
+  if (!me) return;
+  drawIdentity($("#p-account-icon"), $("#signin-card .signin-text"));
+  drawIdentity($("#a-icon"), $("#a-text"));
   drawNickname();
   const toggle = $("#p-show-handle");
   toggle.hidden = !me.handle; // Delta Chat has no profile to link
@@ -1727,71 +1730,92 @@ function renderAccount() {
     box.checked = !!me.show_handle;
     box.onchange = async () => {
       showError(toggle, "");
-      try { await svc("/api/me", { method: "PUT", body: { show_handle: box.checked } }); me.show_handle = box.checked; drawNickHint(); }
+      try { await svc("/api/me", { method: "PUT", body: { show_handle: box.checked } }); me.show_handle = box.checked; drawNickHint(); drawNameSum(); }
       catch (e) { box.checked = !box.checked; showError(toggle, `Not saved: ${e.message}`); note(`setting: ${e.message}`); }
     };
   }
-  buttons.hidden = true;
-  const staff = me.role === "reviewer" || me.role === "moderator";
-  $("#p-staff").hidden = !staff;
   if (staff) {
-    $("#p-staff-list").replaceChildren(
-      me.role === "reviewer" ? el("li", {}, el("a", { href: `${SERVICE}/review` }, el("span", { class: "mi", "aria-hidden": "true" }, "✓"),
-        el("span", {}, el("b", {}, "Review submissions"), el("span", { class: "muted" }, "New apps and updates waiting for a reviewer")), el("span", { class: "chev", "aria-hidden": "true" }, "›"))) : null,
-      el("li", {}, el("a", { href: `${SERVICE}/moderate` }, el("span", { class: "mi", "aria-hidden": "true" }, "⚑"),
-        el("span", {}, el("b", {}, "Moderate reviews"), el("span", { class: "muted" }, "Written reviews waiting to be checked")), el("span", { class: "chev", "aria-hidden": "true" }, "›"))));
+    const row = (path, tile, title, text) => el("li", {}, el("a", { href: `${SERVICE}${path}` }, tile,
+      el("span", {}, el("b", {}, title), el("span", { class: "muted" }, text)), chevron()));
+    $("#p-staff-list").replaceChildren(...[
+      me.role === "reviewer" ? row("/review", tileIcon("blue", "i-check"), "Review submissions", "New apps and updates waiting for a reviewer") : null,
+      row("/moderate", tileIcon("red", "i-flag"), "Moderate reviews", "Written reviews waiting to be checked")].filter(Boolean));
   }
 }
 // ---------- the name on your reviews ----------
 // What visitors see of you, said in one place so the wording is easy to change. Every sentence must stay true
 // with the profile link on or off, and for an empty name.
 const NAME_TEXT = {
-  field: "Shown on your reviews. Leave it empty to appear as Anonymous.",
-  hidden: "Other visitors can't see your account, but the store's moderators can.",
-  linked: "Your name links to your Fediverse profile, so visitors can see your account. The store's moderators can too.",
-  later: "Reviews already published keep their name; a change goes with your next review or edit. Switching to Anonymous doesn't hide what was already public under your name.",
-  write: (name, linked) => name
-    ? `Once published, it shows the name “${name}”${linked ? " with a link to your Fediverse profile" : ""}. You can change it in your profile.`
-    : "Once published, it shows as Anonymous. You can change that in your profile.",
+  anonymous: "Visitors see “Anonymous”. They can't see your account.",
+  hidden: "Visitors see this name. They can't see your account.",
+  linked: "Visitors see this name and can open your Fediverse profile from it.",
+  moderators: "The store's moderators can always see your account.",
+  later: "Published reviews keep their old name until you edit them.",
+  past: "Switching to Anonymous doesn't hide what was already public under your name.",
+  write: (name, linked) => name ? `Published as “${name}”${linked ? " with a link to your Fediverse profile" : ""}` : "Published as Anonymous",
 };
 // the name reviews get: the chosen one, else the account's own; "" means Anonymous
 const isAnonymous = (name) => name === "" || name.toLowerCase() === "anonymous"; // like db.rs
 const reviewName = () => { const n = (me.nickname == null ? me.name : me.nickname).trim(); return isAnonymous(n) ? "" : n; };
 const profileLinked = (name) => !!me.handle && !!me.show_handle && !isAnonymous(name);
 function drawNickHint() {
-  const name = $("#p-nick").value.trim();
-  $("#p-nick-hint").textContent = [NAME_TEXT.field, profileLinked(name) ? NAME_TEXT.linked : NAME_TEXT.hidden, NAME_TEXT.later].join(" ");
+  const name = $("#p-nick").value.trim(), anon = isAnonymous(name), linked = profileLinked(name);
+  $("#p-nick-preview").textContent = anon ? "Anonymous" : name;
+  $("#p-nick-preview").classList.toggle("linked", linked);
+  $("#p-nick-handle").textContent = linked ? me.handle : "";
+  $("#p-nick-hint").replaceChildren(...[
+    ["i-eye", anon ? NAME_TEXT.anonymous : linked ? NAME_TEXT.linked : NAME_TEXT.hidden],
+    ["i-shield", NAME_TEXT.moderators],
+    ["i-clock", anon ? `${NAME_TEXT.later} ${NAME_TEXT.past}` : NAME_TEXT.later],
+  ].map(([id, text]) => el("li", {}, useIcon(id), el("span", {}, text))));
+}
+function drawNameSum() {
+  const name = reviewName();
+  $("#p-name-sum").textContent = (name || "Anonymous") + (profileLinked(name) ? ", links to your profile" : "");
 }
 function drawNickname() {
-  $("#p-nickname").hidden = false;
   $("#p-nick").value = reviewName();
-  showError($("#p-nickname"), "");
+  showError($("#p-nick"), "");
   drawNickHint();
+  drawNameSum();
 }
 $("#p-nick").addEventListener("input", drawNickHint);
-$("#p-nick-save").addEventListener("click", async () => {
-  const box = $("#p-nickname"), value = $("#p-nick").value.trim();
-  showError(box, "");
+$("#p-nickname").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const value = $("#p-nick").value.trim();
+  showError($("#p-nick"), "");
   try {
     const res = await svc("/api/me", { method: "PUT", body: { nickname: value } });
     me.nickname = res.nickname ?? value;
-    $("#p-nick").value = reviewName();
-    drawNickHint();
-    $("#p-nick-save").textContent = "Saved";
-    setTimeout(() => { $("#p-nick-save").textContent = "Save"; }, 1500);
-  } catch (e) { showError(box, `Not saved: ${e.message}`); note(`nickname: ${e.message}`); }
+    drawNickname();
+    if (writing && me) drawWriteName(); // opened from the review being written
+    if (nav.sheet === "name") back();
+    say("Name saved.");
+  } catch (e) { showError($("#p-nick"), `Not saved: ${e.message}`); note(`nickname: ${e.message}`); }
 });
+function openName() { drawNickname(); showSheet("name"); } // starts from what is saved
+$("#p-name-row").addEventListener("click", openName);
+$("#p-account-row").addEventListener("click", () => { showDeleteConfirm(false, false); showSheet("account"); });
+for (const b of document.querySelectorAll("[data-signin]")) b.addEventListener("click", () => openSignIn());
+// Leaves the account page, which has nothing to show anymore, for the profile's sign-in button
+function leaveAccount() {
+  const focus = () => $("#p-signin-dc").focus({ preventScroll: true });
+  if (nav.sheet !== "account") return focus();
+  if (nav.d > 0) { addEventListener("popstate", () => setTimeout(focus), { once: true }); return back(); }
+  go({ tab: "profile" }, { replace: true });
+  focus();
+}
 $("#p-signin-dc").addEventListener("click", () => openSignIn());
 $("#p-signin-fedi").addEventListener("click", () => { openSignIn(); setTimeout(() => $("#si-instance").focus(), 50); });
 // Deleting the account: one more tap to confirm, then everything it made is gone.
-function showDeleteConfirm(open) {
+function showDeleteConfirm(open, focus = true) {
   $("#p-delete-confirm").hidden = !open;
-  $("#p-delete").hidden = open;
   $("#p-delete").setAttribute("aria-expanded", String(open));
   showError($("#p-delete-confirm"), "");
-  (open ? $("#p-delete-no") : $("#p-delete")).focus({ preventScroll: true });
+  if (focus) (open ? $("#p-delete-no") : $("#p-delete")).focus({ preventScroll: true });
+  if (open) $("#p-delete-confirm").scrollIntoView({ block: "nearest", behavior: scrollBehavior() });
 }
-$("#p-delete").addEventListener("click", () => showDeleteConfirm(true));
+$("#p-delete").addEventListener("click", () => showDeleteConfirm($("#p-delete-confirm").hidden));
 $("#p-delete-no").addEventListener("click", () => showDeleteConfirm(false));
 $("#p-delete-yes").addEventListener("click", async () => {
   try {
@@ -1802,15 +1826,14 @@ $("#p-delete-yes").addEventListener("click", async () => {
   myRatings = {}; myReviews = {}; myHelpful = new Set();
   drafts.clear();
   setStoreToken(null);
-  $("#p-delete-confirm").hidden = true;
-  $("#p-delete").hidden = false;
+  showDeleteConfirm(false, false);
   refreshRatings();
-  $("#p-signin-dc").focus({ preventScroll: true });
+  leaveAccount();
   say("Your account is deleted.");
 });
 $("#p-signout").addEventListener("click", async () => {
   await signOut();
-  $("#p-signin-dc").focus({ preventScroll: true }); // the button is gone, this one took its place
+  leaveAccount();
   say("Signed out.");
 });
 async function loadMe() {
@@ -1953,7 +1976,7 @@ function fmtDate(t) { return new Date(t * 1000).toLocaleDateString(undefined, { 
 function myReviewRow(app) {
   const r = myReviews[app.id];
   if (!r) return el("button", { class: "r-write", onclick: () => openWrite(app) },
-    el("span", { "aria-hidden": "true" }, "✎"), "Write a review");
+    useIcon("i-edit"), "Write a review");
   return el("div", { class: `my-review ${r.status}` },
     el("div", { class: "mr-head" }, el("b", {}, "Your review"), el("span", { class: `st ${r.status}` }, REVIEW_STATUS[r.status])),
     ...cutOff(el("p", { class: "mr-body" }, r.body), `mine-${app.id}`),
@@ -2000,7 +2023,7 @@ function helpfulButton(rv) {
   const label = n ? `Helpful · ${n}` : "Helpful";
   if (own) return n ? el("span", { class: "rv-helpful-n" }, `${plural(n, "person", "people")} found this helpful`) : null;
   return el("button", { class: `rv-helpful${on ? " on" : ""}`, "aria-pressed": String(on), onclick: () => toggleHelpful(rv) },
-    el("span", { "aria-hidden": "true" }, "👍"), label);
+    useIcon("i-thumb"), label);
 }
 async function toggleHelpful(rv) {
   if (!me) return openSignIn("Sign in to mark reviews as helpful.");
@@ -2109,6 +2132,10 @@ function drawCount(speak) {
   if (speak && step !== null && step !== leftSaid) say(left ? `${plural(left, "character")} left` : "No characters left");
   leftSaid = step;
 }
+function drawWriteName() {
+  $("#w-who").replaceChildren(el("span", {}, NAME_TEXT.write(reviewName(), profileLinked(reviewName()))),
+    el("button", { type: "button", class: "linklike", "aria-label": "Change the name on your reviews", onclick: openName }, "Change"));
+}
 function openWrite(app) {
   if (!me) {
     try { sessionStorage.setItem("xs_pending_write", app.id); } catch {}
@@ -2120,7 +2147,7 @@ function openWrite(app) {
   writeStars = draft?.stars || mine?.stars || myRatings[app.id] || 0;
   $("#w-app").replaceChildren(icon(app, 44), el("div", {}, el("b", {}, app.name), el("span", { class: "muted" }, subtitleOf(app))));
   $("#write-title").textContent = mine ? "Edit your review" : "Write a review";
-  $("#w-who").textContent = NAME_TEXT.write(reviewName(), profileLinked(reviewName()));
+  drawWriteName();
   $("#w-body").value = draft?.body ?? mine?.body ?? "";
   drawCount(false);
   $("#w-error").hidden = true;
@@ -2183,7 +2210,6 @@ function renderMyReviews() {
   const declined = list.filter(([, r]) => r.status === "rejected").length;
   $("#p-reviews-sum").textContent = [`${list.length} review${list.length === 1 ? "" : "s"}`,
     waiting ? `${waiting} waiting` : "", declined ? `${declined} not published` : ""].filter(Boolean).join(" · ");
-  $("#p-mine").hidden = $("#p-ratings").hidden && $("#p-reviews").hidden;
   $("#p-reviews-list").replaceChildren(...list.map(([a, r]) => el("li", {},
     el("button", { onclick: () => openDetail(a.id) }, icon(a, 40),
       el("span", {}, el("b", {}, a.name), el("span", { class: "muted" }, r.body)),
