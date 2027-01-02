@@ -331,7 +331,7 @@ mod tests {
         let app = crate::catalog::parse(
             br#"{"apps": [{"id": "list", "source_code_url": "https://github.com/New/list"}]}"#,
         );
-        let apps = Arc::new(app.unwrap());
+        let apps = Arc::new(app.unwrap().0);
         let claim = |user_id, proof: &str, source: &str| Claim {
             app_id: "list".into(),
             user_id,

@@ -105,7 +105,7 @@ ask it every day, and its answers decide which files are offered for review. Wha
 the checksum of the reviewed file.
 
 The list counts everywhere: the submit page names these servers and follows a pasted repository link, the checks refuse a
-`forge` that isn't on it, and the release watcher and the xdcget import read no others. If you take a server off the list,
+`forge` that isn't on it, developers can [claim](SERVER.md#claiming-an-app) apps from these servers, and the release watcher and the xdcget import read no others. If you take a server off the list,
 its approved apps stay in the store at their reviewed version, so the build still downloads them from there, but they
 get no updates. `check_data.py` names them, so that you can move them to another source or remove them.
 
