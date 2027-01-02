@@ -2015,33 +2015,30 @@ function takeFavsOffDevice() {
   drawHearts();
   drawFavNote();
 }
-// Where the favourites are, and what to do about it. Every sentence must stay true; the privacy policy says the same.
+// Where the favourites are: a few words next to the heading, the switch and the details in "Your account". Every
+// sentence must stay true; the privacy policy says the same.
 function drawFavNote() {
-  const where = $("#fav-where"), text = $("#fav-note"), box = $("#fav-sync input");
-  const signIn = (label) => el("button", { type: "button", class: "linklike", onclick: () => openSignIn("To keep your favourites and sync them.") }, label);
-  $("#fav-sync").hidden = !me || favSync === null;
-  box.checked = favSync === true;
-  $("#fav-sync .muted").textContent = favSync ? "Turning this off deletes them from our server. They stay on this device."
-    : "Turn this on to save them with your account and have them on your other devices too.";
-  // what signing out does to them, where people sign out
-  $("#p-signout-sum").textContent = `Your ratings and reviews stay. ${favAccount() ? "Synced favourites go off this device." : "Your favourites stay on this device."}`;
-  let parts = [];
+  const where = $("#fav-where"), row = $("#fav-sync");
+  let text = "Only on this device", action = null;
   if (SERVICE && !storeToken()) {
-    where.textContent = "Only saved on this device";
-    // the way back from signing in leads to the browser, not into the picker (docs/delta-chat-xdc-handling.md)
-    if (env.probablyDeltaChatPicker) parts = ["Signing in to sync them doesn't work in Delta Chat's app picker yet."];
-    else if (favAccount()) parts = [signIn("Sign in again"), " to sync them with your account."];
-    else parts = [signIn("Sign in"), " to keep them and have them on your other devices too."];
-  } else if (me && favSync) {
-    where.textContent = favError ? "Not synced right now" : "Synced";
-    parts = [favError ? "Your changes are saved on this device and sent as soon as that works again."
-      : "Saved with your account. Only you can see them in the store. Signing out takes them off this device."];
-  } else if (storeToken() && favError) {
-    where.textContent = "Not synced right now";
-    parts = ["Your favourites are saved on this device. The store tries again later."];
-  } else where.textContent = "Only saved on this device";
-  text.replaceChildren(...parts);
-  text.hidden = !parts.length;
+    // not in the picker: the way back from signing in leads to the browser (docs/delta-chat-xdc-handling.md)
+    if (!env.probablyDeltaChatPicker) action = favAccount() ? "Sign in again" : "Sign in";
+  } else if (favError) text = "Not synced right now";
+  else if (me && favSync) text = "Synced";
+  const settings = !!me && favSync !== null;
+  const key = [text, action, settings].join();
+  if (where.dataset.shows !== key) { // not drawn anew for nothing: a button in it may have the focus
+    where.dataset.shows = key;
+    where.replaceChildren(...(action ? [`${text} · `, el("button", { type: "button", class: "linklike", onclick: () => openSignIn("To keep your favourites and sync them. Until then, they are only saved on this device.") }, action)]
+      : settings ? [el("button", { type: "button", class: "linklike state", "aria-label": `${text}. Change this in your account`, onclick: () => showSheet("account") }, text, el("span", { "aria-hidden": "true" }, " ›"))]
+        : [text]));
+  }
+  row.hidden = !settings;
+  row.querySelector("input").checked = favSync === true;
+  row.querySelector(".muted").textContent = !favSync ? "Your favourites are only saved on this device. Turn this on to save them with your account and have them on your other devices too."
+    : `${favError ? "Not synced right now. Your changes are saved on this device and sent as soon as that works again." : "Saved with your account. Only you can see them in the store."} Turning this off deletes them from our server. They stay on this device.`;
+  // what signing out does to them
+  $("#p-signout-sum").textContent = `Your ratings and reviews stay. ${favAccount() ? "Synced favourites go off this device." : "Your favourites stay on this device."}`;
 }
 $("#fav-sync input").addEventListener("change", (e) => {
   const on = e.target.checked, row = $("#fav-sync");
