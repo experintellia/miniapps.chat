@@ -17,7 +17,7 @@ const app = (page, scope, name) => page.locator(`${scope} .open-app`, { hasText:
 for (const colorScheme of ["light", "dark"]) {
   test.describe(`axe, ${colorScheme}`, () => {
     test.use({ colorScheme, bypassCSP: true }); // the page's policy would block the injected axe script
-    for (const hash of ["", "#categories", "#category/game", "#profile", "#app/md-docs", "#app/md-docs + review notes", "#app/data-dealer + review notes", "#app/data-dealer", "#app/test-game-8", "#app/test-tool-5", "#polished", "#polished-apps", "#developer/carol", "#license/md-docs", "#all", "#setup", "#webxdc", "#webxdc + Watch2Gether", "#about", "#imprint", "#report", "#report/md-docs", "#terms", "#privacy", "#privacy + counted downloads", "#test"]) {
+    for (const hash of ["", "#categories", "#category/game", "#profile", "#app/md-docs", "#app/md-docs + review notes", "#app/data-dealer + review notes", "#app/data-dealer", "#app/test-game-8", "#app/test-tool-5", "#signin", "#profile + signed in", "#account + signed in", "#name + signed in", "#polished", "#polished-apps", "#developer/carol", "#license/md-docs", "#all", "#setup", "#webxdc", "#webxdc + Watch2Gether", "#about", "#imprint", "#report", "#report/md-docs", "#terms", "#privacy", "#privacy + counted downloads", "#test"]) {
       test(hash || "Discover", async ({ page }) => {
         await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
         await page.addInitScript(() => { navigator.share = async () => {}; }); // shows the share buttons
@@ -26,7 +26,16 @@ for (const colorScheme of ["light", "dark"]) {
           email: "hello@store.example", phone: "+49 30 1234567", dmca_email: "copyright@store.example",
           ...(hash.endsWith("counted downloads") ? { downloads_url: "https://api.store.example", service_host: "Example Hosting GmbH (Germany)" } : {}) } }));
         if (hash.endsWith("review notes")) await page.addInitScript(() => localStorage.setItem("review-notes", "on"));
+        if (hash.endsWith("signed in")) {
+          await page.addInitScript(() => localStorage.setItem("xs_token", "t"));
+          await page.route(/\/(#.*)?$/, async (r) => r.fulfill({ contentType: "text/html", body: (await (await r.fetch()).text())
+            .replace('<meta name="xdcstore-service" content="">', `<meta name="xdcstore-service" content="${new URL(r.request().url()).origin}">`)
+            .replace('<meta name="xdcstore-beta" content="on">', "") }));
+          await page.route("**/api/**", (r) => r.fulfill({ json: r.request().url().endsWith("/api/me")
+            ? { name: "Ann Example", handle: "@ann@social.example", instance: "social.example", role: "reviewer", show_handle: true } : { reviews: [] } }));
+        }
         await open(page, hash.split(" + ")[0]);
+        if (hash.endsWith("signed in")) await expect(page.locator("#signin-card")).toHaveClass(/signed-in/);
         if (hash.endsWith("review notes")) await expect(page.locator("#d-review")).toBeVisible();
         if (hash.endsWith("Watch2Gether")) await page.click("#open-w2g");
         await expect(page.locator("#footer-imprint")).not.toHaveAttribute("hidden");
