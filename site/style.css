@@ -640,6 +640,13 @@ button.info-link { border: 0; background: none; padding: 0; font: inherit; color
 
 .show-handle { grid-column: 1 / -1; display: none; align-items: center; gap: 12px; margin-top: 10px; padding-top: 12px; border-top: 1px solid var(--line); cursor: pointer; }
 .signin.signed-in .show-handle:not([hidden]) { display: flex; }
+.nickname { grid-column: 1 / -1; display: none; margin-top: 10px; padding-top: 12px; border-top: 1px solid var(--line); }
+.signin.signed-in .nickname:not([hidden]) { display: block; }
+.nickname label b { display: block; font-size: 15px; font-weight: 600; margin-bottom: 6px; }
+.nick-row { display: flex; gap: 8px; }
+.nick-row input { flex: 1; min-width: 0; font: inherit; font-size: 16px; padding: 9px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--field); color: inherit; }
+.nick-row .si-btn { width: auto; margin: 0; padding: 9px 16px; }
+.nickname .muted { font-size: 13px; margin: 6px 0 0; }
 .show-handle > span { flex: 1; min-width: 0; }
 .show-handle b { display: block; font-size: 15px; font-weight: 600; }
 .show-handle .muted { display: block; font-size: 13px; }

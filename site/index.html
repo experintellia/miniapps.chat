@@ -158,8 +158,13 @@
           <button class="get" id="p-signin-fedi" disabled>Fediverse</button>
           <span class="soon" id="p-signin-soon">Coming soon</span>
         </div>
+        <div class="nickname" id="p-nickname" hidden>
+          <label for="p-nick"><b>Name on your reviews</b></label>
+          <div class="nick-row"><input id="p-nick" maxlength="60" autocomplete="nickname" aria-describedby="p-nick-hint"><button type="button" class="si-btn" id="p-nick-save">Save</button></div>
+          <p class="muted" id="p-nick-hint"></p>
+        </div>
         <label class="show-handle" id="p-show-handle" hidden>
-          <span><b>Show my handle on my reviews</b><span class="muted">Off: your reviews show only your name. Moderators always see your handle.</span></span>
+          <span><b>Link my Fediverse profile</b><span class="muted">Your name on reviews leads to your profile, with your handle next to it. Off: visitors can't see your account.</span></span>
           <input type="checkbox" role="switch">
         </label>
         <button class="linklike signout" id="p-signout">Sign out</button>
@@ -470,7 +475,7 @@
       <div class="si-keep">
         <h3>What the store keeps</h3>
         <ul>
-          <li><b>Your name</b>, shown next to your reviews. Your Fediverse handle only if you turn that on.</li>
+          <li><b>Your name</b>, shown next to your reviews, unless you choose another one or Anonymous in your profile. A link to your Fediverse profile only if you turn that on.</li>
           <li><b>When your account was made and how many posts it has</b>, so fake ratings are easier to spot.</li>
           <li><b>Your ratings and reviews.</b></li>
         </ul>
@@ -490,7 +495,7 @@
         <label for="w-body" class="w-label">What do you like, what could be better?</label>
         <textarea id="w-body" rows="7" maxlength="2000" aria-describedby="w-count" required placeholder="We use it to plan our weekly shopping. Syncing between two phones works well, but …"></textarea>
         <div class="w-foot"><span id="w-count" class="muted">0 / 2000</span></div>
-        <p class="w-note">A moderator checks every review before it shows up. Once published, it shows your name (and your Fediverse handle, if you turned that on in your profile). Please leave out personal details about yourself or others.</p>
+        <p class="w-note">A moderator checks every review before it shows up. <span id="w-who"></span> Please leave out personal details about yourself or others.</p>
         <p id="w-error" class="si-error" role="alert" hidden></p>
         <button class="si-btn primary" id="w-send">Send for review</button>
         <button type="button" class="linklike w-delete" id="w-delete" hidden>Delete my review</button>
@@ -627,7 +632,7 @@
         <h3>Your account</h3>
         <p>You sign in with Delta Chat or with your Fediverse account, so we never get a password. We save:</p>
         <ul>
-          <li>your name, as your profile shows it;</li>
+          <li>your name, as your profile shows it, and the name for your reviews if you choose one (or none, for Anonymous);</li>
           <li>what identifies your account: your Fediverse handle, or for Delta Chat the fingerprint of your encryption key;</li>
           <li>for a Fediverse account, its server, when it was created and how many posts it has, if the server says so;</li>
           <li>when you first and last signed in, your settings, and your role if you help run the store.</li>
@@ -644,9 +649,10 @@
         <p>We save your stars, your reviews, which reviews you marked as helpful or reported, and when. With each rating we also
           keep what we knew about the account at that time (its server, age and number of posts).</p>
         <ul>
-          <li><b class="inline">Everyone can see</b> the average and number of ratings, and your published reviews with your name, stars,
-            text and date. Your Fediverse handle is only shown if you turn that on. Who marked a review as helpful isn't shown.</li>
-          <li><b class="inline">Our moderators can see</b> your name and handle or key fingerprint, your single ratings, your reviews
+          <li><b class="inline">Everyone can see</b> the average and number of ratings, and your published reviews with the name you
+            wrote them under (your own, one you chose, or Anonymous), stars, text and date. A link to your Fediverse profile, with your
+            handle, is only shown if you turn that on, and never on reviews as Anonymous. Who marked a review as helpful isn't shown.</li>
+          <li><b class="inline">Our moderators can see</b> your name, the name you chose, and your handle or key fingerprint, your single ratings, your reviews
             before they are published, and the details above about your account. They read each review before it is published, and if
             they don't publish it, you see the reason.</li>
         </ul>

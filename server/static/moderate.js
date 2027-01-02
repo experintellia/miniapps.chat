@@ -82,6 +82,9 @@ function authorLine(a) {
   const quiet = a.post_count != null && a.post_count < 5;
   const facts = [
     el("span", {}, el("b", {}, a.name), " ", el("span", { class: "muted" }, handleOf(a.identity))),
+    // a chosen name (or Anonymous): the account behind it, which only moderators see
+    a.account_name && a.account_name !== a.name ? el("span", { class: "muted" }, `account name: ${a.account_name}`) : null,
+    a.name_warning ? el("span", { class: "flag" }, "name looks official") : null,
     a.instance === "deltachat" ? el("span", { class: "muted" }, "Delta Chat (no account age)") : null,
     age(a.account_created_at) ? el("span", { class: young ? "flag" : "muted" }, `account ${age(a.account_created_at)}`) : null,
     a.post_count != null ? el("span", { class: quiet ? "flag" : "muted" }, `${a.post_count} posts`) : null,

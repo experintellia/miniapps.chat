@@ -147,22 +147,47 @@ pub async fn my_helpful(State(st): State<Arc<AppState>>, SignedIn(u): SignedIn) 
 
 #[derive(Deserialize)]
 pub struct Settings {
-    show_handle: bool,
+    show_handle: Option<bool>,
+    /// The name on your reviews; "" for Anonymous. It goes with the next review you write or edit, which a
+    /// moderator reads first, so published reviews keep the name they were approved with.
+    nickname: Option<String>,
 }
 
-/// PUT /api/me {"show_handle": bool}: show your Fediverse handle next to your published reviews.
+/// Longest name on reviews, in characters.
+const NICKNAME_MAX: usize = 60;
+
+/// PUT /api/me {"show_handle"?: bool, "nickname"?: string}: link your Fediverse profile from your published
+/// reviews, and the name they show.
 pub async fn settings(
     State(st): State<Arc<AppState>>,
     SignedIn(u): SignedIn,
     Json(s): Json<Settings>,
 ) -> Response {
-    match st.db.set_show_handle(u.id, s.show_handle) {
-        Ok(()) => {
-            st.export.dirty();
-            Json(json!({ "show_handle": s.show_handle })).into_response()
+    if let Some(n) = &s.nickname {
+        let n: String = n.chars().filter(|c| crate::shown_char(*c)).collect();
+        let n = n.trim();
+        if n.chars().count() > NICKNAME_MAX {
+            return err(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                format!("A name can have up to {NICKNAME_MAX} characters."),
+            );
         }
-        Err(e) => err(StatusCode::INTERNAL_SERVER_ERROR, e),
+        if let Err(e) = st.db.set_nickname(u.id, n) {
+            return err(StatusCode::INTERNAL_SERVER_ERROR, e);
+        }
     }
+    if let Some(on) = s.show_handle {
+        if let Err(e) = st.db.set_show_handle(u.id, on) {
+            return err(StatusCode::INTERNAL_SERVER_ERROR, e);
+        }
+        // the link shows on reviews that are already published
+        st.export.dirty();
+    }
+    Json(json!({
+        "show_handle": st.db.show_handle(u.id).unwrap_or(false),
+        "nickname": st.db.nickname(u.id).ok().flatten(),
+    }))
+    .into_response()
 }
 
 // ---------- moderation (cookie sessions on this service only, see auth.rs) ----------
