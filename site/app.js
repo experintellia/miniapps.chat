@@ -788,6 +788,16 @@ let my = null;
   } catch { if (key) my = { key, apps: [], lists: [], state: "loading" }; }
   if (key && !inPath) history.replaceState(null, "", location.pathname + location.search);
 })();
+// Signed in inside Delta Chat on Android: shown in the same way, as it can only be read there. More at "signed in inside
+// Delta Chat on Android". { key, n, me, apps, lists }: the public key, a number that counts requests, and what was shown last
+const PHONE_KEY = "xs_phone";
+function phoneSignIn() { try { return env.androidWebView ? JSON.parse(localStorage.getItem(PHONE_KEY)) : null; } catch { return null; } }
+function savePhone(o) { try { o ? localStorage.setItem(PHONE_KEY, JSON.stringify(o)) : localStorage.removeItem(PHONE_KEY); } catch {} }
+function takePhone() {
+  const p = phoneSignIn();
+  if (p?.key) my = { phone: p.key, me: p.me || {}, apps: p.apps || [], lists: listsIn(p), state: "loading" };
+}
+takePhone();
 // what an address or the browser's storage says, as far as it looks like lists
 function listsIn(x) { return Array.isArray(x?.lists) ? x.lists.filter((l) => Number.isInteger(l?.id) && typeof l.name === "string" && Array.isArray(l.apps)) : []; }
 const myLists = () => (my && !storeToken() ? my.lists : []);
@@ -1895,7 +1905,7 @@ if (location.hash === "#xs_continue=quiet") {
     try { sessionStorage.setItem("xs_quiet", "1"); } catch {}
     startLogin("session");
   };
-  if (SERVICE && !env.iosWebView) storeToken() ? svc("/api/me").catch((e) => { if (e.status === 401) ask(); }) : ask();
+  if (SERVICE && !env.probablyDeltaChatPicker) storeToken() ? svc("/api/me").catch((e) => { if (e.status === 401) ask(); }) : ask();
 }
 // The service's own pages (your apps, the team pages) without signing in there again: the service gives this sign-in
 // a one-time address, which works only in this browser (server/src/login/open.rs).
@@ -1923,11 +1933,14 @@ document.addEventListener("click", (e) => {
 // kept for the way back from the service only when a sign-in really starts (startLogin), so leaving the sheet, with
 // its back button or the browser's, forgets it.
 let afterSignIn = null;
+let signInFor = null; // what the person wanted to do: on Android that needs the browser, signed in or not
 function openSignIn(why, after = null) {
   if (!SERVICE) return;
   afterSignIn = after;
   signinFrom = location.hash.startsWith("#signin") ? signinFrom : location.hash;
-  $("#signin-why").textContent = why || "To rate and review apps, sync your favourites and make lists. No password and no email.";
+  signInFor = why;
+  $("#signin-why").textContent = why || (env.androidWebView ? "To see the favourites and lists of your account here. No password and no email."
+    : "To rate and review apps, sync your favourites and make lists. No password and no email.");
   $("#signin-error").hidden = !loginError;
   $("#signin-error").textContent = loginError || "";
   loginError = null;
@@ -1938,7 +1951,7 @@ function openSignIn(why, after = null) {
 // Inside Delta Chat on an iPhone, every address but the store's opens in the browser, and the sign-in can't come back
 // from there. So the store starts it itself, keeps its secret, and the person types the code they get in the browser or
 // in the chat with the sign-in bot (server/src/login/handoff.rs). It is kept in local storage, because Delta Chat closes
-// the store meanwhile: { secret, url, kind, at, back, after }.
+// the store meanwhile: { secret, url, kind, at, back, after }. On Android it has the public key, `key`, instead of the secret.
 const OPEN_SIGNIN_KEY = "xs_signin";
 function openSignInLeft() {
   try {
@@ -1950,17 +1963,21 @@ function openSignInLeft() {
 }
 function keepSignIn(o) { try { o ? localStorage.setItem(OPEN_SIGNIN_KEY, JSON.stringify(o)) : localStorage.removeItem(OPEN_SIGNIN_KEY); } catch {} }
 function drawSignIn() {
-  const open = env.iosWebView ? openSignInLeft() : null;
-  $("#si-passkey-card").hidden = env.iosWebView; // the browser it opens in can't come back here
-  $("#si-android").hidden = !env.androidWebView;
+  const android = env.androidWebView, here = !android || (canSignOnPhone() && !signInFor && !phoneSignIn());
+  const open = env.probablyDeltaChatPicker && here ? openSignInLeft() : null;
+  $("#si-passkey-card").hidden = env.probablyDeltaChatPicker; // the browser it opens in can't come back here
+  $("#si-android").hidden = !android || !!open;
+  $("#si-browser").classList.toggle("primary", !here);
+  if (!canSignOnPhone()) $("#si-android-text").textContent = "Signing in doesn't work here. Open the store in your browser to sign in, rate and review. There you can also make your own store address, which shows your favourites and lists here.";
   $("#si-browser").href = elsewhere || location.origin + location.pathname;
-  $("#si-start").hidden = env.androidWebView || !!open;
+  $("#si-start").hidden = !here || !!open;
   $("#si-code").hidden = !open;
   if (env.iosWebView) $("#si-dc-how").textContent = "Opens your browser, then a chat that sends you a code.";
+  if (android) $("#si-dc-how").textContent = "Opens a chat that sends you a code.";
   if (!open) return;
   $("#si-code-open").href = open.url;
   const steps = open.kind === "deltachat"
-    ? ["In the browser, tap the button that opens Delta Chat.", "Join the group to get a code in the chat.", "Open the apps again and type the code here."]
+    ? [...(android ? [] : ["In the browser, tap the button that opens Delta Chat."]), "Join the group to get a code in the chat.", "Open the apps again and type the code here."]
     : ["Sign in in the browser and tap “Show my code”.", "Come back here and type it."];
   $("#si-code-steps").replaceChildren(...steps.map((t) => el("li", {}, t)));
 }
@@ -1975,12 +1992,13 @@ async function startCodeLogin(kind, instance) {
   for (const b of buttons) b.disabled = true;
   try {
     if (instance) try { localStorage.setItem("xs_instance", instance); } catch {}
-    const { secret, url } = await svc("/api/signin", { method: "POST", body: { kind, ...(instance && { instance }) } });
-    keepSignIn({ secret, url, kind, at: Date.now(), back, after });
+    const started = await (env.androidWebView ? openOnPhone(kind, instance)
+      : svc("/api/signin", { method: "POST", body: { kind, ...(instance && { instance }) } }));
+    keepSignIn({ ...started, kind, at: Date.now(), back, after });
     $("#si-digits").value = "";
     drawSignIn();
     say("Type the code here once you have it.");
-    location.href = url; // opens the browser; the store stays where it is
+    location.href = started.url; // opens the browser; the store stays where it is
   } catch (e) { signInError(e.status ? e.message : "That didn't work. Please check your connection and try again."); }
   for (const b of buttons) b.disabled = false;
 }
@@ -2003,6 +2021,11 @@ $("#si-code").addEventListener("submit", async (e) => {
   if (code.length !== 6) return signInError("The code has 6 digits.");
   send.disabled = true;
   try {
+    if (env.androidWebView) {
+      await finishOnPhone(open.key, code);
+      send.disabled = false;
+      return;
+    }
     const { token } = await svc("/api/signin/finish", { method: "POST", body: { secret: open.secret, code } });
     keepSignIn(null);
     try {
@@ -2023,13 +2046,13 @@ $("#si-code").addEventListener("submit", async (e) => {
 });
 $("#si-code-again").addEventListener("click", () => { keepSignIn(null); signInError(""); drawSignIn(); $("#si-dc").focus(); });
 // opened again in the middle of it: straight to the code
-if (env.iosWebView && SERVICE && !storeToken() && openSignInLeft()) setTimeout(() => {
+if (env.probablyDeltaChatPicker && SERVICE && !storeToken() && !phoneSignIn() && openSignInLeft()) setTimeout(() => {
   const open = openSignInLeft();
   openSignIn(undefined, open?.after);
   signinFrom = open?.back || "";
 }, 0);
 function startLogin(kind, instance) {
-  if (env.iosWebView) return kind === "session" ? openSignIn() : startCodeLogin(kind, instance);
+  if (env.probablyDeltaChatPicker) return kind === "session" ? openSignIn() : startCodeLogin(kind, instance);
   const nonce = [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("");
   try {
     sessionStorage.setItem("xs_nonce", nonce);
@@ -2095,7 +2118,15 @@ function renderAccount() {
   $("#p-signin-fedi").disabled = !on;
   for (const s of ["#p-signin-soon", "#p-soon-ratings", "#p-soon-reviews", "#p-soon-lists"]) $(s).hidden = on;
   for (const s of ["#signin-card", "#account", "#name", "#address", "#lists"]) $(s).classList.toggle("signed-in", !!me);
-  $("#p-signin").hidden = !!me;
+  const phone = !me && my?.phone ? my.me : null;
+  $("#p-signin").hidden = !!me || !!phone;
+  $("#p-phone").hidden = !phone;
+  if (phone) $("#p-phone-who").textContent = phone.handle || phone.name || "your Delta Chat account";
+  if (env.androidWebView) {
+    $("#p-signin-title").textContent = "Sign in to see your favourites";
+    $("#p-signin-text").textContent = "The ones in your account, and your lists. No password, no email.";
+    $("#p-phone-browser").href = elsewhere || location.origin + location.pathname;
+  }
   $("#p-account").hidden = !me;
   $("#p-ended").hidden = !!me || !signInEnded();
   const submissions = on && SUBMIT_SHOWN;
@@ -2463,7 +2494,7 @@ function drawFavNote() {
   const where = $("#fav-where"), row = $("#fav-sync");
   let text = "Only on this device", action = null;
   if (SERVICE && !storeToken()) {
-    // not inside Delta Chat on Android, where signing in can't work (docs/delta-chat-xdc-handling.md)
+    // not inside Delta Chat on Android: favourites made there can't be sent (docs/delta-chat-xdc-handling.md)
     if (!env.androidWebView) action = favAccount() ? "Sign in again" : "Sign in";
     if (my?.apps.length) { text = "From your account"; action = null; }
   } else if (favError) text = "Not synced right now";
@@ -2514,7 +2545,7 @@ accountHooks.push(() => queueFavSync());
 // devices don't undo each other. If the service says no, the lists are again what it last said.
 let listWork = Promise.resolve(); // one request after the other
 function appCount(n) { return `${n} ${n === 1 ? "app" : "apps"}`; }
-function canList() { return !!SERVICE && !listsOff && !(env.androidWebView && !storeToken()); } // nobody can sign in there
+function canList() { return !!SERVICE && !listsOff && !(env.androidWebView && !storeToken()); } // they can't be changed there
 /** A list by what the address says: "3" is one of the account, "my-3" came with a personal store address. */
 function listOf(key) {
   const mine = String(key).match(/^my-(.*)$/)?.[1];
@@ -2871,6 +2902,7 @@ drawLists();
 // Opened with one: get the favourites behind it
 async function loadMy() {
   if (!my || !SERVICE || storeToken()) return;
+  if (my.phone) return loadOnPhone();
   const key = my.key;
   try {
     // Delta Chat on Android keeps an answer for an hour, and a changed address makes it ask again
@@ -2886,18 +2918,21 @@ async function loadMy() {
     }
     try { my.state === "ok" ? localStorage.setItem(MY_KEY, JSON.stringify({ key, apps: my.apps, lists: my.lists })) : localStorage.removeItem(MY_KEY); } catch {}
   } catch (e) { note(`store address: ${e.message}`); return; } // what it showed last time stays
+  drawMy();
+}
+function drawMy() {
   if (nav.sheet === "list") fillList(nav);
   renderMyRow();
   renderProfile();
   drawHearts();
   drawFavNote();
 }
-loadMy();
 // Signing out: the next person here must not find the favourites again through an address
 function forgetMy() {
   const inPath = elsewhere && location.pathname.split("/")[2];
   try { if (inPath) sessionStorage.setItem(LEFT_KEY, inPath); } catch {}
   my = address = null;
+  savePhone(null);
   try { sessionStorage.removeItem(MY_KEY); localStorage.removeItem(MY_KEY); } catch {}
   drawAddress();
   renderMyRow();
@@ -2905,6 +2940,106 @@ function forgetMy() {
   drawHearts();
 }
 $("#my-fixed-close").addEventListener("click", () => $("#my-fixed").close());
+
+// ---------- signed in inside Delta Chat on Android (server/src/signed.rs) ----------
+// Delta Chat turns every request there into a GET without headers, and writes its address into a log. So nothing secret may
+// be in it: this web view makes a key pair whose private half can't be read out, and signs each request with it. The
+// service answers only what it allows that way: reading the favourites and lists, and signing out.
+function canSignOnPhone() { return !!(window.crypto?.subtle && window.indexedDB); }
+const b64url = (bytes) => btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+// One private key at a time, by its public one. `work` gets the object store and may return a request
+function phoneKeys(mode, work) {
+  return new Promise((ok, no) => {
+    const open = indexedDB.open("xs_phone", 1);
+    open.onupgradeneeded = () => open.result.createObjectStore("keys");
+    open.onerror = () => no(open.error);
+    open.onsuccess = () => {
+      const t = open.result.transaction("keys", mode), req = work(t.objectStore("keys"));
+      t.oncomplete = () => { open.result.close(); ok(req?.result); };
+      t.onabort = () => { open.result.close(); no(t.error); };
+    };
+  });
+}
+let phoneClock = 0; // how far this phone's clock is off, in ms
+// The service puts the real status into the answer: here every answer looks like a good one, and errors are plain text
+async function askPhone(path, query) {
+  const res = await fetch(`${SERVICE}${path}?${new URLSearchParams(query)}`, { cache: "no-store", referrerPolicy: "no-referrer" });
+  let a = null;
+  try { a = JSON.parse(await res.text()); } catch {}
+  if (typeof a?.status !== "number") throw new Error("The service can't be reached.");
+  phoneClock = a.now * 1000 - Date.now();
+  if (a.status < 400) return a.body || {};
+  throw Object.assign(new Error(a.body?.error || `HTTP ${a.status}`), { status: a.status, data: a.body || {} });
+}
+async function signedCall(key, m, p, b, tries = 2) {
+  const signer = await phoneKeys("readonly", (s) => s.get(key));
+  if (!signer) throw Object.assign(new Error("Please sign in again."), { status: 401 });
+  const saved = phoneSignIn(), n = (saved?.n || 0) + 1;
+  if (saved?.key === key) savePhone({ ...saved, n });
+  const call = b64url(new TextEncoder().encode(JSON.stringify({ n, t: Math.floor((Date.now() + phoneClock) / 1000), m, p, b })));
+  const text = new TextEncoder().encode(`xdcstore signed request 1\n${SERVICE}\n${key}\n${call}`);
+  const sig = b64url(await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, signer, text));
+  try { return await askPhone("/api/signed", { key, call, sig }); } catch (e) {
+    if (e.status !== 409 || tries < 2) throw e;
+    // the clock was off, or a number was used before: now both are known
+    const now = phoneSignIn();
+    if (now?.key === key) savePhone({ ...now, n: Math.max(now.n || 0, e.data.counter || 0) });
+    return signedCall(key, m, p, b, tries - 1);
+  }
+}
+async function openOnPhone(kind, instance) {
+  const pair = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, false, ["sign"]);
+  const key = b64url(await crypto.subtle.exportKey("raw", pair.publicKey));
+  await phoneKeys("readwrite", (s) => { s.clear(); s.put(pair.privateKey, key); });
+  const { url } = await askPhone("/api/signin/open", { key, kind, ...(instance && { instance }) });
+  return { key, url };
+}
+async function finishOnPhone(key, code) {
+  await signedCall(key, "POST", "/api/signin/finish", { code });
+  keepSignIn(null);
+  try { localStorage.removeItem(ENDED_KEY); } catch {}
+  savePhone({ key, n: 0 });
+  takePhone();
+  renderAccount();
+  // not a reload, which would open the browser there
+  go({ tab: "profile" }, { replace: true });
+  await loadMy();
+  say("Signed in.");
+}
+let phoneLoadedAt = 0;
+async function loadOnPhone() {
+  const key = my.phone, get = (p) => signedCall(key, "GET", p);
+  phoneLoadedAt = Date.now();
+  try {
+    const [who, favs, all] = await Promise.all([get("/api/me"), get("/api/favourites"), get("/api/lists")]);
+    if (my?.phone !== key) return; // signed out meanwhile
+    Object.assign(my, { me: { name: who.name, handle: who.handle }, apps: favs.sync ? favs.apps : [], lists: listsIn(all), state: "ok" });
+    savePhone({ ...phoneSignIn(), key, me: my.me, apps: my.apps, lists: my.lists });
+  } catch (e) {
+    note(`account: ${e.message}`);
+    if (e.status !== 401 || my?.phone !== key) return; // what it showed last time stays
+    leavePhone();
+    try { localStorage.setItem(ENDED_KEY, "1"); } catch {}
+  }
+  renderAccount();
+  drawMy();
+}
+function leavePhone() {
+  phoneKeys("readwrite", (s) => s.clear()).catch((e) => note(`key: ${e.message}`));
+  forgetMy();
+  renderAccount();
+  drawFavNote();
+}
+$("#p-phone-out").addEventListener("click", async (e) => {
+  e.target.disabled = true;
+  try { await signedCall(my.phone, "POST", "/api/logout"); } catch (err) { note(`sign out: ${err.message}`); }
+  e.target.disabled = false;
+  leavePhone();
+  focusOn($("#p-signin-dc"));
+  say("Signed out.");
+});
+document.addEventListener("visibilitychange", () => { if (my?.phone && !document.hidden && Date.now() - phoneLoadedAt > 60_000) loadMy(); });
+loadMy();
 
 // Making, showing and stopping it
 let address = null; // { key, for: the sign-in it belongs to }

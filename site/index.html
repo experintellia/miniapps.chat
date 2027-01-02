@@ -188,13 +188,22 @@
       <section class="signin" id="signin-card">
         <div class="signin-intro" id="p-signin">
           <p class="signin-ended" id="p-ended" hidden>You were signed out on this device. This can happen after removing a passkey, or after half a year. Please sign in again.</p>
-          <h2>Sign in to rate and review</h2>
-          <p class="muted">With Delta Chat or your Fediverse account. No password, no email.</p>
+          <h2 id="p-signin-title">Sign in to rate and review</h2>
+          <p class="muted" id="p-signin-text">With Delta Chat or your Fediverse account. No password, no email.</p>
           <div class="signin-buttons">
             <button class="si-btn primary" id="p-signin-dc" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-chatmail"/></svg>Sign in with Delta Chat</button>
             <button class="si-btn" id="p-signin-fedi" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-fediverse"/></svg>Use a Fediverse account</button>
           </div>
           <p class="signin-soon" id="p-signin-soon"><span class="soon">Coming soon</span></p>
+        </div>
+        <!-- signed in inside Delta Chat on Android, where the account can only be read -->
+        <div class="signin-intro" id="p-phone" hidden>
+          <h2>You're signed in</h2>
+          <p class="muted">As <b id="p-phone-who"></b>. Your favourites and lists show here. To change them, rate or review, use the store in your browser.</p>
+          <div class="signin-buttons">
+            <a class="si-btn primary" id="p-phone-browser" href="./">Open in the browser</a>
+            <button class="si-btn" id="p-phone-out">Sign out</button>
+          </div>
         </div>
         <ul class="menu links" id="p-account" role="list" hidden>
           <li><button id="p-account-row"><span id="p-account-icon" class="mi" aria-hidden="true"></span><span class="signin-text"></span><span class="chev" aria-hidden="true">›</span></button></li>
@@ -426,7 +435,7 @@
   <!-- a heart that came with a personal store address -->
   <dialog id="my-fixed" class="popup" aria-labelledby="my-fixed-title">
     <h2 id="my-fixed-title" tabindex="-1" autofocus>This favourite comes from your account</h2>
-    <p>Your store address can only show your favourites. To remove this one, open the store where you're signed in, such as in your browser.</p>
+    <p>Here the store can only show your favourites. To remove this one, open the store in your browser and sign in there.</p>
     <div class="popup-buttons"><button id="my-fixed-close" class="get solid">OK</button></div>
   </dialog>
 
@@ -696,12 +705,7 @@
       <h2 id="signin-title" class="big">Sign in</h2>
       <p class="muted" id="signin-why">To rate and review apps, sync your favourites and make lists. No password and no email.</p>
       <p id="signin-error" class="si-error" role="alert" hidden></p>
-      <!-- inside Delta Chat on Android nothing can be sent to the service (docs/delta-chat-xdc-handling.md) -->
-      <section id="si-android" class="si-card" hidden>
-        <p>Signing in doesn't work inside Delta Chat on Android yet. Open the store in your browser to sign in, rate and review. There you can also make <b>your own store address</b>, which shows your favourites and lists here.</p>
-        <p><a class="si-btn primary" id="si-browser" href="./">Open in the browser</a></p>
-      </section>
-      <!-- inside Delta Chat on iPhone the sign-in can't come back here by itself, so it ends with a code -->
+      <!-- inside Delta Chat on phones the sign-in can't come back here by itself, so it ends with a code -->
       <form id="si-code" class="si-card" hidden>
         <ol id="si-code-steps" role="list"></ol>
         <label for="si-digits" class="w-label">Your 6-digit code</label>
@@ -732,6 +736,11 @@
          Only you can see your favourites in the store, and your lists until you share them. You can turn syncing favourites off in your account.
         You choose the name on your reviews, or stay Anonymous. No email address and no IP addresses. More in the <a href="#privacy">privacy policy</a>.</p>
       </div>
+      <!-- inside Delta Chat on Android an account can only be read (docs/delta-chat-xdc-handling.md) -->
+      <section id="si-android" class="si-card" hidden>
+        <p id="si-android-text">Inside Delta Chat on Android, the store can show your favourites and lists, but not change them. That, and rating, reviewing and reporting, works in your browser.</p>
+        <p><a class="si-btn primary" id="si-browser" href="./">Open in the browser</a></p>
+      </section>
     </div>
   </div>
 
@@ -1015,7 +1024,7 @@
         unless you copy it yourself.</p>
       <p data-policy="accounts" hidden>If you sign in, your browser also keeps a sign-in key, the name of your Fediverse server, your account's number, what your profile page shows about you (such as your name, how many apps you rated and your app lists) and the changes to your favourites that weren't sent yet, and until
         you close the tab a rating or review you started. While you sign in inside Delta Chat, it also keeps a random key for that sign-in, and the
-        rating you started, for up to 25 minutes. The sign-in pages on our own server use cookies that are needed for
+        rating you started, for up to 25 minutes. Inside Delta Chat on Android, a key that can't leave the phone stays until you sign out, with your name and a copy of your favourites and lists. The sign-in pages on our own server use cookies that are needed for
         signing in and out and nothing else. One of them holds a random value that ties the sign-ins of this browser together,
         so that signing out in one place signs you out everywhere in this browser; it stays up to 180 days after your last
         sign-in here, also after signing out. Signing out in the store removes the key, what your profile page showed and your synced favourites from the device. If you sign out on our server's own pages, or a
@@ -1026,7 +1035,8 @@
         That address is the same for everyone, so it doesn't identify you. <span data-policy="accounts" hidden>Your own store address and the link of a shared list are different: Delta Chat
         then loads the page from our server, which sees the key in the address and so knows whose favourites and lists, or which list, to show. Our service leaves the key out of its log. If
         something goes wrong, the address can end up in an error log of the server. Scripts, pictures
-        and apps still come from GitHub Pages, which doesn't get the key.</span> <span data-downloads="off">Downloads are not counted.</span><span data-downloads="counted" hidden>Tapping “Get” there
+        and apps still come from GitHub Pages, which doesn't get the key. If you sign in there on Android, the store can only read your favourites and lists. Delta Chat notes the addresses of these
+        requests in its log on your phone and may keep the answers (your name, favourites and lists) on it for some weeks, also after you sign out. Nobody can sign in with them.</span> <span data-downloads="off">Downloads are not counted.</span><span data-downloads="counted" hidden>Tapping “Get” there
         is counted as described above. Delta Chat Desktop shows its own list of our apps. When you choose one there, Delta Chat asks our server for it, which
         counts it in the same way and sends Delta Chat on to the file on GitHub Pages.</span></p>
 

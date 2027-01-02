@@ -29,6 +29,7 @@ pub mod review;
 pub mod reviews;
 pub mod sandbox;
 pub mod shared;
+pub mod signed;
 pub mod submit;
 pub mod waiting;
 
@@ -57,7 +58,6 @@ pub struct AppState {
     pub counted: downloads::Counted,
     /// Logins in progress on another server (see login/mod.rs).
     pub logins: login::PendingLogins,
-    /// Sign-ins that end with a typed code
     /// One-time codes that open this service's pages from the store
     pub open_codes: login::open::Codes,
     pub passkeys: passkeys::Passkeys,
@@ -718,6 +718,8 @@ fn store_api(state: Arc<AppState>) -> Router<Arc<AppState>> {
             "/api/signin/finish",
             post(login::handoff::finish).options(|| async {}),
         )
+        .route("/api/signin/open", get(signed::open))
+        .route("/api/signed", get(signed::call))
         .route("/api/open", post(login::open::ask).options(|| async {}))
         .route("/api/logout", post(auth::store_logout).options(|| async {}))
         .route("/api/ratings/mine", get(ratings::mine).options(|| async {}))
