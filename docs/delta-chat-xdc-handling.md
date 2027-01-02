@@ -39,7 +39,8 @@ Read in the sources on 2027-01-02 (deltachat-ios `ddbfda6`, deltachat-android `5
   requests to the service work, so it signs in with [a typed code](SERVER.md) instead. Delta Chat closes the store while the person is in the
   chat, so the store remembers that it waits for a code.
 - **Android:** requests lose their headers and become GETs, so neither a sign-in nor anything that needs one works. The store says so.
-- **Desktop:** doesn't show the page at all.
+  A [personal store address](SERVER.md#personal-store-address) shows the favourites of an account there.
+- **Desktop:** doesn't show the page at all. With a personal store address its list has only the favourites.
 
 What the store saves there (favourites, the sign-in) stays in the web view, apart from the browser and the installed web app. Delta Chat itself doesn't
 clear it, but iOS may delete what a site saved after days of use without a tap on it.

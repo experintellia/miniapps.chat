@@ -1,6 +1,7 @@
-//! Favourites that follow an account from device to device. Private: only their owner can read them, they
+//! Favourites that follow an account from device to device. Private: only their owner can read them, and whoever has
+//! the store address that the owner made; they
 //! are in no export and on no staff page. Stored as plain app ids per account, in the order they were added,
-//! so a later feature (such as a personal store address) can read them too.
+//! so the personal store address (address.rs) can show them.
 //!
 //! Syncing is a setting of the account, on by default. Turning it off deletes the favourites here; the
 //! store keeps the copy on the device.

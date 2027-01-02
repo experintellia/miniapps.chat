@@ -131,6 +131,7 @@
           <button id="load-retry" class="pill-btn">Try again</button>
         </div>
 
+        <div id="my-row" hidden></div>
         <div id="new-row"></div>
         <div id="rows"></div>
 
@@ -408,6 +409,13 @@
   </div>
 
   <!-- Watch2Gether: how to get apps in there; opened from "What is webxdc?" -->
+  <!-- a heart that came with a personal store address -->
+  <dialog id="my-fixed" class="popup" aria-labelledby="my-fixed-title">
+    <h2 id="my-fixed-title" tabindex="-1" autofocus>This favourite comes from your account</h2>
+    <p>Your store address can only show your favourites. To remove this one, open the store where you're signed in, such as in your browser.</p>
+    <div class="popup-buttons"><button id="my-fixed-close" class="get solid">OK</button></div>
+  </dialog>
+
   <dialog id="w2g" class="popup" aria-labelledby="w2g-title">
     <img class="popup-icon" src="messengers/watch2gether.svg" alt="" width="64" height="64" loading="lazy">
     <h2 id="w2g-title" tabindex="-1" autofocus>Webxdc apps in Watch2Gether</h2>
@@ -482,12 +490,45 @@
         <ul class="menu" role="list"><li><span id="a-icon" class="mi" aria-hidden="true"></span><span id="a-text"></span></li></ul>
         <label class="switch-row" id="fav-sync" hidden><span><b>Sync favourites</b><span class="muted"></span></span><input type="checkbox" role="switch"></label>
         <ul class="menu links" role="list">
+          <li hidden><button id="p-address"><span class="mi blue" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#i-heart"/></svg></span><span><b>Your own store address</b><span class="muted">Your favourites in Delta Chat on Android and desktop</span></span><span class="chev" aria-hidden="true">›</span></button></li>
           <li><button id="p-signout"><span class="mi grey" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#i-logout"/></svg></span><span><b>Sign out</b><span class="muted" id="p-signout-sum">Your ratings and reviews stay</span></span></button></li>
           <li><button id="p-delete" class="danger" aria-expanded="false" aria-controls="p-delete-confirm"><span class="mi red" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#i-delete"/></svg></span><span><b>Delete my account</b><span class="muted">Removes your ratings and reviews too</span></span></button></li>
         </ul>
         <div id="p-delete-confirm" class="confirm-card" role="group" aria-labelledby="p-delete-text" hidden>
           <p id="p-delete-text"><b>Delete your account?</b> Your ratings, reviews and helpful votes are removed, also from the public store pages within a few minutes. Your favourites are deleted from our server and stay on this device. If you manage apps here, you stop managing them, and you can't withdraw submissions that are still open. This can't be undone.</p>
           <div class="row"><button type="button" class="si-btn" id="p-delete-no">Keep it</button><button type="button" class="si-btn bad" id="p-delete-yes">Delete account</button></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- The personal store address -->
+  <div id="address" class="sheet" role="dialog" aria-modal="true" aria-labelledby="address-title" hidden>
+    <div class="sheet-bar"><button class="back" data-close aria-label="Back">‹ Back</button></div>
+    <div class="sheet-body pad account-sheet">
+      <h2 id="address-title" class="big">Your own store address</h2>
+      <div class="signed-out">
+        <p class="muted">You're not signed in.</p>
+        <button type="button" class="si-btn primary" data-signin>Sign in</button>
+      </div>
+      <div class="signed-in-only">
+        <p class="muted">Put it into Delta Chat under <b>Settings → Advanced → App Picker URL</b>. The store there then shows your favourites, also where you can't sign in.</p>
+        <div id="ad-have" hidden>
+          <section class="si-card"><h3>Phone or tablet</h3><code id="ad-phone" class="ad-url"></code><button type="button" class="si-btn primary" id="ad-copy-phone">Copy phone address</button></section>
+          <section class="si-card"><h3>Computer</h3><p class="muted">Delta Chat there lists only your favourites. Changes can take more than an hour to show up.</p><code id="ad-desktop" class="ad-url"></code><button type="button" class="si-btn primary" id="ad-copy-desktop">Copy computer address</button></section>
+        </div>
+        <ul class="menu" role="list" id="ad-facts">
+          <li><span class="mi green" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#i-eye"/></svg></span><span><b>Can only read</b><span class="muted">It shows your favourites. It can't change them, rate or review.</span></span></li>
+          <li><span class="mi amber" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#i-lock"/></svg></span><span><b>Keep it to yourself</b><span class="muted">Anyone with this address can see your favourites, but not your name.</span></span></li>
+        </ul>
+        <div id="ad-actions" class="ad-actions">
+          <button type="button" class="si-btn primary" id="ad-make" hidden>Make my address</button>
+          <button type="button" class="si-btn" id="ad-change" hidden>Make a new address</button>
+          <button type="button" class="si-btn bad" id="ad-stop" hidden>Stop this address</button>
+        </div>
+        <div id="ad-confirm" class="confirm-card" role="group" aria-labelledby="ad-confirm-text" hidden>
+          <p id="ad-confirm-text"></p>
+          <div class="row"><button type="button" class="si-btn" id="ad-no">Keep it</button><button type="button" class="si-btn bad" id="ad-yes"></button></div>
         </div>
       </div>
     </div>
@@ -530,7 +571,7 @@
       <p id="signin-error" class="si-error" role="alert" hidden></p>
       <!-- inside Delta Chat on Android nothing can be sent to the service (docs/delta-chat-xdc-handling.md) -->
       <section id="si-android" class="si-card" hidden>
-        <p>Signing in doesn't work inside Delta Chat on Android yet. Open the store in your browser to sign in, rate and review.</p>
+        <p>Signing in doesn't work inside Delta Chat on Android yet. Open the store in your browser to sign in, rate and review. There you can also make <b>your own store address</b>, which shows your favourites here.</p>
         <p><a class="si-btn primary" id="si-browser" href="./">Open in the browser</a></p>
       </section>
       <!-- inside Delta Chat on iPhone the sign-in can't come back here by itself, so it ends with a code -->
@@ -773,6 +814,8 @@
           connected to our server, so that a change on one device shows on your others right away. We don't save when you are connected.</p>
         <p>You can turn this off with “Sync favourites” in Profile, under “Your account”. We then delete your favourites from our server and don't save new
           ones; they stay on the devices that have them. The legal basis is providing this feature to you (Art. 6(1)(b) GDPR).</p>
+        <p>If you make your own store address in “Your account”, anyone who has it can see your favourites, but not whose they are. We save
+          it with your account until you replace or stop it, or delete your account. The device that opens it remembers it and the favourites it showed.</p>
 
         <h3>How long we keep it, and deleting your account</h3>
         <ul>

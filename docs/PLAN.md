@@ -50,9 +50,8 @@ It started from the forum thread
 
 ## Ideas for later
 
-- **Personal store address** with your own apps and favourites on top, for Delta Chat's picker, where signing in may not work
-  ([#119](https://github.com/experintellia/miniapps.chat/issues/119)). The address holds a secret: it has to be random, replaceable and never
-  logged, and the store has to say clearly that it is tied to your account, unlike the normal one.
+- **More in the personal store address** ([#119](https://github.com/experintellia/miniapps.chat/issues/119)): your own app lists, one address per
+  device, and a list for children. So far it [shows your favourites](SERVER.md#personal-store-address).
 - **Collections**, such as "Best for families" or "Party games", a short "Best of webxdc" for newcomers, and lists people can share.
 - **Charts**: most downloaded this month, overall and per category.
 - **Sorting and filters** by rating, last update and tags, and **known bugs** with a short note, which say more than a score.
@@ -67,7 +66,7 @@ It started from the forum thread
 ## Open questions
 
 - Delta Chat's Android picker passes every request through its core and repeats it as a GET (read in the source, not tried). So
-  signing in and rating don't work there, and the store says so. On iPhones signing in works with a typed code.
+  signing in and rating don't work there, and the store says so. On iPhones signing in works with a typed code. A personal store address shows your favourites on Android and desktop.
 - How do we tell real people from throwaway accounts? A new Delta Chat profile takes seconds.
 - Which changes do we want in Delta Chat itself? See
   [the list](delta-chat-xdc-handling.md#what-would-help-in-delta-chat).

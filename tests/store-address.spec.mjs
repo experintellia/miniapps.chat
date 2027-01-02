@@ -1,0 +1,119 @@
+// The personal store address (server/src/address.rs): made in the browser, used in Delta Chat's app picker on Android
+// and by Delta Chat Desktop. Needs XDCSTORE_BIN.
+import { test, expect, devices } from "@playwright/test";
+import { BIN, startService, startStore } from "./service.mjs";
+import { axe } from "./axe.mjs";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+const PORT = 8341, STORE = 4191, MASTODON = 8342;
+const ANDROID = "Mozilla/5.0 (Linux; Android 15; Pixel 9; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/140.0 Mobile Safari/537.36";
+const phone = { ...devices["iPhone 14"], defaultBrowserType: undefined, serviceWorkers: "block", bypassCSP: true };
+let svc, store, browserPage, first;
+
+/** Delta Chat on Android: every request of the page is a plain GET made by the app, and errors come as text with status 200. */
+async function android(browser, address) {
+  const context = await browser.newContext({ ...phone, userAgent: ANDROID });
+  await context.route(() => true, async (r) => {
+    const res = await fetch(r.request().url()), headers = { "access-control-allow-origin": "*" };
+    if (!res.ok) return r.fulfill({ headers, contentType: "text/plain", body: `Could not load apps. Are you online?\n\nThe server returned a non-successful response code: ${res.status} ${res.statusText}` });
+    return r.fulfill({ headers, contentType: res.headers.get("content-type") || "application/octet-stream", body: Buffer.from(await res.arrayBuffer()) });
+  });
+  const page = await context.newPage();
+  await page.goto(address);
+  await page.waitForFunction(() => allApps.length > 0);
+  return page;
+}
+const hearts = (page) => page.locator("#my-row .tile-name b");
+
+test.describe("personal store address", () => {
+  test.skip(!BIN, "set XDCSTORE_BIN to the xdcstore binary");
+  test.describe.configure({ mode: "serial" });
+  test.beforeAll(async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "xs-list-"));
+    fs.writeFileSync(path.join(dir, "apps.json"), JSON.stringify({ apps: [{ id: "md-docs", name: "MD-Docs" }] }));
+    fs.writeFileSync(path.join(dir, "xdcget-lock.json"), JSON.stringify(["md-docs", "halvsies", "other"].map((app_id) => ({ app_id, name: app_id }))));
+    svc = await startService({ port: PORT, mockPorts: { mastodon: MASTODON, misskey: 8343, loginbot: 8344 },
+      env: { XDCSTORE_STORE_ORIGINS: `http://127.0.0.1:${STORE}`, XDCSTORE_APPS: path.join(dir, "apps.json") } });
+    store = await startStore({ port: STORE, service: svc.base });
+  });
+  test.afterAll(async () => { store?.stop(); await svc?.stop(); });
+
+  test("made in Your account", async ({ browser }) => {
+    const context = await browser.newContext({ ...phone, permissions: ["clipboard-read", "clipboard-write"] });
+    const page = browserPage = await context.newPage();
+    await page.goto(`${store.base}/#profile`);
+    await page.waitForFunction(() => allApps.length > 0);
+    await svc.mocks.asMastodon({ username: "ann", display_name: "Ann" });
+    await page.evaluate(() => { setFavs(["md-docs"]); openSignIn(); });
+    await page.fill("#si-instance", svc.mocks.mastodon);
+    await page.click("#si-fedi button");
+    await page.click("#fav-where button");
+    await page.click("#p-address");
+    await expect(page.locator("#ad-have")).toBeHidden();
+    await page.click("#ad-make");
+    await expect(page.locator("#ad-phone")).toHaveText(new RegExp(`^${store.base}/#my=[0-9a-f]{64}$`));
+    await page.click("#ad-copy-phone");
+    first = await page.evaluate(() => navigator.clipboard.readText());
+    expect(await page.textContent("#ad-desktop")).toBe(`${svc.base}/my/${first.split("=")[1]}`);
+    expect(await axe(page)).toEqual([]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.reload(); // the same one is shown again
+    await expect(page.locator("#ad-phone")).toHaveText(first);
+  });
+
+  test("Android shows the favourites and can't change them", async ({ browser }) => {
+    const page = await android(browser, first);
+    await expect(hearts(page)).toHaveCount(1);
+    expect(page.url()).toBe(`${store.base}/`); // the key isn't in the address anymore
+    expect(await axe(page)).toEqual([]);
+    await page.evaluate(() => { location.hash = "#app/md-docs"; });
+    const heart = page.locator('#detail [data-fav="md-docs"]');
+    await expect(heart).toHaveAttribute("aria-pressed", "true");
+    await heart.click();
+    await expect(page.locator("#my-fixed")).toBeVisible();
+    await page.click("#my-fixed-close");
+    await expect(heart).toHaveAttribute("aria-pressed", "true");
+    expect(await page.evaluate(() => getFavs())).toEqual([]); // not mixed into the device's own list
+    await page.evaluate(() => { location.hash = "#profile"; });
+    await expect(page.locator("#fav-where")).toHaveText("From your account");
+    await expect(page.locator("#fav-list .tile")).toHaveCount(1);
+    await page.context().close();
+  });
+
+  test("Desktop gets a list of them, and nothing else can be done with the key", async () => {
+    const key = first.split("=")[1], get = (p, o) => fetch(svc.base + p, o);
+    const list = await (await get(`/my/${key}/xdcget-lock.json`)).json();
+    expect(list.map((a) => a.app_id)).toEqual(["md-docs"]);
+    expect(await (await get(`/my/${key}/favourites.json`)).json()).toEqual({ apps: ["md-docs"] }); // no name, no account
+    for (const p of ["/api/me", "/api/favourites", "/api/address"]) expect((await get(p, { headers: { authorization: `Bearer ${key}` } })).status).toBe(401);
+    expect((await get(`/my/${"0".repeat(64)}/favourites.json`)).status).toBe(404);
+  });
+
+  test("a new one ends the old one", async ({ browser }) => {
+    await browserPage.click("#ad-change");
+    await browserPage.click("#ad-no");
+    await expect(browserPage.locator("#ad-phone")).toHaveText(first);
+    await browserPage.click("#ad-change");
+    await browserPage.click("#ad-yes");
+    await expect(browserPage.locator("#ad-phone")).not.toHaveText(first);
+    const old = await android(browser, first);
+    await expect(old.locator("#my-row")).toContainText("doesn't work anymore");
+    await old.context().close();
+    const next = await browserPage.textContent("#ad-phone"), now = await android(browser, next);
+    await expect(hearts(now)).toHaveCount(1);
+    await browserPage.click("#ad-stop");
+    await browserPage.click("#ad-yes");
+    await expect(browserPage.locator("#ad-make")).toBeVisible();
+    expect((await fetch(`${svc.base}/my/${next.split("=")[1]}/favourites.json`)).status).toBe(404);
+    await now.context().close();
+  });
+
+  test("somebody else's address changes nothing for a person who is signed in", async () => {
+    await browserPage.goto(`${store.base}/?x#my=${"a".repeat(64)}`);
+    await browserPage.waitForFunction(() => favSync === true);
+    await expect(browserPage.locator("#my-row")).toBeHidden();
+    expect(await browserPage.evaluate(() => getFavs())).toEqual(["md-docs"]);
+  });
+});
