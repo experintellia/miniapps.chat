@@ -112,6 +112,55 @@ test.describe("links on a developer's page", () => {
     await expect(page.locator('#author-body a[href^="javascript"], #author-body a[href^="http:"]')).toHaveCount(0);
   });
 
+  test("one person with apps on GitHub and on Codeberg sets the links of each account", async ({ page }) => {
+    const other = "codeberg.org/example-org", links = { website: "https://ada-two.example/", donate: "https://pay.example/ada-two" };
+    await signInMastodon(page, w, ADA, "/developer");
+    await expect(page.locator("h1")).toHaveText("Your apps");
+    w.hosts.bio[other] = (await (await page.request.get("/api/dev/claim")).json()).code;
+    expect((await page.request.post("/api/dev/claim", { headers: H, data: { app: "bell-box", way: "profile" } })).status()).toBe(200);
+    await page.goto("/developer/links");
+    await expect(page.locator("section.card h2")).toHaveText(["example-org", "example"]);
+    const card = page.locator("section.card").filter({ hasText: other });
+    await card.getByLabel("Website").fill(links.website);
+    await card.getByLabel("Donation link").fill(links.donate);
+    await card.getByText("Save").click();
+    await expect(page.locator(".badge")).toHaveCount(1);
+    await fits(page);
+    await signInMastodon(page, w, RITA, "/claims");
+    await page.locator(".mcard.links").getByRole("button", { name: "Accept" }).click();
+    const first = { website: "https://ada.example/", donate: "https://pay.example/ada" };
+    await expect.poll(published).toEqual({ [PAGE]: first, [other]: links });
+
+    // different names: a page for each. The same name: one page with a row for each
+    const all = (await (await fetch(`${w.store}/apps.json`)).json()).apps.map((a) => ({ ...a, tags: [], detected_tags: [], screenshots: [], author: a.source_code_url.split("/")[3] }));
+    await page.route(`${store.base}/apps.json`, (r) => r.fulfill({ json: { apps: all, developers: {} } }));
+    const hrefs = (row) => row.locator("a").evaluateAll((l) => l.map((a) => a.href));
+    const rows = page.locator("#author-body .a-actions");
+    for (const [name, l, home] of [["example", first, `https://${PAGE}`], ["example-org", links, `https://${other}`]]) {
+      await page.goto(`${store.base}/#developer/${name}`);
+      await expect(page.locator("#author-body .donate-btn")).toHaveAttribute("href", l.donate);
+      await expect(rows).toHaveCount(1);
+      expect(await hrefs(rows)).toEqual([l.donate, l.website, home]);
+    }
+    Object.assign(all.find((a) => a.id === "bell-box"), { source_code_url: "https://codeberg.org/example/bell-box", author: "example" });
+    await page.route("**/public/developers.json", (r) => r.fulfill({ json: { developers: { [PAGE]: first, "codeberg.org/example": links } } }));
+    await page.goto(`${store.base}/#developer/example`);
+    await page.reload();
+    await expect(page.locator("#author-body .donate-btn")).toHaveCount(2);
+    expect(await hrefs(rows.nth(0))).toEqual([first.donate, first.website, `https://${PAGE}`]);
+    expect(await hrefs(rows.nth(1))).toEqual([links.donate, links.website, "https://codeberg.org/example"]);
+    for (const [app, l] of [["plant-diary", first], ["bell-box", links]]) {
+      await page.goto(`${store.base}/#app/${app}`);
+      await expect(page.locator("#detail .support .donate-btn")).toHaveAttribute("href", l.donate);
+    }
+
+    await signInMastodon(page, w, ADA, "/developer");
+    await expect(page.locator("h1")).toHaveText("Your apps");
+    expect((await put(page, "", "", other)).status()).toBe(200);
+    await expect.poll(published).toEqual({ [PAGE]: first });
+    expect((await page.request.delete("/api/dev/apps/bell-box", { headers: H })).status()).toBe(204);
+  });
+
   test("a no comes with its reason, a removal counts at once, and the end of the claim ends the links", async ({ page }) => {
     await signInMastodon(page, w, ADA, "/developer/links");
     await page.getByLabel("Website").fill("https://new.example");
