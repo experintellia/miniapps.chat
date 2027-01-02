@@ -31,13 +31,17 @@ async fn main() -> Result<()> {
     tokio::spawn(xdcstore::waiting::tidy_daily(state.clone()));
     tokio::spawn(xdcstore::developer::watch_store(state.clone()));
     tokio::spawn(downloads::forget_clients(state.clone()));
+    let live = state.live.clone();
     let listener = tokio::net::TcpListener::bind(&listen).await?;
     tracing::info!("listening on http://{listen}");
     axum::serve(
         listener,
         router(state).into_make_service_with_connect_info::<std::net::SocketAddr>(),
     )
-    .with_graceful_shutdown(shutdown())
+    .with_graceful_shutdown(async move {
+        shutdown().await;
+        live.stop();
+    })
     .await?;
     Ok(())
 }

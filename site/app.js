@@ -1757,7 +1757,7 @@ function setStoreToken(t) {
   try { t ? localStorage.setItem(TOKEN_KEY, t) : localStorage.removeItem(TOKEN_KEY); } catch {}
   forgetSeen();
   me = meToken = null;
-  if (!t) { renderAccount(); drawFavNote(); }
+  if (!t) { renderAccount(); drawFavNote(); updateLive(); }
 }
 async function svc(path, { method = "GET", body, token } = {}) {
   const t = token || storeToken();
@@ -1767,7 +1767,7 @@ async function svc(path, { method = "GET", body, token } = {}) {
   const res = await fetch(SERVICE + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
   if (res.status === 401) { if (storeToken() === t) setStoreToken(null); const e = new Error("Please sign in again."); e.status = 401; throw e; }
   const data = res.status === 204 ? {} : await res.json().catch(() => ({}));
-  if (!res.ok) { const e = new Error(data.error || `HTTP ${res.status}`); e.status = res.status; throw e; }
+  if (!res.ok) { const e = new Error(data.error || `HTTP ${res.status}`); e.status = res.status; e.data = data; throw e; }
   return data;
 }
 // Coming back from a login: the token (or an error) is in the fragment, which no server ever sees.
@@ -1812,9 +1812,103 @@ function openSignIn(why, after = null) {
   $("#signin-error").textContent = loginError || "";
   loginError = null;
   try { $("#si-instance").value = localStorage.getItem("xs_instance") || ""; } catch {}
+  drawSignIn();
   showSheet("signin");
 }
+// Inside Delta Chat on an iPhone, every address but the store's opens in the browser, and the sign-in can't come back
+// from there. So the store starts it itself, keeps its secret, and the person types the code they get in the browser or
+// in the chat with the sign-in bot (server/src/login/handoff.rs). It is kept in local storage, because Delta Chat closes
+// the store meanwhile: { secret, url, kind, at, back, after }.
+const OPEN_SIGNIN_KEY = "xs_signin";
+function openSignInLeft() {
+  try {
+    const o = JSON.parse(localStorage.getItem(OPEN_SIGNIN_KEY));
+    if (o && Date.now() - o.at < 25 * 60_000) return o; // longer than the service keeps it, which has the last word
+    localStorage.removeItem(OPEN_SIGNIN_KEY);
+  } catch {}
+  return null;
+}
+function keepSignIn(o) { try { o ? localStorage.setItem(OPEN_SIGNIN_KEY, JSON.stringify(o)) : localStorage.removeItem(OPEN_SIGNIN_KEY); } catch {} }
+function drawSignIn() {
+  const open = env.iosWebView ? openSignInLeft() : null;
+  $("#si-android").hidden = !env.androidWebView;
+  $("#si-browser").href = location.origin + location.pathname;
+  $("#si-start").hidden = env.androidWebView || !!open;
+  $("#si-code").hidden = !open;
+  if (env.iosWebView) $("#si-dc-how").textContent = "Opens your browser, then a chat that sends you a code.";
+  if (!open) return;
+  $("#si-code-open").href = open.url;
+  const steps = open.kind === "deltachat"
+    ? ["In the browser, tap the button that opens Delta Chat.", "Join the group to get a code in the chat.", "Open the apps again and type the code here."]
+    : ["Sign in in the browser and tap “Show my code”.", "Come back here and type it."];
+  $("#si-code-steps").replaceChildren(...steps.map((t) => el("li", {}, t)));
+}
+function signInError(text) {
+  $("#signin-error").hidden = !text;
+  $("#signin-error").textContent = text || "";
+}
+async function startCodeLogin(kind, instance) {
+  const buttons = [$("#si-dc"), $("#si-fedi button")];
+  const after = afterSignIn, back = signinFrom;
+  signInError("");
+  for (const b of buttons) b.disabled = true;
+  try {
+    if (instance) try { localStorage.setItem("xs_instance", instance); } catch {}
+    const { secret, url } = await svc("/api/signin", { method: "POST", body: { kind, ...(instance && { instance }) } });
+    keepSignIn({ secret, url, kind, at: Date.now(), back, after });
+    $("#si-digits").value = "";
+    drawSignIn();
+    say("Type the code here once you have it.");
+    location.href = url; // opens the browser; the store stays where it is
+  } catch (e) { signInError(e.status ? e.message : "That didn't work. Please check your connection and try again."); }
+  for (const b of buttons) b.disabled = false;
+}
+// The code in what somebody typed or pasted: with spaces, or the bot's whole message
+function codeIn(text) {
+  const m = text.match(/(?:^|\D)(\d{3})[\s-]?(\d{3})(?!\d)/);
+  return m ? m[1] + m[2] : text.replace(/\D/g, "");
+}
+$("#si-digits").addEventListener("paste", (e) => {
+  const code = codeIn(e.clipboardData?.getData("text") || "");
+  if (code.length !== 6) return;
+  e.preventDefault();
+  e.target.value = code;
+});
+$("#si-code").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const open = openSignInLeft(), code = codeIn($("#si-digits").value), send = $("#si-code-send");
+  signInError("");
+  if (!open) { drawSignIn(); return signInError("This sign-in has expired. Please start again."); }
+  if (code.length !== 6) return signInError("The code has 6 digits.");
+  send.disabled = true;
+  try {
+    const { token } = await svc("/api/signin/finish", { method: "POST", body: { secret: open.secret, code } });
+    keepSignIn(null);
+    try {
+      if (storeToken()) localStorage.setItem("xs_fav_previous", storeToken()); // as in takeLoginFragment
+      if (open.after?.rating) sessionStorage.setItem("xs_pending_rating", JSON.stringify(open.after.rating));
+      if (open.after?.write) sessionStorage.setItem("xs_pending_write", open.after.write);
+    } catch {}
+    setStoreToken(token);
+    // from here on like after coming back from a sign-in in the browser
+    history.replaceState(null, "", location.pathname + location.search + (open.back || "#profile"));
+    location.reload();
+  } catch (e) {
+    if (e.status === 410 || (e.status === 403 && e.data?.tries_left === 0)) { keepSignIn(null); drawSignIn(); }
+    signInError(e.status ? e.message : "That didn't work. Please check your connection and try again.");
+    if (!$("#si-code").hidden) $("#si-digits").select();
+  }
+  send.disabled = false;
+});
+$("#si-code-again").addEventListener("click", () => { keepSignIn(null); signInError(""); drawSignIn(); $("#si-dc").focus(); });
+// opened again in the middle of it: straight to the code
+if (env.iosWebView && SERVICE && !storeToken() && openSignInLeft()) setTimeout(() => {
+  const open = openSignInLeft();
+  openSignIn(undefined, open?.after);
+  signinFrom = open?.back || "";
+}, 0);
 function startLogin(kind, instance) {
+  if (env.iosWebView) return kind === "session" ? openSignIn() : startCodeLogin(kind, instance);
   const nonce = [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("");
   try {
     sessionStorage.setItem("xs_nonce", nonce);
@@ -2044,6 +2138,7 @@ window.addEventListener("storage", (e) => {
   me = meToken = favSync = null;
   favError = false;
   drawFavNote();
+  updateLive();
   meLoading = loadMe();
   if (!e.newValue && nav.sheet === "account") leaveAccount();
 });
@@ -2063,6 +2158,57 @@ if (loginError) setTimeout(() => {
   openSignIn(undefined, after);
 }, 0);
 
+// ---------- live: changes from the person's other devices ----------
+// While the store is on the screen and somebody is signed in, one connection to the service stays open. It says
+// which of the account's lists changed, by version number ({"favourites": 12}), and the store gets that list the
+// normal way. The list as it is now comes first, so nothing is missed between two connections. Without the
+// connection (an older service, too many people, a proxy that blocks it) the lists are looked at now and then.
+const liveLists = {}; // name: { wanted(), changed(version, first), check() }
+let live = null; // { token, end } while connected or connecting
+let liveTimer = null, liveTries = 0;
+function updateLive() {
+  const want = SERVICE && meToken && storeToken() === meToken && !document.hidden && Object.values(liveLists).some((l) => l.wanted());
+  if (live && (!want || live.token !== meToken)) { const { end } = live; live = null; end.abort(); }
+  if (!want) { clearTimeout(liveTimer); liveTimer = null; }
+  else if (!live && !liveTimer) connectLive(meToken);
+}
+async function connectLive(token) {
+  const mine = live = { token, end: new AbortController() };
+  let first = true, quiet, since = Infinity;
+  // the service sends something every 25 seconds; a connection that broke without a word is noticed by its silence
+  const heard = () => { clearTimeout(quiet); quiet = setTimeout(() => mine.end.abort(), 60_000); };
+  heard();
+  try {
+    // not EventSource: it can't send the token, which has no business in an address
+    const res = await fetch(`${SERVICE}/api/live`, { headers: { authorization: `Bearer ${token}` }, cache: "no-store", signal: mine.end.signal });
+    if (res.status === 401 && live === mine && storeToken() === token) setStoreToken(null);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    since = Date.now();
+    const reader = res.body.getReader(), text = new TextDecoder();
+    for (let rest = ""; ;) {
+      const { value, done } = await reader.read();
+      if (done || live !== mine) break;
+      heard();
+      const lines = (rest + text.decode(value, { stream: true })).split("\n");
+      rest = lines.pop();
+      for (const line of lines) {
+        if (!line.startsWith("data:")) continue;
+        for (const [name, version] of Object.entries(JSON.parse(line.slice(5)))) liveLists[name]?.changed(version, first);
+        first = false;
+      }
+    }
+  } catch (e) {
+    if (live === mine && !liveTries) note(`live: ${e.message}`);
+  }
+  clearTimeout(quiet);
+  if (live !== mine) return; // ended on purpose
+  live = null;
+  if (Date.now() - since > 30_000) liveTries = 0;
+  // at a random time, or everybody would come back at once after a restart of the service
+  liveTimer = setTimeout(() => { liveTimer = null; updateLive(); }, 2000 * 2 ** Math.min(liveTries++, 6) * (0.5 + Math.random() / 2));
+  for (const l of Object.values(liveLists)) if (l.wanted()) l.check();
+}
+
 // ---------- favourites in the account: the same list on every device ----------
 // On the first sync after signing in, the favourites of the device are added to the ones in the account. From
 // then on the account's list counts, and the device only sends what was changed on it, so a favourite removed on
@@ -2073,6 +2219,7 @@ let favSync = null; // true/false: the account's setting, null: not known (yet)
 const favSyncSeen = () => favSync ?? seen?.sync ?? null; // for what the page says: until it's known, what it was last time
 let favError = false; // the last try didn't work
 let favSyncedAt = 0;
+let favVersion = null; // of the account's list, as this page knows it
 let favWork = Promise.resolve(); // one request after the other
 function favAccount() { try { return localStorage.getItem(FAV_ACCOUNT_KEY); } catch { return null; } }
 function favPending() { try { return JSON.parse(localStorage.getItem(FAV_PENDING_KEY)) || {}; } catch { return {}; } }
@@ -2086,7 +2233,7 @@ function saveFavSync(account, pending = {}) {
 const FAV_PREVIOUS_KEY = "xs_fav_previous";
 function forgetPrevious() { try { localStorage.removeItem(FAV_PREVIOUS_KEY); } catch {} }
 // From now on the list is only this device's own
-function forgetFavSync() { saveFavSync(null); forgetPrevious(); favSync = null; favError = false; remember({ sync: null }); }
+function forgetFavSync() { saveFavSync(null); forgetPrevious(); favSync = favVersion = null; favError = false; remember({ sync: null }); updateLive(); }
 function favChanged(id, on) {
   // also after a sign-in ran out: the next one sends it
   if (!SERVICE || favSync === false || !(storeToken() || favAccount())) return;
@@ -2094,7 +2241,7 @@ function favChanged(id, on) {
   queueFavSync(true);
 }
 function queueFavSync(changesOnly) {
-  favWork = favWork.then(() => syncFavs(changesOnly)).catch((e) => note(`favourites: ${e.message}`));
+  favWork = favWork.then(() => syncFavs(changesOnly)).catch((e) => note(`favourites: ${e.message}`)).finally(updateLive);
   return favWork;
 }
 async function syncFavs(changesOnly) {
@@ -2155,6 +2302,7 @@ async function leavePreviousAccount(token) {
 function takeFavAnswer(res, account, sent) {
   favError = false;
   favSync = res.sync;
+  favVersion = res.version;
   if (res.sync) {
     const now = favPending();
     const later = Object.fromEntries(Object.entries(now).filter(([id, on]) => sent[id] !== on));
@@ -2183,8 +2331,8 @@ function drawFavNote() {
   const where = $("#fav-where"), row = $("#fav-sync");
   let text = "Only on this device", action = null;
   if (SERVICE && !storeToken()) {
-    // not in the picker: the way back from signing in leads to the browser (docs/delta-chat-xdc-handling.md)
-    if (!env.probablyDeltaChatPicker) action = favAccount() ? "Sign in again" : "Sign in";
+    // not inside Delta Chat on Android, where signing in can't work (docs/delta-chat-xdc-handling.md)
+    if (!env.androidWebView) action = favAccount() ? "Sign in again" : "Sign in";
   } else if (favError) text = "Not synced right now";
   else if (me && favSyncSeen()) text = "Synced";
   const settings = !!me && favSyncSeen() !== null;
@@ -2217,21 +2365,33 @@ $("#fav-sync input").addEventListener("change", (e) => {
     }
     saveFavSync(null); // off: only this device's own list; on: the next sync adds it to the account
     favSync = res.sync;
+    favVersion = res.version;
     favError = false;
     if (on) await syncFavs();
     drawFavNote();
     if (on && (favError || !favSync)) return; // the note says so
     say(on ? "Your favourites are synced." : "Syncing is off. Your favourites are deleted from our server and stay on this device.");
-  }).catch((err) => { drawFavNote(); if (me) showError(row, `Not changed: ${err.message}`); });
+  }).catch((err) => { drawFavNote(); if (me) showError(row, `Not changed: ${err.message}`); }).finally(updateLive);
 });
 accountHooks.push(() => queueFavSync());
-// an installed store stays open for days: look again when it comes back
+liveLists.favourites = {
+  wanted: () => favSync === true,
+  check: refreshFavs,
+  // after what is on its way: that may be the very change this is about
+  changed(version, first) {
+    favWork = favWork.then(() => {
+      const news = first ? version !== favVersion || favError || Object.keys(favPending()).length : version > favVersion;
+      return news ? syncFavs() : void (favSyncedAt = Date.now());
+    }).catch((e) => note(`favourites: ${e.message}`)).finally(updateLive);
+  },
+};
+// without the live connection: an installed store stays open for days, so look again when it comes back
 function refreshFavs() {
   if (!SERVICE || !storeToken() || document.hidden || Date.now() - favSyncedAt < 60_000) return;
   meToken ? queueFavSync() : (meLoading = loadMe());
 }
-document.addEventListener("visibilitychange", refreshFavs);
-window.addEventListener("online", () => { favSyncedAt = 0; refreshFavs(); });
+document.addEventListener("visibilitychange", () => { updateLive(); if (!live) refreshFavs(); });
+window.addEventListener("online", () => { favSyncedAt = 0; refreshFavs(); clearTimeout(liveTimer); liveTimer = null; updateLive(); });
 drawFavNote();
 
 // ---------- ratings: averages from the static export, your own rating through the service ----------

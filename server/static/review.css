@@ -400,3 +400,8 @@ table.counts tbody th { font-weight: 600; }
 .looking { padding: 12px; overflow: auto; background: var(--surface); }
 .looking pre { height: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 #look-for, #elsewhere { margin-bottom: 16px; }
+
+/* the code for the store inside Delta Chat (/auth/code) */
+.signin-code { margin: 0; padding: 10px 0 10px .12em; text-align: center; font-size: 44px; font-weight: 800; letter-spacing: .12em; line-height: 1.2; user-select: all; -webkit-user-select: all; }
+.auth .stack + .stack { margin-top: 10px; }
+.auth-card ~ .notice { margin: 12px 0; }

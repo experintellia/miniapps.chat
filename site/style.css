@@ -567,6 +567,16 @@ button.info-link { border: 0; background: none; padding: 0; font: inherit; color
 .si-head > div { flex: 1; min-width: 0; }
 .si-head h3 { font-size: calc(17px + var(--grow)); }
 .si-head p { margin: 1px 0 0; font-size: calc(14px + var(--grow)); }
+#si-code { display: grid; gap: 12px; }
+#si-code ol { margin: 0; padding-left: 22px; }
+#si-code li + li { margin-top: 4px; }
+#si-code .w-label { margin: 4px 0 -6px; }
+#si-digits { font-size: calc(28px + var(--grow)); font-weight: 700; letter-spacing: .12em; text-align: center; font-variant-numeric: tabular-nums; }
+#si-code .row { display: flex; flex-wrap: wrap; gap: 10px; }
+#si-code .row .si-btn { flex: 1 1 130px; text-decoration: none; }
+#si-android p { margin: 0 0 12px; }
+#si-android p:last-child { margin: 0; }
+#si-android .si-btn { text-decoration: none; }
 .si-row { display: flex; gap: 8px; }
 .si-row input { flex: 1; }
 .si-error { background: color-mix(in srgb, #dc2626 12%, transparent); color: var(--bad); border-radius: 12px; padding: 10px 12px; margin: 0 0 14px; }

@@ -67,7 +67,7 @@ It started from the forum thread
 ## Open questions
 
 - Delta Chat's Android picker passes every request through its core and repeats it as a GET (read in the source, not tried). So
-  rating from inside the picker may not work.
+  signing in and rating don't work there, and the store says so. On iPhones signing in works with a typed code.
 - How do we tell real people from throwaway accounts? A new Delta Chat profile takes seconds.
 - Which changes do we want in Delta Chat itself? See
   [the list](delta-chat-xdc-handling.md#what-would-help-in-delta-chat).

@@ -24,6 +24,8 @@ export async function startMocks({ mastodon = 8191, misskey = 8192, loginbot = 8
     misskey: { username: "kai", name: "Kai", createdAt: "2023-01-10T00:00:00.000Z", notesCount: 40 },
     loginbot: { id: "8A1D2C3B4E5F60718293A4B5C6D7E8F901234567", username: "Simon" },
     apps: 0, revoked: 0, codes: new Map(), forgotten: new Set(),
+    // the bot's sessions, and the code it sends into the chat; asks for it only with asDeltaChat({ ask: true })
+    bot: new Map(), botCode: "246810", joined: false,
   };
   const servers = [];
 
@@ -85,16 +87,33 @@ export async function startMocks({ mastodon = 8191, misskey = 8192, loginbot = 8
   }));
 
   servers.push(await listen(loginbot, async (req, url, body, send) => {
-    const p = url.pathname;
+    const p = url.pathname, session = () => state.bot.get((req.headers.cookie || "").match(/id=(\w+)/)?.[1]);
     if (p === "/_as") return (Object.assign(state.loginbot, JSON.parse(body)), send(204, ""));
     if (p === "/authorize") {
       if (url.searchParams.get("client_id") !== "store") return send(400, { error: "client" });
+      if (state.loginbot.ask) {
+        const s = session();
+        if (!s?.ok || s.state !== url.searchParams.get("state")) {
+          const id = Math.random().toString(36).slice(2);
+          state.bot.set(id, { state: url.searchParams.get("state"), tries: 0 });
+          return send(200, "<h1>Scan me</h1>", { "content-type": "text/html", "set-cookie": `id=${id}; HttpOnly; Secure; Path=/` });
+        }
+      }
       const code = `dc-${Math.random().toString(36).slice(2)}`;
       state.codes.set(code, { ...state.loginbot });
       const to = new URL(url.searchParams.get("redirect_uri"));
       to.searchParams.set("code", code);
       to.searchParams.set("state", url.searchParams.get("state"));
       return send(302, "", { location: to.href });
+    }
+    if (p === "/requestQr") return send(200, session() ? { link: "https://i.delta.chat/#0123&g=sign-in" } : {});
+    if (p === "/checkStatus") return send(200, state.joined ? { code_sent: true } : { waiting: true });
+    if (p === "/confirm") {
+      const s = session();
+      if (!s || !state.joined || s.tries++ >= 5) return send(410, { error: "this login has expired" });
+      if (form(body).code !== state.botCode) return send(403, { error: "wrong code", tries_left: 5 - s.tries });
+      s.ok = true;
+      return send(200, { success: true });
     }
     if (p === "/token" && req.method === "POST") {
       if (req.headers.authorization !== `Basic ${Buffer.from("store:s3cret").toString("base64")}`) return send(401, { error: "incorrect client secret" });

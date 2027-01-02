@@ -31,6 +31,19 @@ So the store is made for **Delta Chat's app picker** first, and as a web app sec
 - Nothing follows after `.xdc` in the address, and there are no links to other pages of the store.
 - It doesn't use its service worker in the picker.
 
+### Signing in there
+
+Read in the sources on 2027-01-02 (deltachat-ios `ddbfda6`, deltachat-android `548019c`, deltachat-desktop `454d023`), not tested on a device yet.
+
+- **iOS:** the service and the sign-in pages are on other hosts, so they open in the browser. A sign-in that ends there stays there. The store's own
+  requests to the service work, so it signs in with [a typed code](SERVER.md) instead. Delta Chat closes the store while the person is in the
+  chat, so the store remembers that it waits for a code.
+- **Android:** requests lose their headers and become GETs, so neither a sign-in nor anything that needs one works. The store says so.
+- **Desktop:** doesn't show the page at all.
+
+What the store saves there (favourites, the sign-in) stays in the web view, apart from the browser and the installed web app. Delta Chat itself doesn't
+clear it, but iOS may delete what a site saved after days of use without a tap on it.
+
 ## Desktop
 
 Delta Chat Desktop opens `.xdc` files. Dragging one into a chat works too, except in the Flatpak, which has a bug there.

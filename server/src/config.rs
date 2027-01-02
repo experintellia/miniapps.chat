@@ -32,6 +32,8 @@ pub struct Config {
     /// Where the static JSON (rating averages, approved reviews) is written; see export.rs.
     pub export_dir: PathBuf,
     pub export_secs: u64,
+    /// Live connections at the same time, 0 for none (see live.rs).
+    pub live_max: usize,
     /// Accounts nobody signed in to for this many days are deleted with everything they made
     /// (XDCSTORE_DELETE_UNUSED_DAYS, default 730, about 24 months; 0 keeps them).
     pub delete_unused_days: u64,
@@ -283,6 +285,9 @@ impl Config {
                 .map(PathBuf::from)
                 .unwrap_or_else(|| data_dir.join("public")),
             export_secs: var("XDCSTORE_EXPORT_SECS")
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(300),
+            live_max: var("XDCSTORE_LIVE_MAX")
                 .and_then(|v| v.parse().ok())
                 .unwrap_or(300),
             delete_unused_days: var("XDCSTORE_DELETE_UNUSED_DAYS")

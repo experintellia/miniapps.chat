@@ -45,6 +45,7 @@ GITHUB_WEBHOOK_SECRET=... XDCSTORE_DATA=/var/lib/xdcstore \
 | `XDCSTORE_LOCAL_DIR` | | for `local`: folder of review bundles, one per pull request number |
 | `XDCSTORE_SUBMIT` | | who can send new apps and changes of their apps from `/developer` (the service opens the pull request): `reviewers`, or `1` for everyone who can sign in. Empty: nobody |
 | `XDCSTORE_SANDBOX_DOMAIN` | | optional, e.g. `sandbox.example.net`: run each emulator member on its own subdomain of this **separate** domain, so apps get real storage (see [The emulator's sandbox domain](#the-emulators-sandbox-domain)) |
+| `XDCSTORE_LIVE_MAX` | `300` | [live connections](#live-connection) at the same time, `0` for none |
 | `XDCSTORE_TRUST_PROXY` | | `1` behind a reverse proxy: take the client address for rate limits from `X-Forwarded-For` |
 | `GITHUB_REPO`, `GITHUB_BRANCH` | `main` | the repository with the app data |
 | `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY` or `_FILE` | | the GitHub App |
@@ -235,6 +236,24 @@ them to `/login`, they land on `/account` instead, which says that they have no 
 `XDCSTORE_REVIEWERS` or `XDCSTORE_MODERATORS`. A sign-in from a store whose address isn't listed leaves a warning with that address in
 the log.
 
+**With a typed code:** inside Delta Chat on an iPhone, the browser can't bring a sign-in back to the store
+([why](delta-chat-xdc-handling.md#signing-in-there)). There the store asks for a sign-in itself and the person types a six-digit code into it
+(`server/src/login/handoff.rs`):
+
+1. `POST /api/signin` with `{"kind": "deltachat"}` or `{"kind": "fediverse", "instance": "…"}` answers `{"secret", "url"}`. The store opens the
+   `url` and keeps the `secret`, which is never part of the link.
+2. Delta Chat: the `url` is the bot's invite link, and the bot sends its code into the chat. The service talks to the bot in the place of a
+   browser. Fediverse: the person signs in in the browser and lands on `/auth/code`, which shows a code once they ask for it.
+3. `POST /api/signin/finish` with `{"secret", "code"}` answers `{"token"}`, a store token. A wrong code gets 403 with `tries_left`, the same
+   answer as when nobody used the link yet, and a sign-in that is over gets 410.
+
+Such a link can be passed on, but whoever opens it only gets a code that works together with the secret, so the person who sent it
+would also have to be told the code. Five tries, one use, 15 minutes to sign in and 10 minutes for a code of `/auth/code`. They are
+only in memory, so a restart ends the open ones.
+
+What no typed code can prevent: a fake store could ask for a Fediverse sign-in itself and talk somebody into typing the code there. It would
+get a store token, never the staff tools. That is why the page with the code says where to type it and to tell it to nobody.
+
 Against links that sign somebody in without their wish, `/auth/session` only answers a listed store, next to the tab's own random value and only for
 the service's cookie. Logins that end on the service's own pages only start from its `/login` (a value in its forms and in a `SameSite=Strict`
 cookie); any other link to `/auth/…` without `return_to` leads to `/login`.
@@ -287,7 +306,7 @@ Without an account, favourites are only in the browser. For someone who is signe
 are the same on every device. Only their owner can read them: they are in no export and on no staff page. They are
 plain app ids per account (table `favourites`), so a later feature, such as a personal store address, can use them.
 
-API for the store (bearer token); every call answers `{"sync": true, "apps": ["md-docs", …]}`:
+API for the store (bearer token); every call answers `{"sync": true, "version": 12, "apps": ["md-docs", …]}`:
 - `GET /api/favourites`
 - `POST /api/favourites` with `{"add": [ids], "remove": [ids]}`. Changes instead of the whole list, so two devices don't
   undo each other. At most 1000 per account.
@@ -302,6 +321,25 @@ API for the store (bearer token); every call answers `{"sync": true, "apps": ["m
   account is deleted.
 - **Another account on the same device:** the earlier account's favourites go off it and aren't added to the new one, also if the earlier
   sign-in had ended. Only changes that were never sent go to the new account, because they are saved nowhere else.
+
+## Live connection
+
+`GET /api/live` (bearer token) stays open and says which of the account's lists changed, so a change on one device shows on
+the others right away. They are server-sent events with version numbers, never what is in a list: `data: {"favourites": 12}` at
+once, then after every change. The store compares them with what it has and fetches the list if it is newer. Favourites are the
+only list so far; the top of `live.rs` says what another one needs.
+
+- **When:** one connection for each store that is on the screen, signed in and syncing. It ends when the store is hidden or the person
+  signs out.
+- **Without it** (an older service, too many connections, a proxy in the way) the store tries again after 1 to 128 seconds, at a
+  random time, and looks for changes when it comes back to the screen.
+- **Limits:** 10 per account, 40 per network address (an IPv6 address counts as its /64 network), `XDCSTORE_LIVE_MAX` overall. Above
+  that the answer is 503. Addresses are only in memory, and only while the connection is open.
+- **Cost:** in a local test, 5000 open connections took 60 MB of memory and half a percent of one processor core in the service.
+  Each one sends a few bytes and reads one row every 25 seconds.
+- **The proxy** in front must pass on answers as they come and allow 25 seconds of silence. Caddy and nginx do with their normal settings. Each connection
+  takes two of nginx's `worker_connections`, which are only 768 per process on Debian and Ubuntu: raise that before you raise
+  `XDCSTORE_LIVE_MAX`.
 
 ## Written reviews and moderation
 
