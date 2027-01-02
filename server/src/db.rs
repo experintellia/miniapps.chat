@@ -1164,6 +1164,15 @@ impl Db {
         Ok(n == 1)
     }
 
+    /// False if the account has no such passkey.
+    pub fn rename_passkey(&self, user_id: i64, id: i64, name: &str) -> Result<bool> {
+        let n = self.0.lock().unwrap().execute(
+            "UPDATE passkeys SET name = ?3 WHERE id = ?2 AND user_id = ?1",
+            params![user_id, id, name],
+        )?;
+        Ok(n == 1)
+    }
+
     /// Removes a passkey: for the team never the last one that opens their pages, and with `only_others` none that does.
     /// Any session of the account may have been started with it, so they all end, except in the browser `session` is in.
     pub fn remove_passkey(

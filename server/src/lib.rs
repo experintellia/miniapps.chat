@@ -199,6 +199,7 @@ const CODE_HTML: &str = include_str!("../static/code.html");
 const CODE_JS: &str = include_str!("../static/code.js");
 const PASSKEY_HTML: &str = include_str!("../static/passkey.html");
 const PASSKEY_PAGE_JS: &str = include_str!("../static/passkey-page.js");
+const PASSKEY_NAMES_JS: &str = include_str!("../static/passkey-names.js");
 const PASSKEY_JS: &str = include_str!("../static/passkey.js");
 const ACCOUNT_HTML: &str = include_str!("../static/account.html");
 const DEVELOPER_HTML: &str = include_str!("../static/developer.html");
@@ -437,6 +438,10 @@ fn passkey_pages() -> Router<Arc<AppState>> {
             get(move || async move { asset(js, PASSKEY_JS) }),
         )
         .route(
+            "/static/passkey-names.js",
+            get(move || async move { asset(js, PASSKEY_NAMES_JS) }),
+        )
+        .route(
             "/static/passkey-page.js",
             get(move || async move { asset(js, PASSKEY_PAGE_JS) }),
         )
@@ -450,7 +455,7 @@ fn passkey_pages() -> Router<Arc<AppState>> {
         .route("/api/passkeys", get(passkeys::list))
         .route(
             "/api/passkeys/{id}",
-            axum::routing::delete(passkeys::remove),
+            axum::routing::delete(passkeys::remove).put(passkeys::rename),
         )
         .route("/api/passkeys/add", post(passkeys::add_start))
         .route("/api/passkeys/add/finish", post(passkeys::add_finish))

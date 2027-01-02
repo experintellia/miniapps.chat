@@ -144,18 +144,39 @@ function lost() {
 }
 const noCode = () => el("p", { class: "fine after" }, "No backup code either? Whoever runs the server can reset your passkeys.");
 
-/** A passkey in a list, with its button to remove it. */
+/** A passkey in a list, with its buttons to rename and remove it. */
 function row(k) {
   const last = k.team && state.passkeys.filter((x) => x.team).length === 1;
-    const [b, err] = button("Remove", "danger", async () => {
-      await api(`/api/passkeys/${k.id}`, "DELETE");
-      await load();
-      say("Passkey removed.");
-    });
-    b.setAttribute("aria-label", `Remove: ${k.name}`);
-    return el("li", {}, el("div", {}, el("b", {}, k.name), el("p", { class: "fine" }, `Added ${date(k.created_at)}, last used ${date(k.used_at || k.created_at)}`),
-      k.alone ? null : el("p", { class: "fine" }, "May not work for signing in by itself. To change that, add it once more, then remove this one."),
-    state.team && !k.team ? el("p", { class: "fine" }, "From before your role. It doesn't open the team pages.") : null, err), last && state.team ? null : b);
+  const [b, err] = button("Remove", "danger", async () => {
+    await api(`/api/passkeys/${k.id}`, "DELETE");
+    await load();
+    say("Passkey removed.");
+  });
+  b.setAttribute("aria-label", `Remove: ${k.name}`);
+  const li = el("li", {}, el("div", {}, el("b", {}, k.name), el("p", { class: "fine" }, `Added ${date(k.created_at)}, last used ${date(k.used_at || k.created_at)}`),
+    k.alone ? null : el("p", { class: "fine" }, "May not work for signing in by itself. To change that, add it once more, then remove this one."),
+    state.team && !k.team ? el("p", { class: "fine" }, "From before your role. It doesn't open the team pages.") : null,
+    el("button", { type: "button", class: "link inline rename", "aria-label": `Rename: ${k.name}`, onclick: () => rename(k, li) }, "Rename"), err), last && state.team ? null : b);
+  return li;
+}
+/** The name in a field, in place of its row. */
+function rename(k, li) {
+  const field = el("input", { value: k.name, maxlength: 60, required: true, autocomplete: "off", "aria-label": "Name of this passkey" });
+  const back = () => { const r = row(k); form.replaceWith(r); r.querySelector(".rename").focus(); };
+  const [save, err] = button("Save", "primary", async () => {
+    const name = field.value.trim();
+    if (!name) { field.focus(); throw new Error("Please type a name."); }
+    if (name !== k.name) k.name = (await api(`/api/passkeys/${k.id}`, "PUT", { name })).name;
+    back();
+    say("Name saved.");
+  });
+  const form = el("li", { class: "renaming" }, field, save, el("button", { type: "button", class: "btn", onclick: back }, "Cancel"), err);
+  field.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.isComposing) save.click();
+    if (e.key === "Escape") back();
+  });
+  li.replaceWith(form);
+  field.select();
 }
 
 function manage() {

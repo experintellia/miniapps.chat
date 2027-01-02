@@ -672,6 +672,44 @@ test("search field stays above the on-screen keyboard", async ({ page }) => {
   expect(after.y + after.height).toBeGreaterThan(vh - 100);
 });
 
+test.describe("the keyboard in an Android app's web view", () => {
+  const WV = "Mozilla/5.0 (Linux; Android 15; Pixel 9; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/144.0 Mobile Safari/537.36";
+  const width = 411, full = 651, keyboard = 293;
+  /** The search field's distance to the bottom of the page, with the page this tall and this much of it covered. */
+  async function search(browser, userAgent, height, covered) {
+    const ctx = await browser.newContext({ userAgent, viewport: { width, height: full }, serviceWorkers: "block" });
+    const page = await ctx.newPage();
+    await page.addInitScript(() => {
+      const vv = new EventTarget();
+      window.__covered = 0;
+      Object.defineProperties(vv, { height: { get: () => window.innerHeight - window.__covered }, offsetTop: { get: () => 0 } });
+      Object.defineProperty(window, "visualViewport", { value: vv });
+    });
+    await open(page);
+    await page.click("#search-open");
+    await page.setViewportSize({ width, height });
+    await page.evaluate((px) => { window.__covered = px; window.visualViewport.dispatchEvent(new Event("resize")); }, covered);
+    const box = await page.locator("#dock").boundingBox();
+    await ctx.close();
+    return height - box.y - box.height;
+  }
+
+  test("Delta Chat and ArcaneChat shrink the page and count the keyboard twice: the search field is right above it", async ({ browser }) => {
+    const gap = await search(browser, WV, full - keyboard, keyboard);
+    expect(gap).toBeGreaterThanOrEqual(0);
+    expect(gap).toBeLessThan(20);
+  });
+
+  test("an app that only shrinks the page, or only covers it, works too", async ({ browser }) => {
+    expect(await search(browser, WV, full - keyboard, 0)).toBeLessThan(20);
+    expect(await search(browser, WV, full, keyboard)).toBe(keyboard + 10);
+  });
+
+  test("Chrome's page height changes don't matter", async ({ browser }) => {
+    expect(await search(browser, WV.replace("; wv", ""), full - 56, keyboard)).toBe(keyboard + 10);
+  });
+});
+
 test("the dock stays put when iOS bounces at the top of the page or the page is zoomed", async ({ page }) => {
   await page.addInitScript(() => {
     const vv = new EventTarget();
