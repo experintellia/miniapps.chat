@@ -21,11 +21,14 @@ test.describe("emulator on a sandbox domain", () => {
 
   test.beforeAll(async () => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), "xs-sbx-"));
+    const data = path.join(dir, "store-data"); // the store's app data: no hand-picked apps
+    fs.mkdirSync(data);
+    fs.writeFileSync(path.join(data, "catalog.json"), '{"apps":[]}');
     const sub = path.join(dir, "shared-list.json");
     fs.writeFileSync(sub, JSON.stringify({ xdc_url: "https://example.org/shared-list.xdc", source_code_url: "https://github.com/experintellia/potential-octo-parakeet",
       subtitle: "A shared shopping list", description: "Add items together.", category: "organisation", license: "MIT", rights_confirmed: true, behaviour: ["collaborative"] }));
     const bundle = path.join(dir, "forge", "7");
-    execFileSync("node", ["scripts/review/run.mjs", "--out", bundle, "--xdc", "tests/fixtures/shared-list.xdc", sub], { stdio: "inherit", env: { ...process.env, AI_API_KEY: "" } });
+    execFileSync("node", ["scripts/review/run.mjs", "--out", bundle, "--xdc", "tests/fixtures/shared-list.xdc", sub], { stdio: "inherit", env: { ...process.env, AI_API_KEY: "", STORE_DATA: data } });
     const ix = JSON.parse(fs.readFileSync(path.join(bundle, "index.json"), "utf8"));
     fs.writeFileSync(path.join(bundle, "index.json"), JSON.stringify({ ...ix, title: "Add Shared List", author: "alice-dev", head_sha: "abc123def4567890" }));
     server = spawn(BIN, [], { stdio: "inherit", env: { ...process.env, XDCSTORE_FORGE: "local", XDCSTORE_LOCAL_DIR: path.join(dir, "forge"),
