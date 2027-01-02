@@ -23,12 +23,12 @@ multiplayer?).
 | <img src="docs/screenshots/discover.webp" width="260" alt="Discover page with an editor's pick, a poll app, and its screenshot"> | <img src="docs/screenshots/app-page.webp" width="260" alt="App page of MD-Docs with category, size, version and two screenshots of a shared document"> | <img src="docs/screenshots/in-the-chat.webp" width="260" alt="In the chat section of MD-Docs: shared with everyone, and live"> |
 | Editor's picks, categories and search. | Screenshots of the app in use, a short tagline, version and size. | App pages say whether an app is shared, live or multiplayer. |
 
-Still planned: user ratings and moderated reviews, a submission pipeline, and an
-admin/moderation interface, all self-hostable. See [docs/PLAN.md](docs/PLAN.md) for the rough plan.
+People can sign in with Delta Chat or a Fediverse account to rate and review apps and to sync their favourites. Every
+release of an app is reviewed before it reaches the store. Sending in an app is built, but not open to everyone yet.
+What else is planned: [docs/PLAN.md](docs/PLAN.md).
 
-> **The listed apps are a handpicked selection** (experintellia's own apps plus many from the
-> official collection). They are not a ranking or a recommendation; apps that are missing
-> aren't worse, just not added yet.
+> **Every app is reviewed before it is listed.** That is not a ranking or a recommendation, and
+> apps that are missing aren't worse, just not added yet.
 
 ## Use the store
 
@@ -42,31 +42,28 @@ file into Delta Chat is much shakier.
 
 ## What's in this repo
 
-- `site/`: the store, an installable PWA in plain HTML/JS with no build step. Editor's picks,
-  categories, search, app and developer pages, favourites saved on the device (and synced when signed in), and a platform
-  test report you can copy.
-- `scripts/build_apps.py`: fetches the pinned files, writes
-  `site/apps.json` and `site/xdcget-lock.json` (the list Delta Chat Desktop's app picker reads), and tags each app by detected webxdc API usage (a first sketch of
-  the tagging idea: it shows an API is called, not that the feature is good).
-- `scripts/app_pages.py`: run by the build, writes a small page per app, `site/app/<id>/`, with the app's name, short
-  description and icon for link previews in chats. It sends people on to `#app/<id>`. The share buttons use these links.
-- **Polished badge**: marks apps that look good and integrate cleanly with webxdc. The criteria and how to
-  review an app: [docs/POLISHED.md](docs/POLISHED.md) and [docs/REVIEWING.md](docs/REVIEWING.md). `scripts/check-polished.mjs` runs the automatic checks,
-  the reviewer's answers are in `polished/` of the app data.
-- `.github/workflows/pages.yml`: builds and deploys `site/` to GitHub Pages on push to `main`.
-  `catalog-check.yml` starts it when the app data changed.
+| Folder | What |
+| --- | --- |
+| `site/` | the store: an installable web app in plain HTML and JavaScript, without a build step. `site/submit/` is the page to submit an app. |
+| `scripts/` | the build (`build_apps.py` and what it uses), and tools for the app data |
+| `scripts/review/` | the checks of submissions and updates, the daily look for new releases, the import from the official collection |
+| `server/` | the service (Rust and SQLite): sign-in, ratings, reviews, moderation, app review, download counts. The store also works without it. |
+| `loginbot/` | the bot for signing in with Delta Chat |
+| `tests/` | see [Tests](#tests) |
+| `.github/workflows/` | deploys the site (`pages.yml`, and `catalog-check.yml` when the app data changed) and the service (`service-image.yml`), builds the bot's image, runs the tests |
 
-- `site/submit/`: app submissions. Developers fill in the guided
-  [submit page](site/submit/), which opens a pull request with `catalog/<id>.json` in the data repository.
-- `scripts/review/`: checks every submission pull request; the data repository's `submission.yml` runs it
-  (unpack, validate, webxdc API use, AI suspiciousness report, AI screenshots) and uploads a review bundle.
-  See [docs/SUBMISSIONS.md](docs/SUBMISSIONS.md).
-- `server/`: the one small service (Rust + SQLite). Today the review UI: test the app with several chat
-  members side by side, read the code, pick screenshots, approve and merge. Login, ratings and reviews
-  come next. See [docs/SERVER.md](docs/SERVER.md) and the plan in issue #24.
+## Documentation
 
-What works where, what we found in the Delta Chat sources and what still needs testing on
-real phones: [docs/delta-chat-xdc-handling.md](docs/delta-chat-xdc-handling.md).
+| I want to | Read |
+| --- | --- |
+| run my own store | [SELF-HOSTING.md](docs/SELF-HOSTING.md) |
+| look after a store day to day: updates, reviews, reports, deploys | [RUNNING.md](docs/RUNNING.md) |
+| submit an app, or know the rules and what happens to a submission | [SUBMISSIONS.md](docs/SUBMISSIONS.md) |
+| get the Polished badge, or test an app for it | [POLISHED.md](docs/POLISHED.md), [REVIEWING.md](docs/REVIEWING.md) |
+| set up or change the service | [SERVER.md](docs/SERVER.md), [loginbot/README.md](loginbot/README.md) |
+| handle a report or a request about personal data | [REPORTS.md](docs/REPORTS.md), [PRIVACY.md](docs/PRIVACY.md) |
+| know how apps get into Delta Chat on each platform | [delta-chat-xdc-handling.md](docs/delta-chat-xdc-handling.md) |
+| report a security problem | [SECURITY.md](SECURITY.md) |
 
 ## Run locally
 
@@ -81,7 +78,8 @@ Open http://localhost:8000. Service workers need `localhost` or HTTPS.
 
 ## Update an app
 
-New releases don't reach the store by themselves:
+The data repository looks for new releases once a day and opens a pull request for each
+([how](docs/SUBMISSIONS.md#updates)). To move an app by hand, or to pin one that you added to `catalog.json`:
 
 ```sh
 python3 scripts/pin_apps.py --check    # which apps have a newer release?
@@ -89,19 +87,16 @@ python3 scripts/pin_apps.py md-docs    # move this app to its newest release
 python3 scripts/pin_apps.py            # pin apps newly added to catalog.json
 ```
 
-The changes are in `data/`. Try the new version, then commit the changed `pins.json` in a pull request to the
-data repository. If a download no longer
-matches its checksum, the build tries the other links and the store's own previous copy. If none
-matches, it leaves the app out and prints a warning. `pinned/<app id>.xdc` holds files that have no
-lasting download address. Set `GITHUB_TOKEN` to avoid API rate limits.
+Try the new version, then commit the changes in `data/` in a pull request to the data repository. Set `GITHUB_TOKEN` to
+avoid API rate limits.
 
-A pin also records the app's licence at that version, from the licence file in the `.xdc` or the source
-repository: the [SPDX](https://spdx.org/licenses/) id in `pins.json` and the text in `licenses/<app id>.txt`.
-App pages show both and link to the source code of the listed version, if the release is in the app's own
-repository. If a move changes the licence, the script says so; read the new text before you merge. If the
-licence can't be looked up, the pin doesn't move. `license` in `catalog.json` wins over the detected id, for
-apps whose README names more than one licence. To read the licences of the pinned versions again, for example
-when a host couldn't be reached: `python3 scripts/pin_apps.py --licenses [app id ...]`.
+- **Pins:** the build only ships a file that matches its pinned checksum. If none of the download links has it anymore, an app
+  from `catalog.json` uses the store's own previous copy. Otherwise the app is left out with a warning.
+- **Licences:** a pin also records the app's licence, as an [SPDX](https://spdx.org/licenses/) id in `pins.json` and as text in
+  `licenses/<app id>.txt`. If a new version changes it, the script says so; read the new text before you merge. If the licence
+  can't be looked up, for example because the host doesn't answer, the pin doesn't move. An app without a licence file is pinned all the same, so
+  check that yourself. `license` in `catalog.json` wins over the detected id. To read the licences of the
+  pinned versions again: `python3 scripts/pin_apps.py --licenses [app id ...]`.
 
 ## App data
 
@@ -156,40 +151,47 @@ one, or the operator fields:
 | `STORE_CONTACT_LANGUAGES` | Languages people can write to you in, e.g. `English or German`; shown in the terms of use |
 | `STORE_DMCA_EMAIL` | Address for copyright (DMCA) notices; used for all reports if `STORE_REPORT_EMAIL` is empty |
 | `STORE_DMCA_URL` | Link to a copyright policy elsewhere (https); the report page links to it |
-| `STORE_DOWNLOADS_URL` | Only with the store's service: its address (https), to [count downloads](docs/SERVER.md#download-counts). The privacy policy then says so |
-| `STORE_SERVICE_HOST` | Only with the store's service: the company that hosts it and its country, for the privacy policy; required with `STORE_DOWNLOADS_URL` |
-| `STORE_AI_PROVIDER` | Only with AI checks of submissions: the company that runs the model and its country, for the privacy policy |
 
 They end up on the public site, so they are variables, not secrets. Forks don't copy them: with none
 set, the store shows no imprint link and no way to report a problem. `STORE_IMPRINT_URL` alone doesn't give people a way
 to report: that needs one of the email addresses. Re-run the Pages workflow after changing them.
 
+### Service and submissions
+
+These variables switch on parts of the store that need more than the static site, together with what the privacy policy
+says about them. Read [PRIVACY.md](docs/PRIVACY.md) first.
+
+| Variable | What |
+| --- | --- |
+| `STORE_SERVICE_URL` | Address (https) of the [service](docs/SERVER.md). Turns on sign-in, ratings, reviews and synced favourites |
+| `STORE_DOWNLOADS_URL` | The same address, to [count downloads](docs/SERVER.md#download-counts) |
+| `STORE_SERVICE_HOST` | The company that hosts the service and its country; required with the two above |
+| `SUBMISSIONS_OPEN` | `true` publishes the submit page |
+| `STORE_AI_PROVIDER` | With AI checks of submissions: the company that runs the model and its country |
+
+`DEPLOY_HOST` and the other variables that deploy the service are in [SERVER.md](docs/SERVER.md#container-image), those for the
+checks of submissions in [SUBMISSIONS.md](docs/SUBMISSIONS.md#ai-provider).
+
 ### Reports and terms of use
 
-*Report a problem* (footer, Profile and every app page) prepares an email to the address above; the
-store has no server that could receive a form. How to answer reports, and what to write to a developer
+*Report a problem* (footer, Profile and every app page) prepares an email to the address above; nothing is sent to a server. How to answer reports, and what to write to a developer
 whose app you remove: [docs/REPORTS.md](docs/REPORTS.md). The terms of use are part of `site/index.html`.
 If you run your own store, read them and change what doesn't fit: they are promises you make.
 
 ## Tests
 
-End-to-end tests (Playwright) check the main flows of the store page: Discover, app details,
-Back navigation and scroll positions, Escape, tabs, categories, search, favourites, editions,
-developer pages and how the Get link behaves in the browser, the installed iOS app and Delta
-Chat's picker. They run against `site/` with a fixed catalog (`tests/fixtures/apps.json`), so
-no build or network is needed.
-`tests/a11y.spec.mjs` checks accessibility: axe-core on every screen, and where the keyboard focus goes.
-
 ```sh
 npm ci
 npx playwright install chromium
-npm test
+npm test                                             # the store in a browser, with a fixed catalog and no network
+python3 -m unittest discover -s tests                # the build and the app data tools
+node --test tests/*.test.mjs                         # the checks of submissions and the import
+(cd server && cargo test && cargo build)             # the service
 ```
 
-Unit tests for the submission checks: `npm run test:unit`. The service: `cd server && cargo test`; the
-service end to end: `XDCSTORE_BIN=server/target/debug/xdcstore npx playwright test tests/review-ui.spec.mjs tests/downloads-service.spec.mjs`.
-
-CI runs them on every pull request and on pushes to `main`.
+`npm test` includes the accessibility checks (`tests/a11y.spec.mjs`). The tests that need the service are skipped unless
+`XDCSTORE_BIN` names it, for example `XDCSTORE_BIN=server/target/debug/xdcstore npx playwright test tests/login.spec.mjs`.
+CI runs all but `tests/review-sandbox-domain.spec.mjs` on each pull request and on pushes to `main`.
 
 ## Licence
 
