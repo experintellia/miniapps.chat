@@ -642,6 +642,8 @@
           <li>Your favourites stay on your device<span data-policy="accounts" hidden>, unless you sign in. Then we save them with your
             account, so you have them on all your devices. You can turn that off</span>.</li>
           <li>The store is hosted on GitHub Pages, so GitHub (in the US) processes your IP address when you open it.</li>
+          <li data-policy="accounts" hidden>Opening the store also loads the ratings, and opening an app its reviews, from our own server,
+            so it receives your IP address too, also if you never sign in.</li>
         </ul>
       </div>
 
@@ -677,7 +679,8 @@
            The periods in them are promises: docs/PRIVACY.md lists what has to be true first. -->
       <section data-policy="accounts" hidden>
         <h3>Our own server</h3>
-        <p>Signing in, rating, reviewing, syncing favourites and uploading an app use a small server that we run ourselves. That includes the sign-in
+        <p>Signing in, rating, reviewing, syncing favourites and uploading an app use a small server that we run ourselves. Every visitor's
+          browser also asks it for the ratings when the store opens, and for an app's reviews when its page opens, whether they sign in or not. That includes the sign-in
           bot for Delta Chat, which is ours too. The server stands at
           <span id="policy-host">a hosting company, which only processes data on our behalf</span>. When your browser connects to it, the server
           receives your IP address and technical details such as the time and the requested page. It uses the address to answer you, and

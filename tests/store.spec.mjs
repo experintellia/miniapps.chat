@@ -908,6 +908,8 @@ test.describe("Privacy policy", () => {
     expect(await page.evaluate(() => SUBMIT_SHOWN)).toBe(false);
     await page.goto("/#privacy");
     await expect(policy(page)).toContainText("Delete my account", { useInnerText: true });
+    // every visitor's browser asks our server for the ratings, signed in or not
+    await expect(policy(page)).toContainText("so it receives your IP address too, also if you never sign in", { useInnerText: true });
     // the submit page can be reached without ?beta=1, so its part of the policy is there for everyone
     await expect(policy(page)).toContainText("stay public", { useInnerText: true });
     // a tester: the parameter goes from the address, and the beta stays on after reloading
