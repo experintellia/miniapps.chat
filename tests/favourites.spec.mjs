@@ -195,6 +195,29 @@ test.describe("favourites in the account", () => {
     expect(await a.evaluate(() => favAccount() === String(me.id))).toBe(true);
   });
 
+  for (const ranOut of [false, true]) test(`coming back from the service's /login as somebody else (earlier sign-in ${ranOut ? "ran out" : "still there"})`, async ({ browser }) => {
+    const a = await device(browser), old = ranOut ? "oldout" : "old1", now = ranOut ? "newout" : "new1";
+    await open(a);
+    await heart(a, "md-docs");
+    await signIn(a, old);
+    if (ranOut) await a.evaluate(async () => { const t = storeToken(); await svc("/api/logout", { method: "POST" }); localStorage.setItem("xs_token", t); });
+    await svc.mocks.asMastodon({ username: now, display_name: now });
+    await a.goto(`${svc.base}/login`);
+    await a.fill('input[name="instance"]', svc.mocks.mastodon);
+    await a.click("text=Continue");
+    await expect(a).toHaveURL(`${store.base}/#profile`);
+    await a.waitForFunction((n) => me?.name === n && favSync !== null, now);
+    await idle(a);
+    // still signed in before: the favourites are safe in that account and no business of the new one
+    const list = ranOut ? ["md-docs"] : [];
+    expect(await favs(a)).toEqual(list);
+    expect((await saved(a)).apps).toEqual(list);
+    expect(await a.evaluate(() => localStorage.getItem("xs_fav_previous"))).toBe(null);
+    await a.evaluate(() => signOut());
+    await signIn(a, old);
+    expect(await favs(a)).toEqual(["md-docs"]);
+  });
+
   test("switching on says it worked only if it did", async ({ browser }) => {
     const a = await device(browser);
     await open(a);

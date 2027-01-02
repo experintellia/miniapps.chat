@@ -43,6 +43,7 @@ const BETA = (() => {
         // the favourites stay on this device: without a sign-in button nobody could get them back
         localStorage.removeItem("xs_fav_account");
         localStorage.removeItem("xs_fav_pending");
+        localStorage.removeItem("xs_fav_previous");
         if (service) fetch(`${service}/api/logout`, { method: "POST", headers: { authorization: `Bearer ${token}` } }).catch(() => {});
       }
     }
@@ -1630,8 +1631,8 @@ function setStoreToken(t) {
   try { t ? localStorage.setItem(TOKEN_KEY, t) : localStorage.removeItem(TOKEN_KEY); } catch {}
   if (!t) { me = null; renderAccount(); drawFavNote(); }
 }
-async function svc(path, { method = "GET", body } = {}) {
-  const t = storeToken();
+async function svc(path, { method = "GET", body, token } = {}) {
+  const t = token || storeToken();
   const headers = {};
   if (t) headers.authorization = `Bearer ${t}`;
   if (body !== undefined) headers["content-type"] = "application/json";
@@ -1655,9 +1656,21 @@ async function svc(path, { method = "GET", body } = {}) {
   } catch {}
   history.replaceState(null, "", location.pathname + location.search + back);
   if (!nonce || m[3] !== nonce) loginError = "That sign-in wasn't started here. Please sign in again.";
-  else if (m[1] === "token") setStoreToken(m[2]);
+  else if (m[1] === "token") {
+    // instead of a sign-in that is already here (#xs_continue below): its favourites may not go to the new account
+    try { if (storeToken()) localStorage.setItem("xs_fav_previous", storeToken()); } catch {}
+    setStoreToken(m[2]);
+  }
   else try { loginError = decodeURIComponent(m[2]); } catch { loginError = "Signing in didn't work."; }
 })();
+// Signed in on the service's own /login: it sends people without a staff role back here with #xs_continue, and
+// this tab asks the service for a token of that session (GET /auth/session, with the service's cookie and this
+// tab's random value), the same way as a sign-in started here.
+if (location.hash === "#xs_continue") {
+  history.replaceState(null, "", location.pathname + location.search + "#profile");
+  // also with a token already here: it may have run out, and the service's session is the newer sign-in
+  if (SERVICE) { signinFrom = "#profile"; startLogin("session"); }
+}
 function openSignIn(why) {
   if (!SERVICE) return;
   signinFrom = location.hash.startsWith("#signin") ? signinFrom : location.hash;
@@ -1864,8 +1877,11 @@ function saveFavSync(account, pending = {}) {
     Object.keys(pending).length ? localStorage.setItem(FAV_PENDING_KEY, JSON.stringify(pending)) : localStorage.removeItem(FAV_PENDING_KEY);
   } catch {}
 }
+// The token of a sign-in that a new one replaced, until the next sync (see takeLoginFragment)
+const FAV_PREVIOUS_KEY = "xs_fav_previous";
+function forgetPrevious() { try { localStorage.removeItem(FAV_PREVIOUS_KEY); } catch {} }
 // From now on the list is only this device's own
-function forgetFavSync() { saveFavSync(null); favSync = null; favError = false; }
+function forgetFavSync() { saveFavSync(null); forgetPrevious(); favSync = null; favError = false; }
 function favChanged(id, on) {
   // also after a sign-in ran out: the next one sends it
   if (!SERVICE || favSync === false || !(storeToken() || favAccount())) return;
@@ -1879,8 +1895,8 @@ function queueFavSync(changesOnly) {
 async function syncFavs(changesOnly) {
   if (!me || storeToken() !== meToken) return;
   const account = String(me.id), token = meToken;
-  // somebody else's sign-in ran out on this device: what is on it is treated like favourites made without one
-  if (favAccount() && favAccount() !== account) saveFavSync(null);
+  if (favAccount() && favAccount() !== account && !(await leavePreviousAccount(token))) return;
+  forgetPrevious();
   const known = favAccount() === account, sent = favPending();
   const add = known ? Object.keys(sent).filter((id) => sent[id]) : getFavs();
   const remove = Object.keys(sent).filter((id) => !sent[id]);
@@ -1898,6 +1914,31 @@ async function syncFavs(changesOnly) {
   if (!me || storeToken() !== token) return; // signed out meanwhile: nothing may come back onto the device
   favSyncedAt = Date.now();
   takeFavAnswer(res, account, sent);
+}
+// The list on the device belongs to another account. If that one was still signed in and syncs, its favourites are
+// safe there and go off the device, like after signing out. If its sign-in ran out, this may be the only copy, so
+// it is treated like favourites made without an account. False: can't tell right now, try again later.
+async function leavePreviousAccount(token) {
+  let safe = false, previous = null;
+  try { previous = localStorage.getItem(FAV_PREVIOUS_KEY); } catch {}
+  if (previous) {
+    const sent = favPending(), ids = Object.keys(sent);
+    const body = { add: ids.filter((id) => sent[id]), remove: ids.filter((id) => !sent[id]) };
+    try {
+      safe = (await svc("/api/favourites", { token: previous, ...(ids.length ? { method: "POST", body } : {}) })).sync;
+    } catch (e) {
+      if (e.status !== 401 && e.status !== 404) {
+        note(`favourites: ${e.message}`);
+        favError = true;
+        drawFavNote();
+        return false;
+      }
+    }
+    if (!me || storeToken() !== token) return false;
+  }
+  saveFavSync(null);
+  if (safe) { setFavs([]); drawHearts(); }
+  return true;
 }
 // What the service knows now, plus what was tapped while the request was on its way
 function takeFavAnswer(res, account, sent) {

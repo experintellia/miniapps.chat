@@ -36,6 +36,13 @@ export async function signInMastodon(page, svc, who, next = "/") {
   await page.click("text=Continue");
 }
 
+/** The value our /login page puts into its forms (and into a cookie of `request`'s context), which every
+ * login that returns to the service's own pages needs. `base` is the service ("" with a baseURL). */
+export async function startHere(request, base = "") {
+  const html = await (await request.get(`${base}/login`)).text();
+  return html.match(/name="start" value="([0-9a-f]{64})"/)[1];
+}
+
 /** Serve the store (site/) on `port`, talking to the service at `service`. */
 export async function startStore({ port, service, beta = "" }) {
   const proc = spawn("node", ["tests/serve.mjs"], { stdio: "ignore", env: { ...process.env, PORT: String(port), XDCSTORE_SERVICE: service, XDCSTORE_BETA: beta } });

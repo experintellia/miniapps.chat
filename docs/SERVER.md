@@ -205,6 +205,15 @@ by hand; configuration wins for anyone it lists. Entries are compared the way lo
 (fingerprints in capitals without spaces, Fediverse handles in lower case), so `dc:8a1d 2c3b …` or
 `fedi:@Simon@Fediverse.Example` work too; an entry that is neither is skipped with a warning in the log.
 
+Someone without a role who signs in on the service's own `/login` goes back to the store (the first of
+`XDCSTORE_STORE_ORIGINS`, with `?beta=1`), and the store tab gets a token of that session from `GET /auth/session`,
+only for a store origin, next to the tab's own random value, and only for the service's cookie (never a store
+token). For someone without a role the service's session ends there, so signing out in the store is enough. Logins
+that end on the service's own pages only start from its `/login` (a value in its forms and in a `SameSite=Strict`
+cookie); any other link to `/auth/…` without `return_to` leads to `/login`. Sent to `/login` from a staff page, they land on
+`/account` instead, which says that the account has no role and shows the identity to put into `XDCSTORE_REVIEWERS`
+or `XDCSTORE_MODERATORS`. A sign-in from a store whose address isn't listed warns in the log with that address.
+
 A login is tied to the browser that started it (an `xs_login` cookie, `Path=/auth`, 15 minutes), so
 nobody can sign someone else in to their own account by sending them a callback link. Where to go
 afterwards (`next`) must be a plain path on this service. Answers from Fediverse servers are read up to
@@ -262,6 +271,7 @@ API for the store (bearer token); every call answers `{"sync": true, "apps": ["m
 account's list counts. Changes made without a connection wait on the device (`xs_fav_pending` in local storage). Signing
 out takes synced favourites off the device. They stay there when a sign-in runs out, when syncing is turned off, when
 the account is deleted and when someone leaves the beta.
+If another account replaces a sign-in on a device, the earlier account's synced favourites go off it and aren't added to the new one.
 
 ## Written reviews and moderation
 
