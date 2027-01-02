@@ -880,10 +880,12 @@ test.describe("Privacy policy", () => {
     await page.goto("/#privacy");
     await expect(policy(page)).toContainText("No accounts, no cookies", { useInnerText: true });
     await expect(policy(page)).not.toContainText("Delete my account", { useInnerText: true });
+    await expect(policy(page)).toContainText("Last updated 23 December 2026.", { useInnerText: true });
     // a tester: the parameter goes from the address, and the beta stays on after reloading
     await page.goto("/?beta=1#privacy");
     await expect(page).toHaveURL(/\/#privacy$/);
     await expect(policy(page)).toContainText("Delete my account", { useInnerText: true });
+    await expect(policy(page)).toContainText("Last updated 2 January 2027.", { useInnerText: true });
     await page.goto("/#profile");
     await page.click("[data-tab=profile]");
     await expect(page.locator("#p-signin-soon")).toBeHidden();
