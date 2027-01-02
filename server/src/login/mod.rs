@@ -257,7 +257,8 @@ pub fn finish(st: &AppState, p: &Profile, ret: &Return, bound: bool) -> Response
         Ok(u) => u,
         Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
     };
-    tracing::info!("signed in: {} ({})", user.identity, user.role.as_str());
+    // the account number only: the log keeps no names, handles or key fingerprints
+    tracing::info!("signed in: account {} ({})", user.id, user.role.as_str());
     match ret {
         Return::Store(url, nonce) => match auth::start_store_session(st, &user) {
             Ok(token) => Redirect::to(&format!("{url}#xs_token={token}&n={nonce}")).into_response(),

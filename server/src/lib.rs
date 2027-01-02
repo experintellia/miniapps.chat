@@ -11,6 +11,7 @@ pub mod db;
 pub mod forge;
 pub mod limits;
 pub mod login;
+pub mod polished;
 pub mod review;
 pub mod sandbox;
 pub mod submit;
@@ -118,6 +119,10 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route(
             "/static/schema.js",
             get(|| async { asset("text/javascript; charset=utf-8", SCHEMA_JS) }),
+        )
+        .route(
+            "/static/polished.json",
+            get(|| async { asset("application/json", polished::CRITERIA_JSON) }),
         )
         .route("/vendor/monaco/{*path}", get(monaco))
         .merge(store_api(state.clone()))
@@ -237,12 +242,24 @@ async fn login_page(
             .replace("__NOTE__", &note)
             .replace("__NEXT__", &esc(&next))
             .replace("__DC__", dc)
-            .replace("__FEDI__", if st.cfg.fediverse { "" } else { " hidden" }),
+            .replace("__FEDI__", if st.cfg.fediverse { "" } else { " hidden" })
+            .replace("__PRIVACY__", &privacy_link(&st.cfg)),
         LOGIN_CSP,
     );
     let clear = header::HeaderValue::from_static(login::CLEAR_ERROR);
     res.headers_mut().insert(header::SET_COOKIE, clear);
     res
+}
+
+/// " More in the privacy policy." with a link to the store's policy, when the store's address is known.
+fn privacy_link(cfg: &config::Config) -> String {
+    match cfg.store_origins.first() {
+        Some(o) => format!(
+            " More in the <a href=\"{}/#privacy\">privacy policy</a>.",
+            esc(o)
+        ),
+        None => String::new(),
+    }
 }
 
 /// Where a plain user lands after signing in on this service: who they are, and the way back.
