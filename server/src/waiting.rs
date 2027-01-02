@@ -39,15 +39,20 @@ fn shots_of(st: &AppState, w: &Waiting) -> PathBuf {
     folder(st).join(format!("{}.shots", w.file))
 }
 
+/// The screenshots that are there, in their order.
+fn shot_files(st: &AppState, w: &Waiting) -> Vec<PathBuf> {
+    let dir = shots_of(st, w);
+    (0..)
+        .map(|n: usize| dir.join(n.to_string()))
+        .take_while(|file| file.exists())
+        .collect()
+}
+
 /// The checksums of the screenshots, in their order.
 pub async fn shot_sums(st: &AppState, w: &Waiting) -> std::io::Result<Vec<String>> {
     let mut all = vec![];
-    for i in 0.. {
-        match tokio::fs::read(shots_of(st, w).join(i.to_string())).await {
-            Ok(data) => all.push(hex::encode(Sha256::digest(data))),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => break,
-            Err(e) => return Err(e),
-        }
+    for file in shot_files(st, w) {
+        all.push(hex::encode(Sha256::digest(tokio::fs::read(file).await?)));
     }
     Ok(all)
 }
@@ -415,13 +420,13 @@ fn answer(data: Vec<u8>) -> Response {
 pub async fn shot(
     State(st): State<Arc<AppState>>,
     crate::auth::Reviewer(_): crate::auth::Reviewer,
-    Path((id, i)): Path<(i64, u8)>,
+    Path((id, i)): Path<(i64, usize)>,
 ) -> Result<Response, Failure> {
     let w = found(&st, id)?;
-    let data = tokio::fs::read(shots_of(&st, &w).join(i.to_string())).await;
-    Ok(answer(data.map_err(|_| {
-        fail(StatusCode::NOT_FOUND, "no such file")
-    })?))
+    let missing = || fail(StatusCode::NOT_FOUND, "no such file");
+    let file = shot_files(&st, &w).into_iter().nth(i).ok_or_else(missing)?;
+    let data = tokio::fs::read(file).await.map_err(|_| missing())?;
+    Ok(answer(data))
 }
 
 /// GET /api/waiting/{id}: everything there is to look at. `rev` names exactly this state of it.
@@ -459,8 +464,9 @@ pub async fn detail(
         Err(Failure(_, why)) => out["broken"] = why["error"].clone(),
     }
     let mut shots = vec![];
-    while let Ok(m) = std::fs::metadata(shots_of(&st, &w).join(shots.len().to_string())) {
-        shots.push(json!({ "size": m.len(), "kind": "picture" }));
+    for file in shot_files(&st, &w) {
+        let size = std::fs::metadata(file).map_or(0, |m| m.len());
+        shots.push(json!({ "size": size, "kind": "picture" }));
     }
     out["shots"] = json!(shots);
     Ok(Json(out))
