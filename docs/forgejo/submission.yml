@@ -12,8 +12,9 @@ name: Submission checks
 # the scripts of the store's code repository at the commit in .forgejo/code-commit, and read the submission files as data.
 #
 # What differs from GitHub: Forgejo gives every job a token that can write to the repository, and knows no `permissions`.
-# So the app under test runs as another user, in a process that never had the token. The repository has to be
-# public, because that process reads it without one.
+# So the app under test runs as another user, in a process that never had the token: `node` in the check job, `nobody`
+# in the ai job (startDriver in scripts/review/shots.mjs). The repository has to be public, because the check job
+# reads it without a token.
 #
 # The server finds the results by the names of this file and of the artifacts, so keep them.
 on:

@@ -280,6 +280,28 @@ test("the app's driver process gets no secrets", () => {
   assert.deepEqual(env, { PATH: "/bin", HOME: "/h" });
 });
 
+// Forgejo's jobs run as root and have a token in every step's environment, which the same user can read from /proc.
+test("as root, the driver runs as another user that can't read this process's secrets", { skip: process.getuid?.() !== 0 && "not root" }, () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "drv-")), files = path.join(tmp, "files"), probe = path.join(tmp, "probe.mjs");
+  fs.mkdirSync(files);
+  fs.writeFileSync(path.join(files, "index.html"), "hi");
+  fs.writeFileSync(probe, `import fs from "node:fs";
+    const read = (f) => { try { return fs.readFileSync(f, "utf8"); } catch (e) { return e.code; } };
+    process.stdin.once("data", () => { console.log(JSON.stringify({ uid: process.getuid(), groups: process.getgroups(), parent: read("/proc/" + process.ppid + "/environ"),
+      app: read(process.env.HOME + "/files/index.html"), home: process.env.HOME })); process.exit(); });`);
+  const run = (asRoot) => JSON.parse(spawnSync(process.execPath, ["--input-type=module", "-e", asRoot
+    ? `import { spawnSync } from "node:child_process"; process.stdout.write(spawnSync(process.execPath, [${JSON.stringify(probe)}], { input: "{}" }).stdout);`
+    : `import { startDriver } from ${JSON.stringify(new URL("../scripts/review/shots.mjs", import.meta.url).href)};
+       const d = startDriver(${JSON.stringify(files)}, ${JSON.stringify(probe)}); console.log(JSON.stringify(await d.call({})));`],
+  { env: { PATH: process.env.PATH, AI_API_KEY: "sk-secret" }, encoding: "utf8" }).stdout);
+  fs.chmodSync(tmp, 0o755); // for the probe itself
+  assert.match(run(true).parent, /sk-secret/); // the same user can
+  const got = run(false);
+  assert.deepEqual([got.uid, got.groups, got.parent, got.app], [65534, [65534], "EACCES", "hi"]);
+  assert.ok(!fs.existsSync(got.home)); // removed afterwards
+  fs.rmSync(tmp, { recursive: true });
+});
+
 test("updates: diff against the approved version; keeping the old pin is fine", async () => {
   const out = fs.mkdtempSync(path.join(os.tmpdir(), "ru-"));
   const v1 = fs.readFileSync(FIXTURE), v2 = fs.readFileSync(new URL("fixtures/shared-list-v2.xdc", import.meta.url).pathname);
