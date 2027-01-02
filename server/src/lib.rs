@@ -406,7 +406,14 @@ async fn account_page(
     page(
         &st,
         ACCOUNT_HTML
-            .replace("__NAME__", &esc(&u.name))
+            .replace(
+                "__NAME__",
+                &esc(if u.name.is_empty() {
+                    "Your Delta Chat account"
+                } else {
+                    &u.name
+                }),
+            )
             .replace("__HANDLE__", &esc(&auth::handle(&u.identity))),
     )
 }

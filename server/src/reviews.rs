@@ -165,7 +165,12 @@ pub async fn settings(
 ) -> Response {
     if let Some(n) = &s.nickname {
         let n: String = n.chars().filter(|c| crate::shown_char(*c)).collect();
-        let n = n.trim();
+        // "Anonymous" in any spelling is Anonymous: without a link to the account
+        let n = if crate::db::is_anonymous(&n) {
+            ""
+        } else {
+            n.trim()
+        };
         if n.chars().count() > NICKNAME_MAX {
             return err(
                 StatusCode::UNPROCESSABLE_ENTITY,

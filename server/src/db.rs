@@ -262,6 +262,13 @@ fn migrate(c: &Connection) -> Result<()> {
             }
         }
     }
+    // Delta Chat profiles without a name used to get "Delta Chat " and the first 8 digits of their key, which
+    // reviews published. Now they have no name, and their reviews show Anonymous.
+    c.execute_batch(
+        "UPDATE reviews SET author_name = '' WHERE author_name IN
+           (SELECT 'Delta Chat ' || substr(identity, 4, 8) FROM users WHERE users.id = reviews.user_id AND identity LIKE 'dc:%');
+         UPDATE users SET name = '' WHERE identity LIKE 'dc:%' AND name = 'Delta Chat ' || substr(identity, 4, 8);",
+    )?;
     Ok(())
 }
 
@@ -692,12 +699,27 @@ pub struct PublicReview {
 /// What a review with no name shows. Change the wording here.
 pub const ANONYMOUS: &str = "Anonymous";
 
+/// A name that means Anonymous: empty, or the word itself in any spelling (which must not come with a link).
+pub fn is_anonymous(name: &str) -> bool {
+    let n = name.trim();
+    n.is_empty() || n.to_lowercase() == ANONYMOUS.to_lowercase()
+}
+
 /// The name a published review shows: the one it was written with, or Anonymous.
 pub fn public_name(written_with: String) -> String {
-    if written_with.trim().is_empty() {
+    if is_anonymous(&written_with) {
         ANONYMOUS.into()
     } else {
         written_with
+    }
+}
+
+/// What links a review to its account, never for Anonymous.
+fn linked(written_with: &str, link: String) -> String {
+    if is_anonymous(written_with) {
+        String::new()
+    } else {
+        link
     }
 }
 
@@ -729,9 +751,13 @@ const LOOKS_OFFICIAL: &[&str] = &[
     "webxdc",
 ];
 
+/// Official-looking, or like somebody's handle or a web address.
 pub fn looks_official(name: &str) -> bool {
     let n = name.to_lowercase();
     LOOKS_OFFICIAL.iter().any(|w| n.contains(w))
+        || n.contains('@')
+        || n.contains("://")
+        || n.contains("www.")
 }
 
 /// A review in the moderation queue, with what helps to judge it.
@@ -893,8 +919,14 @@ impl Db {
                 PublicReview {
                     id: r.get(1)?,
                     name: public_name(r.get(2)?),
-                    handle: crate::auth::handle(&r.get::<_, String>(3)?),
-                    profile: profile_url(&r.get::<_, String>(3)?),
+                    handle: linked(
+                        &r.get::<_, String>(2)?,
+                        crate::auth::handle(&r.get::<_, String>(3)?),
+                    ),
+                    profile: linked(
+                        &r.get::<_, String>(2)?,
+                        profile_url(&r.get::<_, String>(3)?),
+                    ),
                     stars: r.get(4)?,
                     body: r.get(5)?,
                     date: r.get(6)?,
@@ -1602,6 +1634,21 @@ mod tests {
                 && !looks_official("Annie")
         );
         assert_eq!(profile_url("dc:ABC"), "");
+    }
+
+    #[test]
+    fn delta_chat_names_made_from_the_key_are_removed() {
+        let db = Db::memory().unwrap();
+        let u = db
+            .upsert_user("dc:F92CAF52AAAA", "Delta Chat F92CAF52", Role::User)
+            .unwrap();
+        db.save_review(u.id, "md-docs", "Fine").unwrap();
+        migrate(&db.0.lock().unwrap()).unwrap();
+        assert_eq!(db.user(u.id).unwrap().unwrap().name, "");
+        assert_eq!(
+            db.queue(Queue::Waiting, 10).unwrap()[0].author.name,
+            ANONYMOUS
+        );
     }
 
     #[test]

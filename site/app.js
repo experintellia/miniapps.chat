@@ -1675,7 +1675,7 @@ function renderAccount() {
     return;
   }
   avatar.textContent = (me.name.trim()[0] || "?").toUpperCase();
-  text.replaceChildren(el("b", {}, me.name), el("span", { class: "muted" }, me.handle || "Signed in with Delta Chat"));
+  text.replaceChildren(el("b", {}, me.name || "Your Delta Chat account"), el("span", { class: "muted" }, me.handle || "Signed in with Delta Chat"));
   drawNickname();
   const toggle = $("#p-show-handle");
   toggle.hidden = !me.handle; // Delta Chat has no profile to link
@@ -1706,14 +1706,15 @@ const NAME_TEXT = {
   field: "Shown on your reviews. Leave it empty to appear as Anonymous.",
   hidden: "Other visitors can't see your account, but the store's moderators can.",
   linked: "Your name links to your Fediverse profile, so visitors can see your account. The store's moderators can too.",
-  later: "Reviews already published keep their name; a change goes with your next review or edit.",
+  later: "Reviews already published keep their name; a change goes with your next review or edit. Switching to Anonymous doesn't hide what was already public under your name.",
   write: (name, linked) => name
     ? `Once published, it shows the name “${name}”${linked ? " with a link to your Fediverse profile" : ""}. You can change it in your profile.`
     : "Once published, it shows as Anonymous. You can change that in your profile.",
 };
 // the name reviews get: the chosen one, else the account's own; "" means Anonymous
-const reviewName = () => (me.nickname == null ? me.name : me.nickname).trim();
-const profileLinked = (name) => !!me.handle && !!me.show_handle && name !== "";
+const isAnonymous = (name) => name === "" || name.toLowerCase() === "anonymous"; // like db.rs
+const reviewName = () => { const n = (me.nickname == null ? me.name : me.nickname).trim(); return isAnonymous(n) ? "" : n; };
+const profileLinked = (name) => !!me.handle && !!me.show_handle && !isAnonymous(name);
 function drawNickHint() {
   const name = $("#p-nick").value.trim();
   $("#p-nick-hint").textContent = [NAME_TEXT.field, profileLinked(name) ? NAME_TEXT.linked : NAME_TEXT.hidden, NAME_TEXT.later].join(" ");

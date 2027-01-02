@@ -258,7 +258,10 @@ The name on a review is the one its author chose in the store's profile (`PUT /a
 60 characters; `""` for Anonymous), or else their Delta Chat or Fediverse name. It is saved with each version of
 the review, so a new name reaches the store only with the next review or edit, which a moderator reads first.
 Moderators see the account's own name next to a chosen one, and a warning when a name looks official (such as
-"moderator" or "miniapps"; the list is `LOOKS_OFFICIAL` in db.rs). "Anonymous" is `ANONYMOUS` in db.rs.
+"moderator" or "miniapps"; the list is `LOOKS_OFFICIAL` in db.rs), like a handle (`@`) or a web address.
+"Anonymous" is `ANONYMOUS` in db.rs; typing that word counts as Anonymous, so it never comes with a profile link.
+A Delta Chat profile without a name has an empty name here, and its reviews show Anonymous; moderators see the
+start of its key instead.
 
 Readers can mark a published review as helpful, once each and not their own
 (`POST /api/reviews/{id}/helpful {"on": bool}`, `GET /api/helpful/mine`). Each vote is kept with who and

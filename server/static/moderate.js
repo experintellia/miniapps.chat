@@ -74,7 +74,8 @@ function age(t) {
 }
 const stars = (n) => el("span", { class: "mstars", role: "img", "aria-label": n ? `${n} of 5 stars` : "no rating" }, "★".repeat(n || 0), el("i", {}, "★".repeat(5 - (n || 0))));
 // Delta Chat has no handle, only a name; the key fingerprint isn't shown
-const handleOf = (identity) => identity.startsWith("fedi:") ? identity.slice(5) : "";
+// the Fediverse handle, or for Delta Chat the start of the key (moderators only; never published)
+const handleOf = (identity) => identity.startsWith("fedi:") ? identity.slice(5) : identity.startsWith("dc:") ? `key ${identity.slice(3, 11)}…` : "";
 
 // ---------- reviews ----------
 function authorLine(a) {
@@ -83,7 +84,7 @@ function authorLine(a) {
   const facts = [
     el("span", {}, el("b", {}, a.name), " ", el("span", { class: "muted" }, handleOf(a.identity))),
     // a chosen name (or Anonymous): the account behind it, which only moderators see
-    a.account_name && a.account_name !== a.name ? el("span", { class: "muted" }, `account name: ${a.account_name}`) : null,
+    a.account_name !== a.name ? el("span", { class: "muted" }, a.account_name ? `account name: ${a.account_name}` : "account has no name") : null,
     a.name_warning ? el("span", { class: "flag" }, "name looks official") : null,
     a.instance === "deltachat" ? el("span", { class: "muted" }, "Delta Chat (no account age)") : null,
     age(a.account_created_at) ? el("span", { class: young ? "flag" : "muted" }, `account ${age(a.account_created_at)}`) : null,
