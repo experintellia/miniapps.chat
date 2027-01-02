@@ -880,10 +880,12 @@ test.describe("Privacy policy", () => {
     await page.goto("/#privacy");
     await expect(policy(page)).toContainText("No accounts, no cookies", { useInnerText: true });
     await expect(policy(page)).not.toContainText("Delete my account", { useInnerText: true });
+    await expect(policy(page)).toContainText("Last updated 23 December 2026.", { useInnerText: true });
     // a tester: the parameter goes from the address, and the beta stays on after reloading
     await page.goto("/?beta=1#privacy");
     await expect(page).toHaveURL(/\/#privacy$/);
     await expect(policy(page)).toContainText("Delete my account", { useInnerText: true });
+    await expect(policy(page)).toContainText("Last updated 2 January 2027.", { useInnerText: true });
     await page.goto("/#profile");
     await page.click("[data-tab=profile]");
     await expect(page.locator("#p-signin-soon")).toBeHidden();
@@ -895,6 +897,20 @@ test.describe("Privacy policy", () => {
     await page.goto("/#profile");
     await page.click("[data-tab=profile]");
     await expect(signIn).toBeDisabled();
+  });
+
+  test("in a beta, visitors without ?beta=1 never contact the service", async ({ page }) => {
+    await withMeta(page, { "xdcstore-service": "https://api.store.example", "xdcstore-beta": "on" });
+    const asked = [];
+    await page.route("https://api.store.example/**", (r) => { asked.push(r.request().url()); return r.fulfill({ status: 404, body: "" }); });
+    for (const hash of ["", "#profile", "#privacy", "#app/md-docs"]) {
+      await page.goto(`/${hash}`);
+      await page.waitForLoadState("networkidle");
+    }
+    expect(asked).toEqual([]);
+    // a tester's browser does (the app page's ratings and reviews)
+    await page.goto("/?beta=1#app/md-docs");
+    await expect.poll(() => asked.length).toBeGreaterThan(0);
   });
 });
 

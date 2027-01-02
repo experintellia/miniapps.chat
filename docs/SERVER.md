@@ -210,7 +210,9 @@ nobody can sign someone else in to their own account by sending them a callback 
 afterwards (`next`) must be a plain path on this service. Answers from Fediverse servers are read up to
 256 kB, and new servers get an app registered at most 5 per client, 3 per domain and 500 overall per hour.
 
-The store shows sign-in when its `<meta name="xdcstore-service">` names this service. While
+The store shows sign-in when its `<meta name="xdcstore-service">` names this service. The Pages deploy fills it
+from the repository variable `STORE_SERVICE_URL` (with `STORE_SERVICE_HOST`; see `scripts/set_service.py`), so the
+repository itself, and every fork, stays unconnected. While
 `<meta name="xdcstore-beta" content="on">` (the default), sign-in, ratings and reviews only show in a browser that
 opened the store with `?beta=1`; it stays on there (also through sign-in and reloads) until `?beta=0`, which also
 signs that browser out. The service's `/login` links to the policy with `?beta=1`, so people who sign in there read
