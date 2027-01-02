@@ -1,8 +1,11 @@
 name: Service image
 
 # Builds the service (server/) as a container image for amd64 and arm64, pushes it to the GitHub
-# container registry tagged with the full commit SHA and, if asked, tells the server to deploy that tag
-# (docs/SERVER.md, "Container image"). Manual only: merging or pushing publishes and deploys nothing.
+# container registry tagged with the full commit SHA and tells the server to deploy that tag
+# (docs/SERVER.md, "Container image"). It starts in two ways:
+#   - by itself, when a push to main changes something that goes into the image and DEPLOY_HOST is set.
+#     It runs the tests for that commit first; if they fail, it publishes and deploys nothing.
+#   - by hand, from any branch and without the tests. It deploys only from main and with "deploy" ticked.
 #
 # The deploy is one SSH call that sends only the tag. The server decides what to do with it: the key
 # should be limited there to a forced command that pulls <image>:<tag>, checks it and deploys it (for
@@ -10,12 +13,19 @@ name: Service image
 #
 # Repository variables (all optional, so forks work as they are):
 #   SERVICE_IMAGE        image name without tag; default ghcr.io/<owner>/miniapps-api
-#   DEPLOY_HOST          the server; without it the deploy job is skipped
+#   DEPLOY_HOST          the server; without it nothing is deployed, and a push doesn't build anything either
 #   DEPLOY_USER          the SSH user whose key runs the deploy command; default ci
 #   DEPLOY_HOSTKEY       the server's line(s) for known_hosts (ssh-keyscan <host>, checked by you)
 # Secret:
 #   DEPLOY_KEY           the private key of that user
 on:
+  push:
+    branches: [main]
+    paths: # what goes into the image: keep in step with the COPY lines of server/Dockerfile
+      - server/**
+      - site/submit/**
+      - site/polished.json
+      - .dockerignore
   workflow_dispatch:
     inputs:
       deploy:
@@ -31,7 +41,14 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  tests:
+    if: github.event_name == 'push' && vars.DEPLOY_HOST != ''
+    uses: ./.github/workflows/test.yml
+
   build:
+    needs: tests
+    # a run by hand skips the tests, and without !cancelled() GitHub would then skip the jobs below too
+    if: ${{ !cancelled() && (needs.tests.result == 'success' || github.event_name == 'workflow_dispatch') }}
     strategy:
       matrix:
         include:
@@ -83,6 +100,7 @@ jobs:
 
   merge:
     needs: build
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -110,7 +128,9 @@ jobs:
   deploy:
     needs: merge
     # only what is on the default branch gets deployed, even though a manual run can start from any branch
-    if: inputs.deploy && vars.DEPLOY_HOST != '' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    if: >-
+      ${{ !cancelled() && needs.merge.result == 'success' && (github.event_name == 'push' || inputs.deploy)
+      && vars.DEPLOY_HOST != '' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: production # add required reviewers to it in the repository settings if you like
