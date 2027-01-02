@@ -51,7 +51,7 @@ pub fn cookie(headers: &HeaderMap, name: &str) -> Option<String> {
         })
 }
 
-fn bearer_token(headers: &HeaderMap) -> Option<String> {
+pub fn bearer_token(headers: &HeaderMap) -> Option<String> {
     let v = headers.get(header::AUTHORIZATION)?.to_str().ok()?;
     let t = v.strip_prefix("Bearer ")?.trim();
     (!t.is_empty()).then(|| t.to_string())
@@ -270,6 +270,7 @@ pub async fn delete_me(State(st): State<Arc<AppState>>, SignedIn(u): SignedIn) -
             if published {
                 st.export.dirty();
             }
+            st.live.wake(u.id);
             tracing::info!("account {} deleted", u.id);
             let gone = format!("{COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0");
             ([(header::SET_COOKIE, gone)], StatusCode::NO_CONTENT).into_response()

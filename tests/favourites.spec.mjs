@@ -35,7 +35,7 @@ async function toggleSync(page) {
   await expect(page.locator("#account")).toBeHidden();
 }
 // what the service has for the account that is signed in here
-const saved = (page) => page.evaluate(() => svc("/api/favourites"));
+const saved = (page) => page.evaluate(async () => { const { version, ...list } = await svc("/api/favourites"); return list; });
 // each one with its own address, or all these sign-ins would hit the limit per address
 let devicesMade = 0;
 async function device(browser) {
@@ -79,6 +79,63 @@ test.describe("favourites in the account", () => {
     await b.reload();
     await expect.poll(() => favs(b)).toEqual(["test-tool-5"]);
     expect((await saved(a)).apps).toEqual(["test-tool-5"]);
+  });
+
+  test("changes show on the other device by themselves", async ({ browser }) => {
+    const a = await device(browser), b = await device(browser);
+    const asked = [], lives = [];
+    for (const p of [a, b]) { await open(p); await signIn(p, "live"); await p.waitForFunction(() => live && !liveTimer); }
+    await a.waitForTimeout(300);
+    for (const p of [a, b]) p.on("request", (r) => { if (r.method() !== "OPTIONS") /\/api\/live$/.test(r.url()) ? lives.push(1) : /\/api\/favourites$/.test(r.url()) && asked.push(r.method()); });
+    await heart(a, "md-docs");
+    await expect.poll(() => favs(b)).toEqual(["md-docs"]);
+    await expect(b.locator("#fav-list")).toContainText("MD-Docs");
+    await heart(b, "md-docs");
+    await expect.poll(() => favs(a)).toEqual([]);
+    await a.waitForTimeout(300);
+    expect(asked.filter((m) => m === "POST").length).toBe(2);
+    expect(asked.length).toBe(4); // each change: sent once by its device, fetched once by the other
+    expect(lives).toEqual([]); // still the same connections
+
+    // not on the screen: no connection; back on it: what changed meanwhile, without asking when nothing did
+    const show = (p, on) => p.evaluate((on) => { Object.defineProperty(document, "hidden", { value: !on, configurable: true }); document.dispatchEvent(new Event("visibilitychange")); }, on);
+    await show(b, false);
+    expect(await b.evaluate(() => live)).toBe(null);
+    await heart(a, "test-tool-5");
+    await b.waitForTimeout(300);
+    expect(await favs(b)).toEqual([]);
+    await show(b, true);
+    await expect.poll(() => favs(b)).toEqual(["test-tool-5"]);
+    asked.length = 0;
+    await show(b, false);
+    await show(b, true);
+    await b.waitForTimeout(500);
+    expect(asked).toEqual([]);
+    expect(await b.evaluate(() => !!live)).toBe(true);
+
+    // turned off on one device: the other one knows, keeps its list and doesn't stay connected
+    await toggleSync(a);
+    await expect(b.locator("#fav-where")).toHaveText(/^Only on this device/);
+    expect(await favs(b)).toEqual(["test-tool-5"]);
+    expect(await b.evaluate(() => live)).toBe(null);
+  });
+
+  test("the live connection comes back by itself, and ends with the sign-in", async ({ browser }) => {
+    const a = await device(browser), b = await device(browser);
+    await b.route("**/api/live", (r) => r.abort());
+    for (const p of [a, b]) { await open(p); await signIn(p, "again"); }
+    await heart(a, "md-docs");
+    expect(await favs(b)).toEqual([]);
+    await b.unroute("**/api/live");
+    await expect.poll(() => favs(b), { timeout: 10_000 }).toEqual(["md-docs"]);
+    await a.evaluate(() => signOut());
+    expect(await a.evaluate(() => [live, liveTimer])).toEqual([null, null]);
+    expect(await favs(b)).toEqual(["md-docs"]);
+    // the account is deleted on another device: this one is signed out, and keeps its list
+    await signIn(a, "again");
+    await a.evaluate(() => svc("/api/me", { method: "DELETE" }));
+    await expect(b.locator("#fav-where")).toHaveText("Only on this device · Sign in again", { timeout: 10_000 });
+    expect(await favs(b)).toEqual(["md-docs"]);
   });
 
   test("a change made without a connection is sent later, over the account's newer list", async ({ browser }) => {
@@ -162,6 +219,7 @@ test.describe("favourites in the account", () => {
     await open(a);
     await heart(a, "md-docs");
     await signIn(a, "elsewhere");
+    await b.route("**/api/live", (r) => r.abort());
     await open(b);
     await signIn(b, "elsewhere");
     await toggleSync(a);

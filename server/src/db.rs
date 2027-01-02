@@ -108,7 +108,9 @@ CREATE TABLE IF NOT EXISTS users (
   -- the name on their reviews: NULL = not chosen (their Delta Chat or Fediverse name), '' = Anonymous
   nickname TEXT,
   -- save this person's favourites here, so they are the same on every device; off also deletes them
-  favourites_sync INTEGER NOT NULL DEFAULT 1
+  favourites_sync INTEGER NOT NULL DEFAULT 1,
+  -- grows with every change of the favourites or that setting (see live.rs)
+  favourites_version INTEGER NOT NULL DEFAULT 1
 );
 CREATE TABLE IF NOT EXISTS sessions (
   token_hash TEXT PRIMARY KEY,
@@ -328,6 +330,7 @@ const ADDED_COLUMNS: &[(&str, &str, &str)] = &[
     ("reviews", "author_name", "TEXT NOT NULL DEFAULT ''"),
     ("users", "nickname", "TEXT"),
     ("users", "favourites_sync", "INTEGER NOT NULL DEFAULT 1"),
+    ("users", "favourites_version", "INTEGER NOT NULL DEFAULT 1"),
     ("reports", "resolved_at", "INTEGER"),
     // the name an app was registered under; '' (from before this column) means "register again"
     ("fedi_apps", "client_name", "TEXT NOT NULL DEFAULT ''"),
@@ -1399,20 +1402,37 @@ impl Db {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// Whether this person's favourites are saved here, and their app ids, oldest first.
-    pub fn favourites(&self, user_id: i64) -> Result<(bool, Vec<String>)> {
+    /// Whether this person's favourites are saved here, their version, and their app ids, oldest first.
+    pub fn favourites(&self, user_id: i64) -> Result<(bool, i64, Vec<String>)> {
         let c = self.0.lock().unwrap();
-        let sync = c.query_row(
-            "SELECT favourites_sync FROM users WHERE id = ?1",
+        let (sync, version) = c.query_row(
+            "SELECT favourites_sync, favourites_version FROM users WHERE id = ?1",
             [user_id],
-            |r| r.get(0),
+            |r| Ok((r.get(0)?, r.get(1)?)),
         )?;
         let mut st =
             c.prepare("SELECT app_id FROM favourites WHERE user_id = ?1 ORDER BY rowid")?;
         let apps = st
             .query_map([user_id], |r| r.get(0))?
             .collect::<rusqlite::Result<_>>()?;
-        Ok((sync, apps))
+        Ok((sync, version, apps))
+    }
+
+    /// The versions of the lists of the account this store token belongs to, None if the sign-in is over.
+    pub fn versions(&self, token_hash: &str) -> Result<Option<crate::live::Versions>> {
+        let c = self.0.lock().unwrap();
+        let mut st = c.prepare_cached(
+            "SELECT u.favourites_version FROM sessions s JOIN users u ON u.id = s.user_id
+             WHERE s.token_hash = ?1 AND s.kind = ?2 AND s.expires_at >= ?3",
+        )?;
+        let kind = kind_str(SessionKind::Store);
+        Ok(st
+            .query_row(params![token_hash, kind, now()], |r| {
+                Ok(crate::live::Versions {
+                    favourites: r.get(0)?,
+                })
+            })
+            .optional()?)
     }
 
     /// Add and remove favourites. Does nothing while syncing is off. False, with nothing changed, if there
@@ -1426,14 +1446,15 @@ impl Db {
     ) -> Result<bool> {
         let mut c = self.0.lock().unwrap();
         let tx = c.transaction()?;
+        let mut changed = 0;
         for app in remove {
-            tx.execute(
+            changed += tx.execute(
                 "DELETE FROM favourites WHERE user_id = ?1 AND app_id = ?2",
                 params![user_id, app],
             )?;
         }
         for app in add {
-            tx.execute(
+            changed += tx.execute(
                 "INSERT OR IGNORE INTO favourites (user_id, app_id)
                  SELECT id, ?2 FROM users WHERE id = ?1 AND favourites_sync = 1",
                 params![user_id, app],
@@ -1447,6 +1468,12 @@ impl Db {
         if n > max as i64 {
             return Ok(false); // dropping the transaction rolls it back
         }
+        if changed > 0 {
+            tx.execute(
+                "UPDATE users SET favourites_version = favourites_version + 1 WHERE id = ?1",
+                [user_id],
+            )?;
+        }
         tx.commit()?;
         Ok(true)
     }
@@ -1456,7 +1483,7 @@ impl Db {
         let mut c = self.0.lock().unwrap();
         let tx = c.transaction()?;
         tx.execute(
-            "UPDATE users SET favourites_sync = ?2 WHERE id = ?1",
+            "UPDATE users SET favourites_sync = ?2, favourites_version = favourites_version + 1 WHERE id = ?1",
             params![user_id, on],
         )?;
         if !on {
@@ -2582,7 +2609,7 @@ mod tests {
         let ids = |l: &[&str]| l.iter().map(|s| s.to_string()).collect::<Vec<_>>();
         assert_eq!(
             db.favourites(ann.id).unwrap(),
-            (true, vec![]),
+            (true, 1, vec![]),
             "on by default"
         );
 
@@ -2594,27 +2621,38 @@ mod tests {
             db.change_favourites(ann.id, &ids(&["z", "m"]), &ids(&["a", "nope"]), 3)
                 .unwrap()
         );
-        assert_eq!(db.favourites(ann.id).unwrap(), (true, ids(&["z", "m"])));
+        assert_eq!(db.favourites(ann.id).unwrap(), (true, 3, ids(&["z", "m"])));
+        // nothing new: the version stays
+        db.change_favourites(ann.id, &ids(&["z"]), &ids(&["nope"]), 3)
+            .unwrap();
         // too many: nothing changes, the removal neither
         assert!(
             !db.change_favourites(ann.id, &ids(&["b", "c", "d"]), &ids(&["z"]), 3)
                 .unwrap()
         );
-        assert_eq!(db.favourites(ann.id).unwrap().1, ids(&["z", "m"]));
+        assert_eq!(db.favourites(ann.id).unwrap(), (true, 3, ids(&["z", "m"])));
         assert!(db.change_favourites(bo.id, &ids(&["z"]), &[], 3).unwrap());
 
         // off deletes, and nothing is saved until it is on again
         db.set_favourites_sync(ann.id, false).unwrap();
         db.change_favourites(ann.id, &ids(&["z"]), &[], 3).unwrap();
-        assert_eq!(db.favourites(ann.id).unwrap(), (false, vec![]));
+        assert_eq!(db.favourites(ann.id).unwrap(), (false, 4, vec![]));
         db.set_favourites_sync(ann.id, true).unwrap();
         db.change_favourites(ann.id, &ids(&["q"]), &[], 3).unwrap();
-        assert_eq!(db.favourites(ann.id).unwrap(), (true, ids(&["q"])));
+        assert_eq!(db.favourites(ann.id).unwrap(), (true, 6, ids(&["q"])));
+
+        db.create_session("store", ann.id, SessionKind::Store, 60)
+            .unwrap();
+        db.create_session("cookie", ann.id, SessionKind::Cookie, 60)
+            .unwrap();
+        assert_eq!(db.versions("store").unwrap().unwrap().favourites, 6);
+        assert_eq!(db.versions("cookie").unwrap(), None);
 
         // they go with the account, and only with that one
         db.delete_account(ann.id).unwrap();
-        assert_eq!(db.favourites(ann.id).unwrap().1, ids(&[]));
-        assert_eq!(db.favourites(bo.id).unwrap().1, ids(&["z"]));
+        assert_eq!(db.favourites(ann.id).unwrap().2, ids(&[]));
+        assert_eq!(db.favourites(bo.id).unwrap().2, ids(&["z"]));
+        assert_eq!(db.versions("store").unwrap(), None);
     }
 
     #[test]
