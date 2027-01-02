@@ -7,6 +7,9 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-5hophyI+zhcIWpGv/hkmhiYjsBwm1NcGodBW/mfiWj8=' 'sha256-x2rdtOLIN6h1I/zxdntTdFHkvgWApFG00UEKm0IpO2o='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; connect-src 'self' https: http://127.0.0.1:* http://localhost:*; object-src 'none'; base-uri 'none'; form-action 'self'">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>xdc store</title>
+  <!-- Set to "open" when people may submit apps: the privacy policy then covers submissions. Its part about accounts
+       shows once xdcstore-service (the store's service) is set. Read docs/PRIVACY.md before you set either. -->
+  <meta name="xdcstore-submissions" content="">
   <meta name="description" content="A community-run store for webxdc mini apps: small apps you share in a chat and use together.">
   <meta name="xdcstore-repo" content="experintellia/miniapps.chat-data">
   <!-- what chats show for a link to the store; the deploy fills in name, address and picture (scripts/set_store_name.py) -->
@@ -470,9 +473,13 @@
       <div class="notice">
         <b>In short</b>
         <ul>
-          <li data-downloads="off">No accounts, no cookies, no analytics, no ads, no trackers.</li>
-          <li data-downloads="counted" hidden>No accounts, no cookies, no ads, no trackers.</li>
+          <li><span data-policy="no-accounts">No accounts, no cookies,</span><span data-policy="accounts" hidden>No tracking cookies,</span>
+            <span data-downloads="off">no analytics,</span> no ads, no trackers.</li>
+          <li data-policy="accounts" hidden>You only need an account to rate and review. You can delete it, with your ratings and reviews,
+            at any time in Profile.</li>
           <li data-downloads="counted" hidden>We count how often each app is downloaded, but don't save who downloaded it.</li>
+          <li data-policy="submissions" hidden><b class="inline">App submissions are public and stay public.</b> They become part of a
+            public history on GitHub that we can't fully delete.</li>
           <li>Your favourites stay on your device.</li>
           <li>The store is hosted on GitHub Pages, so GitHub (in the US) processes your IP address when you open it.</li>
         </ul>
@@ -506,8 +513,89 @@
           chat is not counted.</p>
       </section>
 
+      <!-- Parts with data-policy are shown by showPolicyParts() in app.js, once the feature they describe is switched on.
+           The periods in them are promises: docs/PRIVACY.md lists what has to be true first. -->
+      <section data-policy="accounts" hidden>
+        <h3>Our own server</h3>
+        <p>Signing in, rating, reviewing and uploading an app use a small server that we run ourselves. That includes the sign-in
+          bot for Delta Chat, which is ours too. The server stands at
+          <span id="policy-host">a hosting company, which only processes data on our behalf</span>. When your browser connects to it, the server
+          receives your IP address and technical details such as the time and the requested page. It uses the address to answer you, and
+          keeps it in memory for up to a day where it limits how often something can be tried. We don't save IP addresses with
+          your account, ratings, reviews or uploads. If something goes wrong, the address can end up in an error log.</p>
+        <p>The server's logs also note sign-ins and moderation decisions, with the account they belong to. Logs are deleted after
+          14 days. The legal basis is our legitimate interest in running the service securely (Art. 6(1)(f) GDPR).</p>
+
+        <h3>Your account</h3>
+        <p>You sign in with Delta Chat or with your Fediverse account, so we never get a password. We save:</p>
+        <ul>
+          <li>your name, as your profile shows it;</li>
+          <li>what identifies your account: your Fediverse handle, or for Delta Chat the fingerprint of your encryption key;</li>
+          <li>for a Fediverse account, its server, when it was created and how many posts it has, if the server says so;</li>
+          <li>when you first and last signed in, your settings, and your role if you help run the store.</li>
+        </ul>
+        <p>With Delta Chat, you scan a code and your app exchanges a few messages with our own sign-in bot on our server. The bot
+          sees your profile name, your chat address and your key, and forgets them 30 days after your last contact with it, also if you delete your account before that. We don't save the address with your
+          account. Like all Delta Chat messages, these travel through mail relays.</p>
+        <p>With a Fediverse account, your server learns that you sign in here; we read your
+          profile when you sign in and never post.</p>
+        <p>We need this to give you an account (Art. 6(1)(b) GDPR). The age of a Fediverse account and its number of posts help us
+          notice fake ratings, which is our legitimate interest (Art. 6(1)(f) GDPR).</p>
+
+        <h3>Ratings and reviews</h3>
+        <p>We save your stars, your reviews, which reviews you marked as helpful or reported, and when. With each rating we also
+          keep what we knew about the account at that time (its server, age and number of posts).</p>
+        <ul>
+          <li><b class="inline">Everyone can see</b> the average and number of ratings, and your published reviews with your name, stars,
+            text and date. Your Fediverse handle is only shown if you turn that on. Who marked a review as helpful isn't shown.</li>
+          <li><b class="inline">Our moderators can see</b> your name and handle or key fingerprint, your single ratings, your reviews
+            before they are published, and the details above about your account. They read each review before it is published, and if
+            they don't publish it, you see the reason.</li>
+        </ul>
+        <p>The legal basis is providing these features to you (Art. 6(1)(b) GDPR) and our legitimate interest in keeping reviews
+          honest and lawful (Art. 6(1)(f) GDPR). Published reviews can be copied by others, for example by search engines; we
+          can't delete those copies.</p>
+
+        <h3>How long we keep it, and deleting your account</h3>
+        <ul>
+          <li>You can delete single ratings and reviews at any time. “Delete my account” in Profile deletes your account with its
+            ratings, reviews, helpful votes, reports and sign-ins. The public pages follow within a few minutes.</li>
+          <li>If you don't sign in for 24 months, we delete your account in the same way. We have no address to warn you at.</li>
+          <li>Backups of the server are overwritten after 7 days. Deleted data can still be in them until then.</li>
+          <li>A sign-in ends after 180 days, or after 30 days on the pages for reviewers and moderators.</li>
+          <li>If you reviewed apps for the store, your decisions stay in our records without your name. Comments that
+            the store posted on GitHub with your name are public and stay there.</li>
+        </ul>
+      </section>
+
+      <section data-policy="submissions" hidden id="policy-submissions">
+        <h3>When you submit an app</h3>
+        <p>Every submission is a public pull request on GitHub. This is how we and everyone else can follow what is in the store
+          and why. Public means:</p>
+        <ul>
+          <li>your developer name, the links you give, your texts, your note to the reviewer and the app itself;</li>
+          <li>the check results, screenshots, comments and the decision;</li>
+          <li>your GitHub account, if you open the pull request yourself. GitHub may also put the email address of your account into
+            it, unless you <a href="https://docs.github.com/en/account-and-profile/how-tos/email-preferences/setting-your-commit-email-address">keep
+            your email address private</a> there.</li>
+        </ul>
+        <p><b class="inline">This stays public, also if your app is turned down or removed later.</b> You can ask us to take your app, name or
+          links out of the store, and we do that in the current version. Older versions stay in the public history on GitHub and in
+          copies that other people made, and we can't fully delete those. If something in there harms you, or shouldn't have been published, write to
+          us: we look at every request and remove what we can and what the law requires. Please don't put anything into a submission
+          that has to be deleted one day, and no personal data about other people.</p>
+        <p>The legal basis is handling your submission and listing your app (Art. 6(1)(b) GDPR), and our legitimate interest in
+          a store whose contents and decisions anyone can check (Art. 6(1)(f) GDPR). GitHub processes the data as described above.</p>
+        <p>An AI model may help our reviewers: it gets your submission, the app's code and screenshots of the app, and writes a
+          report, which is public too. <span id="policy-ai">The model is run by an outside provider, which may be based outside the EU.</span>
+          A person always makes the decision.</p>
+        <p>Your developer profile and the draft of the form are saved in your browser until you clear this site's data there.
+          The draft is also deleted once you have uploaded an app.</p>
+      </section>
+
       <h3>Nothing from other servers</h3>
-      <p>The store loads no fonts, scripts, trackers or images from other servers. Links to other websites only open when you
+      <p>The store's pages load no fonts, scripts, trackers or images from <span data-policy="no-accounts">other servers</span><span data-policy="accounts" hidden>servers that
+        aren't ours or GitHub's</span>. Links to other websites only open when you
         tap them; those sites have their own privacy policies.</p>
 
       <h3>On your device</h3>
@@ -515,6 +603,9 @@
         and catalog so the store also works offline. This is needed for features you use and is never sent anywhere
         (§ 25(2) TDDDG). Clearing this site's data in your browser removes it. The Platform test report stays on your device
         unless you copy it yourself.</p>
+      <p data-policy="accounts" hidden>If you sign in, your browser also keeps a sign-in key and the name of your Fediverse server, and until
+        you close the tab a rating or review you started. The sign-in pages on our own server use cookies that are needed for
+        signing in and nothing else. Signing out removes the key.</p>
 
       <h3>Delta Chat's app picker</h3>
       <p>If you put the store address into Delta Chat, Delta Chat loads the same pages and files from GitHub Pages, as above.
@@ -523,7 +614,7 @@
 
       <h3>Developers shown in the store</h3>
       <p>App listings show the developer's name, links to the app's source code and, where set, a donation link. They come
-        from the apps' public releases and source pages, and help you see who made an app and support them (Art. 6(1)(f) GDPR).
+        from the apps' public releases and source pages<span data-policy="submissions" hidden>, or from the developers' own submissions</span>, and help you see who made an app and support them (Art. 6(1)(f) GDPR).
         Developers can ask for a correction or for their name to be removed at the contact above.</p>
 
       <h3>When you contact us</h3>
@@ -539,8 +630,8 @@
         to a data protection authority, for example the one where you live.</p>
 
       <h3>Changes</h3>
-      <p>Features such as sign-in, ratings or app submissions don't exist yet. This policy will be updated before any of them
-        goes live. Its history is public in the
+      <p><span data-policy="none">Features such as sign-in, ratings or app submissions don't exist yet. This policy will be updated before any of them
+        goes live.</span><span data-policy="any" hidden>We update this policy before something changes in what we process.</span> Its history is public in the
         <a class="policy-history" href="https://github.com/experintellia/miniapps.chat/commits/main/site/index.html">repository</a>.</p>
     </div>
   </div>

@@ -84,6 +84,9 @@ store shows on app pages, grouped, with different options for apps and games. Tw
 - **Open the pull request on GitHub**: GitHub's new-file page with the finished file, which forks the
   repository and proposes the pull request in a few clicks.
 
+The page says before the form and at the button that a submission is public and stays in the history. Before you
+link to it, go through [PRIVACY.md](PRIVACY.md), which also switches on the submissions part of the privacy policy.
+
 Self-hosted stores point the page at their repository with the `xdcstore-repo` and `xdcstore-branch`
 meta tags in `site/submit/index.html`, and at their service with `xdcstore-service`.
 
