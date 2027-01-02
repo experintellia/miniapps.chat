@@ -400,7 +400,6 @@ const ADDED_COLUMNS: &[(&str, &str, &str)] = &[
     // when a passkey, or the backup code, was last used in this session (passkeys.rs)
     ("sessions", "passkey_at", "INTEGER"),
     ("sessions", "backup_at", "INTEGER"),
-    // the account's number for passkeys, which says nothing about it, and the hash of its backup code
     // whether the device can offer this passkey without being told whose it is, if known
     ("passkeys", "alone", "INTEGER"),
     // whether it opens the team pages (passkeys.rs). The ones from before this column were all added with a role
@@ -408,6 +407,7 @@ const ADDED_COLUMNS: &[(&str, &str, &str)] = &[
     // whether the passkey used last in this session does, and whether the session began with a passkey
     ("sessions", "passkey_team", "INTEGER NOT NULL DEFAULT 1"),
     ("sessions", "by_passkey", "INTEGER NOT NULL DEFAULT 0"),
+    // the account's number for passkeys, which says nothing about it, and the hash of its backup code
     ("users", "passkey_handle", "TEXT"),
     ("users", "backup_hash", "TEXT"),
     // the version the store shows (NULL: nothing), and what it was before the last decision, for Undo
