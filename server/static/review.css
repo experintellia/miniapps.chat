@@ -244,5 +244,10 @@ table.counts thead th { border-top: 0; }
 table.counts .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 table.counts tbody th { font-weight: 600; }
 .bar { display: block; height: 6px; margin-top: 4px; border-radius: 3px; background: var(--accent); }
+/* edited reviews and own reviews on the moderation cards */
+.mcard .edit-note { margin: 4px 0; font-size: 13px; color: var(--muted); }
+.mcard .changes del { background: color-mix(in srgb, #d33 18%, transparent); text-decoration: line-through; }
+.mcard .changes ins { background: color-mix(in srgb, #2a2 20%, transparent); text-decoration: none; }
+.mcard .own-mark { display: inline-block; margin: 4px 0; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; border: 1px solid var(--line); }
 .auth-card .identity { display: block; overflow-wrap: anywhere; user-select: all; padding: 8px 10px; border-radius: 8px; background: var(--bg); border: 1px solid var(--line); }
 .auth-card a.btn { text-decoration: none; display: inline-flex; align-items: center; }

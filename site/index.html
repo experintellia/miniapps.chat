@@ -499,11 +499,12 @@
         <textarea id="w-body" rows="7" maxlength="2000" aria-describedby="w-count" required placeholder="We use it to plan our weekly shopping. Syncing between two phones works well, but …"></textarea>
         <div class="w-foot"><span id="w-count" class="muted">0 / 2000</span></div>
         <p class="w-note">A moderator checks every review before it shows up. <span id="w-who"></span> Please leave out personal details about yourself or others.</p>
+        <p class="w-note" id="w-public" hidden></p>
         <p id="w-error" class="si-error" role="alert" hidden></p>
         <button class="si-btn primary" id="w-send">Send for review</button>
         <button type="button" class="linklike w-delete" id="w-delete" hidden>Delete my review</button>
         <div id="w-confirm" class="w-confirm" role="group" aria-labelledby="w-confirm-text" hidden>
-          <p id="w-confirm-text"><b>Delete your review?</b> This can't be undone.</p>
+          <p id="w-confirm-text"><b>Delete your review?</b> <span id="w-confirm-more"></span>This can't be undone.</p>
           <div class="row"><button type="button" class="si-btn" id="w-keep">Keep it</button><button type="button" class="si-btn bad" id="w-delete-yes">Delete</button></div>
         </div>
       </form>
