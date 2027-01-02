@@ -62,9 +62,9 @@ export async function aiReport(cfg, dir) {
   if (!cfg.enabled) return write(out, { skipped: "No AI access configured (AI_API_KEY or Anthropic federation)." });
   if (!report.files) return write(out, { skipped: "The app could not be unpacked." });
   const { code, skipped } = collectCode(dir, report.files);
-  const sub = report.submission;
+  const sub = { ...report.listing, ...report.submission }; // the store page of an app in catalog.json is not in its file
   const context = [
-    `Submission (written by the developer):\n${JSON.stringify(sub, null, 2)}`,
+    `Submission (${report.listing ? "a new version; the store's editors wrote the page" : "written by the developer"}):\n${JSON.stringify(sub, null, 2)}`,
     `Automatic findings:\n${JSON.stringify(report.findings, null, 2)}`,
     `webxdc API calls found in:\n${JSON.stringify(report.apis, null, 2)}`,
     `All files: ${report.files.map((f) => `${f.name} (${f.size})`).join(", ")}`,

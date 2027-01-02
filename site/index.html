@@ -190,9 +190,7 @@
       </section>
 
       <section class="block">
-        <div class="block-head"><h2>Favourites</h2><span class="sub" id="fav-where">Only saved on this device</span></div>
-        <p class="muted fav-note" id="fav-note" hidden></p>
-        <label class="switch-row" id="fav-sync" hidden><span><b>Sync favourites</b><span class="muted"></span></span><input type="checkbox" role="switch"></label>
+        <div class="block-head"><h2>Favourites</h2><span class="sub" id="fav-where">Only on this device</span></div>
         <ol id="fav-list" class="chart plain" role="list"></ol>
       </section>
 
@@ -468,6 +466,7 @@
       </div>
       <div class="signed-in-only">
         <ul class="menu" role="list"><li><span id="a-icon" class="mi" aria-hidden="true"></span><span id="a-text"></span></li></ul>
+        <label class="switch-row" id="fav-sync" hidden><span><b>Sync favourites</b><span class="muted"></span></span><input type="checkbox" role="switch"></label>
         <ul class="menu links" role="list">
           <li><button id="p-signout"><span class="mi grey" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#i-logout"/></svg></span><span><b>Sign out</b><span class="muted" id="p-signout-sum">Your ratings and reviews stay</span></span></button></li>
           <li><button id="p-delete" class="danger" aria-expanded="false" aria-controls="p-delete-confirm"><span class="mi red" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#i-delete"/></svg></span><span><b>Delete my account</b><span class="muted">Removes your ratings and reviews too</span></span></button></li>
@@ -530,7 +529,7 @@
         </form>
       </section>
       <p class="si-keep"><b>What the store keeps:</b> your name, your Fediverse handle or the key of your Delta Chat profile, when your account was made and how many posts it has (to spot fake ratings), your ratings and reviews, and your favourites, so they are the same on all your devices.
-         Only you can see your favourites in the store, and you can turn that off in your profile.
+         Only you can see your favourites in the store, and you can turn that off in your account.
         You choose the name on your reviews, or stay Anonymous. No email address and no IP addresses. More in the <a href="#privacy">privacy policy</a>.</p>
     </div>
   </div>
@@ -736,7 +735,7 @@
         <p>Without an account, your favourites are only saved on your device. When you sign in, we add them to your account and save
           which apps you marked, so you have the same favourites on every device you sign in on. Nobody else can see them in
           the store, and our moderators can't either. We don't use them for anything else.</p>
-        <p>You can turn this off with “Sync favourites” in Profile. We then delete your favourites from our server and don't save new
+        <p>You can turn this off with “Sync favourites” in Profile, under “Your account”. We then delete your favourites from our server and don't save new
           ones; they stay on the devices that have them. The legal basis is providing this feature to you (Art. 6(1)(b) GDPR).</p>
 
         <h3>How long we keep it, and deleting your account</h3>

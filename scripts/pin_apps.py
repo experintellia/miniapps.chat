@@ -13,6 +13,9 @@ A pin also records the app's licence (scripts/licenses.py): the id in pins.json,
 A changed licence is printed, because it can change what the store may do with the app. If the licence can't
 be looked up, the pin doesn't move.
 
+A new version can also be approved on the review page; it is then in catalog/<app id>.json with "listed": true and
+counts instead of the one in pins.json. Naming the app here (also with --licenses) writes pins.json and removes that file.
+
 The files are in the app data, see store_data.py for where that is.
 
 Try the new version before committing the changed pin. Set GITHUB_TOKEN to avoid API rate limits.
@@ -24,6 +27,7 @@ import urllib.parse
 
 import build_apps as build
 import licenses
+import store_data
 
 
 def newest(item: dict) -> dict:
@@ -76,6 +80,17 @@ def write_pins(pins: dict) -> None:
     build.PINS.write_text(json.dumps(dict(sorted(pins.items())), indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
 
 
+def approved() -> dict:
+    """The version of each app that the store ships, also those that were approved on the review page."""
+    return store_data.load_pins(build.DATA) if build.PINS.exists() else {}
+
+
+def moved(app_id: str) -> None:
+    """Remove the version from the review page after pins.json got this app's pin."""
+    if app_id.lower() in store_data.listed_files(build.DATA):
+        (build.DATA / "catalog" / f"{app_id.lower()}.json").unlink()
+
+
 def record_license(app_id: str, item: dict, pin: dict, data: bytes, old: dict) -> None:
     """Put the licence of the pinned version in the pin and in licenses/<app id>.txt.
 
@@ -99,17 +114,17 @@ def record_license(app_id: str, item: dict, pin: dict, data: bytes, old: dict) -
 
 def main(args: list[str]) -> int:
     items = {build.app_id_of(i): i for i in json.loads((build.DATA / "catalog.json").read_text())["apps"]}
-    pins = json.loads(build.PINS.read_text()) if build.PINS.exists() else {}
+    pins, current = json.loads(build.PINS.read_text()) if build.PINS.exists() else {}, approved()
     check = args == ["--check"]
     if args[:1] == ["--licenses"]:
-        return read_licenses(items, pins, args[1:])
+        return read_licenses(items, pins, current, args[1:])
     unknown = [a for a in args if a not in items and not check]
     if unknown:
         print(f"not in catalog.json: {', '.join(unknown)}", file=sys.stderr)
         return 2
     failed = False
     for app_id in (items if check else args or [i for i in items if i not in pins]):
-        old = pins.get(app_id, {})
+        old = current.get(app_id, {})
         try:
             pin = newest(items[app_id])
             if check:
@@ -125,6 +140,7 @@ def main(args: list[str]) -> int:
             continue
         pins[app_id] = {k: v for k, v in pin.items() if v}
         (build.DATA / "pinned" / f"{app_id}.xdc").unlink(missing_ok=True)  # belonged to the old pin
+        moved(app_id)
         print(f"{app_id}: {old.get('version')} -> {pin['version']}")
     if not check:
         write_pins({k: v for k, v in pins.items() if k in items})
@@ -134,14 +150,19 @@ def main(args: list[str]) -> int:
     return 1 if failed else 0
 
 
-def read_licenses(items: dict, pins: dict, args: list[str]) -> int:
+def read_licenses(items: dict, pins: dict, current: dict, args: list[str]) -> int:
     failed = False
     for app_id in args or pins:
         try:
-            old = pins[app_id]
+            old = current[app_id]
             pin = dict(old)
-            record_license(app_id, items[app_id], pin, build.pinned_file(app_id, pin), old)
+            data = build.pinned_file(app_id, pin)
+            record_license(app_id, items[app_id], pin, data, old)
             pins[app_id] = pin
+            kept = build.DATA / "pinned" / f"{app_id}.xdc"
+            if kept.exists() and kept.read_bytes() != data:
+                kept.unlink()
+            moved(app_id)
         except (KeyError, ValueError, OSError) as e:  # NotChecked too: what was recorded for this version stays
             print(f"{app_id}: {e!r}", file=sys.stderr)
             failed = True

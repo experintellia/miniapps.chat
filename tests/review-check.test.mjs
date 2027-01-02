@@ -315,9 +315,119 @@ test("release watcher: a newer release with an .xdc becomes an update", async ()
     "a/noxdc": [rel("v2", ["a.zip"]), rel("v1", ["a.xdc"])],
   })[sub.repo];
   const apps = ["new", "same", "draft", "noxdc"].map((n) => ({ id: n, sub: { repo: `a/${n}`, version: "v1", sha256: "f".repeat(64) } }));
-  const found = await findUpdates(apps, releases);
+  const { found, failed } = await findUpdates([...apps, { id: "gone", sub: { repo: "a/gone", version: "v1" } }], releases);
   assert.deepEqual(found.map((f) => [f.id, f.tag]), [["new", "v2"]]);
-  assert.deepEqual(JSON.parse(bumped(found[0].sub, "v2")), { repo: "a/new", version: "v2", sha256: "f".repeat(64) });
+  assert.deepEqual(failed, ["gone"]); // one broken repository doesn't stop the others
+  assert.deepEqual(JSON.parse(bumped(found[0])), { repo: "a/new", version: "v2", sha256: "f".repeat(64) });
+});
+
+test("release watcher: only later releases count, and betas only for apps that are on one", async () => {
+  const { newerRelease } = await import("../scripts/review/watch-releases.mjs");
+  const rel = (tag, day, extra = {}) => ({ tag, published_at: `2026-12-${day}T00:00:00Z`, assets: [{ name: "a.xdc" }], ...extra });
+  const tag = (version, releases, more = {}) => newerRelease({ sub: { version, ...more } }, releases)?.rel.tag ?? null;
+  assert.equal(tag("v2", [rel("v1.9.1", "20"), rel("v2", "10")]), "v1.9.1"); // published later: a human decides
+  assert.equal(tag("v2", [rel("v1", "20", { published_at: "2026-01-01T00:00:00Z" }), rel("v2", "10")]), null);
+  assert.equal(tag("v1", [rel("v2", "20", { prerelease: true }), rel("v1", "10")]), null);
+  assert.equal(tag("v1", [rel("v2-beta1", "20"), rel("v1", "10")]), null);
+  assert.equal(tag("v2-beta1", [rel("v2-beta2", "20"), rel("v2-beta1", "10")]), "v2-beta2");
+  // the current release is gone: its date in the store still says what is newer
+  assert.equal(tag("v1", [rel("v0.9", "01")], { released_at: "2026-12-05T00:00:00Z" }), null);
+  assert.equal(tag("v1", [rel("v2", "09")], { released_at: "2026-12-05T00:00:00Z" }), "v2");
+});
+
+test("release watcher: the right file for a listed app", async () => {
+  const { assetLike } = await import("../scripts/review/watch-releases.mjs");
+  const rel = (...names) => ({ assets: names.map((name) => ({ name })) });
+  assert.equal(assetLike(rel("list-1.3.xdc", "list.zip"), "list-1.2.xdc")?.name, "list-1.3.xdc");
+  assert.equal(assetLike(rel("list-1.3.xdc", "list-1.3-debug.xdc"), "list-1.2.xdc")?.name, "list-1.3.xdc");
+  assert.equal(assetLike(rel("one.xdc", "two.xdc"), "list.xdc"), null);
+  assert.equal(assetLike(rel("game-hq.xdc"), "game-casual.xdc", true), null); // never another app of the same release
+});
+
+test("release watcher: what it opens", async () => {
+  const { plan, branchOf } = await import("../scripts/review/watch-releases.mjs");
+  const u = (id, tag = "v2") => ({ id, tag });
+  const pull = (number, ref, state = "open", full_name = "Store/data") => ({ number, state, head: { ref, repo: { full_name } } });
+  assert.equal(branchOf(u("list", "v1.2/../x y")), "update/list/v1-2-x-y");
+  const pulls = [pull(1, "update/busy/v1"), pull(2, branchOf(u("declined")), "closed"), pull(3, "import/xdcget/importing"), pull(4, branchOf(u("free")), "open", "mallory/data"),
+    pull(5, "submission/claim/taken-1a2b"), pull(6, "update/free-too/v2")];
+  const ids = ["busy", "declined", "importing", "taken", "free", "second", "third"];
+  const { open, notes } = plan(ids.map((i) => u(i)), pulls, "store/data", 2);
+  assert.deepEqual(open.map((x) => x.id), ["free", "second"]);
+  assert.deepEqual(notes.length, 5);
+  assert.deepEqual(plan([u("declined", "v3")], pulls, "store/data", 2).open.length, 1); // the version after it is offered again
+});
+
+/** App data with one hand-picked app, Shared List, as it is before its first update. */
+function listedData(t) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "listed-"));
+  t.after(() => fs.rmSync(root, { recursive: true }));
+  const data = fs.readFileSync(FIXTURE);
+  const write = (f, x) => { fs.mkdirSync(path.dirname(path.join(root, f)), { recursive: true }); fs.writeFileSync(path.join(root, f), Buffer.isBuffer(x) ? x : JSON.stringify(x)); };
+  write("catalog.json", { apps: [{ xdcget: "Shared-List", subtitle: "A list", category: "finance", tags: ["household"], behaviour: ["collaborative"] }, { repo: "ada/own", subtitle: "Own", category: "tool" }] });
+  write("pins.json", { "Shared-List": { version: "v1", released_at: "2026-12-01T00:00:00Z", sha256: crypto.createHash("sha256").update(data).digest("hex"), name: "Shared List",
+    description: "Lists.", source_code_url: "https://codeberg.org/ada/list", urls: ["https://codeberg.org/ada/list/releases/download/v1/list-1.xdc", "https://copy.example/list.xdc"] },
+    own: { version: "1", sha256: "0".repeat(64), urls: ["https://github.com/ada/own/releases/download/1/own.xdc"] } });
+  write("pinned/Shared-List.xdc", data);
+  write("catalog/own.json", { repo: "ada/own", version: "2", imported: "xdcget" });
+  return { root, write };
+}
+
+test("hand-picked apps are watched too, and their update holds only the version", async (t) => {
+  const { watched, watchedListed, bumped } = await import("../scripts/review/watch-releases.mjs");
+  const { root, write } = listedData(t);
+  const [app, ...more] = watchedListed(root);
+  assert.deepEqual(more, []); // "own" has its own store page in catalog/, so it's watched as a submission
+  assert.deepEqual(watched(path.join(root, "catalog")).map((x) => x.id), ["own"]);
+  assert.deepEqual([app.id, app.name, app.sub.repo, app.sub.forge, app.sub.asset, app.sub.version], ["shared-list", "Shared List", "ada/list", "codeberg.org", "list-1.xdc", "v1"]);
+  const file = JSON.parse(bumped({ ...app, tag: "v2", asset: "list-2.xdc", released_at: "2026-12-20T00:00:00Z" }));
+  assert.deepEqual(validate(file, "shared-list"), []);
+  assert.deepEqual(file, { repo: "ada/list", forge: "codeberg.org", asset: "list-2.xdc", version: "v2", sha256: app.sub.sha256, released_at: "2026-12-20T00:00:00Z", listed: true });
+  assert.match(validate({ ...file, subtitle: "Mine now" }, "shared-list")[0], /subtitle/);
+  write("catalog/shared-list.json", { ...file, sha256: "1".repeat(64) }); // approved: the next update starts from there
+  assert.equal(watchedListed(root)[0].sub.version, "v2");
+  assert.deepEqual(watched(path.join(root, "catalog")).map((x) => x.id), ["own"]);
+});
+
+test("a listed update is compared with the version in the store and with its store page", async (t) => {
+  const { listedApps, pinnedFile, storePage } = await import("../scripts/review/listed.mjs");
+  const { root } = listedData(t);
+  const out = path.join(root, "out");
+  const [app] = listedApps(root);
+  const old = await pinnedFile(app, () => assert.fail("pinned/ has it"), root);
+  fs.rmSync(path.join(root, "pinned"), { recursive: true });
+  const asked = [];
+  const copy = await pinnedFile(app, async (u) => { asked.push(u); return u.includes("copy.example") ? old.data : Buffer.from("swapped"); }, root);
+  assert.ok(copy.data.equals(old.data));
+  assert.equal(asked.length, 2); // a file with another checksum is never the approved one
+  const sub = { ...app.sub, version: "v2", asset: "list-2.xdc" };
+  const v2 = fs.readFileSync(new URL("fixtures/shared-list-v2.xdc", import.meta.url).pathname);
+  const real = globalThis.fetch;
+  const check = async (licences, over = {}, pr = { head_ref: "update/shared-list/v2", same_repo: true }) => {
+    globalThis.fetch = async (url) => {
+      const ref = new URL(url).searchParams.get("ref");
+      return licences[ref] ? new Response(JSON.stringify([{ type: "file", name: "LICENSE", sha: licences[ref] }])) : new Response("", { status: 500 });
+    };
+    try {
+      return await checkSubmission("shared-list", { ...sub, ...over }, out, { isUpdate: true, xdc: { data: v2, url: "x", version: "v2" }, previous: { sub: app.sub, xdc: old },
+        pr, curated: new Map([["shared-list", true]]), listing: storePage(app) });
+    } finally { globalThis.fetch = real; }
+  };
+  const codes = (r, level) => r.findings.filter((f) => f.level === level).map((f) => f.code);
+  const same = await check({ v1: "a", v2: "a" });
+  assert.equal(same.ok, true, JSON.stringify(same.findings));
+  assert.equal(same.update.from.version, "v1");
+  assert.deepEqual([same.update.changed, same.update.added], [1, 1]);
+  assert.deepEqual(same.listing_changes, []);
+  assert.deepEqual(same.claimed, ["collaborative"]); // from catalog.json
+  assert.equal(same.submission.subtitle, undefined); // what gets merged is still only the version
+  assert.ok(!codes(same, "warn").some((c) => ["update-identity", "license-changed"].includes(c)));
+  assert.ok(codes(await check({ v1: "a", v2: "b" }), "warn").includes("license-changed"));
+  assert.ok(codes(await check({}), "warn").includes("license-changed")); // not comparable isn't "the same"
+  // from somewhere else, or not from the watcher
+  assert.deepEqual(codes(await check({}, { repo: "mallory/list" }), "error"), ["listed"]);
+  assert.deepEqual(codes(await check({}, {}, { head_ref: "update/shared-list/v2", same_repo: false }), "error"), ["listed"]);
+  assert.deepEqual(codes(await check({}, {}, { head_ref: "submission/shared-list-1a2b", same_repo: true }), "error"), ["listed"]);
 });
 
 test("Codeberg releases are read through the Forgejo API", async () => {
@@ -367,6 +477,8 @@ test("provenance: the xdcget marker and curated ids only from the import's own b
   const claim = { ...plainSub, claimed: true };
   const service = { head_ref: "submission/claim/other-1a2b3c4d", same_repo: true };
   assert.deepEqual(provenance("other", claim, { pr: service, curated }), []);
+  // also when an update moved the app's version before
+  assert.deepEqual(provenance("other", claim, { pr: service, curated, previous: { sub: { repo: "a/other", listed: true } } }), []);
   assert.deepEqual(codes(provenance("other", claim, { pr: { ...service, same_repo: false }, curated })), ["error:claimed", "error:curated-id"]);
   assert.deepEqual(codes(provenance("other", claim, { pr: { ...service, head_ref: "submission/other-1a2b3c4d" }, curated })), ["error:claimed", "error:curated-id"]);
   assert.deepEqual(codes(provenance("shared-list", claim, { pr: service, curated })), ["error:claimed", "error:curated-id"]);

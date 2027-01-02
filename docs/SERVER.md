@@ -269,7 +269,7 @@ API for the store (bearer token); every call answers `{"sync": true, "apps": ["m
 - `GET /api/favourites`
 - `POST /api/favourites` with `{"add": [ids], "remove": [ids]}`. Changes instead of the whole list, so two devices don't
   undo each other. At most 1000 per account.
-- `PUT /api/favourites` with `{"sync": bool}`, the switch "Sync favourites" in Profile, on by default. Off deletes the
+- `PUT /api/favourites` with `{"sync": bool}`, the switch "Sync favourites" in the store's "Your account", on by default. Off deletes the
   saved favourites, and nothing is saved until it is on again.
 
 300 changes per person per hour. On its first sync after signing in, a device adds its favourites to the account; after that the

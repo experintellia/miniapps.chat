@@ -185,6 +185,8 @@ Two ways, pick one:
   - subject: `repo:<owner>/<repo>:pull_request` (what a `pull_request_target` run's token carries; a
     manual run carries `repo:<owner>/<repo>:ref:refs/heads/main`, so it needs a second rule or a
     `repo:<owner>/<repo>:` prefix plus the claims below)
+    The release watcher and the import start the checks as manual runs, so their AI reports need that second rule too
+    (`event_name` = `workflow_dispatch`, same `ref` and `job_workflow_ref`).
   - claims: `ref` = `refs/heads/main` (the default branch, whose workflow `pull_request_target` runs),
     `event_name` = `pull_request_target`, `repository_owner` = `<owner>`, and if the Console offers it,
     `job_workflow_ref` = `<owner>/<repo>/.github/workflows/submission.yml@refs/heads/main`
@@ -247,11 +249,27 @@ still says a lot. Above the files, a table shows the old and new value of every 
 and a warning appears when the source, author or donation link did. The store's screenshots stay unless the reviewer picks new ones.
 
 Apps from **GitHub or Codeberg releases** update by themselves: the **release watcher**
-(`release-watch.yml`, `scripts/review/watch-releases.mjs`; started by
-hand for now, daily later) looks for a newer
+(`release-watch.yml`, `scripts/review/watch-releases.mjs`; daily) looks for a newer
 release of every pinned app and opens an update pull request that moves `version` to the new tag, then
-starts the checks on it. One update per app at a time; newer releases wait until it is merged or closed.
-(It needs Settings → Actions → General → "Allow GitHub Actions to create and approve pull requests".)
+starts the checks on it. This works while submissions from outside are closed, and without AI access (the AI
+report is then left out).
+
+- One update per app at a time; newer releases wait until it is merged or closed. **Close it without merging to skip that
+  version**; the next one is offered again.
+- At most 5 new ones per run (repository variable `UPDATE_MAX_NEW`), the longest waiting releases first.
+- Newer means published later than the version in the store. Pre-releases only count for apps that are on one.
+- The checks also compare the licence files of the two versions and warn when they differ.
+- The run fails, and GitHub sends its usual mail, if an update couldn't be opened or many apps couldn't be checked.
+- It needs Settings → Actions → General → "Allow GitHub Actions to create and approve pull requests".
+
+**Hand-picked apps** (`catalog.json`) are watched too. Their store page stays in `catalog.json`, so the pull request adds a
+`catalog/<id>.json` with only the new version: `repo`, `forge`, `asset`, `version`, `sha256`, `released_at` and
+`"listed": true`. Once approved, it counts instead of the version in `pins.json`. The review shows it like any update, without the
+Store page tab: change texts in `catalog.json`. The checks accept `"listed"` only on the watcher's
+`update/<id>/<tag>` branches of the repository itself, and the build only if the release comes from the same repository as
+the pinned one. After a licence change, `python3 scripts/pin_apps.py --licenses <id>` reads the new text; it also
+moves the version into `pins.json` and removes the file. Remove the file too when you remove an app.
+
 Apps from a direct link or an upload are updated by hand: a pull request with the new link or file. The
 old `sha256` may stay in the file; approving re-pins it.
 
