@@ -24,16 +24,16 @@
   "sha256": "dab175f7cee55b5b81b5a6c736610b8fdb983fafa2deb80c3f7370db6278fd40"
  },
  "alr86-bakht": {
-  "version": "v1.21",
-  "released_at": "2026-12-29T18:31:12Z",
+  "version": "v1.22",
+  "released_at": "2026-12-30T14:39:17Z",
   "urls": [
-   "https://github.com/alr-rashidi/Bakht-webxdc/releases/download/v1.21/bakht-1.21.xdc",
-   "https://apps.testrun.org/alr86-bakht-v1.21.xdc"
+   "https://github.com/alr-rashidi/Bakht-webxdc/releases/download/v1.22/bakht-1.22.xdc",
+   "https://apps.testrun.org/alr86-bakht-v1.22.xdc"
   ],
   "name": "Bakht",
   "description": "Choose randomly with a spinning wheel or number picker.",
   "source_code_url": "https://github.com/alr-rashidi/Bakht-webxdc/",
-  "sha256": "5655b7f9556b6ad99637d92edb00bbd51e6a47dc69d0eafd5158be06c4d3da49",
+  "sha256": "0f7a52853a5810499185decd65935708dbe7245e082bbcc2daab8a79a01ea56a",
   "license": "GPL-3.0"
  },
  "alr86-categories": {
@@ -49,16 +49,16 @@
   "sha256": "8ac2c09f7ea6a57586891fcc57bb670eb05c4a10f5d7f37494b73c051fb30e2c"
  },
  "alr86-crab-fit": {
-  "version": "v1.2",
-  "released_at": "2026-12-29T17:22:37Z",
+  "version": "v1.21",
+  "released_at": "2026-12-30T15:59:01Z",
   "urls": [
-   "https://github.com/alr-rashidi/crab-fit-webxdc/releases/download/v1.2/crab-fit-1.2.xdc",
-   "https://apps.testrun.org/alr86-crab-fit-v1.2.xdc"
+   "https://github.com/alr-rashidi/crab-fit-webxdc/releases/download/v1.21/crab-fit-1.21.xdc",
+   "https://apps.testrun.org/alr86-crab-fit-v1.21.xdc"
   ],
   "name": "Crab.Fit",
   "description": "Coordinate group availability through a shared heatmap to find the perfect meeting time.",
   "source_code_url": "https://github.com/alr-rashidi/crab-fit-webxdc",
-  "sha256": "f99b3253f094e8ca2608d1cab26a145be9546f398f0b333087aeed7b2d1cb4fa",
+  "sha256": "d5fb51b3804fd61962e050dfb443654948ca85184f98486582691d1fae0fabc5",
   "license": "GPL-3.0"
  },
  "alr86-dartic-phone": {
@@ -134,16 +134,16 @@
   "sha256": "a65839dabe0365dddedbaf187b651a438e76d9dd590c2b927c5f636ceff1120e"
  },
  "alr86-where-are-you-all": {
-  "version": "v1.3",
-  "released_at": "2026-12-29T17:57:28Z",
+  "version": "v1.31",
+  "released_at": "2026-12-30T14:57:45Z",
   "urls": [
-   "https://github.com/alr-rashidi/where-are-you-all-webxdc/releases/download/v1.3/where-are-you-all-1.3.xdc",
-   "https://apps.testrun.org/alr86-where-are-you-all-v1.3.xdc"
+   "https://github.com/alr-rashidi/where-are-you-all-webxdc/releases/download/v1.31/where-are-you-all-1.31.xdc",
+   "https://apps.testrun.org/alr86-where-are-you-all-v1.31.xdc"
   ],
   "name": "Where Are You All?",
   "description": "Clickable SVG maps with dynamic heat-map coloring.\n⚠️ At first, you should SEND APP TO SAVED MESSAGES ⚠️",
   "source_code_url": "https://github.com/alr-rashidi/where-are-you-all-webxdc",
-  "sha256": "fa3b7aff20ce57a5ea07163e0198095901c002071be94fa8f7bcb2c665e987ce",
+  "sha256": "1e7d301592c0b2fba125e320bec2c29b276f32d56706941a112f876ba7158dad",
   "license": "GPL-3.0"
  },
  "amzd-radio-station": {
