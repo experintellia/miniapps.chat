@@ -1,4 +1,4 @@
-From 53679df54662427bdd6d4683f6c0aa22524d4dfa Mon Sep 17 00:00:00 2001
+From 0d65362f44dab3547e9103fd5859865616663e2c Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Sat, 2 Jan 2027 11:24:32 +0000
 Subject: [PATCH] Keep one QR code per login page, and tidy up sessions
@@ -10,10 +10,10 @@ A state of more than 512 characters is refused.
 ---
  Cargo.lock          |   1 +
  Cargo.toml          |   1 +
- src/lib.rs          |  29 ++++++++++---
+ src/lib.rs          |  49 ++++++++++++++++-----
  src/sessions.rs     | 101 ++++++++++++++++++++++++++++++++++++++++++++
- tests/login_flow.rs |   4 +-
- 5 files changed, 129 insertions(+), 7 deletions(-)
+ tests/login_flow.rs |  11 +++--
+ 5 files changed, 150 insertions(+), 13 deletions(-)
  create mode 100644 src/sessions.rs
 
 diff --git a/Cargo.lock b/Cargo.lock
@@ -41,7 +41,7 @@ index f22d10d..bc13e03 100644
  deltachat = { git = "https://github.com/chatmail/core", tag = "v2.48.0" }
  rusqlite = "0.37" # the version of deltachat
 diff --git a/src/lib.rs b/src/lib.rs
-index 3176f0c..178430f 100644
+index 3176f0c..9d56329 100644
 --- a/src/lib.rs
 +++ b/src/lib.rs
 @@ -30,6 +30,8 @@
@@ -75,7 +75,17 @@ index 3176f0c..178430f 100644
  /// How many confirmation codes can be tried per attempt.
  const MAX_TRIES: u8 = 5;
  
-@@ -415,14 +423,14 @@ async fn watch_joins(state: AppState) {
+@@ -191,6 +199,9 @@ const EXPIRED: &str = "this login has expired";
+ #[derive(Debug)]
+ struct Attempt {
+     started: Instant,
++    /// Kept, because core stores a new token each time it is asked for one.
++    link: String,
++    svg: Option<Bytes>,
+     scan: Option<Scan>,
+ }
+ 
+@@ -415,14 +426,14 @@ async fn watch_joins(state: AppState) {
  }
  
  /// Forgets people who have not been in touch for `days`: their chats with
@@ -92,7 +102,7 @@ index 3176f0c..178430f 100644
      let path = context.get_dbfile().to_path_buf();
  
      let chats: Vec<u32> = with_db(path.clone(), move |db| {
-@@ -433,7 +441,7 @@ pub async fn forget_inactive(context: &Context, days: NonZeroU32) -> Result<(),
+@@ -433,7 +444,7 @@ pub async fn forget_inactive(context: &Context, days: NonZeroU32) -> Result<(),
               OR id>9 AND type=120 AND created_timestamp<?2 AND NOT EXISTS
                 (SELECT 1 FROM chats_contacts WHERE chat_id=chats.id AND contact_id!=1)",
          )?
@@ -101,7 +111,7 @@ index 3176f0c..178430f 100644
          .collect()
      })
      .await?;
-@@ -508,7 +516,7 @@ pub fn build_router(state: AppState, static_dir: PathBuf) -> Router {
+@@ -508,7 +519,7 @@ pub fn build_router(state: AppState, static_dir: PathBuf) -> Router {
      if let Some(days) = state.config.forget_after_days {
          tokio::spawn(forget_regularly(state.dc_context.clone(), days));
      }
@@ -110,21 +120,55 @@ index 3176f0c..178430f 100644
      let session_layer =
          SessionManagerLayer::new(store).with_expiry(tower_sessions::Expiry::OnInactivity(
              time::Duration::seconds(SESSION_EXPIRY_IN_SECONDS as i64),
-@@ -542,6 +550,13 @@ async fn get_requestqr(
+@@ -542,6 +553,11 @@ async fn get_requestqr(
          attempts.retain(|_, attempt| attempt.started.elapsed() <= ATTEMPT_LIFETIME);
          // A browser has one attempt at a time.
          if let Some(previous) = session.get::<u32>("group_id").await? {
 +            // Nobody has used it yet, so there is no need for another group.
 +            let unused = |a: &Attempt| a.scan.is_none() && a.started.elapsed() <= REUSE;
-+            if attempts.get(&previous).is_some_and(unused) {
-+                let group = ChatId::new(previous);
-+                let link = get_securejoin_qr(&state.dc_context, Some(group)).await?;
-+                return Ok((StatusCode::OK, Json(json!({ "link": link }))));
++            if let Some(attempt) = attempts.get(&previous).filter(|a| unused(a)) {
++                return Ok((StatusCode::OK, Json(json!({ "link": attempt.link }))));
 +            }
              attempts.remove(&previous);
          }
          if attempts.len() >= MAX_ATTEMPTS {
-@@ -706,6 +721,10 @@ async fn get_authorize(
+@@ -559,6 +575,8 @@ async fn get_requestqr(
+         let mut attempts = state.attempts.0.lock().await;
+         let attempt = Attempt {
+             started: Instant::now(),
++            link: link.clone(),
++            svg: None,
+             scan: None,
+         };
+         attempts.insert(group.to_u32(), attempt);
+@@ -591,14 +609,21 @@ async fn get_requestqr_svg(
+     let group_id = session.get::<u32>("group_id").await?;
+     // Asking core for the invite after somebody has joined would bring it
+     // back to life. So hold the lock, which check_attempt() needs to withdraw it.
+-    let attempts = state.attempts.0.lock().await;
+-    let open = group_id.filter(|id| attempts.get(id).is_some_and(|a| a.scan.is_none()));
+-    if let Some(group_id) = open {
+-        let qr = get_securejoin_qr_svg(&state.dc_context, Some(ChatId::new(group_id))).await?;
++    let mut attempts = state.attempts.0.lock().await;
++    let open = group_id.and_then(|id| Some((id, attempts.get_mut(&id)?)));
++    if let Some((group_id, attempt)) = open.filter(|(_, a)| a.scan.is_none()) {
++        let qr = match &attempt.svg {
++            Some(svg) => svg.clone(),
++            None => {
++                let group = Some(ChatId::new(group_id));
++                let svg = Bytes::from(get_securejoin_qr_svg(&state.dc_context, group).await?);
++                attempt.svg.insert(svg).clone()
++            }
++        };
+         Ok((
+             StatusCode::OK,
+             TypedHeader(ContentType::from("image/svg+xml".parse::<Mime>()?)),
+-            Bytes::from(qr),
++            qr,
+         ))
+     } else {
+         Ok((
+@@ -706,6 +731,10 @@ async fn get_authorize(
          log::info!("/authorize Invalid redirect_uri: {}", queries.redirect_uri);
          return Ok(StatusCode::BAD_REQUEST.into_response());
      }
@@ -243,10 +287,19 @@ index 0000000..27ef386
 +    }
 +}
 diff --git a/tests/login_flow.rs b/tests/login_flow.rs
-index e4f69ab..f0a6020 100644
+index e4f69ab..74a1fe1 100644
 --- a/tests/login_flow.rs
 +++ b/tests/login_flow.rs
-@@ -296,10 +296,10 @@ async fn test_full_login_flow() -> Result<()> {
+@@ -93,7 +93,7 @@ async fn join(ctx: &deltachat::context::Context, link: &str) -> Result<String> {
+                 continue;
+             };
+             let text = Message::load_from_db(ctx, msg_id).await?.get_text();
+-            if !text.contains("only on login.example.org") {
++            if !text.contains("on login.example.org") {
+                 continue;
+             }
+             if let Some((code, _)) =
+@@ -296,11 +296,16 @@ async fn test_full_login_flow() -> Result<()> {
      let invite_link = invite_link.to_string();
      let resp = client.get(format!("{base_url}/requestQr")).send().await?;
      let json: serde_json::Value = resp.json().await?;
@@ -257,8 +310,14 @@ index e4f69ab..f0a6020 100644
 -        "second invocation returned identical QR code"
 +        "a page loaded again got another QR code"
      );
++    let svg = || async {
++        let resp = client.get(format!("{base_url}/requestQrSvg")).send();
++        anyhow::Ok(resp.await?.error_for_status()?.text().await?)
++    };
++    assert!(svg().await? == svg().await?, "another picture");
  
      // GET /checkStatus — should be waiting (no one joined yet)
+     let resp = client.get(format!("{base_url}/checkStatus")).send().await?;
 -- 
 2.43.0
 
