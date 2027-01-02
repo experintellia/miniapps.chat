@@ -127,6 +127,8 @@ a.get.small { min-width: 64px; padding: 4px 14px; font-size: calc(13px + var(--g
 .dots { min-height: 6px; display: flex; justify-content: center; gap: 6px; }
 /* below the lists: shown once those are there, instead of jumping down the page */
 .loading :is(#show-all, #footer) { visibility: hidden; }
+.start-profile #view-discover { display: none; }
+.tile.waiting .get-wrap { visibility: hidden; }
 .dots span { width: 6px; height: 6px; border-radius: 50%; background: var(--muted); opacity: .7; }
 .dots span.on { opacity: 1; background: var(--fg); }
 

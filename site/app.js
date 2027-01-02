@@ -812,12 +812,16 @@ function renderMyRatings() {
   const rated = Object.entries(myRatings).filter(([id]) => !myReviews[id]).map(([id, n]) => [findApp(id), n]).filter(([a]) => a);
   const reviewed = Object.entries(myReviews).map(([id, r]) => [findApp(id), r]).filter(([a]) => a);
   const all = rated.length + reviewed.length;
-  $("#p-ratings").hidden = !all;
+  // until both lists are here, the row says what it said last time
+  const last = mineKnown ? null : seen?.mine ?? null;
+  $("#p-ratings").hidden = last === null ? !all : !last;
   const waiting = reviewed.filter(([, r]) => r.status === "pending").length;
   const declined = reviewed.filter(([, r]) => r.status === "rejected").length;
   $("#p-ratings-sum").textContent = [plural(rated.length + reviewed.filter(([a]) => myRatings[a.id]).length, "app") + " rated",
     reviewed.length ? plural(reviewed.length, "review") : "", waiting ? `${waiting} waiting` : "", declined ? `${declined} not published` : ""]
     .filter(Boolean).join(" · ");
+  if (mineKnown && allApps.length) remember({ mine: all ? $("#p-ratings-sum").textContent : "" });
+  if (last) $("#p-ratings-sum").textContent = last;
   $("#mine-rated").hidden = !rated.length;
   const some = ratedOpen || rated.length <= RATED_SHOWN + 1 ? rated : rated.slice(0, RATED_SHOWN);
   $("#p-ratings-list").replaceChildren(...some.map(([a, n]) => el("li", { class: "mine-rated" },
@@ -837,14 +841,17 @@ $("#p-ratings-more").addEventListener("click", () => { ratedOpen = true; renderM
 function renderProfile() {
   renderMyRatings();
   // favourites saved before an app got editions point at an edition id
-  const favs = [...new Set(getFavs().map((id) => allApps.find((a) => a.id === id || (a.editions && a.editions.some((e) => e.id === id)))))].filter(Boolean);
+  const found = [...new Set(getFavs().map((id) => allApps.find((a) => a.id === id || (a.editions && a.editions.some((e) => e.id === id)))))].filter(Boolean);
+  // while the catalog loads, empty tiles keep the place of the favourites, so nothing below them moves later
+  const favs = appsPending ? getFavs().map(() => null) : found;
+  const draw = (a) => a ? tile(a) : waitingTile();
   favs.reverse(); // the newest first: with many of them, that one would be the one not shown here
   const empty = () => el("li", { class: "empty-card" }, useIcon("i-heart"),
     el("span", {}, el("b", {}, "No favourites yet"), el("span", { class: "muted" }, "Tap the heart on an app to save it here.")));
   // a few here, or the account would end up far down the page (on phones one less, see #p-favs.some)
   const some = favs.length > FAVS_SHOWN ? favs.slice(0, FAVS_SHOWN) : favs;
-  $("#fav-list").replaceChildren(...(favs.length ? some.map((a) => tile(a)) : [empty()]));
-  $("#favs-all-list").replaceChildren(...(favs.length ? favs.map((a) => tile(a)) : [empty()]));
+  $("#fav-list").replaceChildren(...(favs.length ? some.map(draw) : [empty()]));
+  $("#favs-all-list").replaceChildren(...(favs.length ? favs.map(draw) : [empty()]));
   $("#p-favs").classList.toggle("some", some !== favs);
   $("#p-favs-all").hidden = some === favs;
   $("#p-favs-all").replaceChildren(`Show all ${favs.length} favourites `, chevron());
@@ -854,6 +861,12 @@ function renderProfile() {
   if (second.compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING) second.before(first);
 }
 const FAVS_SHOWN = 4;
+// as tall as tile(), whatever the text size
+function waitingTile() {
+  return el("li", { class: "tile waiting", "aria-hidden": "true" }, el("span", { class: "icon" }),
+    el("div", { class: "tile-text" }, el("div", { class: "tile-name" }, el("b", {}, "\u00a0")), el("span", {}, "\u00a0")),
+    el("div", { class: "get-wrap" }, el("span", { class: "get" }, "Get"), el("span", { class: "get-note" }, "\u00a0")));
+}
 $("#p-favs-all").addEventListener("click", () => showSheet("favourites"));
 
 // ---------- navigation ----------
@@ -1277,6 +1290,20 @@ function getFile(name) {
   if (window.early) delete window.early[name];
   return request;
 }
+let appsPending = true; // the catalog is still on its way
+let shownEarly = false;
+// the first screen comes from the address (deep links like #app/md-docs or #category/game)
+function firstScreen() { return history.state && history.state.tab ? history.state : { ...stateFromHash(), d: 0 }; }
+// The profile hardly needs the catalog, so it shows right away and not Discover first
+function showProfileEarly() {
+  const start = firstScreen();
+  if (start.tab === "profile" && !start.sheet) {
+    renderProfile();
+    render(start, start.y || 0, true);
+    shownEarly = true;
+  }
+  document.documentElement.classList.remove("start-profile");
+}
 let appsLoadedResolve;
 const appsLoaded = new Promise((r) => { appsLoadedResolve = r; });
 async function loadApps() {
@@ -1288,6 +1315,7 @@ async function loadApps() {
     criteria = await gettingCriteria;
     renderCriteria();
     allApps = groupEditions(data.apps);
+    appsPending = false;
     showLoadError(false);
     developers = data.developers || {};
     renderHome();
@@ -1295,12 +1323,15 @@ async function loadApps() {
     renderPolishedApps();
     renderProfile();
     setupShareLab(data.apps);
-    // the first screen comes from the address (deep links like #app/md-docs or #category/game)
-    const start = history.state && history.state.tab ? history.state : { ...stateFromHash(), d: 0 };
-    render(start, start.y || 0, true);
+    const start = firstScreen();
+    // a profile that already shows stays where it was scrolled to
+    render(start, shownEarly ? scrollerOf(start).scrollTop : start.y || 0, true);
+    shownEarly = false;
     history.replaceState(nav, "", hashOf(nav)); // nav, not start: an unknown app id falls back to its tab
   } catch (e) {
     showLoadError(true);
+    if (shownEarly && nav.tab === "profile" && !nav.sheet) showTab("discover"); // the message is there
+    shownEarly = false;
     note(`apps.json: ${e}`);
   } finally {
     appsLoadedResolve(); // the account still loads without the app list
@@ -1465,7 +1496,11 @@ $("#share-store").hidden = $("#p-share").closest("li").hidden = !canShareLinks;
 let operator = {};
 const downloadsUrl = () => (typeof operator.downloads_url === "string" && /^https:\/\//.test(operator.downloads_url) ? operator.downloads_url.replace(/\/+$/, "") : null);
 async function loadOperator() {
+  // most stores have these rows: keep their place until it's known
+  const rows = ["#p-imprint", "#p-report"].map((id) => $(id).closest("li"));
+  for (const row of rows) { row.hidden = false; row.style.visibility = "hidden"; }
   try { const r = await fetch("operator.json", { cache: "no-cache" }); if (r.ok) operator = await r.json(); } catch {}
+  for (const row of rows) { row.hidden = true; row.style.visibility = ""; }
   const url = typeof operator.imprint_url === "string" && /^https:\/\//.test(operator.imprint_url) ? operator.imprint_url : null;
   fillImprint();
   fillPolicyOperator(url);
@@ -1665,14 +1700,31 @@ $(".tabbar").addEventListener("click", (e) => {
 // and sends it as a header. Without a service configured, sign-in stays switched off.
 const SERVICE = serviceMeta("xdcstore-service").replace(/\/+$/, "");
 const TOKEN_KEY = "xs_token";
-let me = null; // { name, handle, instance, role } once signed in
-let meToken = null; // the token `me` was loaded with; another tab can sign in as somebody else
+// What the profile showed last time, so that it looks the same right away after a reload, before the service has
+// answered: { me, sync, mine (the line about ratings and reviews) }. Only for the sign-in that is here.
+const SEEN_KEY = "xs_profile";
+let seen = null;
+try { seen = SERVICE && storeToken() ? JSON.parse(localStorage.getItem(SEEN_KEY)) : null; } catch {}
+function remember(part) {
+  if (!meToken || storeToken() !== meToken) return;
+  seen = { ...seen, ...part };
+  try { localStorage.setItem(SEEN_KEY, JSON.stringify(seen)); } catch {}
+}
+function rememberMe() {
+  const { id, name, handle, instance, role, nickname, show_handle, queue } = me;
+  remember({ me: { id, name, handle, instance, role, nickname, show_handle, queue } });
+}
+function forgetSeen() { seen = null; try { localStorage.removeItem(SEEN_KEY); } catch {} }
+let me = seen?.me ?? null; // { name, handle, instance, role } once signed in; from last time until meToken is set
+let meToken = null; // the token `me` was loaded with, null until the service has answered; another tab can sign in as somebody else
 let loginError = null;
 let signinFrom = "";
 function storeToken() { try { return localStorage.getItem(TOKEN_KEY); } catch { return null; } }
 function setStoreToken(t) {
   try { t ? localStorage.setItem(TOKEN_KEY, t) : localStorage.removeItem(TOKEN_KEY); } catch {}
-  if (!t) { me = null; renderAccount(); drawFavNote(); }
+  forgetSeen();
+  me = meToken = null;
+  if (!t) { renderAccount(); drawFavNote(); }
 }
 async function svc(path, { method = "GET", body, token } = {}) {
   const t = token || storeToken();
@@ -1807,7 +1859,7 @@ function renderAccount() {
     box.checked = !!me.show_handle;
     box.onchange = async () => {
       showError(toggle, "");
-      try { await svc("/api/me", { method: "PUT", body: { show_handle: box.checked } }); me.show_handle = box.checked; drawNickHint(); drawNameSum(); }
+      try { await svc("/api/me", { method: "PUT", body: { show_handle: box.checked } }); me.show_handle = box.checked; rememberMe(); drawNickHint(); drawNameSum(); }
       catch (e) { box.checked = !box.checked; showError(toggle, `Not saved: ${e.message}`); note(`setting: ${e.message}`); }
     };
   }
@@ -1878,6 +1930,7 @@ $("#p-nickname").addEventListener("submit", async (e) => {
   try {
     const res = await svc("/api/me", { method: "PUT", body: { nickname: value } });
     me.nickname = res.nickname ?? value;
+    rememberMe();
     drawNickname();
     renderMyRatings(); // published reviews may now show another name than the chosen one
     refreshRatings();
@@ -1930,6 +1983,7 @@ $("#p-signout").addEventListener("click", async () => {
   leaveAccount();
   say("Signed out.");
 });
+let meLoading = Promise.resolve();
 async function loadMe() {
   renderAccount();
   if (!SERVICE || !storeToken()) return;
@@ -1938,6 +1992,7 @@ async function loadMe() {
     if (storeToken() !== token) return; // another tab signed out or in meanwhile, see the storage listener
     me = who;
     meToken = token;
+    rememberMe();
     renderAccount();
     await appsLoaded;
     accountChanged();
@@ -1945,11 +2000,12 @@ async function loadMe() {
 }
 // another tab signed in or out: this one follows, or it would go on as the old account
 window.addEventListener("storage", (e) => {
-  if (e.key !== TOKEN_KEY || e.newValue === meToken) return;
+  if (e.key !== TOKEN_KEY || (meToken && e.newValue === meToken)) return;
+  forgetSeen();
   me = meToken = favSync = null;
   favError = false;
   drawFavNote();
-  loadMe();
+  meLoading = loadMe();
   if (!e.newValue && nav.sheet === "account") leaveAccount();
 });
 // other parts (ratings, reviews) hook in here
@@ -1975,6 +2031,7 @@ if (loginError) setTimeout(() => {
 const FAV_ACCOUNT_KEY = "xs_fav_account"; // number of the account whose list this device has a copy of
 const FAV_PENDING_KEY = "xs_fav_pending"; // changes not sent yet: { "md-docs": true (added) or false (removed) }
 let favSync = null; // true/false: the account's setting, null: not known (yet)
+const favSyncSeen = () => favSync ?? seen?.sync ?? null; // for what the page says: until it's known, what it was last time
 let favError = false; // the last try didn't work
 let favSyncedAt = 0;
 let favWork = Promise.resolve(); // one request after the other
@@ -1990,7 +2047,7 @@ function saveFavSync(account, pending = {}) {
 const FAV_PREVIOUS_KEY = "xs_fav_previous";
 function forgetPrevious() { try { localStorage.removeItem(FAV_PREVIOUS_KEY); } catch {} }
 // From now on the list is only this device's own
-function forgetFavSync() { saveFavSync(null); forgetPrevious(); favSync = null; favError = false; }
+function forgetFavSync() { saveFavSync(null); forgetPrevious(); favSync = null; favError = false; remember({ sync: null }); }
 function favChanged(id, on) {
   // also after a sign-in ran out: the next one sends it
   if (!SERVICE || favSync === false || !(storeToken() || favAccount())) return;
@@ -2071,7 +2128,7 @@ function takeFavAnswer(res, account, sent) {
 // Signing out: send what is left (but don't wait for it forever), then take the account's favourites off the device.
 // A full sync, not only the changes: if another device turned syncing off, this one's list has to stay.
 async function saveFavsBeforeSignOut() {
-  await Promise.race([queueFavSync(), new Promise((r) => setTimeout(r, 3000))]);
+  await Promise.race([meLoading.then(() => queueFavSync()), new Promise((r) => setTimeout(r, 3000))]);
 }
 function takeFavsOffDevice() {
   const synced = !!favAccount(); // not synced (turned off, or it never worked): this is the only copy
@@ -2083,14 +2140,15 @@ function takeFavsOffDevice() {
 // Where the favourites are: a few words next to the heading, the switch and the details in "Your account". Every
 // sentence must stay true; the privacy policy says the same.
 function drawFavNote() {
+  if (favSync !== null) remember({ sync: favSync });
   const where = $("#fav-where"), row = $("#fav-sync");
   let text = "Only on this device", action = null;
   if (SERVICE && !storeToken()) {
     // not in the picker: the way back from signing in leads to the browser (docs/delta-chat-xdc-handling.md)
     if (!env.probablyDeltaChatPicker) action = favAccount() ? "Sign in again" : "Sign in";
   } else if (favError) text = "Not synced right now";
-  else if (me && favSync) text = "Synced";
-  const settings = !!me && favSync !== null;
+  else if (me && favSyncSeen()) text = "Synced";
+  const settings = !!me && favSyncSeen() !== null;
   const key = [text, action, settings].join();
   if (where.dataset.shows !== key) { // not drawn anew for nothing: a button in it may have the focus
     where.dataset.shows = key;
@@ -2099,8 +2157,8 @@ function drawFavNote() {
         : [text]));
   }
   row.hidden = !settings;
-  row.querySelector("input").checked = favSync === true;
-  row.querySelector(".muted").textContent = !favSync ? "Your favourites are only saved on this device. Turn this on to save them with your account and have them on your other devices too."
+  row.querySelector("input").checked = favSyncSeen() === true;
+  row.querySelector(".muted").textContent = !favSyncSeen() ? "Your favourites are only saved on this device. Turn this on to save them with your account and have them on your other devices too."
     : `${favError ? "Not synced right now. Your changes are saved on this device and sent as soon as that works again." : "Saved with your account. Only you can see them in the store."} Turning this off deletes them from our server. They stay on this device.`;
   // what signing out does to them
   $("#p-signout-sum").textContent = `Your ratings and reviews stay. ${favAccount() ? "Synced favourites go off this device." : "Your favourites stay on this device."}`;
@@ -2131,7 +2189,7 @@ accountHooks.push(() => queueFavSync());
 // an installed store stays open for days: look again when it comes back
 function refreshFavs() {
   if (!SERVICE || !storeToken() || document.hidden || Date.now() - favSyncedAt < 60_000) return;
-  me ? queueFavSync() : loadMe();
+  meToken ? queueFavSync() : (meLoading = loadMe());
 }
 document.addEventListener("visibilitychange", refreshFavs);
 window.addEventListener("online", () => { favSyncedAt = 0; refreshFavs(); });
@@ -2142,6 +2200,7 @@ drawFavNote();
 const PUBLIC = (serviceMeta("xdcstore-public") || (SERVICE ? `${SERVICE}/public` : "")).replace(/\/+$/, "");
 let ratings = {};   // app id -> { count, average, histogram }
 let myRatings = {}; // app id -> stars, once signed in
+let mineKnown = false; // both your ratings and your reviews are loaded
 let justRated = null;
 let rateError = null; // { app, text }: the last rating that couldn't be saved
 function starRow(value, label) {
@@ -2238,9 +2297,11 @@ async function loadRatings() {
     refreshRatings();
   } catch (e) { note(`ratings.json: ${e}`); }
 }
+let ratingsLoading = null; // true once it worked
 accountHooks.push(async () => {
   try {
-    myRatings = await svc("/api/ratings/mine");
+    ratingsLoading = svc("/api/ratings/mine").then((r) => { myRatings = r; return true; }, (e) => { note(`my ratings: ${e.message}`); return false; });
+    if (!(await ratingsLoading)) return;
     // a star tapped before signing in
     const pending = JSON.parse(sessionStorage.getItem("xs_pending_rating") || "null");
     sessionStorage.removeItem("xs_pending_rating");
@@ -2511,6 +2572,7 @@ accountHooks.push(async () => {
   try {
     const { reviews } = await svc("/api/reviews/mine");
     myReviews = Object.fromEntries(reviews.map((r) => [r.app_id, r]));
+    mineKnown = await ratingsLoading;
     myHelpful = new Set((await svc("/api/helpful/mine")).reviews);
     for (const list of Object.values(appReviews)) for (const r of list) r._counted = myHelpful.has(r.id);
     refreshRatings();
@@ -2523,7 +2585,7 @@ accountHooks.push(async () => {
 
 $("#p-ratings-row").addEventListener("click", () => showSheet("myratings"));
 
-loadMe();
+meLoading = loadMe();
 
 // iOS (and Android Chrome) draw the keyboard over the page without shrinking it, so the fixed dock
 // with the search field would sit under the keyboard. The visual viewport is the part still visible:
@@ -2573,5 +2635,6 @@ if ("serviceWorker" in navigator && !env.probablyDeltaChatPicker) {
 }
 
 renderReport();
+showProfileEarly();
 loadApps();
 loadOperator();
