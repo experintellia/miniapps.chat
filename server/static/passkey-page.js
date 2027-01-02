@@ -45,6 +45,7 @@ function button(label, cls, fn) {
     err.hidden = true;
     try { await fn(); } catch (e) {
       // the sign-in got too old while this page was open: show what to do now
+      if (e.data?.sign_in && state.team && state.open) return fullSignIn();
       if (e.data?.sign_in || e.data?.passkey === "add") return load();
       err.textContent = e.message;
       err.hidden = false;
@@ -125,6 +126,13 @@ function ask() {
     el("section", { class: "auth-card" }, button("Use passkey", "primary big", async () => { await passkeys.confirm(); await load(); })),
     el("p", { class: "fine after" }, "Your passkey is on another phone? Choose that in your browser's window and scan the QR code. ",
       el("button", { type: "button", class: "link inline", onclick: lost }, "I lost my passkey")));
+}
+/** Their passkey opened the team pages without the device checking who it is. */
+function fullSignIn() {
+  show("Sign in again first", "Your passkey didn't check that it's you (with a PIN, fingerprint or screen lock). That's fine for reviewing and moderating.",
+    el("section", { class: "auth-card" }, el("p", {}, "So that nobody can lock you out, changing your passkeys or the backup code also needs a new sign-in with Delta Chat or your Fediverse server."),
+      button("Sign in again", "primary big", () => signInAgain())),
+    el("p", { class: "fine after" }, el("button", { type: "button", class: "link inline", onclick: load }, "Back")));
 }
 function lost() {
   if (!state.just_signed_in) {

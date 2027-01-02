@@ -221,10 +221,24 @@ fn may_add(s: &Session, team: bool, rows: &[PasskeyRow], extra: i64) -> Result<(
             Err((StatusCode::FORBIDDEN, body).into_response())
         };
     }
-    if s.passkey_recent_plus(extra) || s.backup_recent(extra) {
+    if s.backup_recent(extra) {
         return Ok(());
     }
-    Err(needs_passkey("confirm"))
+    may_change(s, extra)
+}
+
+/// What allows changing the passkeys of somebody from the team. A minute at their unlocked password manager isn't
+/// enough, or somebody could lock them out for good: without the device's check it also needs a new full sign-in.
+fn may_change(s: &Session, extra: i64) -> Result<(), Response> {
+    if !s.passkey_recent_plus(extra) {
+        return Err(needs_passkey("confirm"));
+    }
+    if s.passkey_checked || s.just_signed_in(extra) {
+        return Ok(());
+    }
+    let text = "Your passkey didn't check that it's you (with a PIN, fingerprint or screen lock). Please sign in again first.";
+    let body = Json(json!({ "error": text, "sign_in": true }));
+    Err((StatusCode::FORBIDDEN, body).into_response())
 }
 
 /// The session goes on with a new token, now with the passkey. `save` gets its hash, and says whether that worked.
@@ -357,8 +371,8 @@ pub async fn add_finish(
     if let Err(res) = may_add(&s, team, &have, ASKED_TTL.as_secs() as i64) {
         return res;
     }
-    let key = match w.register_credential(&a.credential, &state, None) {
-        Ok(k) => Passkey::from(k),
+    let (key, checked) = match w.register_credential(&a.credential, &state, None) {
+        Ok(k) => (Passkey::from(k.clone()), k.user_verified),
         Err(e) => {
             tracing::info!("account {}: a passkey wasn't accepted: {e}", s.user.id);
             return no(
@@ -403,7 +417,7 @@ pub async fn add_finish(
         Err(e) => return broken(e),
     };
     confirmed(&st, &s, json!({ "backup_code": code }), |new| {
-        st.db.passkey_used(&s.hash, new, team)
+        st.db.passkey_used(&s.hash, new, (team, checked))
     })
 }
 
@@ -493,8 +507,12 @@ pub async fn confirm_finish(
         Err(e) => return broken(e),
     };
     confirmed(&st, &s, json!({ "backup_code": code }), |new| {
-        st.db
-            .passkey_confirmed((s.user.id, id, &data), count, &s.hash, new)
+        st.db.passkey_confirmed(
+            (s.user.id, id, &data),
+            (count, used.user_verified()),
+            &s.hash,
+            new,
+        )
     })
 }
 
@@ -555,13 +573,13 @@ pub struct SignIn {
     credential: PublicKeyCredential,
 }
 
-/// The passkey `c` was made with, and its account, if it is one of ours and the answer is right.
+/// The passkey `c` was made with, its account, and whether the device checked the person, if it is one of ours and the answer is right.
 fn who(
     st: &AppState,
     w: &WebauthnCore,
     c: &PublicKeyCredential,
     state: &AuthenticationState,
-) -> Option<(User, i64, Passkey)> {
+) -> Option<(User, i64, Passkey, bool)> {
     let cred_id = c.get_credential_id();
     let handle = Uuid::from_slice(c.get_user_unique_id()?).ok()?;
     let user = st.db.by_passkey_handle(&handle.to_string()).ok()??;
@@ -574,7 +592,7 @@ fn who(
         .authenticate_single_credential(c, state, &key.clone().into())
         .ok()?;
     key.update_credential(&used);
-    Some((user, id, key))
+    Some((user, id, key, used.user_verified()))
 }
 
 /// POST /api/passkeys/signin/finish: a full sign-in on this service's pages, with the passkey already used. Answers
@@ -604,7 +622,7 @@ pub async fn signin_finish(
             "This passkey doesn't sign in here. Maybe it was removed, or it is now shared between your devices. Please sign in another way.",
         )
     };
-    let Some((user, id, key)) = who(&st, w, &q.credential, &state) else {
+    let Some((user, id, key, checked)) = who(&st, w, &q.credential, &state) else {
         return unknown();
     };
     let browser = auth::browser_of(&headers);
@@ -617,7 +635,7 @@ pub async fn signin_finish(
             let hash = auth::hash(&token);
             let sessions = (old.as_deref(), hash.as_str(), auth::COOKIE_TTL);
             st.db
-                .passkey_signin((user.id, id, &data), role, sessions, &browser)
+                .passkey_signin((user.id, id, &data), checked, role, sessions, &browser)
         })
         .and_then(|u| Ok((u, auth::session_cookie(&st, &token, auth::COOKIE_TTL)?)));
     let (user, cookie) = match started {
@@ -661,9 +679,16 @@ pub async fn remove(
     let counts = rows.iter().any(|r| r.id == id && r.team);
     // one from before the role goes like one of somebody without a role
     let easy = s.just_signed_in(0) || (!team && s.any_passkey_recent(0));
-    let strict = team && !s.passkey_recent();
-    if !(s.passkey_recent() || (easy && !(team && counts))) {
-        return needs_passkey("confirm");
+    let may = if team {
+        may_change(&s, 0)
+    } else {
+        Err(needs_passkey("confirm"))
+    };
+    let strict = team && may.is_err();
+    if let Err(res) = may
+        && !(easy && !(team && counts))
+    {
+        return res;
     }
     match st.db.remove_passkey(s.user.id, id, &s.hash, (team, strict)) {
         Ok(true) => {
@@ -704,8 +729,8 @@ fn make_backup(st: &AppState, user: i64) -> anyhow::Result<String> {
 
 /// POST /api/passkeys/backup: a new backup code; the old one stops working.
 pub async fn new_backup(State(st): State<Arc<AppState>>, Member(s): Member) -> Response {
-    if !s.passkey_recent() {
-        return needs_passkey("confirm");
+    if let Err(res) = may_change(&s, 0) {
+        return res;
     }
     match make_backup(&st, s.user.id) {
         Ok(code) => {
@@ -825,10 +850,19 @@ mod tests {
         let s = db.session("full").unwrap().unwrap();
         assert!(may_add(&s, true, &some(&[true]), 0).is_ok());
         // the permission goes with the first passkey
-        assert!(db.passkey_used("full", "new", true).unwrap());
+        assert!(db.passkey_used("full", "new", (true, true)).unwrap());
         assert!(db.session("full").unwrap().is_none(), "the old token ended");
         let s = db.session("new").unwrap().unwrap();
         assert!(s.passkey_ok() && !s.backup_recent(0));
+        // one without the device's check opens the pages, and changes passkeys only next to a new full sign-in
+        db.passkey_used("new", "new", (true, false)).unwrap();
+        let mut s = db.session("new").unwrap().unwrap();
+        let may = |s: &Session| may_add(s, true, &some(&[true]), 0).is_ok();
+        assert!(s.passkey_ok() && may(&s));
+        s.created_at = now() - auth::RECENT;
+        assert!(s.passkey_ok() && !may(&s));
+        s.passkey_checked = true;
+        assert!(may(&s));
     }
 
     #[test]
@@ -841,7 +875,7 @@ mod tests {
             .unwrap();
         let sign_in = |key, new| {
             let sessions = (Some("was"), new, 60);
-            db.passkey_signin((u, key, "{}"), Role::Reviewer, sessions, "B")
+            db.passkey_signin((u, key, "{}"), true, Role::Reviewer, sessions, "B")
                 .unwrap()
         };
         assert!(sign_in(k + 1, "x").is_none() && db.session("was").unwrap().is_some());
@@ -852,7 +886,10 @@ mod tests {
         assert!(!s.just_signed_in(0) && !s.passkey_ok() && s.any_passkey_recent(0));
         assert!(db.passkeys_since().unwrap().is_empty());
         // used where it may count from now on
-        let used = |count, new| db.passkey_confirmed((u, k, "{}"), count, "s", new).unwrap();
+        let used = |count, new| {
+            db.passkey_confirmed((u, k, "{}"), (count, true), "s", new)
+                .unwrap()
+        };
         assert!(used(true, "t"));
         assert!(!used(true, "x"), "that session is gone");
         assert!(db.session("t").unwrap().unwrap().passkey_ok());
@@ -909,7 +946,7 @@ mod tests {
         assert!(remove(before, only_others));
         let on = |h| db.session(h).unwrap().is_some();
         assert!(on("s") && on("here") && !on("t") && !on("there"));
-        db.passkey_used("s", "s", true).unwrap();
+        db.passkey_used("s", "s", (true, true)).unwrap();
         assert!(remove(a, team));
         assert!(db.session("s").unwrap().unwrap().passkey_ok());
         // the last one, without a role: then none counts as used anymore

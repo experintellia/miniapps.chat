@@ -84,6 +84,8 @@ pub struct Session {
     pub passkey_at: Option<i64>,
     /// The passkey used then is one that opens the team pages.
     pub passkey_team: bool,
+    /// The device checked the person then (PIN, fingerprint, screen lock).
+    pub passkey_checked: bool,
     pub backup_at: Option<i64>,
     /// It began with a passkey alone, not with Delta Chat or the Fediverse.
     pub by_passkey: bool,
@@ -440,6 +442,8 @@ const ADDED_COLUMNS: &[(&str, &str, &str)] = &[
     // whether the passkey used last in this session does, and whether the session began with a passkey
     ("sessions", "passkey_team", "INTEGER NOT NULL DEFAULT 1"),
     ("sessions", "by_passkey", "INTEGER NOT NULL DEFAULT 0"),
+    // whether the device checked the person then. Before this column it always did
+    ("sessions", "passkey_checked", "INTEGER NOT NULL DEFAULT 1"),
     // the account's number for passkeys, which says nothing about it, and the hash of its backup code
     ("users", "passkey_handle", "TEXT"),
     ("users", "backup_hash", "TEXT"),
@@ -794,7 +798,7 @@ impl Db {
         let c = self.0.lock().unwrap();
         Ok(c.query_row(
             &format!(
-                "SELECT {USER_COLS}, s.kind, s.from_store, s.created_at, s.expires_at, s.passkey_at, s.backup_at, s.browser, s.passkey_team, s.by_passkey
+                "SELECT {USER_COLS}, s.kind, s.from_store, s.created_at, s.expires_at, s.passkey_at, s.backup_at, s.browser, s.passkey_team, s.by_passkey, s.passkey_checked
                  FROM sessions s JOIN users u ON u.id = s.user_id
                  WHERE s.token_hash = ?1 AND s.expires_at >= ?2 AND u.identity NOT LIKE 'deleted:%'"
             ),
@@ -816,6 +820,7 @@ impl Db {
                     browser: r.get(13)?,
                     passkey_team: r.get(14)?,
                     by_passkey: r.get(15)?,
+                    passkey_checked: r.get(16)?,
                 })
             },
         )
@@ -864,10 +869,15 @@ impl Db {
 
     /// A passkey was used in this session. It gets a new token, so whoever else knows the old one gets nothing
     /// from it. False if the session ended meanwhile.
-    pub fn passkey_used(&self, old_hash: &str, new_hash: &str, team: bool) -> Result<bool> {
+    pub fn passkey_used(
+        &self,
+        old_hash: &str,
+        new_hash: &str,
+        (team, checked): (bool, bool),
+    ) -> Result<bool> {
         let n = self.0.lock().unwrap().execute(
-            "UPDATE sessions SET token_hash = ?2, passkey_at = ?3, passkey_team = ?4, backup_at = NULL WHERE token_hash = ?1",
-            params![old_hash, new_hash, now(), team],
+            "UPDATE sessions SET token_hash = ?2, passkey_at = ?3, passkey_team = ?4, passkey_checked = ?5, backup_at = NULL WHERE token_hash = ?1",
+            params![old_hash, new_hash, now(), team, checked],
         )?;
         Ok(n == 1)
     }
@@ -932,6 +942,7 @@ impl Db {
     pub fn passkey_signin(
         &self,
         (user_id, key, data): (i64, i64, &str),
+        checked: bool,
         role: Role,
         (old_hash, new_hash, ttl_secs): (Option<&str>, &str, i64),
         browser: &str,
@@ -958,9 +969,9 @@ impl Db {
             params![old_hash, browser, user_id, now()],
         )?;
         tx.execute(
-            "INSERT INTO sessions (token_hash, user_id, kind, created_at, expires_at, browser, passkey_at, passkey_team, by_passkey)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?4, ?7, 1)",
-            params![new_hash, user_id, kind_str(SessionKind::Cookie), now(), now() + ttl_secs, browser, team],
+            "INSERT INTO sessions (token_hash, user_id, kind, created_at, expires_at, browser, passkey_at, passkey_team, passkey_checked, by_passkey)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?4, ?7, ?8, 1)",
+            params![new_hash, user_id, kind_str(SessionKind::Cookie), now(), now() + ttl_secs, browser, team, checked],
         )?;
         let user = tx.query_row(
             &format!("SELECT {USER_COLS} FROM users u WHERE u.id = ?1"),
@@ -976,7 +987,7 @@ impl Db {
     pub fn passkey_confirmed(
         &self,
         (user_id, key, data): (i64, i64, &str),
-        count: bool,
+        (count, checked): (bool, bool),
         old_hash: &str,
         new_hash: &str,
     ) -> Result<bool> {
@@ -991,8 +1002,8 @@ impl Db {
             .optional()?;
         let Some(team) = team else { return Ok(false) };
         let n = tx.execute(
-            "UPDATE sessions SET token_hash = ?2, passkey_at = ?3, passkey_team = ?4, backup_at = NULL WHERE token_hash = ?1",
-            params![old_hash, new_hash, now(), team],
+            "UPDATE sessions SET token_hash = ?2, passkey_at = ?3, passkey_team = ?4, passkey_checked = ?5, backup_at = NULL WHERE token_hash = ?1",
+            params![old_hash, new_hash, now(), team, checked],
         )?;
         if n == 1 {
             tx.commit()?;

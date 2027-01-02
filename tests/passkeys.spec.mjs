@@ -284,45 +284,6 @@ test.describe("one sign-in and passkeys", () => {
     await expect(page.locator(".keys li")).toHaveCount(2);
   });
 
-  test("a passkey that can't check the person works everywhere, one that was checked before doesn't without it", async ({ page }) => {
-    reset("fedi:@rey@127.0.0.1:8352");
-    // like 1Password's add-on on Linux
-    await page.addInitScript(() => {
-      for (const [f, demand] of [["create", (q) => q.authenticatorSelection.userVerification], ["get", (q) => q.userVerification]]) {
-        const real = navigator.credentials[f].bind(navigator.credentials);
-        navigator.credentials[f] = async (o) => (demand(o.publicKey) === "required" ? null : real(o));
-      }
-    });
-    await device(page, { hasUserVerification: false, isUserVerified: false });
-    await signInHere(page, REY, "/passkey");
-    await firstPasskey(page);
-    expect(await queue(page)).toBe(200);
-    await page.getByRole("button", { name: "Sign out" }).click();
-    // by itself too
-    await page.goto(`${SVC}/login?next=%2Freview`);
-    await page.getByRole("button", { name: "Sign in with a passkey" }).click();
-    await expect(page).toHaveURL(`${SVC}/review`);
-    expect(await queue(page)).toBe(200);
-
-    // as if it had been checked when it was added: now it has to be every time
-    sql("UPDATE passkeys SET data = replace(data, '\"user_verified\":false', '\"user_verified\":true')");
-    sql("UPDATE sessions SET passkey_at = NULL");
-    await page.goto(`${SVC}/passkey`);
-    await page.getByRole("button", { name: "Use passkey" }).click();
-    await expect(page.locator(".err")).toContainText("needs its PIN, fingerprint or screen lock");
-    expect(await queue(page)).toBe(403);
-    await page.getByRole("button", { name: "Sign out" }).click();
-    await page.goto(`${SVC}/login`);
-    await page.getByRole("button", { name: "Sign in with a passkey" }).click();
-    await expect(page.locator("#passkey-error")).toContainText("doesn't sign in here");
-    // from before this rule: the browser is told to insist
-    sql("UPDATE passkeys SET data = replace(data, '\"registration_policy\":\"preferred\"', '\"registration_policy\":\"required\"')");
-    await signInHere(page, REY, "/passkey");
-    await page.getByRole("button", { name: "Use passkey" }).click();
-    await expect(page.locator(".err")).toContainText("Your password manager didn't give us a passkey");
-    expect(await queue(page)).toBe(403);
-  });
-
   test("a password manager's window takes clicks while our own dialog is open", async ({ page }) => {
     reset("fedi:@rey@127.0.0.1:8352");
     const first = await device(page);

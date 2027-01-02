@@ -6,10 +6,11 @@ import { device, fine, signInStore as inStore, status } from "./passkey-help.mjs
 import { BIN, signInMastodon, startService, startStore } from "./service.mjs";
 
 const PORT = 8361, STORE = 4253, SVC = `http://localhost:${PORT}`;
-const ANN = { username: "ann", display_name: "Ann Example" }, EVE = { username: "eve", display_name: "Eve" }, MIA = { username: "mia", display_name: "Mia" };
+const ANN = { username: "ann", display_name: "Ann Example" }, EVE = { username: "eve", display_name: "Eve" }, MIA = { username: "mia", display_name: "Mia" }, KIM = { username: "kim", display_name: "Kim" };
 let svc, store;
 const signInStore = (page, who) => inStore(page, svc, store, who);
 const signInHere = (page, who, next) => signInMastodon(page, { base: SVC, mocks: svc.mocks }, who, next);
+const sql = (q) => execFileSync("python3", ["-c", "import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute(sys.argv[2]); c.commit()", path.join(svc.dir, "data", "xdcstore.sqlite"), q]);
 const queue = (page) => status(page, "/api/submissions");
 
 test.describe("signing in with a passkey alone", () => {
@@ -19,7 +20,7 @@ test.describe("signing in with a passkey alone", () => {
 
   test.beforeAll(async () => {
     svc = await startService({ port: PORT, mockPorts: { mastodon: 8362, misskey: 8363, loginbot: 8364 },
-      env: { XDCSTORE_PUBLIC_URL: SVC, XDCSTORE_STAFF_PASSKEYS: "1", XDCSTORE_STORE_ORIGINS: `http://127.0.0.1:${STORE}` } });
+      env: { XDCSTORE_PUBLIC_URL: SVC, XDCSTORE_STAFF_PASSKEYS: "1", XDCSTORE_REVIEWERS: "fedi:@kim@127.0.0.1:8362", XDCSTORE_STORE_ORIGINS: `http://127.0.0.1:${STORE}` } });
     store = await startStore({ port: STORE, service: SVC });
   });
   test.afterAll(async () => { store?.stop(); await svc?.stop(); });
@@ -106,7 +107,6 @@ test.describe("signing in with a passkey alone", () => {
 
   test("a passkey from before a role opens the team pages only after a full sign-in", async ({ page }) => {
     await device(page);
-    const sql = (q) => execFileSync("python3", ["-c", "import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute(sys.argv[2]); c.commit()", path.join(svc.dir, "data", "xdcstore.sqlite"), q]);
     await signInHere(page, MIA, "/passkey");
     await page.getByRole("button", { name: "Add passkey" }).click();
     await expect(page.locator(".keys li")).toHaveCount(1);
@@ -130,5 +130,61 @@ test.describe("signing in with a passkey alone", () => {
     await page.goto(`${SVC}/auth/passkey?next=%2Fmoderate`);
     await expect(page).toHaveURL(`${SVC}/moderate`);
     await expect(page.locator("h1")).toHaveText("Reviews");
+  });
+
+  test("a passkey that can't check the person works everywhere, one that was checked before doesn't without it", async ({ page }) => {
+    const checked = (on) => sql(`UPDATE passkeys SET data = replace(data, '"user_verified":${!on}', '"user_verified":${on}')`);
+    // like 1Password's add-on on Linux
+    await page.addInitScript(() => {
+      for (const [f, demand] of [["create", (q) => q.authenticatorSelection.userVerification], ["get", (q) => q.userVerification]]) {
+        const real = navigator.credentials[f].bind(navigator.credentials);
+        navigator.credentials[f] = async (o) => (demand(o.publicKey) === "required" ? null : real(o));
+      }
+    });
+    await (await device(page)).unchecked();
+    await signInHere(page, KIM, "/passkey");
+    await page.getByRole("button", { name: "Add passkey" }).click();
+    await page.getByRole("button", { name: "I saved it" }).click();
+    checked(false); // Chromium's device can't do this part
+    expect(await queue(page)).toBe(200);
+    await page.getByRole("button", { name: "Sign out" }).click();
+    // by itself too
+    await page.goto(`${SVC}/login?next=%2Freview`);
+    await page.getByRole("button", { name: "Sign in with a passkey" }).click();
+    await expect(page).toHaveURL(`${SVC}/review`);
+    expect(await queue(page)).toBe(200);
+    // but changing passkeys needs a new full sign-in, so nobody is locked out by a minute at their password manager
+    const change = (button) => page.getByRole("button", { name: button }).click();
+    for (const what of ["Add another passkey", "Make a new code"]) {
+      await page.goto(`${SVC}/passkey`);
+      await change(what);
+      await expect(page.getByRole("heading", { name: "Sign in again first" })).toBeVisible();
+    }
+    await fine(page);
+    expect(await page.evaluate(async () => (await fetch("/api/passkeys/1", { method: "DELETE", headers: { "x-xdcstore": "1" } })).status)).toBe(403);
+    await change("Sign in again");
+    await page.fill('input[name="instance"]', svc.mocks.mastodon);
+    await page.click("text=Continue");
+    await change("Use passkey");
+    await change("Make a new code");
+    await expect(page.locator("#backup")).toBeVisible();
+
+    // as if it had been checked when it was added: now it has to be every time
+    checked(true);
+    sql("UPDATE sessions SET passkey_at = NULL");
+    await page.goto(`${SVC}/passkey`);
+    await page.getByRole("button", { name: "Use passkey" }).click();
+    await expect(page.locator(".err")).toContainText("needs its PIN, fingerprint or screen lock");
+    expect(await queue(page)).toBe(403);
+    await page.getByRole("button", { name: "Sign out" }).click();
+    await page.goto(`${SVC}/login`);
+    await page.getByRole("button", { name: "Sign in with a passkey" }).click();
+    await expect(page.locator("#passkey-error")).toContainText("doesn't sign in here");
+    // from before this rule: the browser is told to insist
+    sql("UPDATE passkeys SET data = replace(data, '\"registration_policy\":\"preferred\"', '\"registration_policy\":\"required\"')");
+    await signInHere(page, KIM, "/passkey");
+    await page.getByRole("button", { name: "Use passkey" }).click();
+    await expect(page.locator(".err")).toContainText("Your password manager didn't give us a passkey");
+    expect(await queue(page)).toBe(403);
   });
 });
