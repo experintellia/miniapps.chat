@@ -301,4 +301,60 @@ test.describe("reviews and moderation", () => {
     await mod.click('.tabs [data-key="people"]');
     await expect(mod.locator(".person", { hasText: "Dee" })).toHaveCount(0);
   });
+
+  test("a chosen name goes with the next review; empty means Anonymous, never with a profile link", async ({ page, browser }) => {
+    test.setTimeout(60_000);
+    await page.goto(`${store.base}/`);
+    await page.evaluate(() => openSignIn());
+    await storeSignIn(page, { username: "gus", display_name: "Gus Realname" });
+    await page.click(".tabbar [data-tab=profile]");
+    await page.locator("#p-show-handle").click(); // link my Fediverse profile
+    await expect(page.locator("#p-show-handle input")).toBeChecked();
+    // prefilled with the account's name, and it says what visitors see
+    await expect(page.locator("#p-nick")).toHaveValue("Gus Realname");
+    await expect(page.locator("#p-nick-hint")).toContainText("links to your Fediverse profile, so visitors can see your account");
+    await page.fill("#p-nick", "");
+    await expect(page.locator("#p-nick-hint")).toContainText("appear as Anonymous");
+    await expect(page.locator("#p-nick-hint")).toContainText("Other visitors can't see your account, but the store's moderators can.");
+    await page.fill("#p-nick", "Moderator Gus");
+    await page.click("#p-nick-save");
+    await expect(page.locator("#p-nick-save")).toHaveText("Saved");
+    await page.goto(`${store.base}/#app/halvsies`);
+    await page.click("#ratings .r-write");
+    await expect(page.locator("#w-who")).toContainText("“Moderator Gus” with a link to your Fediverse profile");
+    await page.evaluate(() => svc("/api/reviews/halvsies", { method: "PUT", body: { stars: 4, body: "Gus likes splitting bills." } }));
+
+    // moderators see the account behind the name, and that the name looks official
+    const mod = await (await browser.newContext(DESK)).newPage();
+    await modSignIn(mod);
+    const card = mod.locator(".mcard", { hasText: "Gus likes splitting bills." });
+    await expect(card).toContainText("account name: Gus Realname");
+    await expect(card).toContainText("name looks official");
+    await card.getByRole("button", { name: "Publish", exact: true }).click();
+    await expect(mod.locator("#status")).toHaveText("Published.");
+    await waitFor(async () => (await published("halvsies")).some((r) => r.name === "Moderator Gus"));
+    expect((await published("halvsies")).find((r) => r.name === "Moderator Gus"))
+      .toMatchObject({ handle: "@gus@127.0.0.1:8222", profile: "https://127.0.0.1:8222/@gus" });
+
+    // Anonymous: no link to the account, whatever the switch says
+    await page.goto(`${store.base}/`);
+    await page.click(".tabbar [data-tab=profile]");
+    await page.fill("#p-nick", "");
+    await page.click("#p-nick-save");
+    await expect(page.locator("#p-nick-save")).toHaveText("Saved");
+    await page.evaluate(() => svc("/api/reviews/halvsies", { method: "PUT", body: { stars: 4, body: "Gus still likes splitting bills." } }));
+    await mod.reload();
+    const again = mod.locator(".mcard", { hasText: "Gus still likes" });
+    await expect(again).toContainText("account name: Gus Realname");
+    await again.getByRole("button", { name: "Publish", exact: true }).click();
+    await waitFor(async () => (await published("halvsies")).some((r) => r.body === "Gus still likes splitting bills."));
+    const anon = (await published("halvsies")).find((r) => r.body === "Gus still likes splitting bills.");
+    expect(anon).toMatchObject({ name: "Anonymous", handle: "" });
+    expect(anon.profile).toBeUndefined();
+    const shop = await (await browser.newContext()).newPage();
+    await shop.goto(`${store.base}/#app/halvsies`);
+    const who = shop.locator(".rv-list .rv", { hasText: "Gus still likes" }).locator(".rv-who");
+    await expect(who).toHaveText("Anonymous");
+    await expect(who.locator("a")).toHaveCount(0);
+  });
 });

@@ -140,11 +140,8 @@ pub fn parse_token(v: &Value) -> Result<(String, String, bool)> {
         .filter(|c| crate::shown_char(*c))
         .take(80)
         .collect();
-    let name = if name.trim().is_empty() {
-        format!("Delta Chat {}", &fpr[..8])
-    } else {
-        name.trim().to_string()
-    };
+    // No name: stays empty (reviews then show Anonymous). Never a piece of the key, which would be published.
+    let name = name.trim().to_string();
     let confirmed = v["info"]["confirmed"] == Value::Bool(true);
     Ok((fpr, name, confirmed))
 }
@@ -170,7 +167,7 @@ mod tests {
         assert!(parse_token(&json!({ "info": { "id": "ann@relay.example" } })).is_err());
         let anon =
             json!({ "info": { "id": "0123456789abcdef0123456789abcdef01234567", "username": "" } });
-        assert_eq!(parse_token(&anon).unwrap().1, "Delta Chat 01234567");
+        assert_eq!(parse_token(&anon).unwrap().1, "");
         // only exactly true counts as confirmed
         let id = "0123456789abcdef0123456789abcdef01234567";
         assert!(

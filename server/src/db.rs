@@ -102,7 +102,9 @@ CREATE TABLE IF NOT EXISTS users (
   -- takes the role away again; 0 for roles given in the moderation UI, which stay.
   role_from_config INTEGER NOT NULL DEFAULT 0,
   -- show the Fediverse handle next to published reviews; off by default (moderators always see it)
-  show_handle INTEGER NOT NULL DEFAULT 0
+  show_handle INTEGER NOT NULL DEFAULT 0,
+  -- the name on their reviews: NULL = not chosen (their Delta Chat or Fediverse name), '' = Anonymous
+  nickname TEXT
 );
 CREATE TABLE IF NOT EXISTS sessions (
   token_hash TEXT PRIMARY KEY,
@@ -236,6 +238,7 @@ const ADDED_COLUMNS: &[(&str, &str, &str)] = &[
     ("users", "role_from_config", "INTEGER NOT NULL DEFAULT 0"),
     ("users", "show_handle", "INTEGER NOT NULL DEFAULT 0"),
     ("reviews", "author_name", "TEXT NOT NULL DEFAULT ''"),
+    ("users", "nickname", "TEXT"),
     ("reports", "resolved_at", "INTEGER"),
     // sessions from before store tokens were all cookie sessions
     ("sessions", "kind", "TEXT NOT NULL DEFAULT 'cookie'"),
@@ -250,12 +253,21 @@ fn migrate(c: &Connection) -> Result<()> {
         )?;
         if !has {
             c.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN {col} {def}"))?;
+            // reviews from before author_name: their name as it is now ('' later means Anonymous)
+            if (*table, *col) == ("reviews", "author_name") {
+                c.execute(
+                    "UPDATE reviews SET author_name = (SELECT name FROM users WHERE users.id = reviews.user_id)",
+                    [],
+                )?;
+            }
         }
     }
-    // reviews from before author_name: their name as it is now
-    c.execute(
-        "UPDATE reviews SET author_name = (SELECT name FROM users WHERE users.id = reviews.user_id) WHERE author_name = ''",
-        [],
+    // Delta Chat profiles without a name used to get "Delta Chat " and the first 8 digits of their key, which
+    // reviews published. Now they have no name, and their reviews show Anonymous.
+    c.execute_batch(
+        "UPDATE reviews SET author_name = '' WHERE author_name IN
+           (SELECT 'Delta Chat ' || substr(identity, 4, 8) FROM users WHERE users.id = reviews.user_id AND identity LIKE 'dc:%');
+         UPDATE users SET name = '' WHERE identity LIKE 'dc:%' AND name = 'Delta Chat ' || substr(identity, 4, 8);",
     )?;
     Ok(())
 }
@@ -488,7 +500,7 @@ impl Db {
     pub fn decisions(&self, pr: u64) -> Result<Vec<Decision>> {
         let c = self.0.lock().unwrap();
         let mut st = c.prepare(
-            "SELECT d.app_id, d.head_sha, d.decision, d.screenshots, d.note, u.name, d.created_at
+            "SELECT d.app_id, d.head_sha, d.decision, d.screenshots, d.note, COALESCE(NULLIF(u.name, ''), 'Unnamed account'), d.created_at
              FROM decisions d JOIN users u ON u.id = d.user_id WHERE d.pr = ?1 ORDER BY d.id",
         )?;
         let rows = st.query_map([pr as i64], |r| {
@@ -671,13 +683,93 @@ pub struct MyReview {
 pub struct PublicReview {
     pub id: i64,
     pub name: String,
-    /// Empty unless the author chose to show it (and always for Delta Chat, which has none).
+    /// Empty unless the author chose to link their Fediverse profile (and always for Delta Chat, which has none,
+    /// and for Anonymous).
     pub handle: String,
+    /// Their Fediverse profile, under the same rule.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub profile: String,
     pub stars: Option<i64>,
     pub body: String,
     pub date: i64,
     /// How many readers found it helpful.
     pub helpful: i64,
+}
+
+/// What a review with no name shows. Change the wording here.
+pub const ANONYMOUS: &str = "Anonymous";
+
+/// How staff pages and GitHub comments name an account that has no name (a Delta Chat profile without one).
+/// Never a piece of its key.
+pub const UNNAMED: &str = "Unnamed account";
+
+pub fn staff_name(name: &str) -> &str {
+    if name.trim().is_empty() {
+        UNNAMED
+    } else {
+        name
+    }
+}
+
+/// A name that means Anonymous: empty, or the word itself in any spelling (which must not come with a link).
+pub fn is_anonymous(name: &str) -> bool {
+    let n = name.trim();
+    n.is_empty() || n.to_lowercase() == ANONYMOUS.to_lowercase()
+}
+
+/// The name a published review shows: the one it was written with, or Anonymous.
+pub fn public_name(written_with: String) -> String {
+    if is_anonymous(&written_with) {
+        ANONYMOUS.into()
+    } else {
+        written_with
+    }
+}
+
+/// What links a review to its account, never for Anonymous.
+fn linked(written_with: &str, link: String) -> String {
+    if is_anonymous(written_with) {
+        String::new()
+    } else {
+        link
+    }
+}
+
+/// `https://server/@name` for a Fediverse identity (Mastodon and Misskey both serve profiles there), else "".
+pub fn profile_url(identity: &str) -> String {
+    match identity
+        .strip_prefix("fedi:@")
+        .and_then(|h| h.split_once('@'))
+    {
+        Some((user, server)) if !user.is_empty() && !server.is_empty() => {
+            format!("https://{server}/@{user}")
+        }
+        _ => String::new(),
+    }
+}
+
+/// Names that could be taken for the store's own people, shown to moderators as a warning.
+const LOOKS_OFFICIAL: &[&str] = &[
+    "miniapps",
+    "xdc store",
+    "xdcstore",
+    "moderator",
+    "admin",
+    "official",
+    "support",
+    "staff",
+    "delta chat",
+    "deltachat",
+    "webxdc",
+];
+
+/// Official-looking, or like somebody's handle or a web address.
+pub fn looks_official(name: &str) -> bool {
+    let n = name.to_lowercase();
+    LOOKS_OFFICIAL.iter().any(|w| n.contains(w))
+        || n.contains('@')
+        || n.contains("://")
+        || n.contains("www.")
 }
 
 /// A review in the moderation queue, with what helps to judge it.
@@ -703,7 +795,12 @@ pub struct QueuedReview {
 #[derive(Serialize)]
 pub struct Author {
     pub id: i64,
+    /// The name the review shows (its nickname, or Anonymous).
     pub name: String,
+    /// The account's own name from Delta Chat or the Fediverse, which only moderators see.
+    pub account_name: String,
+    /// The name could be taken for the store's own people or a well-known project.
+    pub name_warning: bool,
     pub identity: String,
     pub instance: String,
     pub account_created_at: Option<i64>,
@@ -761,7 +858,7 @@ impl Db {
         let c = self.0.lock().unwrap();
         c.execute(
             "INSERT INTO reviews (user_id, app_id, body, status, created_at, updated_at, author_name)
-               VALUES (?1, ?2, ?3, 'pending', ?4, ?4, (SELECT name FROM users WHERE id = ?1))
+               VALUES (?1, ?2, ?3, 'pending', ?4, ?4, (SELECT COALESCE(nickname, name) FROM users WHERE id = ?1))
              ON CONFLICT(user_id, app_id) DO UPDATE SET body = excluded.body, author_name = excluded.author_name,
                status = 'pending', reason = NULL,
                note = NULL, moderated_by = NULL, moderated_at = NULL,
@@ -820,7 +917,8 @@ impl Db {
     pub fn public_reviews(&self) -> Result<Vec<(String, Vec<PublicReview>)>> {
         let c = self.0.lock().unwrap();
         let mut st = c.prepare(
-            "SELECT v.app_id, v.id, v.author_name, CASE WHEN u.show_handle = 1 THEN u.identity ELSE '' END, r.stars, v.body,
+            "SELECT v.app_id, v.id, v.author_name,
+               CASE WHEN u.show_handle = 1 AND v.author_name != '' THEN u.identity ELSE '' END, r.stars, v.body,
                v.updated_at, (SELECT COUNT(*) FROM helpful h WHERE h.review_id = v.id) AS n
              FROM reviews v
              JOIN users u ON u.id = v.user_id
@@ -832,8 +930,15 @@ impl Db {
                 r.get::<_, String>(0)?,
                 PublicReview {
                     id: r.get(1)?,
-                    name: r.get(2)?,
-                    handle: crate::auth::handle(&r.get::<_, String>(3)?),
+                    name: public_name(r.get(2)?),
+                    handle: linked(
+                        &r.get::<_, String>(2)?,
+                        crate::auth::handle(&r.get::<_, String>(3)?),
+                    ),
+                    profile: linked(
+                        &r.get::<_, String>(2)?,
+                        profile_url(&r.get::<_, String>(3)?),
+                    ),
                     stars: r.get(4)?,
                     body: r.get(5)?,
                     date: r.get(6)?,
@@ -864,13 +969,14 @@ impl Db {
             Queue::Decided => "v.status != 'pending' ORDER BY v.moderated_at DESC",
         };
         let mut st = c.prepare(&format!(
-            "SELECT v.id, v.app_id, v.body, r.stars, v.status, v.reason, v.note, v.updated_at, m.name, v.moderated_at,
+            "SELECT v.id, v.app_id, v.body, r.stars, v.status, v.reason, v.note, v.updated_at,
+               CASE WHEN m.id IS NULL THEN NULL WHEN m.name = '' THEN 'Unnamed account' ELSE m.name END, v.moderated_at,
                u.id, v.author_name, u.identity, u.instance, u.account_created_at, u.post_count,
                (SELECT COUNT(*) FROM reviews x WHERE x.user_id = u.id),
                (SELECT COUNT(*) FROM reviews x WHERE x.user_id = u.id AND x.status = 'approved'),
                (SELECT COUNT(*) FROM reviews x WHERE x.user_id = u.id AND x.status = 'rejected'),
                (SELECT COUNT(*) FROM helpful h WHERE h.user_id = u.id),
-               (SELECT COUNT(*) FROM helpful h WHERE h.review_id = v.id)
+               (SELECT COUNT(*) FROM helpful h WHERE h.review_id = v.id), u.name
              FROM reviews v JOIN users u ON u.id = v.user_id
              LEFT JOIN users m ON m.id = v.moderated_by
              LEFT JOIN ratings r ON r.user_id = v.user_id AND r.app_id = v.app_id
@@ -891,7 +997,9 @@ impl Db {
                     moderated_at: r.get(9)?,
                     author: Author {
                         id: r.get(10)?,
-                        name: r.get(11)?,
+                        name: public_name(r.get(11)?),
+                        account_name: r.get(21)?,
+                        name_warning: looks_official(&r.get::<_, String>(11)?),
                         identity: r.get(12)?,
                         instance: r.get(13)?,
                         account_created_at: r.get(14)?,
@@ -1061,7 +1169,7 @@ impl Db {
         tx.execute(
                 "UPDATE users SET identity = 'deleted:' || id, name = 'Deleted account', role = 'user',
                    instance = '', account_created_at = NULL, post_count = NULL, last_login_at = NULL,
-                   role_from_config = 0, show_handle = 0 WHERE id = ?1",
+                   role_from_config = 0, show_handle = 0, nickname = NULL WHERE id = ?1",
                 [user_id],
             )?;
         tx.commit()?;
@@ -1079,6 +1187,26 @@ impl Db {
             .query_map([before], |r| r.get(0))?
             .collect::<rusqlite::Result<_>>()?;
         Ok(ids)
+    }
+
+    /// The chosen name on reviews: None = not chosen, Some("") = Anonymous.
+    pub fn nickname(&self, user_id: i64) -> Result<Option<String>> {
+        let c = self.0.lock().unwrap();
+        Ok(
+            c.query_row("SELECT nickname FROM users WHERE id = ?1", [user_id], |r| {
+                r.get(0)
+            })
+            .optional()?
+            .flatten(),
+        )
+    }
+
+    pub fn set_nickname(&self, user_id: i64, nickname: &str) -> Result<()> {
+        self.0.lock().unwrap().execute(
+            "UPDATE users SET nickname = ?1 WHERE id = ?2",
+            params![nickname, user_id],
+        )?;
+        Ok(())
     }
 
     pub fn show_handle(&self, user_id: i64) -> Result<bool> {
@@ -1463,6 +1591,77 @@ mod tests {
         assert!(db.public_reviews().unwrap().is_empty());
         let q = db.queue(Queue::Waiting, 10).unwrap();
         assert_eq!(q[0].author.name, "Buy pills at example.com");
+    }
+
+    #[test]
+    fn nicknames_go_with_the_next_review_and_empty_means_anonymous() {
+        let db = Db::memory().unwrap();
+        let ann = db
+            .upsert_user("fedi:@ann@fediverse.example", "Ann Example", Role::User)
+            .unwrap();
+        let m = db
+            .upsert_user("fedi:@m@social.example", "M", Role::Moderator)
+            .unwrap();
+        db.set_show_handle(ann.id, true).unwrap();
+        let publish = |body: &str| {
+            let id = db.save_review(ann.id, "md-docs", body).unwrap();
+            let seen = db.queue(Queue::Waiting, 10).unwrap()[0].updated_at;
+            db.moderate(id, m.id, seen, true, None, None).unwrap();
+        };
+        publish("Nice");
+        let r = &db.public_reviews().unwrap()[0].1[0];
+        assert_eq!(
+            (r.name.as_str(), r.handle.as_str()),
+            ("Ann Example", "@ann@fediverse.example")
+        );
+        assert_eq!(r.profile, "https://fediverse.example/@ann");
+        // a nickname changes nothing that is already published
+        db.set_nickname(ann.id, "Annie").unwrap();
+        assert_eq!(db.public_reviews().unwrap()[0].1[0].name, "Ann Example");
+        db.save_review(ann.id, "md-docs", "Nice!").unwrap();
+        let q = &db.queue(Queue::Waiting, 10).unwrap()[0];
+        assert_eq!(
+            (q.author.name.as_str(), q.author.account_name.as_str()),
+            ("Annie", "Ann Example")
+        );
+        // empty: Anonymous, and no link to the account even with the link switched on
+        db.set_nickname(ann.id, "").unwrap();
+        publish("Nice!!");
+        let r = &db.public_reviews().unwrap()[0].1[0];
+        assert_eq!(
+            (r.name.as_str(), r.handle.as_str(), r.profile.as_str()),
+            (ANONYMOUS, "", "")
+        );
+        // a restart doesn't fill the name back in
+        migrate(&db.0.lock().unwrap()).unwrap();
+        assert_eq!(db.public_reviews().unwrap()[0].1[0].name, ANONYMOUS);
+        // moderators still see who it is
+        let q = &db.queue(Queue::Decided, 10).unwrap()[0];
+        assert_eq!(
+            (q.author.name.as_str(), q.author.account_name.as_str()),
+            (ANONYMOUS, "Ann Example")
+        );
+        assert!(
+            looks_official("MiniApps Team")
+                && looks_official("a Moderator")
+                && !looks_official("Annie")
+        );
+        assert_eq!(profile_url("dc:ABC"), "");
+    }
+
+    #[test]
+    fn delta_chat_names_made_from_the_key_are_removed() {
+        let db = Db::memory().unwrap();
+        let u = db
+            .upsert_user("dc:F92CAF52AAAA", "Delta Chat F92CAF52", Role::User)
+            .unwrap();
+        db.save_review(u.id, "md-docs", "Fine").unwrap();
+        migrate(&db.0.lock().unwrap()).unwrap();
+        assert_eq!(db.user(u.id).unwrap().unwrap().name, "");
+        assert_eq!(
+            db.queue(Queue::Waiting, 10).unwrap()[0].author.name,
+            ANONYMOUS
+        );
     }
 
     #[test]

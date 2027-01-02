@@ -257,9 +257,19 @@ when one wasn't published, the reason and the moderator's note.
 
 Published reviews go into the export as `reviews/<app>.json` (name, stars, text, date, helpful count),
 most helpful first, and `ratings.json` gets a `reviews` count per app so the store only fetches files
-that exist. The Fediverse handle is only exported when its owner turned on "Show my handle on my
-reviews" in the store's profile (`PUT /api/me {"show_handle": true}`, off by default); moderators always
-see it. Delta Chat accounts have no handle, only a name, and the key fingerprint is never shown.
+that exist. The Fediverse handle and a link to the profile (`profile`, `https://<server>/@<name>`) are only
+exported when their owner turned on "Link my Fediverse profile" in the store's profile
+(`PUT /api/me {"show_handle": true}`, off by default), and never for a review written as Anonymous; moderators
+always see the account. Delta Chat accounts have no handle, only a name, and the key fingerprint is never shown.
+
+The name on a review is the one its author chose in the store's profile (`PUT /api/me {"nickname": "…"}`, up to
+60 characters; `""` for Anonymous), or else their Delta Chat or Fediverse name. It is saved with each version of
+the review, so a new name reaches the store only with the next review or edit, which a moderator reads first.
+Moderators see the account's own name next to a chosen one, and a warning when a name looks official (such as
+"moderator" or "miniapps"; the list is `LOOKS_OFFICIAL` in db.rs), like a handle (`@`) or a web address.
+"Anonymous" is `ANONYMOUS` in db.rs; typing that word counts as Anonymous, so it never comes with a profile link.
+A Delta Chat profile without a name has an empty name here, and its reviews show Anonymous; moderators see the
+start of its key instead.
 
 Readers can mark a published review as helpful, once each and not their own
 (`POST /api/reviews/{id}/helpful {"on": bool}`, `GET /api/helpful/mine`). Each vote is kept with who and
@@ -268,7 +278,7 @@ Replies from developers are an idea for later and not built.
 
 People can delete their account in the store's profile ("Delete my account…", then a second tap;
 `DELETE /api/me`). That removes their ratings, reviews (with the helpful votes and reports on them),
-the helpful votes and reports they gave, their "show my handle" choice and all their sessions. The
+the helpful votes and reports they gave, their "link my profile" choice, their chosen name and all their sessions. The
 public files are written again in the next export round, so the store and CDN copies lose them within
 `XDCSTORE_EXPORT_SECS` plus the CDN's cache time. Reviews they moderated stay, without their name. The
 account row itself stays as "Deleted account" with nothing that identifies the person, so its number is

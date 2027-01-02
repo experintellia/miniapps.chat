@@ -197,6 +197,8 @@ pub async fn me(
 ) -> axum::Json<serde_json::Value> {
     axum::Json(json!({
         "show_handle": st.db.show_handle(u.id).unwrap_or(false),
+        // the name on reviews: null = not chosen (then `name`), "" = Anonymous
+        "nickname": st.db.nickname(u.id).ok().flatten(),
         "id": u.id,
         "name": u.name,
         "handle": handle(&u.identity),
