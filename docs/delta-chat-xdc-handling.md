@@ -21,6 +21,8 @@ So the store is made for **Delta Chat's app picker** first, and as a web app sec
 - Delta Chat's core fetches every request (`rpc.getHttpResponse`), always as a GET. Static hosting works, and CORS doesn't matter.
 - Going to an address whose path ends in `.xdc` downloads the file and attaches it to the chat.
 - **Any other address opens the browser.** So the store is a single page.
+- The web view sits below the title bar, but the page is still told that the status bar and title bar cover its top (`env(safe-area-inset-top)`, seen in
+  ArcaneChat on 2027-01-02). The app pads for them and passes the same insets on to the web view. The store ignores the insets there.
 
 **iOS** (`WebxdcStoreViewController.swift`) shows the page in a `WKWebView`.
 - An address whose path ends in `.xdc`, on any host, is downloaded and handed to the chat.

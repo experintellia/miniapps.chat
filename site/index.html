@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <!-- only the store's own scripts run, even if something from a submission ends up in the page. The two inline
        scripts below are allowed by their sha256; change one and tests/store.spec.mjs tells you the new hash. -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-5hophyI+zhcIWpGv/hkmhiYjsBwm1NcGodBW/mfiWj8=' 'sha256-eTe4+ZaryQ8p0XuQhpbXFlw19LenHq14n1a+sCubfXg='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; connect-src 'self' https: http://127.0.0.1:* http://localhost:*; object-src 'none'; base-uri 'none'; form-action 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-nO8Ruc9HkG4INfefGNLAEb6XHt/7kz8sdXUxT5XGYwo=' 'sha256-5hophyI+zhcIWpGv/hkmhiYjsBwm1NcGodBW/mfiWj8=' 'sha256-eTe4+ZaryQ8p0XuQhpbXFlw19LenHq14n1a+sCubfXg='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; connect-src 'self' https: http://127.0.0.1:* http://localhost:*; object-src 'none'; base-uri 'none'; form-action 'self'">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>xdc store</title>
   <!-- Set to "open" when people may submit apps: the privacy policy then covers submissions. Its part about accounts
@@ -26,6 +26,8 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="xdc store">
+  <!-- In Delta Chat's app picker on Android: see .android-picker in style.css. Same check as env.androidWebView in app.js. -->
+  <script>if (/Android.*; wv\)/i.test(navigator.userAgent)) document.documentElement.classList.add("android-picker");</script>
   <!-- Installed on a phone, the store behaves like a native app: its text follows the phone's text size, and in return
        the page doesn't zoom. Only where the text can follow: iOS has a font for it, Chrome a meta tag since version 146.
        Everywhere else, and in every browser tab, the page zooms as usual. -->
