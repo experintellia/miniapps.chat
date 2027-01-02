@@ -486,7 +486,13 @@ async fn read_value(st: &AppState, path: &str) -> Result<Value, Failure> {
 
 /// The catalog entry an app in catalog.json would get when its manager takes the page over: where it comes from
 /// and the reviewed version, from the pin, as the build checks it again (`same_source` in scripts/build_apps.py).
-fn take_over(catalog: &Value, pins: &Value, id: &str) -> Option<Map<String, Value>> {
+/// `newer` is the app's file in catalog/ if an update put one there that only moves the version.
+fn take_over(
+    catalog: &Value,
+    pins: &Value,
+    newer: Option<&Map<String, Value>>,
+    id: &str,
+) -> Option<Map<String, Value>> {
     let pin = pins
         .as_object()?
         .iter()
@@ -502,7 +508,14 @@ fn take_over(catalog: &Value, pins: &Value, id: &str) -> Option<Map<String, Valu
         return None;
     }
     let mut out = Map::new();
-    out.insert("repo".into(), format!("{}/{}", src.owner, src.repo).into());
+    let repo = format!("{}/{}", src.owner, src.repo);
+    if let Some(n) = newer {
+        let same_forge = n.contains_key("forge") == (src.host == Host::Codeberg);
+        if !same_forge || !n.get("repo")?.as_str()?.eq_ignore_ascii_case(&repo) {
+            return None;
+        }
+    }
+    out.insert("repo".into(), repo.into());
     if src.host == Host::Codeberg {
         out.insert("forge".into(), "codeberg.org".into());
     }
@@ -510,11 +523,15 @@ fn take_over(catalog: &Value, pins: &Value, id: &str) -> Option<Map<String, Valu
         .as_array()?
         .iter()
         .find(|a| curated_id(a).as_deref() == Some(id))?;
-    if let Some(a) = entry["asset"].as_str() {
+    let asset = newer
+        .and_then(|n| n.get("asset"))
+        .unwrap_or(&entry["asset"]);
+    if let Some(a) = asset.as_str() {
         out.insert("asset".into(), a.into());
     }
     for k in ["version", "sha256"] {
-        out.insert(k.into(), pin[k].as_str()?.into());
+        let v = newer.map_or(Some(&pin[k]), |n| n.get(k))?;
+        out.insert(k.into(), v.as_str()?.into());
     }
     out.insert("claimed".into(), true.into());
     Some(out)
@@ -523,12 +540,15 @@ fn take_over(catalog: &Value, pins: &Value, id: &str) -> Option<Map<String, Valu
 /// What an app in the store has now, as the base of a change: its catalog file, or what it gets when its page is
 /// taken over from catalog.json. The flag says which.
 async fn base_of(st: &AppState, id: &str) -> Result<(Map<String, Value>, bool), Failure> {
-    if let Some(own) = read_sub(st, &format!("catalog/{id}.json")).await? {
-        return Ok((own, false));
-    }
+    let own = read_sub(st, &format!("catalog/{id}.json")).await?;
+    // "listed": an update of an app in catalog.json, which still has its store page
+    let newer = match own {
+        Some(own) if own.get("listed") != Some(&Value::Bool(true)) => return Ok((own, false)),
+        own => own,
+    };
     let catalog = read_value(st, "catalog.json").await?;
     let pins = read_value(st, "pins.json").await?;
-    take_over(&catalog, &pins, id)
+    take_over(&catalog, &pins, newer.as_ref(), id)
         .map(|m| (m, true))
         .ok_or_else(|| {
             fail(
@@ -980,14 +1000,33 @@ mod tests {
         let catalog = json!({ "apps": [{ "xdcget": "ada-list", "featured": true }, { "repo": "ada/data", "asset": "data-hq.xdc" }] });
         let pin = |dl: &str| json!({ "version": "v1", "sha256": "ab", "source_code_url": "https://codeberg.org/Ada/list", "urls": [dl] });
         let good = pin("https://codeberg.org/ada/list/releases/download/v1/list.xdc");
-        let m = take_over(&catalog, &json!({ "ada-list": good }), "ada-list").unwrap();
+        let m = take_over(
+            &catalog,
+            &json!({ "ada-list": good.clone() }),
+            None,
+            "ada-list",
+        )
+        .unwrap();
         assert_eq!(
             Value::Object(m),
             json!({ "repo": "Ada/list", "forge": "codeberg.org", "version": "v1", "sha256": "ab", "claimed": true })
         );
         let other = pin("https://codeberg.org/eve/list/releases/download/v1/list.xdc");
-        assert!(take_over(&catalog, &json!({ "ada-list": other }), "ada-list").is_none());
-        assert!(take_over(&catalog, &json!({}), "ada-list").is_none());
+        assert!(take_over(&catalog, &json!({ "ada-list": other }), None, "ada-list").is_none());
+        assert!(take_over(&catalog, &json!({}), None, "ada-list").is_none());
+        // an update moved the version since
+        let newer = |repo: &str| {
+            let n = json!({ "repo": repo, "forge": "codeberg.org", "asset": "list2.xdc", "version": "v2", "sha256": "cd",
+                "released_at": "2027-01-01", "listed": true });
+            n.as_object().unwrap().clone()
+        };
+        let pins = json!({ "ada-list": good });
+        let m = take_over(&catalog, &pins, Some(&newer("ada/list")), "ada-list").unwrap();
+        assert_eq!(
+            Value::Object(m),
+            json!({ "repo": "Ada/list", "forge": "codeberg.org", "asset": "list2.xdc", "version": "v2", "sha256": "cd", "claimed": true })
+        );
+        assert!(take_over(&catalog, &pins, Some(&newer("eve/list")), "ada-list").is_none());
     }
 
     #[test]

@@ -283,8 +283,11 @@ test.describe("developer pages", () => {
 
   test("deleting the account forgets its claims and submissions, the apps stay", async ({ page }) => {
     await signInMastodon(page, w, ADA, "/developer");
+    await expect(page.locator("h1")).toHaveText("Your apps");
+    await expect(page.locator("main")).toContainText("Plant Diary");
     expect((await page.request.delete("/api/me", { headers: H })).status()).toBe(204);
     await signInMastodon(page, w, ADA, "/developer");
+    await expect(page.locator("h1")).toHaveText("Your apps");
     expect(await (await page.request.get("/api/dev/apps")).json()).toMatchObject({ apps: [], submissions: [], requests: [] });
     await signInMastodon(page, w, RITA, "/claims");
     await expect(page.locator(".person", { hasText: "Plant Diary" })).toHaveCount(0);

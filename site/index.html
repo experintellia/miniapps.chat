@@ -628,8 +628,8 @@
         <ul>
           <li><span data-policy="no-accounts">No accounts, no cookies,</span><span data-policy="accounts" hidden>No tracking cookies,</span>
             <span data-downloads="off">no analytics,</span> no ads, no trackers.</li>
-          <li data-policy="accounts" hidden>You only need an account to rate and review. You can delete it, with your ratings and reviews,
-            at any time in Profile.</li>
+          <li data-policy="accounts" hidden>You only need an account to rate and review, or to manage an app you made. You can delete it, with your ratings
+            and reviews, at any time in Profile.</li>
           <li data-downloads="counted" hidden>We count how often each app is downloaded, but don't save who downloaded it.</li>
           <li data-policy="submissions" hidden><b class="inline">App submissions are public and stay public.</b> They become part of a
             public history on GitHub that we can't fully delete.</li>
@@ -670,12 +670,12 @@
            The periods in them are promises: docs/PRIVACY.md lists what has to be true first. -->
       <section data-policy="accounts" hidden>
         <h3>Our own server</h3>
-        <p>Signing in, rating, reviewing and uploading an app use a small server that we run ourselves. That includes the sign-in
+        <p>Signing in, rating, reviewing and managing your own apps use a small server that we run ourselves. That includes the sign-in
           bot for Delta Chat, which is ours too. The server stands at
           <span id="policy-host">a hosting company, which only processes data on our behalf</span>. When your browser connects to it, the server
           receives your IP address and technical details such as the time and the requested page. It uses the address to answer you, and
           keeps it in memory for up to a day where it limits how often something can be tried. We don't save IP addresses with
-          your account, ratings, reviews or uploads. If something goes wrong, the address can end up in an error log.</p>
+          your account, ratings, reviews or apps. If something goes wrong, the address can end up in an error log.</p>
         <p>The server's logs also note sign-ins and moderation decisions, but only with an account number, never with your name, handle or key. Logs are deleted after
           14 days. The legal basis is our legitimate interest in running the service securely (Art. 6(1)(f) GDPR).</p>
 
@@ -711,10 +711,26 @@
           honest and lawful (Art. 6(1)(f) GDPR). Published reviews can be copied by others, for example by search engines; we
           can't delete those copies.</p>
 
+        <h3>If you are a developer</h3>
+        <p>You can claim an app you made, to see its downloads and reviews and to send us changes. For that we save:</p>
+        <ul>
+          <li>which apps your account manages, since when, and how you proved that they are yours (such as the address of the
+            repository);</li>
+          <li>the code we gave you for the proof, until it is replaced or you delete your account. It stops working after a week;</li>
+          <li>if you ask a reviewer instead, your request with the note you write;</li>
+          <li data-policy="submissions" hidden>which submissions your account sent, and when.</li>
+        </ul>
+        <p>To check the proof, our server asks GitHub or Codeberg for the public description of the account the app belongs to, for the
+          file you put into the repository, and for the public dates of the account and the app's release. It doesn't tell them who asks.</p>
+        <p><b class="inline">Our reviewers can see</b> who manages which app, how that was proved, and your request. Other visitors can't.
+          What you write into your account's description or repository is public there; you can remove the code once the claim is
+          confirmed. The legal basis is giving you these tools (Art. 6(1)(b) GDPR) and our legitimate interest in keeping others from
+          taking over your app (Art. 6(1)(f) GDPR).</p>
+
         <h3>How long we keep it, and deleting your account</h3>
         <ul>
           <li>You can delete single ratings and reviews at any time. “Delete my account” in Profile deletes your account with its
-            ratings, reviews, helpful votes, reports and sign-ins. The public pages follow within a few minutes. Only an empty entry with the account's number and the date it was created stays, so that no number is given out twice.</li>
+            ratings, reviews, helpful votes, reports, sign-ins, and what we saved about the apps you manage. The apps themselves stay in the store. The public pages follow within a few minutes. Only an empty entry with the account's number and the date it was created stays, so that no number is given out twice.</li>
           <li>If you don't sign in for 24 months, we delete your account in the same way. We have no address to warn you at.</li>
           <li>Backups of the server are overwritten after 7 days. Deleted data can still be in them until then.</li>
           <li>A sign-in ends after 180 days, or after 30 days on the pages for reviewers and moderators.</li>
@@ -730,6 +746,8 @@
         <ul>
           <li>your developer name, the links you give, your texts, your note to the reviewer and the app itself;</li>
           <li>the check results, screenshots, comments and the decision;</li>
+          <li data-policy="accounts" hidden>not your store account: if you send the app while signed in here, our server opens the pull
+            request and doesn't name your account in it. We save which account sent it, so that you can follow and change it;</li>
           <li>your GitHub account, if you open the pull request yourself. GitHub may also put the email address of your account into
             it, unless you <a href="https://docs.github.com/en/account-and-profile/how-tos/email-preferences/setting-your-commit-email-address">keep
             your email address private</a> there.</li>
@@ -745,7 +763,7 @@
           report, which is public too. <span id="policy-ai">The model is run by an outside provider, which may be based outside the EU.</span>
           A person always makes the decision.</p>
         <p>Your developer profile and the draft of the form are saved in your browser until you clear this site's data there.
-          The draft is also deleted once you have uploaded an app.</p>
+          The draft is also deleted once you have sent the app here.</p>
       </section>
 
       <h3>Nothing from other servers</h3>
