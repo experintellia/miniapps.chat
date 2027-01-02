@@ -220,6 +220,21 @@ pub fn team(state: &AppState, headers: &HeaderMap) -> Team {
     }
 }
 
+/// What allows somebody from the team to do what lasts: changing passkeys or the backup code, giving roles, deleting
+/// the account. A minute at their unlocked password manager isn't enough, or somebody could take over for good:
+/// without the device's check (`Session::passkey_checked`) it also needs a new full sign-in.
+pub fn lasting(s: &Session, extra: i64) -> Result<(), Response> {
+    if !s.passkey_recent_plus(extra) {
+        return Err(needs_passkey("confirm"));
+    }
+    if s.passkey_checked || s.just_signed_in(extra) {
+        return Ok(());
+    }
+    let text = "Your passkey didn't check that it's you. Please sign in again first.";
+    let body = axum::Json(json!({ "error": text, "passkey": "sign-in" }));
+    Err((StatusCode::FORBIDDEN, [("x-passkey", "sign-in")], body).into_response())
+}
+
 /// 403 with a header that tells our pages (static/passkey.js) what to do about it: `confirm` or `add`.
 pub fn needs_passkey(what: &'static str) -> Response {
     (
@@ -307,7 +322,7 @@ async fn staff(parts: &Parts, state: &AppState, ok: fn(Role) -> bool) -> Result<
 
 /// Reviews app submissions (and can do everything a moderator can).
 pub struct Reviewer(pub User);
-/// The same, with a passkey used in the last few minutes: for what changes who gets in.
+/// The same, as `lasting` wants it: for what changes who gets in.
 pub struct RecentReviewer(pub User);
 /// Moderates written reviews. Reviewers count as moderators too.
 pub struct Moderator(pub User);
@@ -324,8 +339,8 @@ impl FromRequestParts<Arc<AppState>> for RecentReviewer {
     type Rejection = Response;
     async fn from_request_parts(p: &mut Parts, s: &Arc<AppState>) -> Result<Self, Response> {
         let r = staff(p, s, |r| r == Role::Reviewer).await?;
-        if s.cfg.staff_passkeys && !r.passkey_recent() {
-            return Err(needs_passkey("confirm"));
+        if s.cfg.staff_passkeys {
+            lasting(&r, 0)?;
         }
         Ok(RecentReviewer(r.user))
     }
@@ -416,10 +431,15 @@ pub async fn delete_me(
             .db
             .passkeys(u.id)
             .map_or(true, |p| p.iter().any(|k| k.team))
-        && !(bearer_token(&headers).is_none()
-            && cookie_session(&st, &headers).is_some_and(|s| s.passkey_recent()))
     {
-        return needs_passkey("confirm");
+        let here = bearer_token(&headers)
+            .is_none()
+            .then(|| cookie_session(&st, &headers))
+            .flatten();
+        let may = here.map_or_else(|| Err(needs_passkey("confirm")), |s| lasting(&s, 0));
+        if let Err(res) = may {
+            return res;
+        }
     }
     // not while a reviewer's decision about something they sent is being carried out
     let _turn = st.deciding.lock().await;

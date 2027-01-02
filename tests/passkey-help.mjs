@@ -8,7 +8,9 @@ export async function device(page, more = {}) {
   await cdp.send("WebAuthn.enable");
   const options = { protocol: "ctap2", transport: "internal", hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true, ...more };
   const { authenticatorId: id } = await cdp.send("WebAuthn.addVirtualAuthenticator", { options });
-  return { verified: (on) => cdp.send("WebAuthn.setUserVerified", { authenticatorId: id, isUserVerified: on }), off: () => cdp.send("WebAuthn.removeVirtualAuthenticator", { authenticatorId: id }) };
+  // answers that say the person wasn't checked
+  const unchecked = () => cdp.send("WebAuthn.setResponseOverrideBits", { authenticatorId: id, isBadUV: true });
+  return { unchecked, verified: (on) => cdp.send("WebAuthn.setUserVerified", { authenticatorId: id, isUserVerified: on }), off: () => cdp.send("WebAuthn.removeVirtualAuthenticator", { authenticatorId: id }) };
 }
 export async function signInStore(page, svc, store, who) {
   await svc.mocks.asMastodon(who);

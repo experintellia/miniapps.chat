@@ -28,7 +28,8 @@ tokio = { version = "1", features = ["full"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 zip = { version = "9", default-features = false, features = ["deflate"] }
-webauthn-rs = { version = "0.6", features = ["conditional-ui"] }
+webauthn-rs = { version = "0.6", features = ["danger-credential-internals"] }
+webauthn-rs-core = "0.6" # passkeys.rs says why
 
 [dev-dependencies]
 aws-lc-rs = "1"
