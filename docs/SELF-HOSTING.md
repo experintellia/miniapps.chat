@@ -24,7 +24,8 @@ The examples use `you` for your GitHub name, `my-store` and `my-store-data` for 
 
 Make a second, public repository, for example `you/my-store-data`. Either start small, with these three files:
 
-- `store.json`: `{ "format": 1 }`
+- `store.json`: `{ "format": 1 }`. Apps can come from GitHub and Codeberg; to add other Forgejo servers, see
+  [Forgejo servers](SUBMISSIONS.md#forgejo-servers)
 - `pins.json`: `{}`
 - `catalog.json`, with at least one app:
 

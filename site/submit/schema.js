@@ -58,8 +58,6 @@ export const LIMITS = { subtitle: 60, description: 1500, before_you_start: 160, 
 export const ID_RE = /^[a-z0-9][a-z0-9-]{1,48}[a-z0-9]$/;
 const REPO_RE = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 const HOST_RE = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/;
-/** Forges whose releases the store reads (`forge` next to `repo`); any other Forgejo/Gitea host works too. */
-export const FORGES = { "github.com": "GitHub", "codeberg.org": "Codeberg" };
 
 /** An SPDX licence id or expression: MIT, GPL-3.0-or-later, "MIT OR Apache-2.0", "GPL-2.0-only WITH Classpath-exception-2.0". */
 export const LICENSE_RE = /^\(?[A-Za-z0-9][A-Za-z0-9.+-]*\)?( (AND|OR|WITH) \(?[A-Za-z0-9][A-Za-z0-9.+-]*\)?)*$/;
@@ -70,13 +68,14 @@ const https = (u) => { try { return new URL(u).protocol === "https:"; } catch { 
 export const LISTED_FIELDS = ["repo", "forge", "asset", "version", "sha256", "released_at", "listed"];
 
 /** Check such a file. Only the release watcher writes them (scripts/review/watch-releases.mjs). */
-function validateListed(sub, id) {
+function validateListed(sub, id, servers) {
   const errs = Object.keys(sub).filter((k) => !LISTED_FIELDS.includes(k))
     .map((k) => `"${k}" can't be in a file with "listed": the store page of this app is in catalog.json.`);
   if (sub.listed !== true) errs.push('"listed" can only be true.');
   if (id !== undefined && !ID_RE.test(id)) errs.push(`The file name must be the app id (got "${id}").`);
   if (typeof sub.repo !== "string" || !REPO_RE.test(sub.repo)) errs.push('"repo" must look like "owner/name".');
-  if (sub.forge !== undefined && sub.forge !== "codeberg.org") errs.push('"forge" can only be codeberg.org here; without it, it is GitHub.');
+  if (sub.forge !== undefined && (typeof sub.forge !== "string" || !HOST_RE.test(sub.forge) || (servers && !servers.includes(sub.forge))))
+    errs.push(`"forge" can only be one of the store's Forgejo servers here${servers ? ` (${servers.join(", ")})` : ""}; without it, it is GitHub.`);
   if (typeof sub.asset !== "string" || !sub.asset.endsWith(".xdc") || sub.asset.includes("/")) errs.push('"asset" must be the release file name (ending in .xdc).');
   if (typeof sub.version !== "string" || !sub.version || sub.version.length > 60) errs.push('"version" must be the release tag, up to 60 characters.');
   if (sub.sha256 !== undefined && !/^[0-9a-f]{64}$/.test(sub.sha256)) errs.push('"sha256" must be 64 lowercase hex digits.');
@@ -84,18 +83,19 @@ function validateListed(sub, id) {
   return errs;
 }
 
-/** Check a submission. Returns a list of problems (empty = valid). `id` is the file name without .json. */
-export function validate(sub, id) {
+/** Check a submission. Returns a list of problems (empty = valid). `id` is the file name without .json.
+ *  `servers` are the store's Forgejo servers. Without them the host isn't compared; the checks in CI always do that. */
+export function validate(sub, id, servers = null) {
   const errs = [];
   if (!sub || typeof sub !== "object" || Array.isArray(sub)) return ["The file must contain one JSON object."];
-  if ("listed" in sub) return validateListed(sub, id);
+  if ("listed" in sub) return validateListed(sub, id, servers);
   const known = new Set(FIELD_ORDER);
   for (const k of Object.keys(sub)) if (!known.has(k)) errs.push(`Unknown field "${k}".`);
   if (id !== undefined && !ID_RE.test(id)) errs.push(`The file name must be the app id: 3 to 50 lowercase letters, digits or dashes (got "${id}").`);
 
   const hasRepo = typeof sub.repo === "string", hasUrl = typeof sub.xdc_url === "string", hasUpload = sub.upload === true;
   if (hasRepo + hasUrl + hasUpload !== 1)
-    errs.push('Give exactly one of "repo" (a GitHub or Codeberg repo with .xdc releases), "xdc_url" (a direct https link to the .xdc) or "upload": true (the .xdc is catalog/<id>.xdc next to this file).');
+    errs.push('Give exactly one of "repo" (a GitHub or Forgejo repo with .xdc releases), "xdc_url" (a direct https link to the .xdc) or "upload": true (the .xdc is catalog/<id>.xdc next to this file).');
   if (sub.upload !== undefined && sub.upload !== true) errs.push('"upload" can only be true.');
   if (sub.author !== undefined && (typeof sub.author !== "string" || !sub.author.trim() || sub.author.length > 60)) errs.push('"author" is the developer\'s name, up to 60 characters.');
   // Set by the reviewer when the app is approved: the store then serves exactly the reviewed file.
@@ -105,6 +105,8 @@ export function validate(sub, id) {
   if (hasRepo && !REPO_RE.test(sub.repo)) errs.push('"repo" must look like "owner/name".');
   if (sub.forge !== undefined && (!hasRepo || typeof sub.forge !== "string" || !HOST_RE.test(sub.forge)))
     errs.push('"forge" is the host of "repo" (default github.com, e.g. codeberg.org) and only goes with "repo".');
+  else if (servers && sub.forge !== undefined && ![...servers, "github.com"].includes(sub.forge))
+    errs.push(`"repo" is on ${sub.forge}, but this store reads releases only from ${["github.com", ...servers].join(", ")}. Give a direct link to the .xdc ("xdc_url") instead, or ask the store to add the server.`);
   if (sub.asset !== undefined && (!hasRepo || typeof sub.asset !== "string" || !sub.asset.endsWith(".xdc")))
     errs.push('"asset" is the release file name (ending in .xdc) and only goes with "repo".');
   if (hasUrl && !https(sub.xdc_url)) errs.push('"xdc_url" must be an https link.');

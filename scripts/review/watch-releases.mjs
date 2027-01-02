@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Release watcher: apps that come from GitHub or Codeberg releases update by themselves. For every app in
+// Release watcher: apps that come from releases on GitHub or one of the store's Forgejo servers update by themselves. For every app in
 // the store that is pinned to a release, look for a newer one with an .xdc. For each, open a pull request that
 // moves the app to the new tag and start the submission checks on it, so it reaches the store through the usual
 // (quick) update review.

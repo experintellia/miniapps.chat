@@ -4,6 +4,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { forgejoServers } from "../data.mjs";
 import { readZip } from "./zip.mjs";
 import { validate, FIELD_ORDER, BEHAVIOURS, NEEDS_UPDATES, NEEDS_REALTIME, SHARES_NOTHING } from "../../site/submit/schema.js";
 
@@ -32,7 +33,7 @@ async function get(url, accept) {
   return res;
 }
 
-/** The forge a `repo` lives on: github.com (default) or a Forgejo/Gitea host such as codeberg.org. */
+/** The forge a `repo` lives on: github.com (default) or one of the store's Forgejo servers, such as codeberg.org. */
 export const forgeOf = (sub) => (sub.forge || "github.com").toLowerCase();
 
 /**
@@ -49,13 +50,15 @@ export async function releasesOf(sub, tag = null) {
     return list.map((r) => ({ tag: r.tag_name, published_at: r.published_at, draft: r.draft, prerelease: r.prerelease,
       assets: r.assets.map((a) => ({ name: a.name, size: a.size, url: a.url, browser_url: a.browser_download_url, github: true })) }));
   }
-  // Forgejo and Gitea (Codeberg and self-hosted): /api/v1, assets download from browser_download_url
+  // Forgejo and Gitea (Codeberg and self-hosted): /api/v1, assets download from browser_download_url. A release
+  // there can also have links to files elsewhere; those don't count, only what the server itself has.
+  if (!forgejoServers().includes(forge)) throw new Error(`${forge} is not one of the store's Forgejo servers ("forgejo_servers" in store.json)`);
   const api = `https://${forge}/api/v1/repos/${sub.repo}`;
   const list = tag
     ? [await (await get(`${api}/releases/tags/${t}`, "application/json")).json()]
     : await (await get(`${api}/releases?limit=20`, "application/json")).json();
   return list.map((r) => ({ tag: r.tag_name, published_at: r.published_at, draft: r.draft, prerelease: r.prerelease,
-    assets: (r.assets || []).map((a) => ({ name: a.name, size: a.size, url: a.browser_download_url, browser_url: a.browser_download_url })) }));
+    assets: (r.assets || []).filter((a) => a.browser_download_url?.startsWith(`https://${forge}/`)).map((a) => ({ name: a.name, size: a.size, url: a.browser_download_url, browser_url: a.browser_download_url })) }));
 }
 
 /** The release and .xdc asset a submission means: the pinned `version`, or the newest release with one .xdc. */
@@ -446,7 +449,7 @@ export async function checkSubmission(id, sub, outDir, { isUpdate = false, other
   const report = { id, checked_at: new Date().toISOString(), ok: false, findings: [], submission: sub, ...(listing ? { listing } : {}) };
   const page = { ...listing, ...sub };
   const fail = (code, text) => { report.findings.push({ level: "error", code, text }); };
-  for (const e of validate(sub, id)) fail("format", e);
+  for (const e of validate(sub, id, forgejoServers())) fail("format", e);
   report.findings.push(...provenance(id, sub, { pr, curated, previous }));
   if (previous?.sub) {
     report.listing_changes = listingChanges(previous.sub, sub);
