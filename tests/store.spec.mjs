@@ -1231,3 +1231,20 @@ test("only a page that opens slides in, and Back shows the one below at once", a
   await expect(page.locator("#detail")).toBeHidden();
   await expect(page.locator("#signin")).toBeVisible();
 });
+
+test("only the platform test downloads an app to share", async ({ page }) => {
+  await page.addInitScript(() => { navigator.share = async () => {}; });
+  const apps = [];
+  await page.route("**/*.xdc", (r) => { apps.push(r.request().url()); return r.fulfill({ body: "x" }); });
+  await page.goto("/");
+  await expect(page.locator("#new-row .tile").first()).toBeVisible();
+  await page.waitForLoadState("networkidle");
+  expect(apps).toEqual([]);
+  await page.goto("/#test");
+  await expect(page.locator("#share-lab-buttons button")).toHaveCount(5);
+  await page.goBack();
+  await page.goForward();
+  await expect(page.locator("#test-title")).toBeVisible();
+  await expect(page.locator("#share-lab-buttons button")).toHaveCount(5);
+  expect(apps).toHaveLength(1);
+});

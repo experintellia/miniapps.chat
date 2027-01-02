@@ -1039,6 +1039,7 @@ function render(s, y = 0, first = false) {
     fillReport(full.app, full.topic);
     delete full.topic; // only the first time, so a topic chosen since then stays
   }
+  if (full.sheet === "test") setupShareLab();
   if (full.cat && !allApps.some((a) => inCategory(a, full.cat))) full.cat = null;
   const goingBack = full.d < nav.d;
   nav = full;
@@ -1393,7 +1394,6 @@ async function loadApps() {
     renderCategories();
     renderPolishedApps();
     renderProfile();
-    setupShareLab(data.apps);
     const start = firstScreen();
     // a profile that already shows stays where it was scrolled to
     render(start, shownEarly ? scrollerOf(start).scrollTop : start.y || 0, true);
@@ -1429,14 +1429,17 @@ const SHARE_VARIANTS = [
   ["file + title", (blob, app) => ({ files: [new File([blob], `${app.id}.xdc`, { type: "application/webxdc+zip" })], title: app.name })],
   ["url of .xdc", (blob, app) => ({ url: new URL(app.xdc, location.href).href })],
 ];
-let labBlob = null;
-async function setupShareLab(apps) {
-  if (!shareApi["navigator.share"] || env.probablyDeltaChatPicker) return;
-  const app = apps.find((a) => a.id === "ordered-shopping-list") || apps.reduce((a, b) => (a.size <= b.size ? a : b));
+let labBlob = null, labStarted = false;
+// Only once the test page opens: it downloads an app, which nobody else needs.
+async function setupShareLab() {
+  if (labStarted || !allApps.length || !shareApi["navigator.share"] || env.probablyDeltaChatPicker) return;
+  labStarted = true;
+  const app = allApps.find((a) => a.id === "ordered-shopping-list") || allApps.reduce((a, b) => (a.size <= b.size ? a : b));
   try {
     labBlob = await (await fetch(app.xdc)).blob();
   } catch (e) {
     note(`share lab: ${e}`);
+    labStarted = false; // the next time the page opens, it tries again
     return;
   }
   const box = $("#share-lab-buttons");
