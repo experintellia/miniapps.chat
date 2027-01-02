@@ -106,7 +106,7 @@ export function validate(sub, id, servers = null) {
   if (sub.forge !== undefined && (!hasRepo || typeof sub.forge !== "string" || !HOST_RE.test(sub.forge)))
     errs.push('"forge" is the host of "repo" (default github.com, e.g. codeberg.org) and only goes with "repo".');
   else if (servers && sub.forge !== undefined && ![...servers, "github.com"].includes(sub.forge))
-    errs.push(`"repo" is on ${sub.forge}, but this store reads releases only from ${["github.com", ...servers].join(", ")}. Give a direct link to the .xdc ("xdc_url") instead, or ask the store to add the server.`);
+    errs.push(`"repo" is on ${sub.forge}, but this store reads releases only from ${["github.com", ...servers].join(", ")}. Ask the store to add the server.`);
   if (sub.asset !== undefined && (!hasRepo || typeof sub.asset !== "string" || !sub.asset.endsWith(".xdc")))
     errs.push('"asset" is the release file name (ending in .xdc) and only goes with "repo".');
   if (hasUrl && !https(sub.xdc_url)) errs.push('"xdc_url" must be an https link.');

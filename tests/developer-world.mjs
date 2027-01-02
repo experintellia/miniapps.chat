@@ -104,7 +104,7 @@ export async function startWorld({ port, side, mockPorts, env = {} }) {
     /** A pull request that somebody else opened. */
     foreign: (n, index) => { fs.mkdirSync(pr(n, "."), { recursive: true }); fs.writeFileSync(pr(n, "index.json"), JSON.stringify(index)); },
     index: (n) => JSON.parse(fs.readFileSync(pr(n, "index.json"), "utf8")),
-    uploads: () => { try { return fs.readdirSync(path.join(dir, "data", "uploads")); } catch { return []; } },
+    fetched: () => { try { return fs.readdirSync(path.join(dir, "data", "fetched")); } catch { return []; } },
     waiting: () => { try { return fs.readdirSync(path.join(dir, "data", "waiting")).filter((f) => !f.includes(".")); } catch { return []; } },
     did: (action) => fs.appendFileSync(path.join(dir, "forge", "actions.jsonl"), `${JSON.stringify(action)}\n`),
     actions: () => (fs.existsSync(path.join(dir, "forge", "actions.jsonl")) ? fs.readFileSync(path.join(dir, "forge", "actions.jsonl"), "utf8") : "").split("\n").filter(Boolean).map((l) => JSON.parse(l)),

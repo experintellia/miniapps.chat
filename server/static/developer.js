@@ -322,13 +322,13 @@ async function submission(n) {
   const step = (mark, cls, title, ...kids) => el("li", {}, el("span", { class: `dot ${cls}`, "aria-hidden": "true" }, mark), el("div", {}, el("b", {}, title), ...kids));
   const w = s.first_look;
   const edit = (label, cls) => el("a", { class: `btn ${cls}`, href: w ? `/developer/waiting/${w.id}` : `/developer/submit?pr=${n}` }, w ? "See your change" : label);
-  const again = () => (s.upload ? null : action("Check again", "btn", async () => {
+  const again = () => action("Check again", "btn", async () => {
     const r = await api(`/api/dev/submissions/${n}/recheck`, { method: "POST" });
     if (r?.waiting) { location.href = `/developer/waiting/${r.waiting}`; return; } // a new release that nobody has seen yet
-    await submission(n); focusTitle(); say("The checks run again"); }));
+    await submission(n); focusTitle(); say("The checks run again"); });
   const list = (items) => (items?.length ? el("ul", { class: "finds" }, items.map((t) => el("li", {}, t))) : null);
-  const buttons = (first) => el("div", { class: "row" }, edit(s.upload ? "Send a new file or text" : "Change it", first ? "primary" : ""), again());
-  const how = s.upload ? "Send a new file." : "Publish a new release and check again.";
+  const buttons = (first) => el("div", { class: "row" }, edit("Change it", first ? "primary" : ""), again());
+  const how = "Publish a new release and check again.";
   const steps = [step("✓", "ok", "Sent", el("p", { class: "sm" }, date(s.created_at * 1000)))];
   if (s.ok) steps.push(step("✓", "ok", "Automatic checks passed", s.hints?.length ? el("details", { class: "more" }, el("summary", {}, many(s.hints.length, "hint")), list(s.hints)) : null));
   else if (s.status === "failed" || (s.errors?.length && open)) steps.push(step("!", "bad", "The automatic checks found a problem", list(s.errors), s.status === "failed" ? [el("p", { class: "sm" }, how), buttons(true)] : null));

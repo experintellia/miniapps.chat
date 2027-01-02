@@ -1,10 +1,10 @@
 //! Sending an app or a change of its store page from the developer pages.
 //!
 //! The form (site/submit/, also served at /developer/submit) makes the submission; the service checks the basics,
-//! then opens a pull request through the forge (on GitHub: as the store's GitHub App) that adds or changes
-//! catalog/<id>.json. The app comes from a repository with releases (best: updates are found by themselves), from a
-//! link, or as a file, which is then added as catalog/<id>.xdc. From there it is an ordinary submission: CI checks
-//! it, a reviewer approves it. The full rules live in site/submit/schema.js and run in CI; this only mirrors enough
+//! fetches what it links to and keeps all of it privately until a reviewer has looked at it (waiting.rs). Then it
+//! opens a pull request through the forge (on GitHub: as the store's GitHub App) that adds or changes
+//! catalog/<id>.json. The app comes from a public repository with releases; files can't be sent. From there it is an
+//! ordinary submission: CI checks it, a reviewer approves it. The full rules live in site/submit/schema.js and run in CI; this only mirrors enough
 //! of them to refuse junk before it becomes a pull request.
 //!
 //! Off unless XDCSTORE_SUBMIT=1, and only for signed-in people (see `Limits`).
@@ -29,13 +29,10 @@ use std::net::IpAddr;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use tokio::io::AsyncWriteExt;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
-/// Largest .xdc accepted.
-pub const MAX_XDC: usize = 20 * 1024 * 1024;
-/// Request body limit: the .xdc plus the form.
-pub const MAX_BODY: usize = MAX_XDC + 256 * 1024;
+/// Request body limit: the form.
+pub const MAX_BODY: usize = 256 * 1024;
 
 /// The order of fields in catalog files; keep in step with FIELD_ORDER in site/submit/schema.js.
 pub const FIELD_ORDER: &[&str] = &[
@@ -186,7 +183,7 @@ pub fn validate(id: &str, sub: &Map<String, Value>) -> Vec<String> {
     }
     let is =
         |k: &str, ok: &dyn Fn(&str) -> bool| sub.get(k).and_then(Value::as_str).is_some_and(ok);
-    let (repo, link, upload) = (
+    let (repo, link) = (
         is("repo", &|r| {
             let mut parts = r.split('/');
             let ok = |p: Option<&str>| {
@@ -200,16 +197,11 @@ pub fn validate(id: &str, sub: &Map<String, Value>) -> Vec<String> {
             ok(parts.next()) && ok(parts.next()) && parts.next().is_none()
         }),
         is("xdc_url", &https),
-        sub.get("upload") == Some(&Value::Bool(true)),
     );
-    let given = ["repo", "xdc_url", "upload"]
-        .iter()
-        .filter(|k| sub.contains_key(**k));
-    if given.count() != 1 || !(repo || link || upload) {
-        errs.push(
-            "Give a repository with releases (owner/name), an https link to the .xdc, or a file."
-                .into(),
-        );
+    if sub.contains_key("upload") {
+        errs.push(NO_UPLOADS.into());
+    } else if sub.contains_key("repo") == sub.contains_key("xdc_url") || !(repo || link) {
+        errs.push("Give a repository with releases (owner/name).".into());
     }
     if sub.contains_key("forge")
         && !(repo
@@ -471,6 +463,9 @@ const SOURCE: &[&str] = &[
     "upload",
     "source_code_url",
 ];
+/// Files can't be sent, so that whatever gets into the store is public under its developer's name already.
+const NO_UPLOADS: &str = "Apps can't be uploaded here. Put yours into a public repository on GitHub, Codeberg or another of the store's Forgejo servers, and attach the .xdc to a release.";
+const NOT_FROM_A_LINK: &str = "A link to the .xdc isn't enough. Give the repository with its releases, on GitHub, Codeberg or another of the store's Forgejo servers.";
 /// Set by the review or the service, never by the form.
 const OURS: &[&str] = &[
     "version",
@@ -479,7 +474,7 @@ const OURS: &[&str] = &[
     "imported",
     "claimed",
 ];
-/// Largest .xdc fetched from a release or a link, as in scripts/review/check.mjs; uploads have to be smaller.
+/// Largest .xdc fetched, as in scripts/review/check.mjs.
 const MAX_FETCHED: usize = 50 * 1024 * 1024;
 const MAX_SHOT: usize = 5_000_000;
 
@@ -488,16 +483,15 @@ struct Sent {
     id: String,
     sub: Map<String, Value>,
     update: bool,
-    xdc: Option<Upload>,
 }
 
-/// Uploads are kept on the disk while they arrive, and only as many as fit; looking into them and sending them on
-/// needs them in memory, so that happens to two at a time.
+/// Fetched apps are kept on the disk, and only as many at once as fit; looking into them needs them in memory, so that
+/// happens to two at a time.
 #[derive(Clone)]
-pub struct Uploads {
+pub struct Fetching {
     arriving: Arc<Semaphore>,
     working: Arc<Semaphore>,
-    /// How many are arriving from each account and each address.
+    /// How many are being fetched for each account and each address.
     from: Arc<Mutex<HashMap<Sender, usize>>>,
 }
 
@@ -526,7 +520,7 @@ impl Drop for Place {
     }
 }
 
-impl Default for Uploads {
+impl Default for Fetching {
     fn default() -> Self {
         Self {
             arriving: Arc::new(Semaphore::new(10)),
@@ -536,7 +530,7 @@ impl Default for Uploads {
     }
 }
 
-impl Uploads {
+impl Fetching {
     fn place(&self, user: i64, ip: Option<IpAddr>) -> Result<Place, Failure> {
         let who: Vec<Sender> = [Some(Sender::Account(user)), ip.map(Sender::Address)]
             .into_iter()
@@ -549,13 +543,13 @@ impl Uploads {
         {
             return Err(fail(
                 StatusCode::TOO_MANY_REQUESTS,
-                "You are sending other files already. Please wait until they are done.",
+                "We are still fetching other apps for you. Please wait until that is done.",
             ));
         }
         let place = self.arriving.clone().try_acquire_owned().map_err(|_| {
             fail(
                 StatusCode::SERVICE_UNAVAILABLE,
-                "Many files are arriving right now. Please try again in a few minutes.",
+                "Many submissions are arriving right now. Please try again in a few minutes.",
             )
         })?;
         for w in &who {
@@ -574,8 +568,8 @@ impl Uploads {
     }
 }
 
-/// An uploaded .xdc in a file of its own, which goes away with this.
-struct Upload {
+/// A fetched .xdc in a file of its own, which goes away with this.
+struct Fetched {
     path: PathBuf,
     size: usize,
     /// The release it was fetched from.
@@ -583,49 +577,18 @@ struct Upload {
     _place: Place,
 }
 
-impl Drop for Upload {
+impl Drop for Fetched {
     fn drop(&mut self) {
         let _ = std::fs::remove_file(&self.path);
     }
 }
 
-/// Where uploads are kept while they arrive; emptied when the service starts.
-pub fn upload_dir(data_dir: &std::path::Path) -> PathBuf {
-    data_dir.join("uploads")
+/// Where they are kept until they wait; emptied when the service starts.
+pub fn fetch_dir(data_dir: &std::path::Path) -> PathBuf {
+    data_dir.join("fetched")
 }
 
-impl Upload {
-    async fn receive(
-        st: &AppState,
-        user: i64,
-        ip: Option<IpAddr>,
-        field: &mut Field<'_>,
-    ) -> Result<Self, Failure> {
-        let place = st.uploads.place(user, ip)?;
-        let dir = upload_dir(&st.cfg.data_dir);
-        let io = |e: std::io::Error| api(e.into());
-        tokio::fs::create_dir_all(&dir).await.map_err(io)?;
-        let mut up = Upload {
-            path: dir.join(format!("{:032x}", rand::random::<u128>())),
-            size: 0,
-            version: String::new(),
-            _place: place,
-        };
-        let mut file = tokio::fs::File::create(&up.path).await.map_err(io)?;
-        while let Some(part) = chunk(field).await? {
-            up.size += part.len();
-            if up.size > MAX_XDC {
-                return Err(problems(vec![format!(
-                    "The .xdc is larger than {} MB.",
-                    MAX_XDC / 1024 / 1024
-                )]));
-            }
-            file.write_all(&part).await.map_err(io)?;
-        }
-        file.flush().await.map_err(io)?;
-        Ok(up)
-    }
-
+impl Fetched {
     /// The file that a submission only links to, as it is now.
     async fn fetch(
         st: &AppState,
@@ -633,13 +596,13 @@ impl Upload {
         ip: Option<IpAddr>,
         sub: &Map<String, Value>,
     ) -> Result<Self, Failure> {
-        let place = st.uploads.place(user, ip)?;
+        let place = st.fetching.place(user, ip)?;
         let found = crate::fetch::find(st, sub).await;
         let found = found.map_err(|why| problems(vec![why]))?;
-        let dir = upload_dir(&st.cfg.data_dir);
+        let dir = fetch_dir(&st.cfg.data_dir);
         let io = |e: std::io::Error| api(e.into());
         tokio::fs::create_dir_all(&dir).await.map_err(io)?;
-        let mut up = Upload {
+        let mut up = Fetched {
             path: dir.join(format!("{:032x}", rand::random::<u128>())),
             size: 0,
             version: found.version.clone(),
@@ -661,7 +624,7 @@ impl Upload {
     }
 
     async fn check(&self, st: &AppState) -> Result<Result<(), String>, Failure> {
-        let _turn = st.uploads.turn().await;
+        let _turn = st.fetching.turn().await;
         let path = self.path.clone();
         let look = move || {
             let file = std::fs::File::open(path)?;
@@ -704,27 +667,16 @@ fn problems(list: Vec<String>) -> Failure {
 }
 
 /// Multipart form: `app_id`, `meta` (the submission as JSON), `accept_public` ("1": the developer agreed that the
-/// submission and its review are public), `update` ("1": a change of an app in the store) and `xdc` (the file).
+/// submission and its review are public), and `update` ("1": a change of an app in the store).
 /// `me`, first: the account that filled it in.
-async fn read_form(
-    st: &AppState,
-    u: &User,
-    ip: Option<IpAddr>,
-    form: Multipart,
-) -> Result<Sent, Failure> {
-    tokio::time::timeout(ARRIVAL, read_fields(st, u, ip, form))
+async fn read_form(u: &User, form: Multipart) -> Result<Sent, Failure> {
+    tokio::time::timeout(ARRIVAL, read_fields(u, form))
         .await
         .map_err(|_| too_slow())?
 }
 
-async fn read_fields(
-    st: &AppState,
-    u: &User,
-    ip: Option<IpAddr>,
-    mut form: Multipart,
-) -> Result<Sent, Failure> {
-    let (mut id, mut meta, mut accepted, mut update, mut xdc) =
-        (String::new(), None, false, false, None);
+async fn read_fields(u: &User, mut form: Multipart) -> Result<Sent, Failure> {
+    let (mut id, mut meta, mut accepted, mut update) = (String::new(), None, false, false);
     let mut text = 0;
     loop {
         let next = tokio::time::timeout(SILENCE, form.next_field());
@@ -734,9 +686,8 @@ async fn read_fields(
             Err(e) => return Err(fail(StatusCode::BAD_REQUEST, &e.body_text())),
         };
         let name = field.name().unwrap_or_default().to_string();
-        if name == "xdc" && xdc.is_none() {
-            xdc = Some(Upload::receive(st, u.id, ip, &mut field).await?);
-            continue;
+        if name == "xdc" {
+            return Err(problems(vec![NO_UPLOADS.into()]));
         }
         let mut data = vec![];
         while let Some(part) = chunk(&mut field).await? {
@@ -768,15 +719,6 @@ async fn read_fields(
     if !accepted {
         bad.push("Please agree that the submission and its review are public.".into());
     }
-    if let Some(x) = &xdc
-        && bad.is_empty()
-        && let Err(p) = x.check(st).await?
-    {
-        bad.push(p);
-    }
-    if xdc.is_some() && !sub.contains_key("upload") {
-        bad.push("A file only goes with an uploaded app.".into());
-    }
     if !bad.is_empty() {
         return Err(problems(bad));
     }
@@ -785,12 +727,7 @@ async fn read_fields(
     for k in ["version", "sha256", "screenshot_sha256"] {
         sub.remove(k);
     }
-    Ok(Sent {
-        id,
-        sub,
-        update,
-        xdc,
-    })
+    Ok(Sent { id, sub, update })
 }
 
 fn enabled(st: &AppState, u: &User) -> Result<(), Failure> {
@@ -889,7 +826,6 @@ async fn base_of(st: &AppState, id: &str) -> Result<(Map<String, Value>, bool), 
 fn on_base(
     mut sub: Map<String, Value>,
     base: &Map<String, Value>,
-    new_file: bool,
 ) -> Result<Map<String, Value>, Failure> {
     let mut same = true;
     if base.contains_key("xdc_url") {
@@ -898,7 +834,7 @@ fn on_base(
                 "This app comes from a link. To move it to a repository, please write to the store's reviewers.".into(),
             ]));
         }
-        for k in ["repo", "forge", "asset", "upload"] {
+        for k in ["repo", "forge", "asset"] {
             sub.remove(k);
         }
         same = sub["xdc_url"] == base["xdc_url"];
@@ -914,23 +850,15 @@ fn on_base(
         sub.remove(*k);
         let pin = *k == "version" || *k == "sha256";
         // another file gets its pin from the review
-        if let Some(v) = base.get(*k).filter(|_| !pin || (same && !new_file)) {
+        if let Some(v) = base.get(*k).filter(|_| !pin || same) {
             sub.insert((*k).into(), v.clone());
         }
     }
     Ok(sub)
 }
 
-fn files_of(id: &str, mut sub: Map<String, Value>, xdc: Option<Vec<u8>>) -> Vec<(String, Vec<u8>)> {
-    let mut files = vec![];
-    if let Some(x) = &xdc {
-        sub.insert("sha256".into(), hex::encode(Sha256::digest(x)).into());
-    }
-    files.push((format!("catalog/{id}.json"), catalog_file(sub)));
-    if let Some(x) = xdc {
-        files.push((format!("catalog/{id}.xdc"), x));
-    }
-    files
+fn files_of(id: &str, sub: Map<String, Value>) -> Vec<(String, Vec<u8>)> {
+    vec![(format!("catalog/{id}.json"), catalog_file(sub))]
 }
 
 /// Counts a form that arrives, before anything of it is read.
@@ -942,26 +870,12 @@ fn arrives(st: &AppState, u: &User, ip: Option<std::net::IpAddr>) -> Result<(), 
     Err(too_much())
 }
 
-/// The file's bytes, and the turn that lets them be in memory until they are sent on.
-async fn load(
-    st: &AppState,
-    path: Option<PathBuf>,
-) -> Result<(Option<Vec<u8>>, Option<OwnedSemaphorePermit>), Failure> {
-    let Some(path) = path else {
-        return Ok((None, None));
-    };
-    let turn = st.uploads.turn().await;
-    let data = tokio::fs::read(&path).await.map_err(|e| api(e.into()))?;
-    Ok((Some(data), turn))
-}
-
 /// What would go into the catalog file for this, or why it can't be sent. Asked when it arrives and again when it is let
 /// through, because the store may have changed meanwhile. `viewer` pays for the questions to the forge.
 async fn prepare(
     st: &Arc<AppState>,
     viewer: i64,
     w: &Waiting,
-    file: bool,
 ) -> Result<(Map<String, Value>, Map<String, Value>, bool), Failure> {
     let (id, sub) = (&w.app_id, w.sub.clone());
     let taken = || {
@@ -1013,24 +927,21 @@ async fn prepare(
     look(st, viewer)?;
     if w.is_update {
         let (base, taking_over) = base_of(st, id).await?;
-        if file && !base.contains_key("upload") {
-            return Err(problems(vec![
-                "This app comes from its repository or a link, so a file can't replace it here."
-                    .into(),
-            ]));
+        if base.contains_key("upload") {
+            return Err(problems(vec![NO_UPLOADS.into()]));
         }
         let mut before = base.clone();
         if taking_over && let Some(a) = st.catalog.apps().await.and_then(|a| a.get(id).cloned()) {
             from_listing(&mut before, &a.data);
         }
-        return Ok((on_base(sub, &base, file)?, before, taking_over));
+        return Ok((on_base(sub, &base)?, before, taking_over));
     }
     let catalog = read_value(st, "catalog.json").await?;
     if curated_ids(&catalog).contains(id) || read_sub(st, &path).await?.is_some() {
         return Err(taken());
     }
-    if sub.contains_key("upload") && !file {
-        return Err(problems(vec!["Choose the .xdc file.".into()]));
+    if !sub.contains_key("repo") {
+        return Err(problems(vec![NOT_FROM_A_LINK.into()]));
     }
     Ok((sub, Map::new(), false))
 }
@@ -1041,23 +952,18 @@ async fn prepare_change(
     viewer: i64,
     s: &Submission,
     sub: Map<String, Value>,
-    file: bool,
 ) -> Result<(PullRequest, Map<String, Value>, Map<String, Value>), Failure> {
     still_manages(st, s)?;
     let (pr, now) = open_one(st, viewer, s).await?;
-    if sub.contains_key("upload") != now.contains_key("upload") {
-        return Err(problems(vec![
-            "An uploaded app can't become one from a repository here, or the other way round. Withdraw this and submit again.".into(),
-        ]));
+    if now.contains_key("upload") {
+        return Err(problems(vec![NO_UPLOADS.into()]));
+    }
+    if !s.is_update && !sub.contains_key("repo") {
+        return Err(problems(vec![NOT_FROM_A_LINK.into()]));
     }
     let sub = if s.is_update {
-        on_base(sub, &now, file)?
+        on_base(sub, &now)?
     } else {
-        let mut sub = sub;
-        // the file on the branch stays, and so does its checksum
-        if let Some(v) = now.get("sha256").filter(|_| now.contains_key("upload")) {
-            sub.insert("sha256".into(), v.clone());
-        }
         sub
     };
     Ok((pr, sub, now))
@@ -1068,17 +974,9 @@ fn name_of(sub: &Map<String, Value>, id: &str) -> String {
     name.unwrap_or(id).to_string()
 }
 
-/// Whether a file came with this, or with what it replaces.
-fn has_file(st: &AppState, w: &Waiting, xdc: &Option<Upload>) -> Result<bool, Failure> {
-    let before = st.db.waiting_for(w.user_id, &w.app_id).map_err(api)?;
-    Ok(xdc.is_some()
-        || w.sub.contains_key("upload")
-            && before.is_some_and(|b| b.state == "waiting" && b.size > 0))
-}
-
-/// It only links to its file, and nobody has looked at that one yet: the store's own version has a checksum.
+/// Nobody has looked at its file yet: the store's own version has a checksum.
 fn has_to_fetch(sub: &Map<String, Value>) -> bool {
-    !sub.contains_key("upload") && !sub.contains_key("sha256")
+    !sub.contains_key("sha256")
 }
 
 /// The screenshots as they are now.
@@ -1108,11 +1006,11 @@ async fn keep(
     ip: Option<IpAddr>,
     w: Waiting,
     ready: &Map<String, Value>,
-    mut xdc: Option<Upload>,
 ) -> Result<(StatusCode, Json<Value>), Failure> {
-    if has_to_fetch(ready) {
-        xdc = Some(Upload::fetch(st, w.user_id, ip, ready).await?);
-    }
+    let xdc = match has_to_fetch(ready) {
+        true => Some(Fetched::fetch(st, w.user_id, ip, ready).await?),
+        false => None,
+    };
     let shots = fetch_shots(st, ready).await?;
     let w = Waiting {
         before: crate::waiting::texts(w.before),
@@ -1121,45 +1019,36 @@ async fn keep(
         ..w
     };
     let id = crate::waiting::keep(st, w, xdc.as_ref().map(|x| x.path.clone()), shots).await?;
-    // everything about `id` is stored here; a check that runs before somebody looks starts from here
     Ok((StatusCode::CREATED, Json(json!({ "waiting": id }))))
 }
 
-/// `sub` with the checksums of what the reviewer saw, and the file if it goes into the repository.
+/// `sub` with the checksums of what the reviewer saw.
 async fn pinned(
     st: &AppState,
     w: &Waiting,
     mut sub: Map<String, Value>,
-) -> Result<
-    (
-        Map<String, Value>,
-        Option<Vec<u8>>,
-        Option<OwnedSemaphorePermit>,
-    ),
-    Failure,
-> {
-    let (mut xdc, turn) = load(st, crate::waiting::file_of(st, w)).await?;
+) -> Result<Map<String, Value>, Failure> {
+    let io = |e: std::io::Error| api(e.into());
     if has_to_fetch(&sub) {
-        let Some(data) = xdc.take() else {
+        let Some(path) = crate::waiting::file_of(st, w) else {
             return Err(fail(
                 StatusCode::CONFLICT,
                 "The app's source changed meanwhile, so nobody has seen its file. The sender has to send it again.",
             ));
         };
+        let _turn = st.fetching.turn().await;
+        let data = tokio::fs::read(path).await.map_err(io)?;
         sub.insert("sha256".into(), hex::encode(Sha256::digest(data)).into());
         if !w.version.is_empty() {
             sub.insert("version".into(), w.version.clone().into());
         }
-    } else if !sub.contains_key("upload") {
-        xdc = None;
     }
     sub.remove("screenshot_sha256");
-    let shots = crate::waiting::shot_sums(st, w);
-    let shots = shots.await.map_err(|e| api(e.into()))?;
+    let shots = crate::waiting::shot_sums(st, w).await.map_err(io)?;
     if !shots.is_empty() {
         sub.insert("screenshot_sha256".into(), json!(shots));
     }
-    Ok((sub, xdc, turn))
+    Ok(sub)
 }
 
 /// POST /api/dev/submissions: a new app, or a change of one that this account manages. It waits here until a reviewer
@@ -1182,7 +1071,7 @@ pub async fn create(
         return Err(busy());
     }
     arrives(&st, &u, ip)?;
-    let sent = read_form(&st, &u, ip, form).await?;
+    let sent = read_form(&u, form).await?;
     let mut w = Waiting {
         user_id: u.id,
         name: name_of(&sent.sub, &sent.id),
@@ -1191,29 +1080,27 @@ pub async fn create(
         sub: sent.sub,
         ..Default::default()
     };
-    let file = has_file(&st, &w, &sent.xdc)?;
     let ready;
-    (ready, w.before, _) = prepare(&st, u.id, &w, file).await?;
+    (ready, w.before, _) = prepare(&st, u.id, &w).await?;
     if !take_both((&l.submits, u.id), (&l.submits_ip, ip)) {
         return Err(busy());
     }
-    keep(&st, ip, w, &ready, sent.xdc).await
+    keep(&st, ip, w, &ready).await
 }
 
 /// Sends what a reviewer let through to the forge, where it is public. Returns the pull request's number.
 pub async fn publish(st: &Arc<AppState>, reviewer: &User, w: &Waiting) -> Result<u64, Failure> {
-    let file = w.size > 0 && w.sub.contains_key("upload");
     if let Some(n) = w.pr {
         let s = st.db.submission(n, w.user_id).map_err(api)?;
         let s =
             s.ok_or_else(|| fail(StatusCode::CONFLICT, "This submission isn't open anymore."))?;
-        let (pr, sub, _) = prepare_change(st, reviewer.id, &s, w.sub.clone(), file).await?;
-        let (sub, xdc, _turn) = pinned(st, w, sub).await?;
+        let (pr, sub, _) = prepare_change(st, reviewer.id, &s, w.sub.clone()).await?;
+        let sub = pinned(st, w, sub).await?;
         let id = &w.app_id;
-        push(st, &pr, files_of(id, sub, xdc), &format!("Change {id}")).await?;
+        push(st, &pr, files_of(id, sub), &format!("Change {id}")).await?;
         return Ok(n);
     }
-    let (sub, _, taking_over) = prepare(st, reviewer.id, w, file).await?;
+    let (sub, _, taking_over) = prepare(st, reviewer.id, w).await?;
     let (id, name) = (&w.app_id, name_of(&sub, &w.app_id));
     let author = sub
         .get("author")
@@ -1227,14 +1114,10 @@ pub async fn publish(st: &Arc<AppState>, reviewer: &User, w: &Waiting) -> Result
             plain(author)
         )
     };
-    let upload = match file {
-        true => format!("\n- File: `catalog/{id}.xdc`, {} bytes", w.size),
-        false => String::new(),
-    };
     let mut rnd = [0u8; 4];
     rand::thread_rng().fill_bytes(&mut rnd);
     let prefix = if taking_over { CLAIM_BRANCH } else { BRANCH };
-    let (sub, xdc, _turn) = pinned(st, w, sub).await?;
+    let sub = pinned(st, w, sub).await?;
     let new = NewPullRequest {
         branch: format!("{prefix}{id}-{}", hex::encode(rnd)),
         title: format!(
@@ -1246,11 +1129,11 @@ pub async fn publish(st: &Arc<AppState>, reviewer: &User, w: &Waiting) -> Result
                 .unwrap_or(id)
         ),
         body: format!(
-            "{who}\n\n- App id: `{id}`{upload}\n\n\
+            "{who}\n\n- App id: `{id}`\n\n\
              A reviewer had a first look before this was opened. The automatic checks and the review run as for any submission. \
              The sender agreed that the submission and its review are public."
         ),
-        files: files_of(id, sub, xdc),
+        files: files_of(id, sub),
     };
     let pr = st.forge.open_pull_request(new).await.map_err(forge)?;
     st.recent.forget_open();
@@ -1348,7 +1231,7 @@ pub async fn change(
     let s = sent(&st, &u, n)?;
     still_manages(&st, &s)?;
     arrives(&st, &u, ip)?;
-    let sent = read_form(&st, &u, ip, form).await?;
+    let sent = read_form(&u, form).await?;
     if sent.id != s.app_id {
         return Err(fail(
             StatusCode::CONFLICT,
@@ -1364,11 +1247,10 @@ pub async fn change(
         sub: sent.sub,
         ..Default::default()
     };
-    let file = has_file(&st, &w, &sent.xdc)?;
     let ready;
-    (_, ready, w.before) = prepare_change(&st, u.id, &s, w.sub.clone(), file).await?;
+    (_, ready, w.before) = prepare_change(&st, u.id, &s, w.sub.clone()).await?;
     count_edit(&st, &u)?;
-    keep(&st, ip, w, &ready, sent.xdc).await
+    keep(&st, ip, w, &ready).await
 }
 
 /// POST /api/dev/submissions/{n}/recheck: run the checks again, for example with a new release. Nobody has seen the
@@ -1384,7 +1266,7 @@ pub async fn recheck(
     still_manages(&st, &s)?;
     let (pr, sub) = open_one(&st, u.id, &s).await?;
     count_edit(&st, &u)?;
-    if !sub.contains_key("upload") && !(s.is_update && sub.contains_key("sha256")) {
+    if !(s.is_update && sub.contains_key("sha256")) {
         // on top of a change that waits already
         let waits = st.db.waiting_for(u.id, &s.app_id).map_err(api)?;
         let waits = waits.filter(|w| w.state == "waiting" && w.pr == Some(n));
@@ -1408,11 +1290,11 @@ pub async fn recheck(
                 sub: texts,
                 ..Default::default()
             };
-            let (_, ready, before) = prepare_change(&st, u.id, &s, w.sub.clone(), false).await?;
-            return keep(&st, ip, Waiting { before, ..w }, &ready, None).await;
+            let (_, ready, before) = prepare_change(&st, u.id, &s, w.sub.clone()).await?;
+            return keep(&st, ip, Waiting { before, ..w }, &ready).await;
         }
     }
-    push(&st, &pr, files_of(&s.app_id, sub, None), "Check again").await?;
+    push(&st, &pr, files_of(&s.app_id, sub), "Check again").await?;
     Ok((StatusCode::OK, Json(json!({ "waiting": null }))))
 }
 
@@ -1608,7 +1490,7 @@ mod tests {
 
     #[test]
     fn two_files_at_a_time_from_one_person() {
-        let all = Uploads::default();
+        let all = Fetching::default();
         let ip = |n: u8| Some(IpAddr::from([192, 0, 2, n]));
         let first = all.place(1, ip(1)).ok().unwrap();
         let _second = all.place(1, ip(2)).ok().unwrap();
@@ -1692,7 +1574,7 @@ mod tests {
         let base = base.as_object().unwrap();
         let mut s = sub();
         s.insert("repo".into(), "eve/list".into());
-        let m = on_base(s, base, false).ok().unwrap();
+        let m = on_base(s, base).ok().unwrap();
         assert_eq!(
             (&m["repo"], &m["version"], &m["imported"]),
             (&json!("ada/list"), &json!("v1"), &json!("xdcget"))
@@ -1702,8 +1584,8 @@ mod tests {
         let mut s = sub();
         s.remove("repo");
         s.insert("xdc_url".into(), "https://x.example/2.xdc".into());
-        let m = on_base(s, base.as_object().unwrap(), false).ok().unwrap();
+        let m = on_base(s, base.as_object().unwrap()).ok().unwrap();
         assert!(!m.contains_key("sha256"));
-        assert!(on_base(sub(), base.as_object().unwrap(), false).is_err());
+        assert!(on_base(sub(), base.as_object().unwrap()).is_err());
     }
 }

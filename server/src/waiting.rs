@@ -81,12 +81,7 @@ pub async fn keep(
     let _turn = st.deciding.lock().await;
     let before = st.db.waiting_for(w.user_id, &w.app_id).map_err(api)?;
     let before = before.filter(|b| b.state == "waiting");
-    if let Some(b) = before.as_ref().filter(|b| sent.is_none() && b.size > 0)
-        && w.sub.contains_key("upload")
-    {
-        // the file stays
-        (w.file, w.size) = (b.file.clone(), b.size);
-    } else if sent.is_some() || !shots.is_empty() {
+    if sent.is_some() || !shots.is_empty() {
         w.file = format!("{:032x}", rand::random::<u128>());
     }
     w.shots_size = shots.iter().map(|s| s.len() as i64).sum();

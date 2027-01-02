@@ -414,33 +414,26 @@ test.describe("developer pages", () => {
     await expect(page.locator(".person", { hasText: "soup-poll" })).toContainText("Not proven");
   });
 
-  test("sends a file, replaces it and withdraws it", async ({ page }) => {
+  test("takes no files and no links, changes a submission and withdraws it", async ({ page }) => {
     await signInMastodon(page, w, EVE, "/developer");
-    const { repo, ...sub } = { ...SUB, upload: true };
+    const sub = { ...SUB, repo: "example/bell-tower" }, { repo, ...none } = sub;
     const post = (id, s, over) => page.request.post("/api/dev/submissions", form(id, s, over));
-    expect((await post("bell-tower", sub)).status(), "no file").toBe(422);
-    expect((await post("bell-tower", sub, { xdc: { ...file, buffer: Buffer.from("no zip") } })).status()).toBe(422);
-    expect((await post("bell-tower", sub, { xdc: file, accept_public: "0" })).status()).toBe(422);
-    expect((await post("bell-tower", { ...SUB, upload: true }, { xdc: file })).status(), "two sources").toBe(422);
-    expect((await post("far-away", sub, { xdc: file })).status(), "taken").toBe(409);
-    expect((await post("bell-tower", sub, { xdc: file })).status()).toBe(201);
+    for (const [s, over] of [[{ ...none, upload: true }, { xdc: file }], [{ ...none, upload: true }, {}], [sub, { xdc: file }]]) {
+      const res = await post("bell-tower", s, over);
+      expect([res.status(), (await res.json()).problems[0]]).toEqual([422, expect.stringContaining("Apps can't be uploaded here")]);
+    }
+    const link = await post("bell-tower", { ...none, xdc_url: "https://files.example/b.xdc", source_code_url: "https://git.example/eve/b" });
+    expect([link.status(), (await link.json()).problems[0]]).toEqual([422, expect.stringContaining("isn't enough")]);
+    expect((await post("bell-tower", sub, { accept_public: "0" })).status()).toBe(422);
+    expect((await post("far-away", sub)).status(), "taken").toBe(409);
+    expect((await post("bell-tower", sub)).status()).toBe(201);
     const [number] = await letThrough(page);
-    expect(w.file(number, "catalog/bell-tower.xdc").data.equals(XDC)).toBe(true);
-    const first = JSON.parse(w.file(number, "catalog/bell-tower.json").data);
-    expect(first).toMatchObject({ upload: true });
-    expect((await post("bell-tower", sub, { xdc: file })).status(), "one at a time").toBe(409);
-
-    // another text keeps the file, another file brings its own checksum
+    expect((await post("bell-tower", sub)).status(), "one at a time").toBe(409);
     const change = (s, over) => page.request.post(`/api/dev/submissions/${number}`, form("bell-tower", s, over));
+    expect((await change({ ...none, upload: true }, { xdc: file })).status()).toBe(422);
     expect((await change({ ...sub, subtitle: "New words" })).status()).toBe(201);
     expect(await letThrough(page)).toEqual([number]);
-    expect(JSON.parse(w.file(number, "catalog/bell-tower.json").data)).toMatchObject({ sha256: first.sha256, subtitle: "New words" });
-    expect((await change(SUB)).status(), "stays a file").toBe(422);
-    expect((await change(sub, { xdc: { ...file, buffer: fs.readFileSync("tests/fixtures/shared-list-v2.xdc") } })).status()).toBe(201);
-    expect(await letThrough(page)).toEqual([number]);
-    expect(JSON.parse(w.file(number, "catalog/bell-tower.json").data).sha256).not.toBe(first.sha256);
-
-    expect(w.uploads(), "no file stays behind").toEqual([]);
+    expect(JSON.parse(w.file(number, "catalog/bell-tower.json").data)).toMatchObject({ version: "v0.9.0", subtitle: "New words" });
 
     // only branches of submissions can be changed, and only ones in this repository
     const index = w.index(number);
@@ -455,20 +448,25 @@ test.describe("developer pages", () => {
     expect((await change(sub)).status()).toBe(404);
     expect((await page.request.delete(`/api/dev/submissions/${number}`, { headers: H })).status()).toBe(404);
 
-    await signInMastodon(page, w, EVE, `/developer/submission/${number}`);
+    // withdrawing it also drops a change that waits
+    await signInMastodon(page, w, EVE, "/developer");
+    expect((await change({ ...sub, subtitle: "Newer words" })).status()).toBe(201);
+    expect(w.waiting().length).toBe(1);
+    await page.goto(`/developer/submission/${number}`);
     await page.click("text=Withdraw this submission");
     await page.click("dialog >> text=Cancel");
     await page.click("text=Withdraw this submission");
     await page.click('dialog button[value="yes"]');
     await expect(page.locator(".ch .badge")).toHaveText("Withdrawn");
     expect(w.actions().slice(-2).map((a) => a.action)).toEqual(["close", "delete-branch"]);
+    expect(w.waiting()).toEqual([]);
   });
 
   test("nobody but reviewers sees what waits, and turning it down deletes it", async ({ page }) => {
     const UMA = { username: "uma", display_name: "Uma" };
     await signInMastodon(page, w, UMA, "/developer");
-    const { repo, ...sub } = { ...SUB, upload: true, description: "A secret nobody should read." };
-    const send = async (s = sub, over = { xdc: file }) => (await (await page.request.post("/api/dev/submissions", form("night-owl", s, over))).json()).waiting;
+    const sub = { ...SUB, repo: "example/night-owl", description: "A secret nobody should read." };
+    const send = async () => (await (await page.request.post("/api/dev/submissions", form("night-owl", sub))).json()).waiting;
     const before = w.actions().length, id = await send();
     expect(id).toBeGreaterThan(0);
     expect(w.actions().length, "nothing reaches the forge").toBe(before);
@@ -498,9 +496,9 @@ test.describe("developer pages", () => {
     const other = await page.context().browser().newContext({ baseURL: BASE, extraHTTPHeaders: { "x-forwarded-for": "192.0.2.201" } });
     const uma = await other.newPage();
     await signInMastodon(uma, w, UMA, "/developer");
-    const again = await uma.request.post("/api/dev/submissions", form("night-owl", { ...sub, description: "Something else." }, {}));
+    const again = await uma.request.post("/api/dev/submissions", form("night-owl", { ...sub, description: "Something else." }));
     expect([again.status(), (await again.json()).waiting]).toEqual([201, id]);
-    expect(w.waiting().length, "the same file").toBe(1);
+    expect(w.waiting().length, "in its place").toBe(1);
     await page.click("text=Let it through");
     await page.click("text=Make it public");
     await expect(page.locator("body")).toContainText("The sender changed it since you opened it");
@@ -525,7 +523,7 @@ test.describe("developer pages", () => {
     await expect(uma.locator("main")).not.toContainText("Soup Poll");
 
     // taking it back, and deleting the account
-    const post = async () => (await (await uma.request.post("/api/dev/submissions", form("night-owl", sub, { xdc: file }))).json()).waiting;
+    const post = async () => (await (await uma.request.post("/api/dev/submissions", form("night-owl", sub))).json()).waiting;
     await uma.goto(`/developer/waiting/${await post()}`);
     await uma.getByRole("button", { name: "Take it back" }).click();
     await uma.click('dialog button[value="yes"]');
@@ -557,7 +555,7 @@ test.describe("developer pages", () => {
     w.hosts.releases["github.com/example/fox-hunt"] = [{ tag: "v1", file: XDC }];
     expect((await send({ ...sub, sha256: sum(XDC), version: "v1" })).status(), "pins aren't the sender's").toBe(422);
     expect((await send(sub)).status()).toBe(201);
-    expect(w.uploads(), "no file stays behind").toEqual([]);
+    expect(w.fetched(), "no file stays behind").toEqual([]);
     expect(w.actions().length).toBe(before);
 
     // the release changes while it waits: the reviewer's file is what gets pinned
@@ -584,15 +582,6 @@ test.describe("developer pages", () => {
     expect(file()).toMatchObject({ version: "v2", sha256: sum(v2) });
     expect((await again()).waiting, "seen already").toBe(null);
     expect(file()).toMatchObject({ version: "v2", sha256: sum(v2) });
-
-    // a direct link, and taking it back deletes what was fetched
-    const { repo, screenshot_urls, ...rest } = sub;
-    w.hosts.links["files.example/b.xdc"] = XDC;
-    const linked = { ...rest, xdc_url: "https://files.example/b.xdc", source_code_url: "https://git.example/vic/b" };
-    const { waiting } = await (await page.request.post("/api/dev/submissions", form("fox-den", linked))).json();
-    expect(w.waiting().length).toBe(1);
-    expect((await page.request.delete(`/api/dev/waiting/${waiting}`, { headers: H })).status()).toBe(204);
-    expect(w.waiting()).toEqual([]);
   });
 
   test("a token of the store opens nothing here, and answers aren't kept in caches", async ({ page, request }) => {

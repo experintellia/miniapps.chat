@@ -53,8 +53,8 @@ pub struct AppState {
     pub export: export::Export,
     /// Pull requests the developer pages asked for just now.
     pub recent: developer::Recent,
-    /// Uploads being read and looked at right now.
-    pub uploads: submit::Uploads,
+    /// Apps being fetched and looked into right now.
+    pub fetching: submit::Fetching,
     /// One decision about what waits for a first look at a time.
     pub deciding: tokio::sync::Mutex<()>,
 }
@@ -75,7 +75,7 @@ impl AppState {
             catalog: catalog::Catalog::new(cfg.apps_source.clone()),
             counted: Default::default(),
             recent: Default::default(),
-            uploads: Default::default(),
+            fetching: Default::default(),
             deciding: Default::default(),
             cfg,
         }

@@ -79,11 +79,15 @@ store shows on app pages, grouped, with different options for apps and games. Tw
 - **Signed in on the service** (where `XDCSTORE_SUBMIT` allows it): the service checks the basics, keeps the submission
   until a reviewer has had [a first look](#a-first-look-before-anything-is-public), and then opens the pull request itself,
   through its GitHub App, from a branch `submission/<id>-…`. No GitHub account needed, and the pull request doesn't name the
-  store account. The recommended source is a public repository with releases, where updates are found by themselves; an
-  `.xdc` without a public repository can be uploaded (`"upload": true` and the file as `catalog/<id>.xdc`). Afterwards the
+  store account. Afterwards the
   developer follows the submission there and can change or withdraw it while it is open.
 - **Open the pull request on GitHub**: GitHub's new-file page with the finished file, which forks the
   repository and proposes the pull request in a few clicks.
+
+The app has to be in a public repository on GitHub or one of the store's Forgejo servers, with the `.xdc` attached to a release. The form
+offers no file upload and no direct link, and the service refuses both: this way nobody can send us files directly, and there is a public
+account and history behind every app. Before uploads open, they need protection against illegal files. The checks still
+understand `"upload": true` and `xdc_url`, for apps that maintainers add or import themselves.
 
 The page says before the form and at the button that a submission is public and stays in the history. Before you
 link to it, go through [PRIVACY.md](PRIVACY.md), which also switches on the submissions part of the privacy policy.
@@ -110,8 +114,8 @@ The list counts everywhere: the submit page names these servers and follows a pa
 its approved apps stay in the store at their reviewed version, so the build still downloads them from there, but they
 get no updates. `check_data.py` names them, so that you can move them to another source or remove them.
 
-Someone whose app is on another server has two ways, and the submit page says so: send a direct link to the `.xdc`
-(`xdc_url`, and each update by hand), or open an issue in the data repository and ask for the server to be added.
+Someone whose app is on another server can open an issue in the data repository and ask for the server to be added; the submit
+page links to it.
 
 ## 2. Checks in CI (`submission.yml`, `scripts/review/`)
 
@@ -334,7 +338,7 @@ it goes to GitHub, and neither the checks nor the AI see it. That goes for every
   **Turn it down** deletes the texts and the file. The sender sees the reason, if there is one, for 30 days.
 - Up to 50 submissions with 500 MB of files can wait from developers a reviewer let through before, or who manage an app, and the same again from everyone else, so that
   new accounts can't take all the places.
-- What is only linked is fetched when it is sent: the newest release's `.xdc` (up to 50 MB), a direct link, the screenshots. Only public servers are asked, over https.
+- What is only linked is fetched when it is sent: the newest release's `.xdc` (up to 50 MB) and the screenshots. Only public servers are asked, over https.
   Letting it through pins exactly these files (`version`, `sha256`, `screenshot_sha256`). If the address has something else later, the checks refuse it and don't keep it.
   "Check again" with a new release waits for a first look, too.
 - Sending it again replaces what waits. A reviewer's decision only counts for the version they saw.

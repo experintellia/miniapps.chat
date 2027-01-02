@@ -16,7 +16,7 @@ use axum::Json;
 use axum::extract::{FromRequestParts, Path, State};
 use axum::http::{StatusCode, header, request::Parts};
 use axum::response::{IntoResponse, Response};
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -581,17 +581,6 @@ pub async fn one(
     let s = sent(&st, &u, n)?;
     let mut out = submission(&st, &s, &apps).await?;
     out["first_look"] = json!(first_look(&st, &s)?);
-    if s.state == "open"
-        && let Ok((pr, _)) = st.recent.get(&st, u.id, n).await
-        && look(&st, u.id).is_ok()
-        && let Ok(Some(f)) = st
-            .forge
-            .read_branch_file(&pr.head_ref, &format!("catalog/{}.json", s.app_id))
-            .await
-    {
-        let f: Map<String, Value> = serde_json::from_slice(&f).unwrap_or_default();
-        out["upload"] = f.contains_key("upload").into();
-    }
     Ok(Json(out))
 }
 

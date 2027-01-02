@@ -110,7 +110,7 @@ async function showList() {
 // ---------- a first look ----------
 const kindOfWaiting = (w) => (w.pr ? `Change of #${w.pr}` : w.is_update ? "Change of a listed app" : "New app");
 const FIELDS = { name: "Name", author: "Developer", author_url: "Developer's link", donate: "Donation link", subtitle: "Subtitle", description: "Description", before_you_start: "Before you start",
-  repo: "Repository", forge: "On", asset: "Release file", xdc_url: "Link to the .xdc", source_code_url: "Source code", upload: "Uploaded file", category: "Category", tags: "Topics", behaviour: "In the chat",
+  repo: "Repository", forge: "On", asset: "Release file", xdc_url: "Link to the .xdc", source_code_url: "Source code", category: "Category", tags: "Topics", behaviour: "In the chat",
   license: "License", screenshot_urls: "Screenshots", contact_note: "Note to the reviewer", rights_confirmed: "Has the rights" };
 
 async function showWaiting(id) {
@@ -156,16 +156,16 @@ async function showWaiting(id) {
     w.shots.length ? el("section", { class: "card look", id: "shots" }, el("h2", {}, "Screenshots"), w.shots.map((s, i) => covered({ name: `Screenshot ${i + 1}`, ...s }, `/api/waiting/${id}/shot/${i}`))) : null,
     files.length ? el("section", { class: "card look", id: "app-files" }, el("h2", {}, "The app's files"),
       el("p", { class: "muted" }, [`${files.length} file${files.length === 1 ? "" : "s"}`, ...sum, `${kb(w.size)} together`].join(" · ")),
-      sub.upload ? null : el("p", { class: "muted", id: "fetched" }, `Downloaded from the address above when this was sent${w.version ? ` (release ${w.version})` : ""}. Only exactly this file gets through.`),
+      el("p", { class: "muted", id: "fetched" }, "Downloaded when this was sent", sub.repo && w.version ? [" from ", el("a", { href: releaseOf(sub, w.version), target: "_blank", rel: "noopener noreferrer" }, `release ${w.version}`)] : "", ". Only exactly this file gets through."),
       closed.length ? el("div", { class: "warn note-box", id: "closed-files" }, el("b", {}, `${closed.length} file${closed.length === 1 ? "" : "s"} can't be shown here: `), closed.slice(0, 20).map((f) => `${f.name} (${kb(f.size)})`).join(", "), closed.length > 20 ? ` and ${closed.length - 20} more` : "") : null,
       w.unlisted ? el("p", { class: "warn note-box", id: "unlisted" }, `${kb(w.unlisted)} in the .xdc belong to none of its files. Something may be hidden there.`) : null,
       fileView(at, files), el("div", { class: "row", style: "margin-top:12px" }, test))
       : !w.broken && !w.size ? el("p", { class: "card", id: "same-file" }, "The app's file doesn't change: it stays the one that is in the store or in the open submission.") : null,
-    el("section", { id: "private-check", "data-id": id, "data-rev": w.rev, hidden: true }),
     el("div", { class: "row end look-actions" }, no, yes),
   ].filter(Boolean));
 }
 
+const releaseOf = (sub, tag) => `https://${sub.forge || "github.com"}/${sub.repo}/releases/tag/${encodeURIComponent(tag)}`;
 const kb = (b) => (b >= 1048576 ? `${(b / 1048576).toFixed(1)} MB` : b >= 1024 ? `${(b / 1024).toFixed(0)} KB` : `${b} B`);
 const KINDS = { picture: "picture", svg: "drawing", video: "video", audio: "sound", other: "can't be shown", text: "" };
 
