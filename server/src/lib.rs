@@ -181,6 +181,8 @@ const REVIEW_CSS: &str = include_str!("../static/review.css");
 const SCHEMA_JS: &str = include_str!("../../site/submit/schema.js");
 const DOWNLOADS_HTML: &str = include_str!("../static/downloads.html");
 const DOWNLOADS_JS: &str = include_str!("../static/downloads.js");
+const SIGNIN_HTML: &str = include_str!("../static/passkey-signin.html");
+const SIGNIN_JS: &str = include_str!("../static/passkey-signin.js");
 const LOGIN_HTML: &str = include_str!("../static/login.html");
 const MODERATE_HTML: &str = include_str!("../static/moderate.html");
 const MODERATE_JS: &str = include_str!("../static/moderate.js");
@@ -382,6 +384,13 @@ fn passkey_pages() -> Router<Arc<AppState>> {
             "/static/passkey-page.js",
             get(move || async move { asset(js, PASSKEY_PAGE_JS) }),
         )
+        .route(
+            "/static/passkey-signin.js",
+            get(move || async move { asset(js, SIGNIN_JS) }),
+        )
+        .route("/auth/passkey", get(passkey_signin_page))
+        .route("/api/passkeys/signin", post(passkeys::signin_start))
+        .route("/api/passkeys/signin/finish", post(passkeys::signin_finish))
         .route("/api/passkeys", get(passkeys::list))
         .route(
             "/api/passkeys/{id}",
@@ -529,14 +538,46 @@ async fn passkey_page(
     headers: HeaderMap,
     uri: axum::http::Uri,
 ) -> Response {
-    if !st.cfg.staff_passkeys {
+    if !st.cfg.staff_passkeys && !st.passkeys.work() {
         return Redirect::to("/review").into_response();
     }
-    if auth::cookie_session(&st, &headers).is_none() {
+    let Some(s) = auth::cookie_session(&st, &headers) else {
         let here = uri.path_and_query().map_or("/passkey", |p| p.as_str());
         return Redirect::to(&format!("/login?next={}", login::urlencode(here))).into_response();
+    };
+    let (home, team) = match s.user.role {
+        db::Role::User => ("/account", ""),
+        _ => ("/moderate", " <span>team</span>"),
+    };
+    let html = team_page(&st.cfg, PASSKEY_HTML)
+        .replace("__HOME__", home)
+        .replace("__TEAM__", team);
+    page(&st, html)
+}
+
+/// GET /auth/passkey: signing in with a passkey, for the store (`return_to` and `nonce`, like the other ways to sign
+/// in). Passkeys belong to this service's domain, so it has to happen here. Afterwards /auth/session gives the store
+/// its token, as it does for somebody who was signed in here already.
+async fn passkey_signin_page(State(st): State<Arc<AppState>>, q: login::Q) -> Response {
+    let ret = login::parse_return(&st, &q);
+    if !st.passkeys.work() {
+        return login::fail(&ret, "Passkeys don't work on this server.");
     }
-    page(&st, team_page(&st.cfg, PASSKEY_HTML))
+    let (next, back) = match &ret {
+        login::Return::Store(url, nonce) => (
+            format!(
+                "/auth/session?return_to={}&nonce={nonce}",
+                login::urlencode(url)
+            ),
+            url.clone(),
+        ),
+        login::Return::Page(p) => (p.clone(), format!("/login?next={}", login::urlencode(p))),
+        login::Return::Code(_) => ("/".into(), "/login".into()),
+    };
+    let html = SIGNIN_HTML
+        .replace("__NEXT__", &esc(&next))
+        .replace("__BACK__", &esc(&back));
+    page(&st, html)
 }
 
 /// To the sign-in and back, or through the store if somebody is signed in there in this browser (login/open.rs).
@@ -815,6 +856,10 @@ async fn login_page(
             .replace("__NEXT__", &esc(&next))
             .replace("__START__", &start)
             .replace("__DC__", dc)
+            .replace(
+                "__PASSKEY__",
+                if st.passkeys.work() { "" } else { " hidden" },
+            )
             .replace("__FEDI__", if st.cfg.fediverse { "" } else { " hidden" })
             .replace("__PRIVACY__", &privacy_link(&st.cfg)),
         allow_store_pictures(&st.cfg, LOGIN_CSP),

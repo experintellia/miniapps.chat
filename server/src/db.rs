@@ -81,7 +81,11 @@ pub struct Session {
     pub created_at: i64,
     pub expires_at: i64,
     pub passkey_at: Option<i64>,
+    /// The passkey used then is one that opens the team pages.
+    pub passkey_team: bool,
     pub backup_at: Option<i64>,
+    /// It began with a passkey alone, not with Delta Chat or the Fediverse.
+    pub by_passkey: bool,
     pub browser: Option<String>,
 }
 
@@ -91,6 +95,10 @@ pub struct PasskeyRow {
     pub created_at: i64,
     pub used_at: Option<i64>,
     pub data: String,
+    /// Can sign in by itself, without the account being known first. None: not known.
+    pub alone: Option<bool>,
+    /// Opens the team pages.
+    pub team: bool,
 }
 
 const USER_COLS: &str =
@@ -151,7 +159,7 @@ CREATE TABLE IF NOT EXISTS fedi_apps (
   created_at INTEGER NOT NULL,
   PRIMARY KEY (instance, redirect_uri)
 );
--- Passkeys of reviewers and moderators (passkeys.rs); data is the public key as webauthn-rs keeps it.
+-- Passkeys (passkeys.rs); data is the public key as webauthn-rs keeps it.
 CREATE TABLE IF NOT EXISTS passkeys (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -398,6 +406,13 @@ const ADDED_COLUMNS: &[(&str, &str, &str)] = &[
     // when a passkey, or the backup code, was last used in this session (passkeys.rs)
     ("sessions", "passkey_at", "INTEGER"),
     ("sessions", "backup_at", "INTEGER"),
+    // whether the device can offer this passkey without being told whose it is, if known
+    ("passkeys", "alone", "INTEGER"),
+    // whether it opens the team pages (passkeys.rs). The ones from before this column were all added with a role
+    ("passkeys", "team", "INTEGER NOT NULL DEFAULT 1"),
+    // whether the passkey used last in this session does, and whether the session began with a passkey
+    ("sessions", "passkey_team", "INTEGER NOT NULL DEFAULT 1"),
+    ("sessions", "by_passkey", "INTEGER NOT NULL DEFAULT 0"),
     // the account's number for passkeys, which says nothing about it, and the hash of its backup code
     ("users", "passkey_handle", "TEXT"),
     ("users", "backup_hash", "TEXT"),
@@ -457,7 +472,8 @@ fn migrate(c: &Connection) -> Result<()> {
     }
     // here and not in SCHEMA: an older database gets the column only above
     c.execute_batch(
-        "CREATE UNIQUE INDEX IF NOT EXISTS users_address ON users(address_key) WHERE address_key IS NOT NULL",
+        "CREATE UNIQUE INDEX IF NOT EXISTS users_address ON users(address_key) WHERE address_key IS NOT NULL;
+         CREATE UNIQUE INDEX IF NOT EXISTS users_passkey_handle ON users(passkey_handle) WHERE passkey_handle IS NOT NULL",
     )?;
     // reviews published before pub_body: their text is the published one
     if new_pub {
@@ -747,7 +763,7 @@ impl Db {
         let c = self.0.lock().unwrap();
         Ok(c.query_row(
             &format!(
-                "SELECT {USER_COLS}, s.kind, s.from_store, s.created_at, s.expires_at, s.passkey_at, s.backup_at, s.browser
+                "SELECT {USER_COLS}, s.kind, s.from_store, s.created_at, s.expires_at, s.passkey_at, s.backup_at, s.browser, s.passkey_team, s.by_passkey
                  FROM sessions s JOIN users u ON u.id = s.user_id
                  WHERE s.token_hash = ?1 AND s.expires_at >= ?2 AND u.identity NOT LIKE 'deleted:%'"
             ),
@@ -767,6 +783,8 @@ impl Db {
                     passkey_at: r.get(11)?,
                     backup_at: r.get(12)?,
                     browser: r.get(13)?,
+                    passkey_team: r.get(14)?,
+                    by_passkey: r.get(15)?,
                 })
             },
         )
@@ -815,10 +833,10 @@ impl Db {
 
     /// A passkey was used in this session. It gets a new token, so whoever else knows the old one gets nothing
     /// from it. False if the session ended meanwhile.
-    pub fn passkey_used(&self, old_hash: &str, new_hash: &str) -> Result<bool> {
+    pub fn passkey_used(&self, old_hash: &str, new_hash: &str, team: bool) -> Result<bool> {
         let n = self.0.lock().unwrap().execute(
-            "UPDATE sessions SET token_hash = ?2, passkey_at = ?3, backup_at = NULL WHERE token_hash = ?1",
-            params![old_hash, new_hash, now()],
+            "UPDATE sessions SET token_hash = ?2, passkey_at = ?3, passkey_team = ?4, backup_at = NULL WHERE token_hash = ?1",
+            params![old_hash, new_hash, now(), team],
         )?;
         Ok(n == 1)
     }
@@ -826,7 +844,7 @@ impl Db {
     pub fn passkeys(&self, user_id: i64) -> Result<Vec<PasskeyRow>> {
         let c = self.0.lock().unwrap();
         let mut st = c.prepare(
-            "SELECT id, name, created_at, used_at, data FROM passkeys WHERE user_id = ?1 ORDER BY id",
+            "SELECT id, name, created_at, used_at, data, alone, team FROM passkeys WHERE user_id = ?1 ORDER BY id",
         )?;
         let rows = st.query_map([user_id], |r| {
             Ok(PasskeyRow {
@@ -835,15 +853,19 @@ impl Db {
                 created_at: r.get(2)?,
                 used_at: r.get(3)?,
                 data: r.get(4)?,
+                alone: r.get(5)?,
+                team: r.get(6)?,
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// When each account got its oldest passkey.
+    /// When each account got its oldest passkey for the team pages.
     pub fn passkeys_since(&self) -> Result<std::collections::HashMap<i64, i64>> {
         let c = self.0.lock().unwrap();
-        let mut st = c.prepare("SELECT user_id, MIN(created_at) FROM passkeys GROUP BY user_id")?;
+        let mut st = c.prepare(
+            "SELECT user_id, MIN(created_at) FROM passkeys WHERE team = 1 GROUP BY user_id",
+        )?;
         let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
@@ -862,46 +884,136 @@ impl Db {
         )?)
     }
 
-    /// Adds a passkey. With `first`, only if the account has none yet, checked and written in one go. False if
-    /// it wasn't added.
+    /// The account with this number for passkeys.
+    pub fn by_passkey_handle(&self, handle: &str) -> Result<Option<User>> {
+        let c = self.0.lock().unwrap();
+        Ok(c.query_row(
+            &format!("SELECT {USER_COLS} FROM users u WHERE u.passkey_handle = ?1 AND u.identity NOT LIKE 'deleted:%'"),
+            [handle],
+            user_row,
+        )
+        .optional()?)
+    }
+
+    /// A sign-in with the passkey `key` alone: a new session `new_hash` instead of `old_hash`, and nobody else stays
+    /// signed in in this browser. The role follows the configuration like in `login_user`. None if the passkey or
+    /// the account is gone meanwhile; all in one go, so no sign-in survives the removal of its passkey.
+    pub fn passkey_signin(
+        &self,
+        (user_id, key, data): (i64, i64, &str),
+        role: Role,
+        (old_hash, new_hash, ttl_secs): (Option<&str>, &str, i64),
+        browser: &str,
+    ) -> Result<Option<User>> {
+        let mut c = self.0.lock().unwrap();
+        let tx = c.transaction()?;
+        let team: Option<bool> = tx
+            .query_row(
+                "UPDATE passkeys SET data = ?3, used_at = ?4, alone = 1 WHERE id = ?2 AND user_id = ?1
+                   AND EXISTS (SELECT 1 FROM users WHERE id = ?1 AND identity NOT LIKE 'deleted:%') RETURNING team",
+                params![user_id, key, data, now()],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let Some(team) = team else { return Ok(None) };
+        tx.execute(
+            "UPDATE users SET last_login_at = ?2,
+               role = CASE WHEN ?3 != 'user' THEN ?3 WHEN role_from_config = 1 THEN 'user' ELSE role END,
+               role_from_config = ?4 WHERE id = ?1",
+            params![user_id, now(), role.as_str(), role != Role::User],
+        )?;
+        tx.execute(
+            "DELETE FROM sessions WHERE token_hash IS ?1 OR (browser = ?2 AND user_id != ?3) OR expires_at < ?4",
+            params![old_hash, browser, user_id, now()],
+        )?;
+        tx.execute(
+            "INSERT INTO sessions (token_hash, user_id, kind, created_at, expires_at, browser, passkey_at, passkey_team, by_passkey)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?4, ?7, 1)",
+            params![new_hash, user_id, kind_str(SessionKind::Cookie), now(), now() + ttl_secs, browser, team],
+        )?;
+        let user = tx.query_row(
+            &format!("SELECT {USER_COLS} FROM users u WHERE u.id = ?1"),
+            [user_id],
+            user_row,
+        )?;
+        tx.commit()?;
+        Ok(Some(user))
+    }
+
+    /// A passkey was used in the session `old_hash`, which goes on as `new_hash`. With `count`, it opens the team pages
+    /// from now on. False if the passkey or the session is gone meanwhile.
+    pub fn passkey_confirmed(
+        &self,
+        (user_id, key, data): (i64, i64, &str),
+        count: bool,
+        old_hash: &str,
+        new_hash: &str,
+    ) -> Result<bool> {
+        let mut c = self.0.lock().unwrap();
+        let tx = c.transaction()?;
+        let team: Option<bool> = tx
+            .query_row(
+                "UPDATE passkeys SET data = ?3, used_at = ?4, team = MAX(team, ?5) WHERE id = ?2 AND user_id = ?1 RETURNING team",
+                params![user_id, key, data, now(), count],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let Some(team) = team else { return Ok(false) };
+        let n = tx.execute(
+            "UPDATE sessions SET token_hash = ?2, passkey_at = ?3, passkey_team = ?4, backup_at = NULL WHERE token_hash = ?1",
+            params![old_hash, new_hash, now(), team],
+        )?;
+        if n == 1 {
+            tx.commit()?;
+        }
+        Ok(n == 1)
+    }
+
+    /// Adds a passkey. With `first`, only if the account has none for the team pages yet, checked and written in one
+    /// go. False if it wasn't added.
     pub fn add_passkey(
         &self,
         user_id: i64,
-        cred_id: &str,
-        data: &str,
-        name: &str,
+        (cred_id, data, name): (&str, &str, &str),
+        (alone, team): (Option<bool>, bool),
         first: bool,
     ) -> Result<bool> {
         let n = self.0.lock().unwrap().execute(
-            "INSERT OR IGNORE INTO passkeys (user_id, cred_id, data, name, created_at, used_at)
-             SELECT ?1, ?2, ?3, ?4, ?5, ?5
-             WHERE ?6 = 0 OR NOT EXISTS (SELECT 1 FROM passkeys WHERE user_id = ?1)",
-            params![user_id, cred_id, data, name, now(), first],
+            "INSERT OR IGNORE INTO passkeys (user_id, cred_id, data, name, created_at, used_at, alone, team)
+             SELECT ?1, ?2, ?3, ?4, ?5, ?5, ?7, ?8
+             WHERE ?6 = 0 OR NOT EXISTS (SELECT 1 FROM passkeys WHERE user_id = ?1 AND team = 1)",
+            params![user_id, cred_id, data, name, now(), first, alone, team],
         )?;
         Ok(n == 1)
     }
 
-    pub fn save_passkey_use(&self, id: i64, data: &str) -> Result<()> {
-        self.0.lock().unwrap().execute(
-            "UPDATE passkeys SET data = ?2, used_at = ?3 WHERE id = ?1",
-            params![id, data, now()],
-        )?;
-        Ok(())
-    }
-
-    /// Removes a passkey, but never the last one. The account's other sessions need a passkey again.
-    pub fn remove_passkey(&self, user_id: i64, id: i64, session: &str) -> Result<bool> {
+    /// Removes a passkey: for the team never the last one that opens their pages, and with `only_others` none that does.
+    /// Any session of the account may have been started with it, so they all end, except in the browser `session` is in.
+    pub fn remove_passkey(
+        &self,
+        user_id: i64,
+        id: i64,
+        session: &str,
+        (in_team, only_others): (bool, bool),
+    ) -> Result<bool> {
         let mut c = self.0.lock().unwrap();
         let tx = c.transaction()?;
         let n = tx.execute(
-            "DELETE FROM passkeys WHERE id = ?2 AND user_id = ?1
-               AND (SELECT COUNT(*) FROM passkeys WHERE user_id = ?1) > 1",
-            params![user_id, id],
+            "DELETE FROM passkeys WHERE id = ?2 AND user_id = ?1 AND (team = 0 OR NOT ?4)
+               AND (team = 0 OR NOT ?3 OR (SELECT COUNT(*) FROM passkeys WHERE user_id = ?1 AND team = 1) > 1)",
+            params![user_id, id, in_team, only_others],
         )?;
         if n == 1 {
             tx.execute(
-                "UPDATE sessions SET passkey_at = NULL WHERE user_id = ?1 AND token_hash != ?2",
+                "DELETE FROM sessions WHERE user_id = ?1 AND token_hash != ?2
+                   AND browser IS NOT (SELECT COALESCE(browser, 'none') FROM sessions WHERE token_hash = ?2)",
                 params![user_id, session],
+            )?;
+            // without any passkey left, none counts as used
+            tx.execute(
+                "UPDATE sessions SET passkey_at = NULL
+                 WHERE user_id = ?1 AND NOT EXISTS (SELECT 1 FROM passkeys WHERE user_id = ?1)",
+                [user_id],
             )?;
         }
         tx.commit()?;

@@ -33,7 +33,15 @@
       </div>
     </form>
   </section>
+  <section class="auth-card"__PASSKEY__>
+    <div class="auth-head"><span class="auth-logo key" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12.65 10A6 6 0 1 0 12.65 14H17v4h4v-4h2v-4H12.65zM7 14a2 2 0 1 1 0-4 2 2 0 0 1 0 4z"/></svg></span>
+      <div><h2>Passkey</h2><p class="fine">If you have added one to your account.</p></div></div>
+    <button type="button" class="btn big" id="use-passkey" data-next="__NEXT__">Sign in with a passkey</button>
+    <p class="err" id="passkey-error" role="alert" hidden></p>
+  </section>
   <p class="fine after">We keep your name, your handle, when your account was made and how many posts it has, so fake ratings are easier to spot. No IP addresses.__PRIVACY__</p>
 </main>
+<script src="/static/passkey.js"></script>
+<script src="/static/passkey-signin.js"></script>
 </body>
 </html>
