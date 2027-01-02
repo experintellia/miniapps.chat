@@ -17,7 +17,7 @@ const app = (page, scope, name) => page.locator(`${scope} .open-app`, { hasText:
 for (const colorScheme of ["light", "dark"]) {
   test.describe(`axe, ${colorScheme}`, () => {
     test.use({ colorScheme, bypassCSP: true }); // the page's policy would block the injected axe script
-    for (const hash of ["", "#categories", "#category/game", "#profile", "#favourites", "#app/md-docs", "#app/md-docs + review notes", "#app/data-dealer + review notes", "#app/data-dealer", "#app/test-game-8", "#app/test-tool-5", "#signin", "#profile + signed in", "#account + signed in", "#name + signed in", "#polished", "#polished-apps", "#developer/carol", "#license/md-docs", "#all", "#setup", "#webxdc", "#webxdc + Watch2Gether", "#about", "#imprint", "#report", "#report/md-docs", "#terms", "#privacy", "#privacy + counted downloads", "#test"]) {
+    for (const hash of ["", "#categories", "#category/game", "#profile", "#favourites", "#app/md-docs", "#app/md-docs + review notes", "#app/data-dealer + review notes", "#app/data-dealer", "#app/test-game-8", "#app/test-tool-5", "#signin", "#profile + signed in", "#account + signed in", "#my-ratings + signed in", "#name + signed in", "#polished", "#polished-apps", "#developer/carol", "#license/md-docs", "#all", "#setup", "#webxdc", "#webxdc + Watch2Gether", "#about", "#imprint", "#report", "#report/md-docs", "#terms", "#privacy", "#privacy + counted downloads", "#test"]) {
       test(hash || "Discover", async ({ page }) => {
         await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
         await page.addInitScript(() => { navigator.share = async () => {}; }); // shows the share buttons
@@ -31,8 +31,12 @@ for (const colorScheme of ["light", "dark"]) {
           await page.route(/\/(#.*)?$/, async (r) => r.fulfill({ contentType: "text/html", body: (await (await r.fetch()).text())
             .replace('<meta name="xdcstore-service" content="">', `<meta name="xdcstore-service" content="${new URL(r.request().url()).origin}">`)
             .replace('<meta name="xdcstore-beta" content="on">', "") }));
-          await page.route("**/api/**", (r) => r.fulfill({ json: r.request().url().endsWith("/api/me")
-            ? { name: "Ann Example", handle: "@ann@social.example", instance: "social.example", role: "reviewer", show_handle: true } : { reviews: [] } }));
+          const mine = hash.startsWith("#my-ratings");
+          await page.route("**/api/**", (r) => { const u = r.request().url(); return r.fulfill({ json: u.endsWith("/api/me")
+            ? { name: "Ann Example", handle: "@ann@social.example", instance: "social.example", role: "reviewer", show_handle: true }
+            : mine && u.endsWith("/api/ratings/mine") ? { "md-docs": 4, "data-dealer": 3, "test-game-8": 5 }
+            : mine && u.endsWith("/api/reviews/mine") ? { reviews: [{ id: 1, app_id: "md-docs", body: "Good for lists.", stars: 4, status: "pending",
+              updated_at: 1, published: true, public_body: "Nice.", written_as: "Ann Example", public_name: "Ann" }] } : { reviews: [] } }); });
         }
         await open(page, hash.split(" + ")[0]);
         if (hash.endsWith("signed in")) await expect(page.locator("#signin-card")).toHaveClass(/signed-in/);

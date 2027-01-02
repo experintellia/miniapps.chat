@@ -1287,6 +1287,11 @@ pub struct MyReview {
     /// A moderator took the shown version down while an edit waited: why, and their note.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub taken_down: Option<(String, Option<String>)>,
+    /// The name saved with the latest version ("" or "Anonymous": Anonymous).
+    pub written_as: String,
+    /// The name the store shows with the published version, if one is published.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub public_name: Option<String>,
 }
 
 /// A published review, as the static export has it.
@@ -1771,7 +1776,8 @@ impl Db {
         let c = self.0.lock().unwrap();
         let mut st = c.prepare(
             "SELECT v.id, v.app_id, v.body, r.stars, v.status, v.reason, v.note, v.updated_at, v.pub_body IS NOT NULL,
-               CASE WHEN v.status != 'approved' THEN v.pub_body END, v.down_reason, v.down_note FROM reviews v
+               CASE WHEN v.status != 'approved' THEN v.pub_body END, v.down_reason, v.down_note, v.author_name,
+               CASE WHEN v.pub_body IS NOT NULL THEN v.pub_name END FROM reviews v
              LEFT JOIN ratings r ON r.user_id = v.user_id AND r.app_id = v.app_id
              WHERE v.user_id = ?1 ORDER BY v.updated_at DESC",
         )?;
@@ -1791,6 +1797,8 @@ impl Db {
                     .get::<_, Option<String>>(10)?
                     .map(|why| Ok::<_, rusqlite::Error>((why, r.get(11)?)))
                     .transpose()?,
+                written_as: r.get(12)?,
+                public_name: r.get(13)?,
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
