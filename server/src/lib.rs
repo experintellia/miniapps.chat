@@ -58,7 +58,6 @@ pub struct AppState {
     /// Logins in progress on another server (see login/mod.rs).
     pub logins: login::PendingLogins,
     /// Sign-ins that end with a typed code
-    pub handoffs: login::handoff::Handoffs,
     /// One-time codes that open this service's pages from the store
     pub open_codes: login::open::Codes,
     pub passkeys: passkeys::Passkeys,
@@ -83,7 +82,6 @@ impl AppState {
             opened: Default::default(),
             limits: Default::default(),
             logins: Default::default(),
-            handoffs: Default::default(),
             open_codes: Default::default(),
             passkeys: passkeys::Passkeys::new(&cfg),
             export: export::Export::new(

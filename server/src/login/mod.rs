@@ -348,7 +348,7 @@ fn finish_in(st: &AppState, p: &Profile, ret: &Return, bound: bool, browser: &st
             Ok(token) => Redirect::to(&format!("{url}#xs_token={token}&n={nonce}")).into_response(),
             Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
         },
-        Return::Code(id) => handoff::hand_over(st, id, user),
+        Return::Code(id) => handoff::hand_over(st, id, &user),
         Return::Page(_) if !bound && user.role != Role::User => fail(
             ret,
             "Reviewers and moderators can't use this kind of sign-in, because it isn't safe enough for these tools. Please sign in with a Fediverse account on a Mastodon-type server (Mastodon, Pleroma, Akkoma, GoToSocial, Pixelfed), or with Delta Chat where this server's login bot confirms the sign-in.",

@@ -14,7 +14,7 @@
 use super::{PENDING_TTL, S, allowed, deltachat, urlencode};
 use crate::AppState;
 use crate::auth;
-use crate::db::{Profile, Role, User};
+use crate::db::{Db, Profile, Role, User};
 use crate::limits::ClientIp;
 use anyhow::{Context, Result, bail};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
@@ -23,9 +23,7 @@ use axum::{Form, Json};
 use rand::Rng;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::collections::HashMap;
-use std::sync::Mutex;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// How many of these logins can be open at once.
 const MAX: usize = 2000;
@@ -38,40 +36,13 @@ const CODE_COOKIE: &str = "xs_code";
 
 const EXPIRED: &str = "This sign-in has expired. Please start again.";
 
-#[derive(Clone)]
-enum Step {
+/// What a login waits for.
+enum Step<'a> {
     /// Somebody has to sign in in the browser, with the link that holds this id.
-    Browser { id: String },
-    /// They did. `view` lets their browser ask for the code and show it, also after a reload. There is no code
-    /// before they said that they want one: opening a link isn't enough, they may be signed in there already.
-    Code {
-        view: String,
-        code: Option<String>,
-        user: Box<User>,
-    },
+    Browser { id: &'a str },
     /// Our session with the loginbot, and the `state` it was started with.
-    Bot { cookie: String, state: String },
+    Bot { cookie: &'a str, state: &'a str },
 }
-
-struct Open {
-    until: Instant,
-    tries: u8,
-    step: Step,
-}
-
-impl Open {
-    fn waits_for(&self, i: &str) -> bool {
-        Instant::now() < self.until && matches!(&self.step, Step::Browser { id } if id == i)
-    }
-    fn seen_by(&self, v: &str) -> bool {
-        Instant::now() < self.until
-            && matches!(&self.step, Step::Code { view, .. } if auth::hash(view) == auth::hash(v))
-    }
-}
-
-/// Open logins by the hash of their secret. In memory: a restart only means starting again.
-#[derive(Default)]
-pub struct Handoffs(Mutex<HashMap<String, Open>>);
 
 /// What typing a code came to.
 enum Typed {
@@ -93,138 +64,129 @@ pub struct Shown {
     pub code: Option<String>,
 }
 
-impl Handoffs {
+/// The open logins. They are in the database, by the hash of their secret, because the service restarts with every
+/// update and people take minutes to get a code.
+pub struct Handoffs<'a>(pub &'a Db);
+
+impl Handoffs<'_> {
     /// The secret of a new login, or None while too many are open.
-    fn open(&self, step: Step) -> Option<String> {
-        let secret = auth::random_token();
-        let mut m = self.0.lock().unwrap();
-        m.retain(|_, o| Instant::now() < o.until);
-        if m.len() >= MAX {
-            return None;
+    fn open(&self, step: Step) -> Result<Option<String>> {
+        if self.full()? {
+            return Ok(None);
         }
-        let open = Open {
-            until: Instant::now() + PENDING_TTL,
-            tries: 0,
-            step,
+        let secret = auth::random_token();
+        let (link, bot) = match step {
+            Step::Browser { id } => (Some(auth::hash(id)), None),
+            Step::Bot { cookie, state } => (None, Some((cookie, state))),
         };
-        m.insert(auth::hash(&secret), open);
-        Some(secret)
+        let ttl = PENDING_TTL.as_secs() as i64;
+        self.0
+            .open_handoff(&auth::hash(&secret), ttl, link.as_deref(), bot)?;
+        Ok(Some(secret))
     }
 
-    fn full(&self) -> bool {
-        let mut m = self.0.lock().unwrap();
-        m.retain(|_, o| Instant::now() < o.until);
-        m.len() >= MAX
+    fn full(&self) -> Result<bool> {
+        Ok(self.0.handoffs()? >= MAX)
     }
 
     /// Whether a login waits for somebody to sign in with this id.
-    pub fn waits(&self, id: &str) -> bool {
-        self.0.lock().unwrap().values().any(|o| o.waits_for(id))
+    pub fn waits(&self, id: &str) -> Result<bool> {
+        self.0.handoff_waits(&auth::hash(id))
     }
 
     /// Somebody signed in with the link. Returns the value for CODE_COOKIE. Only the first one counts, so
-    /// nobody can swap the account behind a code.
-    fn signed_in(&self, id: &str, user: User) -> Option<String> {
-        let mut m = self.0.lock().unwrap();
-        let o = m.values_mut().find(|o| o.waits_for(id))?;
+    /// nobody can swap the account behind a code. There is no code before they said that they want one: opening
+    /// a link isn't enough, they may be signed in there already.
+    fn signed_in(&self, id: &str, user: &User) -> Result<Option<String>> {
         let view = auth::random_token();
-        o.step = Step::Code {
-            view: view.clone(),
-            code: None,
-            user: Box::new(user),
-        };
-        Some(view)
+        let first = self
+            .0
+            .handoff_signed_in(&auth::hash(id), user.id, &auth::hash(&view))?;
+        Ok(first.then_some(view))
     }
 
     /// The person wants the code. Asking again keeps it.
-    fn make_code(&self, v: &str) {
-        let mut m = self.0.lock().unwrap();
-        if let Some(o) = m.values_mut().find(|o| o.seen_by(v))
-            && let Step::Code { code, .. } = &mut o.step
-            && code.is_none()
-        {
-            *code = Some(format!("{:06}", rand::thread_rng().gen_range(0..1_000_000)));
-            o.until = Instant::now() + CODE_TTL;
-        }
+    fn make_code(&self, view: &str) -> Result<()> {
+        let code = format!("{:06}", rand::thread_rng().gen_range(0..1_000_000));
+        self.0
+            .handoff_code(&auth::hash(view), &code, CODE_TTL.as_secs() as i64)
     }
 
-    fn shown(&self, v: &str) -> Option<Shown> {
-        let m = self.0.lock().unwrap();
-        let o = m.values().find(|o| o.seen_by(v))?;
-        let Step::Code { code, user, .. } = &o.step else {
-            return None;
-        };
-        let handle = auth::handle(&user.identity);
-        Some(Shown {
-            who: if handle.is_empty() {
-                user.name.clone()
-            } else {
-                handle
-            },
-            code: code.clone(),
-        })
+    /// `view` lets their browser ask for the code and show it, also after a reload.
+    fn shown(&self, view: &str) -> Result<Option<Shown>> {
+        let found = self.0.handoff_seen_by(&auth::hash(view))?;
+        Ok(found.map(|(user, code)| {
+            let handle = auth::handle(&user.identity);
+            Shown {
+                who: if handle.is_empty() { user.name } else { handle },
+                code,
+            }
+        }))
     }
 
-    fn cancel(&self, v: &str) {
-        self.0.lock().unwrap().retain(|_, o| !o.seen_by(v));
+    fn cancel(&self, view: &str) -> Result<()> {
+        self.0.cancel_handoff(&auth::hash(view))
     }
 
     /// Every try counts before anything is compared, and in one go, so tries at the same time don't get around
     /// the limit.
-    fn typed(&self, secret: &str, typed: &str) -> Typed {
-        let key = auth::hash(secret);
-        let mut m = self.0.lock().unwrap();
-        m.retain(|_, o| Instant::now() < o.until);
-        let Some(o) = m.get_mut(&key) else {
-            return Typed::Expired;
+    fn typed(&self, secret: &str, typed: &str) -> Result<Typed> {
+        let Some(t) = self.0.handoff_try(&auth::hash(secret), MAX_TRIES)? else {
+            return Ok(Typed::Expired);
         };
-        if o.tries >= MAX_TRIES {
-            return Typed::Expired;
+        let left = MAX_TRIES.saturating_sub(t.tries);
+        if let Some((cookie, state)) = t.bot {
+            return Ok(Typed::Bot {
+                cookie,
+                state,
+                left,
+            });
         }
-        o.tries += 1;
-        let left = MAX_TRIES - o.tries;
-        match &o.step {
-            Step::Bot { cookie, state } => {
-                return Typed::Bot {
-                    cookie: cookie.clone(),
-                    state: state.clone(),
-                    left,
-                };
-            }
-            Step::Code {
-                code: Some(c),
-                user,
-                ..
-            } if c == typed => {
-                let user = user.clone();
-                m.remove(&key);
-                return Typed::Right(user);
-            }
-            _ => {}
+        if let Some((user, _)) = t.code.filter(|(_, code)| code == typed) {
+            // only the first right one
+            let user = match self.close(secret)? {
+                true => self.0.user(user)?,
+                false => None,
+            };
+            return Ok(user.map_or(Typed::Expired, |u| Typed::Right(Box::new(u))));
         }
         if left == 0 {
-            m.remove(&key);
+            self.close(secret)?;
         }
-        Typed::Wrong(left)
+        Ok(Typed::Wrong(left))
     }
 
     /// Ends a login. True only for the first caller, so each one signs in once.
-    fn close(&self, secret: &str) -> bool {
-        self.0.lock().unwrap().remove(&auth::hash(secret)).is_some()
+    fn close(&self, secret: &str) -> Result<bool> {
+        self.0.close_handoff(&auth::hash(secret))
     }
 
     /// Keeps the loginbot's session going.
-    fn keep(&self, secret: &str, new: &str) {
-        if let Some(o) = self.0.lock().unwrap().get_mut(&auth::hash(secret))
-            && let Step::Bot { cookie, .. } = &mut o.step
-        {
-            *cookie = new.to_string();
+    fn keep(&self, secret: &str, new: &str) -> Result<()> {
+        self.0.keep_handoff_cookie(&auth::hash(secret), new)
+    }
+}
+
+/// Deletes the ones that ran out, also while nobody signs in.
+pub async fn forget_expired(st: std::sync::Arc<AppState>) {
+    loop {
+        if let Err(e) = st.db.handoffs() {
+            tracing::error!("expired sign-ins: {e:#}");
         }
+        tokio::time::sleep(PENDING_TTL).await;
     }
 }
 
 fn no(status: StatusCode, error: &str) -> Response {
     (status, Json(json!({ "error": error }))).into_response()
+}
+
+fn broken(e: anyhow::Error) -> Response {
+    tracing::error!("a sign-in with a typed code: {e:#}");
+    no(
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "That didn't work. Please try again.",
+    )
 }
 
 #[derive(Deserialize)]
@@ -249,18 +211,22 @@ pub async fn start(st: S, ip: ClientIp, Json(q): Json<Start>) -> Response {
         )
     };
     // before the bot makes a group for it
-    if st.handoffs.full() {
-        return full();
+    let logins = Handoffs(&st.db);
+    match logins.full() {
+        Ok(false) => {}
+        Ok(true) => return full(),
+        Err(e) => return broken(e),
     }
+    let (id, cookie, state);
     let (step, url) = match q.kind.as_str() {
         "fediverse" => {
-            let id = auth::random_token();
+            id = auth::random_token();
             let url = format!(
                 "{}/auth/fediverse?instance={}&handoff={id}",
                 st.cfg.base_url(),
                 urlencode(q.instance.as_deref().unwrap_or(""))
             );
-            (Step::Browser { id }, url)
+            (Step::Browser { id: &id }, url)
         }
         "deltachat" if st.cfg.deltachat.is_none() => {
             return no(
@@ -269,7 +235,14 @@ pub async fn start(st: S, ip: ClientIp, Json(q): Json<Start>) -> Response {
             );
         }
         "deltachat" => match invite(&st).await {
-            Ok((cookie, state, link)) => (Step::Bot { cookie, state }, link),
+            Ok((c, s, link)) => {
+                (cookie, state) = (c, s);
+                let step = Step::Bot {
+                    cookie: &cookie,
+                    state: &state,
+                };
+                (step, link)
+            }
             Err(e) => {
                 tracing::warn!("the login bot gave no invite link: {e:#}");
                 return no(
@@ -280,9 +253,10 @@ pub async fn start(st: S, ip: ClientIp, Json(q): Json<Start>) -> Response {
         },
         _ => return no(StatusCode::UNPROCESSABLE_ENTITY, "unknown kind"),
     };
-    match st.handoffs.open(step) {
-        Some(secret) => Json(json!({ "secret": secret, "url": url })).into_response(),
-        None => full(),
+    match logins.open(step) {
+        Ok(Some(secret)) => Json(json!({ "secret": secret, "url": url })).into_response(),
+        Ok(None) => full(),
+        Err(e) => broken(e),
     }
 }
 
@@ -299,15 +273,16 @@ pub async fn finish(st: S, Json(q): Json<Finish>) -> Response {
     if code.len() != 6 {
         return no(StatusCode::UNPROCESSABLE_ENTITY, "The code has 6 digits.");
     }
-    let user = match st.handoffs.typed(&q.secret, &code) {
-        Typed::Right(u) => u,
-        Typed::Wrong(left) => return wrong(left),
-        Typed::Expired => return no(StatusCode::GONE, EXPIRED),
-        Typed::Bot {
+    let user = match Handoffs(&st.db).typed(&q.secret, &code) {
+        Err(e) => return broken(e),
+        Ok(Typed::Right(u)) => u,
+        Ok(Typed::Wrong(left)) => return wrong(left),
+        Ok(Typed::Expired) => return no(StatusCode::GONE, EXPIRED),
+        Ok(Typed::Bot {
             cookie,
             state,
             left,
-        } => match ask_bot(&st, &q.secret, cookie, &state, &code, left).await {
+        }) => match ask_bot(&st, &q.secret, cookie, &state, &code, left).await {
             Ok(Ok(u)) => Box::new(u),
             Ok(Err(res)) => return res,
             Err(e) => {
@@ -337,11 +312,12 @@ fn wrong(left: u8) -> Response {
 }
 
 /// A login of the Fediverse kind is through: on to the page with the code.
-pub fn hand_over(st: &AppState, id: &str, user: User) -> Response {
+pub fn hand_over(st: &AppState, id: &str, user: &User) -> Response {
     let to = Redirect::to("/auth/code");
-    match st.handoffs.signed_in(id, user) {
-        Some(view) => ([(header::SET_COOKIE, code_cookie(st, &view))], to).into_response(),
-        None => to.into_response(),
+    match Handoffs(&st.db).signed_in(id, user) {
+        Ok(Some(view)) => ([(header::SET_COOKIE, code_cookie(st, &view))], to).into_response(),
+        Ok(None) => to.into_response(),
+        Err(e) => broken(e),
     }
 }
 
@@ -365,7 +341,11 @@ fn code_cookie(st: &AppState, view: &str) -> HeaderValue {
 /// GET /auth/code: the code for the browser that signed in. At an address of its own and not in the answer to
 /// the callback, because phones load pages again that were in the background, and the callback works only once.
 pub async fn code_page(st: S, headers: HeaderMap) -> Response {
-    let shown = auth::cookie(&headers, CODE_COOKIE).and_then(|v| st.handoffs.shown(&v));
+    let shown = match auth::cookie(&headers, CODE_COOKIE).map(|v| Handoffs(&st.db).shown(&v)) {
+        Some(Ok(s)) => s,
+        Some(Err(e)) => return broken(e),
+        None => None,
+    };
     let mut res = crate::code_page(&st, shown, super::last_error(&headers));
     res.headers_mut().append(
         header::SET_COOKIE,
@@ -395,10 +375,14 @@ pub async fn answer(st: S, headers: HeaderMap, Form(a): Form<Answer>) -> Respons
     let view = auth::cookie(&headers, CODE_COOKIE).unwrap_or_default();
     let to = Redirect::to("/auth/code");
     if a.answer == "yes" {
-        st.handoffs.make_code(&view);
-        return to.into_response();
+        return match Handoffs(&st.db).make_code(&view) {
+            Ok(()) => to.into_response(),
+            Err(e) => broken(e),
+        };
     }
-    st.handoffs.cancel(&view);
+    if let Err(e) = Handoffs(&st.db).cancel(&view) {
+        return broken(e);
+    }
     ([(header::SET_COOKIE, code_cookie(&st, ""))], to).into_response()
 }
 
@@ -421,6 +405,13 @@ async fn bot(req: reqwest::RequestBuilder, cookie: &str) -> Result<(reqwest::Res
         .trim()
         .to_string();
     Ok((res, new))
+}
+
+fn there(res: reqwest::Response) -> Result<reqwest::Response> {
+    if res.status().is_server_error() {
+        bail!("the login bot is away: {}", res.status());
+    }
+    Ok(res)
 }
 
 fn client() -> Result<reqwest::Client> {
@@ -462,13 +453,15 @@ async fn ask_bot(
     left: u8,
 ) -> Result<Result<User, Response>> {
     let dc = st.cfg.deltachat.as_ref().context("not configured")?;
-    let c = client()?;
+    let (c, logins) = (client()?, Handoffs(&st.db));
     // the bot answers a code before anyone joined like one that came too late
+    // and while it restarts, a proxy may answer for it: that is no answer to the code
     let (res, cookie) = bot(c.get(format!("{}/checkStatus", dc.url)), &cookie).await?;
-    st.handoffs.keep(secret, &cookie);
+    let res = there(res)?;
+    logins.keep(secret, &cookie)?;
     if super::net::json(res).await.unwrap_or_default()["waiting"] == Value::Bool(true) {
         if left == 0 {
-            st.handoffs.close(secret);
+            logins.close(secret)?;
         }
         return Ok(Err(wrong(left)));
     }
@@ -476,13 +469,14 @@ async fn ask_bot(
         .post(format!("{}/confirm", dc.url))
         .form(&[("code", code)]);
     let (res, cookie) = bot(confirm, &cookie).await?;
-    st.handoffs.keep(secret, &cookie);
+    let res = there(res)?;
+    logins.keep(secret, &cookie)?;
     let v = super::net::json(res).await.unwrap_or_default();
     if v["success"] != Value::Bool(true) {
         let over = v["tries_left"].as_u64().is_none_or(|n| n == 0);
         // not when only the bot is done with it: the right code may have come twice, and the first is still at it
         if left == 0 {
-            st.handoffs.close(secret);
+            logins.close(secret)?;
         }
         return Ok(Err(if over && left > 0 {
             no(StatusCode::GONE, EXPIRED)
@@ -490,7 +484,7 @@ async fn ask_bot(
             wrong(left)
         }));
     }
-    if !st.handoffs.close(secret) {
+    if !logins.close(secret)? {
         return Ok(Err(no(StatusCode::GONE, EXPIRED)));
     }
     // like a browser that is sent back to us: the address has the code for /token
@@ -528,28 +522,31 @@ async fn ask_bot(
 mod tests {
     use super::*;
 
-    fn user() -> User {
-        User {
-            id: 7,
-            identity: "fedi:@ann@social.example".into(),
-            name: "Ann".into(),
-            role: Role::User,
-            instance: "social.example".into(),
+    fn login(db: &Db) -> User {
+        let p = Profile {
+            identity: "fedi:@ann@social.example",
+            name: "Ann",
+            instance: "social.example",
             account_created_at: None,
             post_count: None,
-        }
+        };
+        db.login_user(&p, Role::User).unwrap()
+    }
+
+    fn open(h: &Handoffs, id: &str) -> String {
+        h.open(Step::Browser { id }).unwrap().unwrap()
     }
 
     fn signed_in(h: &Handoffs) -> (String, String, String) {
-        let secret = h.open(Step::Browser { id: "x".into() }).unwrap();
-        let view = h.signed_in("x", user()).unwrap();
-        let s = h.shown(&view).unwrap();
-        assert_eq!(s.who, "@ann@social.example");
-        assert!(s.code.is_none(), "not before they asked for it");
-        h.make_code(&view);
-        let code = h.shown(&view).unwrap().code.unwrap();
-        h.make_code(&view);
-        assert_eq!(h.shown(&view).unwrap().code.unwrap(), code);
+        let secret = open(h, "x");
+        let view = h.signed_in("x", &login(h.0)).unwrap().unwrap();
+        let shown = || h.shown(&view).unwrap().unwrap();
+        assert_eq!(shown().who, "@ann@social.example");
+        assert!(shown().code.is_none(), "not before they asked for it");
+        h.make_code(&view).unwrap();
+        let code = shown().code.unwrap();
+        h.make_code(&view).unwrap();
+        assert_eq!(shown().code.unwrap(), code);
         (secret, view, code)
     }
 
@@ -559,34 +556,60 @@ mod tests {
 
     #[test]
     fn a_code_works_once_and_only_with_its_secret() {
-        let h = Handoffs::default();
+        let db = Db::memory().unwrap();
+        let h = Handoffs(&db);
         let (secret, view, code) = signed_in(&h);
+        let typed = |secret: &str| h.typed(secret, &code).unwrap();
         // somebody else's login, such as the one of a person who was told this code
-        let theirs = h.open(Step::Browser { id: "y".into() }).unwrap();
-        assert!(matches!(h.typed(&theirs, &code), Typed::Wrong(4)));
-        assert!(matches!(h.typed("nope", &code), Typed::Expired));
-        assert!(matches!(h.typed(&secret, &code), Typed::Right(u) if u.id == 7));
-        assert!(matches!(h.typed(&secret, &code), Typed::Expired));
-        assert!(h.shown(&view).is_none());
+        let theirs = open(&h, "y");
+        assert!(matches!(typed(&theirs), Typed::Wrong(4)));
+        assert!(matches!(typed("nope"), Typed::Expired));
+        assert!(matches!(typed(&secret), Typed::Right(u) if u.name == "Ann"));
+        assert!(matches!(typed(&secret), Typed::Expired));
+        assert!(h.shown(&view).unwrap().is_none());
     }
 
     #[test]
     fn five_tries() {
-        let h = Handoffs::default();
+        let db = Db::memory().unwrap();
+        let h = Handoffs(&db);
         let (secret, _, code) = signed_in(&h);
         for left in [4, 3, 2, 1, 0] {
-            assert!(matches!(h.typed(&secret, &other(&code)), Typed::Wrong(n) if n == left));
+            let t = h.typed(&secret, &other(&code)).unwrap();
+            assert!(matches!(t, Typed::Wrong(n) if n == left));
         }
-        assert!(matches!(h.typed(&secret, &code), Typed::Expired));
+        assert!(matches!(h.typed(&secret, &code).unwrap(), Typed::Expired));
+        // the bot's too, which are counted here and compared there
+        let (cookie, state) = ("c", "s");
+        let secret = h.open(Step::Bot { cookie, state }).unwrap().unwrap();
+        for n in [4, 3, 2, 1, 0] {
+            let t = h.typed(&secret, &code).unwrap();
+            assert!(matches!(t, Typed::Bot { left, .. } if left == n));
+        }
+        assert!(matches!(h.typed(&secret, &code).unwrap(), Typed::Expired));
     }
 
     #[test]
     fn a_link_takes_one_person() {
-        let h = Handoffs::default();
+        let db = Db::memory().unwrap();
+        let h = Handoffs(&db);
         let (_, view, _) = signed_in(&h);
-        assert!(!h.waits("x"));
-        assert!(h.signed_in("x", user()).is_none());
-        h.cancel(&view);
-        assert!(h.shown(&view).is_none());
+        assert!(!h.waits("x").unwrap());
+        assert!(h.signed_in("x", &login(&db)).unwrap().is_none());
+        h.cancel(&view).unwrap();
+        assert!(h.shown(&view).unwrap().is_none());
+    }
+
+    #[test]
+    fn too_late() {
+        let db = Db::memory().unwrap();
+        let h = Handoffs(&db);
+        db.open_handoff(&auth::hash("s"), 0, Some(&auth::hash("x")), None)
+            .unwrap();
+        assert!(!h.waits("x").unwrap());
+        assert!(h.signed_in("x", &login(&db)).unwrap().is_none());
+        assert!(matches!(h.typed("s", "123456").unwrap(), Typed::Expired));
+        assert!(!h.full().unwrap());
+        assert!(!h.close("s").unwrap(), "deleted");
     }
 }

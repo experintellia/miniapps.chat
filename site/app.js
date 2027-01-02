@@ -1825,7 +1825,10 @@ let listsSending = 0; // changes on their way: only the answer to the last one i
 let pickApp = null; // the app the "Add to a list" popup is about
 let leavingList = false; // on the way back from a list that is gone
 function storeToken() { try { return localStorage.getItem(TOKEN_KEY); } catch { return null; } }
-function setStoreToken(t) {
+const ENDED_KEY = "xs_signin_ended"; // the service ended the sign-in here, not the person: the profile says so
+function signInEnded() { try { return !!localStorage.getItem(ENDED_KEY); } catch { return false; } }
+function setStoreToken(t, ended = false) {
+  try { ended ? localStorage.setItem(ENDED_KEY, "1") : localStorage.removeItem(ENDED_KEY); } catch {}
   try { t ? localStorage.setItem(TOKEN_KEY, t) : localStorage.removeItem(TOKEN_KEY); } catch {}
   forgetSeen();
   me = meToken = lists = listsKnown = listsVersion = null;
@@ -1837,7 +1840,7 @@ async function svc(path, { method = "GET", body, token } = {}) {
   if (t) headers.authorization = `Bearer ${t}`;
   if (body !== undefined) headers["content-type"] = "application/json";
   const res = await fetch(SERVICE + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
-  if (res.status === 401) { if (storeToken() === t) setStoreToken(null); const e = new Error("Please sign in again."); e.status = 401; throw e; }
+  if (res.status === 401) { if (t && storeToken() === t) setStoreToken(null, true); const e = new Error("Please sign in again."); e.status = 401; throw e; }
   const data = res.status === 204 ? {} : await res.json().catch(() => ({}));
   if (!res.ok) { const e = new Error(data.error || `HTTP ${res.status}`); e.status = res.status; e.data = data; throw e; }
   return data;
@@ -2082,6 +2085,7 @@ function renderAccount() {
   for (const s of ["#signin-card", "#account", "#name", "#address", "#lists"]) $(s).classList.toggle("signed-in", !!me);
   $("#p-signin").hidden = !!me;
   $("#p-account").hidden = !me;
+  $("#p-ended").hidden = !!me || !signInEnded();
   const submissions = on && SUBMIT_SHOWN;
   $("#p-dev").hidden = !on || !BETA.shown; // the developer pages are in the beta, like submitting
   if (on) $("#p-dev-link").href = `${SERVICE}/developer`;
@@ -2297,7 +2301,7 @@ async function connectLive(token) {
   try {
     // not EventSource: it can't send the token, which has no business in an address
     const res = await fetch(`${SERVICE}/api/live`, { headers: { authorization: `Bearer ${token}` }, cache: "no-store", signal: mine.end.signal });
-    if (res.status === 401 && live === mine && storeToken() === token) setStoreToken(null);
+    if (res.status === 401 && live === mine && storeToken() === token) setStoreToken(null, true);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     since = Date.now();
     const reader = res.body.getReader(), text = new TextDecoder();

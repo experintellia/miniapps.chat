@@ -290,10 +290,14 @@ test.describe("favourites in the account", () => {
     const endSession = () => a.evaluate(async () => { const t = storeToken(); await svc("/api/logout", { method: "POST" }); localStorage.setItem("xs_token", t); });
     await open(a);
     await heart(a, "md-docs");
+    await expect(a.locator("#p-ended")).toBeHidden();
     await signIn(a, "shared1");
     await endSession();
     await open(a);
     await a.reload();
+    await expect(a.locator("#p-ended")).toContainText("You were signed out on this device");
+    await a.reload();
+    await expect(a.locator("#p-ended")).toBeVisible(); // until the next sign-in
     await expect(a.locator("#fav-where")).toHaveText("Only on this device · Sign in again");
     expect(await favs(a)).toEqual(["md-docs"]); // until the next sign-in
     await signIn(a, "shared1");
@@ -302,6 +306,7 @@ test.describe("favourites in the account", () => {
     await a.reload();
     await expect(a.locator("#fav-where")).toHaveText("Only on this device · Sign in again");
     await signIn(a, "shared2");
+    await expect(a.locator("#p-ended")).toBeHidden();
     expect(await favs(a)).toEqual([]);
     expect(await saved(a)).toEqual({ sync: true, apps: [] });
   });
