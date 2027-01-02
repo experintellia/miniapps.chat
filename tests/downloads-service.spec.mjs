@@ -53,7 +53,7 @@ test.describe("download counts", () => {
     await svc.mocks.asMastodon({ username: "rita", display_name: "Rita Reviewer" });
     await page.request.get(`${BASE}/auth/fediverse?start=${await startHere(page.request, BASE)}&instance=${svc.mocks.mastodon}&next=/downloads`, { headers: { "x-forwarded-for": "192.0.2.50" } });
     await page.goto("/downloads");
-    await expect(page.locator("#rows tr")).toHaveText(["halvsies22", "md-docs22"]);
+    await expect(page.locator("#rows tr")).toHaveText(["Halvsies22", "MD-Docs22"]);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   });
 

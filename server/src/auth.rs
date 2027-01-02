@@ -57,17 +57,44 @@ fn bearer_token(headers: &HeaderMap) -> Option<String> {
     (!t.is_empty()).then(|| t.to_string())
 }
 
+/// A random value for the browser sessions are started in, in a cookie of this service. The store's token and this
+/// service's cookie session of one browser carry the same value, so signing out on either side ends both,
+/// and nothing on the person's other devices. It names nobody and is used for nothing else.
+pub const BROWSER: &str = "xs_browser";
+
+/// This browser's value, or a new one.
+pub fn browser_of(headers: &HeaderMap) -> String {
+    match cookie(headers, BROWSER) {
+        Some(v) if v.len() == 64 && v.bytes().all(|b| b.is_ascii_hexdigit()) => v,
+        _ => random_token(),
+    }
+}
+
+/// The Set-Cookie value that keeps it, as long as a store token lives.
+pub fn browser_cookie(state: &AppState, browser: &str) -> HeaderValue {
+    let secure = if state.cfg.secure_cookies() {
+        "; Secure"
+    } else {
+        ""
+    };
+    HeaderValue::from_str(&format!(
+        "{BROWSER}={browser}; Path=/; HttpOnly; SameSite=Lax; Max-Age={STORE_TTL}{secure}"
+    ))
+    .expect("hex is a valid header value")
+}
+
 /// Start a cookie session for `user` and return the Set-Cookie header value. A `kind` of LimitedCookie
 /// never opens the staff tools, whatever role the person has or gets later.
 pub fn start_session(
     state: &AppState,
     user: &User,
     kind: SessionKind,
+    browser: &str,
 ) -> anyhow::Result<HeaderValue> {
     let token = random_token();
     state
         .db
-        .create_session(&hash(&token), user.id, kind, COOKIE_TTL)?;
+        .create_session_in(&hash(&token), user.id, kind, COOKIE_TTL, Some(browser))?;
     let secure = if state.cfg.secure_cookies() {
         "; Secure"
     } else {
@@ -79,11 +106,15 @@ pub fn start_session(
 }
 
 /// Start a store session and return its token. Only the hash is stored.
-pub fn start_store_session(state: &AppState, user: &User) -> anyhow::Result<String> {
+pub fn start_store_session(state: &AppState, user: &User, browser: &str) -> anyhow::Result<String> {
     let token = random_token();
-    state
-        .db
-        .create_session(&hash(&token), user.id, SessionKind::Store, STORE_TTL)?;
+    state.db.create_session_in(
+        &hash(&token),
+        user.id,
+        SessionKind::Store,
+        STORE_TTL,
+        Some(browser),
+    )?;
     Ok(token)
 }
 
@@ -173,19 +204,24 @@ impl FromRequestParts<Arc<AppState>> for Moderator {
     }
 }
 
-/// POST /logout: ends the cookie session of this service's pages.
+/// POST /logout: signs this browser out, on this service's pages and in the store (see BROWSER).
 pub async fn logout(State(state): State<Arc<AppState>>, headers: HeaderMap) -> Response {
-    if let Some(t) = cookie_token(&headers) {
-        let _ = state.db.delete_session(&hash(&t));
-    }
+    let t = cookie_token(&headers).map(|t| hash(&t));
+    let b = cookie(&headers, BROWSER);
+    let _ = state.db.end_browser(t.as_deref(), b.as_deref());
     let gone = format!("{COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0");
-    ([(header::SET_COOKIE, gone)], Redirect::to("/login")).into_response()
+    let mut res = ([(header::SET_COOKIE, gone)], Redirect::to("/login")).into_response();
+    let forget = format!("{BROWSER}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0");
+    if let Ok(v) = HeaderValue::from_str(&forget) {
+        res.headers_mut().append(header::SET_COOKIE, v);
+    }
+    res
 }
 
-/// POST /api/logout with the store token: forget that token.
+/// POST /api/logout with the store token: signs this browser out, in the store and on this service's pages.
 pub async fn store_logout(State(state): State<Arc<AppState>>, headers: HeaderMap) -> Response {
     if let Some(t) = bearer_token(&headers) {
-        let _ = state.db.delete_session(&hash(&t));
+        let _ = state.db.end_browser(Some(&hash(&t)), None);
     }
     StatusCode::NO_CONTENT.into_response()
 }
@@ -195,7 +231,13 @@ pub async fn me(
     State(st): State<Arc<AppState>>,
     SignedIn(u): SignedIn,
 ) -> axum::Json<serde_json::Value> {
+    // what waits for moderators, for the store's link to the moderation page
+    let queue = (u.role != Role::User)
+        .then(|| st.db.queue_counts().ok())
+        .flatten()
+        .map(|(waiting, reported)| json!({ "waiting": waiting, "reported": reported }));
     axum::Json(json!({
+        "queue": queue,
         "show_handle": st.db.show_handle(u.id).unwrap_or(false),
         // the name on reviews: null = not chosen (then `name`), "" = Anonymous
         "nickname": st.db.nickname(u.id).ok().flatten(),

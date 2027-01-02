@@ -214,6 +214,10 @@ cookie); any other link to `/auth/…` without `return_to` leads to `/login`. Se
 `/account` instead, which says that the account has no role and shows the identity to put into `XDCSTORE_REVIEWERS`
 or `XDCSTORE_MODERATORS`. A sign-in from a store whose address isn't listed warns in the log with that address.
 
+Signing out on the service's pages (`POST /logout`) or in the store (`POST /api/logout`) signs that browser out of
+both, and no other device: every session notes a random value of the browser it started in (the `xs_browser` cookie,
+as long as a store token lives, used for nothing else). Sessions from before that value end alone.
+
 A login is tied to the browser that started it (an `xs_login` cookie, `Path=/auth`, 15 minutes), so
 nobody can sign someone else in to their own account by sending them a callback link. Where to go
 afterwards (`next`) must be a plain path on this service. Answers from Fediverse servers are read up to
@@ -277,12 +281,14 @@ earlier sign-in had ended. Only changes that were never sent go to the new accou
 ## Written reviews and moderation
 
 Someone writes a review together with their stars (`PUT /api/reviews/{app}` with `{"stars", "body"}`,
-up to 2000 characters, 20 per person per day). Nothing is public until a moderator published it; editing
-sends it back to the queue and off the store. Readers can report a published review
-(`POST /api/reviews/{id}/report`, reasons spam / abusive / off-topic / personal-data / other), which puts
-it in front of a moderator again (not your own review; reporting again after a moderator kept it doesn't
-reopen it, an edit clears its reports). Authors see the status of their reviews (`GET /api/reviews/mine`) and,
-when one wasn't published, the reason and the moderator's note.
+up to 2000 characters, 20 per person per day). Nothing is public until a moderator published it; an edit
+goes back to the queue, and until a moderator publishes it the store keeps showing the version approved
+last. Readers can report the version the store shows (`POST /api/reviews/{id}/report`, reasons spam /
+abusive / off-topic / personal-data / other), which puts it in front of a moderator again (not your own
+review; reporting again after a moderator kept it doesn't reopen it). Reports stay through an edit as long
+as the version they are about is shown. Authors see the status of their reviews (`GET /api/reviews/mine`,
+with `published` and, while an edit waits or wasn't published, `public_body`), and when something wasn't
+published or was taken down, the reason and the moderator's note. Deleting a review removes every version.
 
 Published reviews go into the export as `reviews/<app>.json` (name, stars, text, date, helpful count),
 most helpful first, and `ratings.json` gets a `reviews` count per app so the store only fetches files
@@ -326,13 +332,16 @@ The moderation page is `/moderate` (moderators and reviewers, cookie sign-in):
 - **Waiting**: new and edited reviews, oldest first. Each shows the stars, the app, the text and the
   author: server, account age, post count and their earlier reviews here, with young accounts, few posts
   and earlier rejections highlighted. Publish, or don't publish with a reason and an optional note.
-- **Reported**: published reviews with open reports. Keep published (closes the reports) or take down.
+- **Reported**: shown reviews with open reports. Keep published (closes the reports) or take down. While an
+  edit of it waits, the card is about the shown version (`"public": true`, with its `public_at` as
+  `updated_at`), and the edit stays in Waiting; an edit shows what changed from the shown version.
 - **Decided**: everything decided, newest first, to change a decision.
 - Decisions (`POST /api/moderation/reviews/{id}` with `{"action": "approve"|"reject"|"reopen",
   "updated_at", "reason"?, "note"?}`) carry the review's `updated_at` as the moderator saw it and fail
-  with 409 if the author edited it since. Nobody decides on their own review (403). `reopen` is Undo:
-  it reopens the reports the moderator's last decision closed and publishes the review again, or else
-  puts it back in Waiting. `GET /api/moderation/queue?limit=0` returns just the counts.
+  with 409 if the author edited it since. Reviewers may decide on their own reviews (the card marks
+  them), moderators may not, and reports about your own review are for somebody else, unless nobody
+  else can moderate (403 otherwise). `reopen` is Undo, once: it puts back the status, reason and shown
+  version from before the moderator's last decision and reopens the reports that decision closed. `GET /api/moderation/queue?limit=0` returns just the counts.
 - **Votes**: the newest star ratings with what was known about each account, and votes per server.
 - **People** (reviewers only): give and take the moderator and reviewer roles. Nobody can change their
   own role. A role from `XDCSTORE_REVIEWERS` / `XDCSTORE_MODERATORS` comes back at the next sign-in; the

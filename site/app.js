@@ -1772,11 +1772,13 @@ function renderAccount() {
     };
   }
   if (staff) {
-    const row = (path, tile, title, text) => el("li", {}, el("a", { href: `${SERVICE}${path}` }, tile,
-      el("span", {}, el("b", {}, title), el("span", { class: "muted" }, text)), chevron()));
+    const row = (path, tile, title, text, n) => el("li", {}, el("a", { href: `${SERVICE}${path}` }, tile,
+      el("span", {}, el("b", {}, title), el("span", { class: "muted" }, text)), n ? el("span", { class: "count", "aria-hidden": "true" }, n) : null, chevron()));
+    const { waiting = 0, reported = 0 } = me.queue || {};
+    const todo = [waiting && `${waiting} waiting`, reported && `${reported} reported`].filter(Boolean).join(" · ");
     $("#p-staff-list").replaceChildren(...[
       me.role === "reviewer" ? row("/review", tileIcon("blue", "i-check"), "Review submissions", "New apps and updates waiting for a reviewer") : null,
-      row("/moderate", tileIcon("red", "i-flag"), "Moderate reviews", "Written reviews waiting to be checked")].filter(Boolean));
+      row("/moderate", tileIcon("red", "i-flag"), "Moderate reviews", todo || (me.queue ? "Nothing waiting right now" : "Written reviews waiting to be checked"), waiting + reported)].filter(Boolean));
   }
 }
 // ---------- the name on your reviews ----------
@@ -2189,6 +2191,11 @@ loadRatings();
 let myReviews = {};      // app id -> { id, body, stars, status, reason, note }
 const appReviews = {};   // app id -> published reviews (loaded when the app page opens)
 const REVIEW_STATUS = { pending: "Waiting for a moderator", approved: "Published", rejected: "Not published" };
+// an edit of a published review: the store keeps showing the earlier version until a moderator approves the edit
+const EDIT_STATUS = { pending: "Edit waiting for a moderator", rejected: "Edit not published" };
+const statusText = (r) => (r.public_body && EDIT_STATUS[r.status]) || REVIEW_STATUS[r.status];
+// what the store shows of it right now
+const shownText = (r) => (r.status === "approved" ? r.body : r.public_body);
 const REJECT_TEXT = { spam: "it looked like spam or advertising", "off-topic": "it wasn't about the app", abusive: "it was abusive",
   "personal-data": "it had personal details in it", other: "of something else" };
 function fmtDate(t) { return new Date(t * 1000).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }); }
@@ -2197,9 +2204,14 @@ function myReviewRow(app) {
   if (!r) return el("button", { class: "r-write", onclick: () => openWrite(app) },
     useIcon("i-edit"), "Write a review");
   return el("div", { class: `my-review ${r.status}` },
-    el("div", { class: "mr-head" }, el("b", {}, "Your review"), el("span", { class: `st ${r.status}` }, REVIEW_STATUS[r.status])),
+    el("div", { class: "mr-head" }, el("b", {}, "Your review"), el("span", { class: `st ${r.status}` }, statusText(r))),
     ...cutOff(el("p", { class: "mr-body" }, r.body), `mine-${app.id}`),
-    r.status === "rejected" ? el("p", { class: "mr-why" }, `A moderator didn't publish it because ${REJECT_TEXT[r.reason] || REJECT_TEXT.other}.`, r.note ? ` “${r.note}”` : "") : null,
+    r.status === "rejected" ? el("p", { class: "mr-why" }, `A moderator didn't publish ${r.public_body ? "your edit" : "it"} because ${REJECT_TEXT[r.reason] || REJECT_TEXT.other}.`, r.note ? ` “${r.note}”` : "") : null,
+    r.taken_down ? el("p", { class: "mr-why" }, `A moderator took your published version out of the store because ${REJECT_TEXT[r.taken_down[0]] || REJECT_TEXT.other}.`,
+      r.taken_down[1] ? ` “${r.taken_down[1]}”` : "", r.status === "pending" ? " Your edit still waits for a moderator." : "") : null,
+    r.public_body ? el("p", { class: "mr-note" }, r.status === "pending"
+      ? "Until a moderator approves it, the store shows your earlier version:" : "The store still shows your earlier version:") : null,
+    r.public_body ? el("p", { class: "mr-body mr-earlier" }, r.public_body) : null,
     el("button", { class: "linklike r-edit", onclick: () => openWrite(app) }, "Edit"));
 }
 // Long reviews are cut off after a few lines; "More" shows the rest. It is only there when something is cut off.
@@ -2372,6 +2384,11 @@ function openWrite(app) {
   $("#w-error").hidden = true;
   $("#w-delete").hidden = !mine;
   $("#w-confirm").hidden = true;
+  // editing a published review: say what happens to the version people see now
+  const shown = mine && mine.published;
+  $("#w-public").hidden = !shown;
+  $("#w-public").textContent = shown ? "Your review is published. It stays in the store as it is now until a moderator approves your edit." : "";
+  $("#w-confirm-more").textContent = shown ? "It goes from the store too, with any edit that waits. " : "";
   starsMissing(false);
   drawWriteStars();
   showSheet("write");
@@ -2394,11 +2411,14 @@ $("#w-form").addEventListener("submit", async (e) => {
   try {
     await svc(`/api/reviews/${encodeURIComponent(writing.id)}`, { method: "PUT", body: { stars: writeStars, body } });
     myRatings[writing.id] = writeStars;
-    myReviews[writing.id] = { body, stars: writeStars, status: "pending" };
+    const was = myReviews[writing.id];
+    const earlier = was && was.published ? shownText(was) : undefined;
+    myReviews[writing.id] = { ...was, body, stars: writeStars, status: "pending", reason: null, note: null, published: !!earlier, public_body: earlier };
     drafts.put(writing.id, null);
     back();
     refreshRatings();
-    say("Review sent. A moderator checks it before it's published.");
+    say(earlier ? "Edit sent. Until a moderator approves it, the store shows your earlier version."
+      : "Review sent. A moderator checks it before it's published.");
   } catch (x) { x.status === 401 ? writeAgainAfterSignIn() : err(x.message); }
 });
 function askDelete(yes) {
@@ -2432,7 +2452,7 @@ function renderMyReviews() {
   $("#p-reviews-list").replaceChildren(...list.map(([a, r]) => el("li", {},
     el("button", { onclick: () => openDetail(a.id) }, icon(a, 40),
       el("span", {}, el("b", {}, a.name), el("span", { class: "muted" }, r.body)),
-      el("span", { class: `st ${r.status}` }, REVIEW_STATUS[r.status])))));
+      el("span", { class: `st ${r.status}` }, statusText(r))))));
 }
 accountHooks.push(async () => {
   try {

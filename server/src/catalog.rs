@@ -5,7 +5,7 @@
 //! id can be rated, and no downloads are counted.
 
 use anyhow::{Context, Result};
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::Mutex;
@@ -20,9 +20,19 @@ pub struct Catalog {
     state: Mutex<Loaded>,
 }
 
+/// What the team pages show of an app instead of its id.
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+pub struct App {
+    pub name: String,
+    /// As the list has it: a path relative to the store, or a full address.
+    pub icon: Option<String>,
+}
+
+pub type Apps = Arc<HashMap<String, App>>;
+
 #[derive(Default)]
 struct Loaded {
-    ids: Option<Arc<HashSet<String>>>,
+    apps: Option<Apps>,
     tried: Option<Instant>,
 }
 
@@ -47,28 +57,34 @@ impl Catalog {
 
     /// Is `id` an app in the store?
     pub async fn knows(&self, id: &str) -> Known {
-        let Some(source) = &self.source else {
+        if self.source.is_none() {
             return Known::NoList;
-        };
-        let mut st = self.state.lock().await;
-        let wait = if st.ids.is_some() { FRESH } else { RETRY };
-        if st.tried.is_none_or(|t| t.elapsed() >= wait) {
-            st.tried = Some(Instant::now());
-            match load(source).await {
-                Ok(ids) => st.ids = Some(Arc::new(ids)),
-                // keep the last list we had
-                Err(e) => tracing::warn!("app list {source}: {e:#}"),
-            }
         }
-        match &st.ids {
-            Some(ids) if ids.contains(id) => Known::Yes,
+        match self.apps().await {
+            Some(apps) if apps.contains_key(id) => Known::Yes,
             Some(_) => Known::No,
             None => Known::Unavailable,
         }
     }
+
+    /// The store's apps by id. None: no list is configured, or it couldn't be loaded yet.
+    pub async fn apps(&self) -> Option<Apps> {
+        let source = self.source.as_ref()?;
+        let mut st = self.state.lock().await;
+        let wait = if st.apps.is_some() { FRESH } else { RETRY };
+        if st.tried.is_none_or(|t| t.elapsed() >= wait) {
+            st.tried = Some(Instant::now());
+            match load(source).await {
+                Ok(apps) => st.apps = Some(Arc::new(apps)),
+                // keep the last list we had
+                Err(e) => tracing::warn!("app list {source}: {e:#}"),
+            }
+        }
+        st.apps.clone()
+    }
 }
 
-async fn load(source: &str) -> Result<HashSet<String>> {
+async fn load(source: &str) -> Result<HashMap<String, App>> {
     let body = if source.starts_with("http://") || source.starts_with("https://") {
         reqwest::Client::builder()
             .timeout(Duration::from_secs(10))
@@ -86,16 +102,23 @@ async fn load(source: &str) -> Result<HashSet<String>> {
     parse(&body)
 }
 
-/// The app ids in an `apps.json` (`{"apps": [{"id": …}, …]}`; every edition is its own app there).
-pub fn parse(body: &[u8]) -> Result<HashSet<String>> {
+/// The apps in an `apps.json` (`{"apps": [{"id": …, "name": …, "icon": …}, …]}`; every edition is its own app there).
+pub fn parse(body: &[u8]) -> Result<HashMap<String, App>> {
     let v: serde_json::Value = serde_json::from_slice(body)?;
-    let apps = v["apps"].as_array().context("no apps array")?;
-    let ids: HashSet<String> = apps
+    let list = v["apps"].as_array().context("no apps array")?;
+    let apps: HashMap<String, App> = list
         .iter()
-        .filter_map(|a| a["id"].as_str().map(String::from))
+        .filter_map(|a| {
+            let id = a["id"].as_str()?;
+            let app = App {
+                name: a["name"].as_str().unwrap_or(id).into(),
+                icon: a["icon"].as_str().map(String::from),
+            };
+            Some((id.to_string(), app))
+        })
         .collect();
-    anyhow::ensure!(!ids.is_empty(), "no apps");
-    Ok(ids)
+    anyhow::ensure!(!apps.is_empty(), "no apps");
+    Ok(apps)
 }
 
 #[cfg(test)]
@@ -104,9 +127,15 @@ mod tests {
 
     #[test]
     fn parses_apps_json() {
-        let ids = parse(br#"{"apps": [{"id": "md-docs"}, {"id": "halvsies"}], "developers": {}}"#)
-            .unwrap();
-        assert!(ids.contains("md-docs") && ids.contains("halvsies") && ids.len() == 2);
+        let apps = parse(
+            br#"{"apps": [{"id": "md-docs", "name": "MD-Docs", "icon": "apps/md-docs.png"}, {"id": "halvsies"}]}"#,
+        )
+        .unwrap();
+        assert_eq!(apps.len(), 2);
+        assert_eq!(apps["md-docs"].name, "MD-Docs");
+        assert_eq!(apps["md-docs"].icon.as_deref(), Some("apps/md-docs.png"));
+        // without a name the id is shown
+        assert_eq!(apps["halvsies"].name, "halvsies");
         assert!(parse(b"{}").is_err());
         assert!(parse(br#"{"apps": []}"#).is_err());
     }

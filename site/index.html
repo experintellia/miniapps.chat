@@ -540,11 +540,12 @@
         <div class="w-foot"><span id="w-count" class="muted">0 / 2000</span></div>
         <p class="w-who" id="w-who"></p>
         <p class="w-note">A moderator checks every review before it shows up. Please leave out personal details about yourself or others.</p>
+        <p class="w-note" id="w-public" hidden></p>
         <p id="w-error" class="si-error" role="alert" hidden></p>
         <button class="si-btn primary" id="w-send">Send for review</button>
         <button type="button" class="linklike w-delete" id="w-delete" hidden>Delete my review</button>
         <div id="w-confirm" class="confirm-card" role="group" aria-labelledby="w-confirm-text" hidden>
-          <p id="w-confirm-text"><b>Delete your review?</b> This can't be undone.</p>
+          <p id="w-confirm-text"><b>Delete your review?</b> <span id="w-confirm-more"></span>This can't be undone.</p>
           <div class="row"><button type="button" class="si-btn" id="w-keep">Keep it</button><button type="button" class="si-btn bad" id="w-delete-yes">Delete</button></div>
         </div>
       </form>
@@ -762,7 +763,9 @@
         unless you copy it yourself.</p>
       <p data-policy="accounts" hidden>If you sign in, your browser also keeps a sign-in key, the name of your Fediverse server, your account's number and the changes to your favourites that weren't sent yet, and until
         you close the tab a rating or review you started. The sign-in pages on our own server use cookies that are needed for
-        signing in and nothing else. Signing out in the store removes the key and your synced favourites from the device. If you sign out on our server's own pages, or a
+        signing in and out and nothing else. One of them holds a random value that ties the sign-ins of this browser together,
+        so that signing out in one place signs you out everywhere in this browser; it stays up to 180 days after your last
+        sign-in here, also after signing out. Signing out in the store removes the key and your synced favourites from the device. If you sign out on our server's own pages, or a
         sign-in runs out, the favourites stay on the device until you sign out in the store or another account signs in there.</p>
 
       <h3>Delta Chat's app picker</h3>
