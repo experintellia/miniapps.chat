@@ -69,7 +69,7 @@ fn delete(st: &AppState, name: &str) {
     }
     let all = folder(st);
     let _ = std::fs::remove_file(all.join(name));
-    for more in ["files", "shots"] {
+    for more in ["files", "shots", "before"] {
         let _ = std::fs::remove_dir_all(all.join(format!("{name}.{more}")));
     }
 }
@@ -157,7 +157,7 @@ pub fn tidy(st: &AppState) -> anyhow::Result<()> {
         .collect();
     let known = st.db.waiting_files()?;
     for name in there {
-        let name = name.trim_end_matches(".files").trim_end_matches(".shots");
+        let name = name.split('.').next().unwrap_or_default();
         if !known.iter().any(|k| k == name) {
             delete(st, name);
         }
@@ -294,6 +294,70 @@ async fn unpack(st: &AppState, w: &Waiting) -> Result<Option<PathBuf>, Failure> 
         )
     })?;
     Ok(Some(to))
+}
+
+/// The version the store has now, unpacked, to compare with. None if the app isn't in the store.
+/// It comes from the store's own pages and has to match the checksum in its list.
+async fn in_store(st: &AppState, w: &Waiting) -> anyhow::Result<Option<(PathBuf, Value)>> {
+    let Some(apps) = st.catalog.apps().await else {
+        anyhow::bail!("no app list");
+    };
+    let Some(app) = apps.get(&w.app_id) else {
+        return Ok(None);
+    };
+    let sum = app.data["sha256"].as_str().unwrap_or_default();
+    if sum.len() != 64 || !sum.bytes().all(|b| b.is_ascii_hexdigit()) {
+        anyhow::bail!("no checksum");
+    }
+    let version = app.data["version"].clone();
+    // named after the checksum, as the store may get another version while this waits
+    let to = folder(st).join(format!("{}.before", w.file)).join(sum);
+    if to.is_dir() {
+        return Ok(Some((to, version)));
+    }
+    let data = st
+        .catalog
+        .file(app.data["xdc"].as_str().unwrap_or_default())
+        .await?;
+    if hex::encode(Sha256::digest(&data)) != sum.to_lowercase() {
+        anyhow::bail!("not the file in the list");
+    }
+    let dir = to.clone();
+    tokio::task::spawn_blocking(move || -> anyhow::Result<()> {
+        let tmp = dir.with_extension(format!("{:x}", rand::random::<u64>()));
+        let done =
+            unzip_up_to(&data, &tmp, UNPACKED).and_then(|()| Ok(std::fs::rename(&tmp, &dir)?));
+        if done.is_err() {
+            let _ = std::fs::remove_dir_all(&tmp);
+        }
+        // somebody else looked at the same moment
+        if dir.is_dir() { Ok(()) } else { done }
+    })
+    .await??;
+    Ok(Some((to, version)))
+}
+
+/// Notes at each file whether it is new, changed or the same as before, and returns the ones that are gone.
+fn compare(now: &std::path::Path, before: &std::path::Path, files: &mut [Value]) -> Vec<Value> {
+    let mut old = vec![];
+    files_in(before, "", &mut old);
+    for f in files {
+        let name = f["name"].as_str().unwrap_or_default().to_string();
+        let Some(i) = old.iter().position(|o| o["name"] == f["name"]) else {
+            f["change"] = "added".into();
+            continue;
+        };
+        let o = old.swap_remove(i);
+        let read = |dir: &std::path::Path| std::fs::read(dir.join(&name)).ok();
+        let same = o["size"] == f["size"] && read(now) == read(before);
+        f["change"] = if same { "same" } else { "changed" }.into();
+        f["before_size"] = o["size"].clone();
+        f["before_kind"] = o["kind"].clone();
+    }
+    for o in &mut old {
+        o["change"] = "removed".into();
+    }
+    old
 }
 
 fn files_in(dir: &std::path::Path, under: &str, out: &mut Vec<Value>) {
@@ -444,9 +508,22 @@ pub async fn detail(
     match unpack(&st, &w).await {
         Ok(Some(dir)) => {
             let (at, file) = (dir.clone(), file_of(&st, &w).unwrap_or_default());
+            let before = match in_store(&st, &w).await {
+                Ok(b) => b,
+                Err(e) => {
+                    tracing::warn!("the store's version of {}: {e:#}", w.app_id);
+                    out["not_compared"] = true.into();
+                    None
+                }
+            };
+            let compared = before.as_ref().map(|(_, version)| version.clone());
             let looked = tokio::task::spawn_blocking(move || {
                 let mut files = vec![];
                 files_in(&at, "", &mut files);
+                if let Some((before, _)) = before {
+                    let gone = compare(&at, &before, &mut files);
+                    files.extend(gone);
+                }
                 (
                     files,
                     std::fs::read(file)
@@ -456,6 +533,9 @@ pub async fn detail(
             });
             let (files, rest) = looked.await.map_err(|e| api(e.into()))?;
             out["files"] = json!(files);
+            if let Some(version) = compared {
+                out["compared"] = json!({ "version": version });
+            }
             out["unlisted"] = rest.map_err(api)?.into();
             out["sandbox"] = crate::review::sandbox(&st, dir).into();
             out["sandbox_origin"] =
@@ -485,6 +565,20 @@ pub async fn file(
     let path = safe_join(&dir, &rel).ok_or_else(gone)?;
     let data = std::fs::read(path).map_err(|_| gone())?;
     Ok(answer(data))
+}
+
+/// GET /api/waiting/{id}/before/{path}: a file of the version the store has, which the sent one is compared with.
+pub async fn before(
+    State(st): State<Arc<AppState>>,
+    crate::auth::Reviewer(_): crate::auth::Reviewer,
+    Path((id, rel)): Path<(i64, String)>,
+) -> Result<Response, Failure> {
+    let w = found(&st, id)?;
+    let gone = || fail(StatusCode::NOT_FOUND, "no such file");
+    file_of(&st, &w).ok_or_else(gone)?;
+    let (dir, _) = in_store(&st, &w).await.map_err(api)?.ok_or_else(gone)?;
+    let path = safe_join(&dir, &rel).ok_or_else(gone)?;
+    Ok(answer(std::fs::read(path).map_err(|_| gone())?))
 }
 
 #[derive(Deserialize)]
@@ -584,5 +678,40 @@ mod tests {
         assert!(unlisted(&more).unwrap() > 4000, "something in front of it");
         assert!(plain_names(&zip(&[("a/../b.txt", b"x")])).is_err());
         assert!(plain_names(&zip(&[("a\\b.txt", b"x")])).is_err());
+    }
+
+    #[test]
+    fn says_what_changed_in_the_files() {
+        let dir = std::env::temp_dir().join(format!("xs-compare-{:x}", rand::random::<u64>()));
+        for (file, text) in [
+            ("old/index.html", "one"),
+            ("old/js/app.js", "same"),
+            ("old/gone.txt", "x"),
+            ("new/index.html", "two"),
+            ("new/js/app.js", "same"),
+            ("new/js/more.js", "y"),
+        ] {
+            let to = dir.join(file);
+            std::fs::create_dir_all(to.parent().unwrap()).unwrap();
+            std::fs::write(to, text).unwrap();
+        }
+        let mut files = vec![];
+        files_in(&dir.join("new"), "", &mut files);
+        let gone = compare(&dir.join("new"), &dir.join("old"), &mut files);
+        files.extend(gone);
+        let all: Vec<_> = files
+            .iter()
+            .map(|f| (f["name"].as_str().unwrap(), f["change"].as_str().unwrap()))
+            .collect();
+        assert_eq!(
+            all,
+            [
+                ("index.html", "changed"), // of the same size
+                ("js/app.js", "same"),
+                ("js/more.js", "added"),
+                ("gone.txt", "removed")
+            ]
+        );
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }
