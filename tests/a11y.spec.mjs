@@ -17,7 +17,7 @@ const app = (page, scope, name) => page.locator(`${scope} .open-app`, { hasText:
 for (const colorScheme of ["light", "dark"]) {
   test.describe(`axe, ${colorScheme}`, () => {
     test.use({ colorScheme, bypassCSP: true }); // the page's policy would block the injected axe script
-    for (const hash of ["", "#categories", "#category/game", "#profile", "#app/md-docs", "#app/md-docs + review notes", "#app/data-dealer + review notes", "#app/data-dealer", "#app/test-game-8", "#app/test-tool-5", "#signin", "#profile + signed in", "#account + signed in", "#name + signed in", "#polished", "#polished-apps", "#developer/carol", "#license/md-docs", "#all", "#setup", "#webxdc", "#webxdc + Watch2Gether", "#about", "#imprint", "#report", "#report/md-docs", "#terms", "#privacy", "#privacy + counted downloads", "#test"]) {
+    for (const hash of ["", "#categories", "#category/game", "#profile", "#favourites", "#app/md-docs", "#app/md-docs + review notes", "#app/data-dealer + review notes", "#app/data-dealer", "#app/test-game-8", "#app/test-tool-5", "#signin", "#profile + signed in", "#account + signed in", "#name + signed in", "#polished", "#polished-apps", "#developer/carol", "#license/md-docs", "#all", "#setup", "#webxdc", "#webxdc + Watch2Gether", "#about", "#imprint", "#report", "#report/md-docs", "#terms", "#privacy", "#privacy + counted downloads", "#test"]) {
       test(hash || "Discover", async ({ page }) => {
         await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
         await page.addInitScript(() => { navigator.share = async () => {}; }); // shows the share buttons

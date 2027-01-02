@@ -158,6 +158,13 @@
    <div id="view-profile" class="view" hidden>
     <header class="top"><h1>Profile</h1></header>
     <main class="profile">
+      <!-- favourites first, for fast access; renderProfile() puts the sign-in card first while there are none -->
+      <section class="block" id="p-favs">
+        <div class="block-head"><h2>Favourites</h2><span class="sub" id="fav-where">Only on this device</span></div>
+        <ol id="fav-list" class="chart plain" role="list"></ol>
+        <button id="p-favs-all" class="show-all" hidden></button>
+      </section>
+
       <!-- who is signed in: no avatars in this store, only the service they signed in with -->
       <section class="signin" id="signin-card">
         <div class="signin-intro" id="p-signin">
@@ -190,27 +197,12 @@
       </section>
 
       <section class="block">
-        <div class="block-head"><h2>Favourites</h2><span class="sub" id="fav-where">Only on this device</span></div>
-        <ol id="fav-list" class="chart plain" role="list"></ol>
-      </section>
-
-      <section class="block">
         <div class="block-head"><h2>Coming soon</h2></div>
         <ul class="menu">
           <li id="p-soon-ratings"><span class="mi amber" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#i-star"/></svg></span><span><b>Your ratings</b><span class="muted">Rate apps you've used.</span></span><span class="soon">Soon</span></li>
           <li id="p-soon-reviews"><span class="mi green" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#i-chat"/></svg></span><span><b>Your reviews</b><span class="muted">Write reviews, see replies and moderation status.</span></span><span class="soon">Soon</span></li>
           <li><span class="mi teal" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#i-list"/></svg></span><span><b>Your lists</b><span class="muted">Collections you can share, synced across devices.</span></span><span class="soon">Soon</span></li>
           <li id="p-soon-submit"><span class="mi blue" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#i-upload"/></svg></span><span><b>Submit an app</b><span class="muted">Send your own mini app for review.</span></span><span class="soon">Soon</span></li>
-        </ul>
-      </section>
-
-      <section class="block">
-        <div class="block-head"><h2>More</h2></div>
-        <ul class="menu links">
-          <li><button id="p-privacy"><span class="mi blue" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#i-lock"/></svg></span><span><b>Privacy policy</b><span class="muted">What this store processes about you</span></span><span class="chev" aria-hidden="true">›</span></button></li>
-          <li hidden><a id="p-imprint" class="imprint-link" href="#imprint"><span class="mi grey" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#i-badge"/></svg></span><span><b>Impressum / Imprint</b><span class="muted">Who runs this store</span></span><span class="chev" aria-hidden="true">›</span></a></li>
-          <li><button id="p-terms" class="terms-link"><span class="mi grey" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#i-document"/></svg></span><span><b>Terms of use</b><span class="muted">What we list, and how we decide</span></span><span class="chev" aria-hidden="true">›</span></button></li>
-          <li hidden><button id="p-report" class="report-link"><span class="mi red" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#i-flag"/></svg></span><span><b>Report a problem</b><span class="muted">Copyright, trademarks, privacy, harmful apps</span></span><span class="chev" aria-hidden="true">›</span></button></li>
         </ul>
       </section>
 
@@ -229,6 +221,16 @@
         <span><b>How to set up this store in Delta Chat</b><br><span class="muted">Step-by-step for phone and desktop.</span></span>
         <span class="chev" aria-hidden="true">›</span>
       </button>
+
+      <section class="block">
+        <div class="block-head"><h2>More</h2></div>
+        <ul class="menu links">
+          <li><button id="p-privacy"><span class="mi blue" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#i-lock"/></svg></span><span><b>Privacy policy</b><span class="muted">What this store processes about you</span></span><span class="chev" aria-hidden="true">›</span></button></li>
+          <li hidden><a id="p-imprint" class="imprint-link" href="#imprint"><span class="mi grey" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#i-badge"/></svg></span><span><b>Impressum / Imprint</b><span class="muted">Who runs this store</span></span><span class="chev" aria-hidden="true">›</span></a></li>
+          <li><button id="p-terms" class="terms-link"><span class="mi grey" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#i-document"/></svg></span><span><b>Terms of use</b><span class="muted">What we list, and how we decide</span></span><span class="chev" aria-hidden="true">›</span></button></li>
+          <li hidden><button id="p-report" class="report-link"><span class="mi red" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#i-flag"/></svg></span><span><b>Report a problem</b><span class="muted">Copyright, trademarks, privacy, harmful apps</span></span><span class="chev" aria-hidden="true">›</span></button></li>
+        </ul>
+      </section>
     </main>
    </div>
 
@@ -301,6 +303,14 @@
       <div style="padding: 0 var(--pad)"><h2 id="allapps-title" class="big">All apps</h2>
         <p class="muted">Newest first. A handpicked test selection, not a ranking.</p></div>
       <ul id="chart" class="chart plain" role="list"></ul>
+    </div>
+  </div>
+
+  <div id="favourites" class="sheet" role="dialog" aria-modal="true" aria-labelledby="favourites-title" hidden>
+    <div class="sheet-bar"><button class="back" data-close aria-label="Back">‹ Back</button></div>
+    <div class="sheet-body">
+      <div style="padding: 0 var(--pad)"><h2 id="favourites-title" class="big">Favourites</h2></div>
+      <ol id="favs-all-list" class="chart plain" role="list"></ol>
     </div>
   </div>
 

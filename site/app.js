@@ -828,10 +828,23 @@ function renderProfile() {
   renderMyReviews();
   // favourites saved before an app got editions point at an edition id
   const favs = [...new Set(getFavs().map((id) => allApps.find((a) => a.id === id || (a.editions && a.editions.some((e) => e.id === id)))))].filter(Boolean);
-  $("#fav-list").replaceChildren(...(favs.length ? favs.map((a) => tile(a))
-    : [el("li", { class: "empty-card" }, useIcon("i-heart"),
-      el("span", {}, el("b", {}, "No favourites yet"), el("span", { class: "muted" }, "Tap the heart on an app to save it here.")))]));
+  favs.reverse(); // the newest first: with many of them, that one would be the one not shown here
+  const empty = () => el("li", { class: "empty-card" }, useIcon("i-heart"),
+    el("span", {}, el("b", {}, "No favourites yet"), el("span", { class: "muted" }, "Tap the heart on an app to save it here.")));
+  // a few here, or the account would end up far down the page (on phones one less, see #p-favs.some)
+  const some = favs.length > FAVS_SHOWN ? favs.slice(0, FAVS_SHOWN) : favs;
+  $("#fav-list").replaceChildren(...(favs.length ? some.map((a) => tile(a)) : [empty()]));
+  $("#favs-all-list").replaceChildren(...(favs.length ? favs.map((a) => tile(a)) : [empty()]));
+  $("#p-favs").classList.toggle("some", some !== favs);
+  $("#p-favs-all").hidden = some === favs;
+  $("#p-favs-all").replaceChildren(`Show all ${favs.length} favourites `, chevron());
+  // the sign-in card comes first only while there are no favourites and signing in works
+  const first = favs.length || !SERVICE ? $("#p-favs") : $("#signin-card");
+  const second = first.id === "p-favs" ? $("#signin-card") : $("#p-favs");
+  if (second.compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING) second.before(first);
 }
+const FAVS_SHOWN = 4;
+$("#p-favs-all").addEventListener("click", () => showSheet("favourites"));
 
 // ---------- navigation ----------
 // Every screen is one history entry: { tab, cat, sheet, app | author, d (depth), y (scroll), f (focus),
@@ -847,7 +860,7 @@ for (const sh of document.querySelectorAll(".sheet")) {
   sh.append(scroll);
 }
 const scrollBox = (id) => $(`#${id} .sheet-scroll`);
-const SHEET_HASH = { setup: "#setup", test: "#test", allapps: "#all", webxdc: "#webxdc", about: "#about", imprint: "#imprint", problem: "#report", terms: "#terms", privacy: "#privacy", polished: "#polished", polishedapps: "#polished-apps", signin: "#signin", write: "#write", myratings: "#my-ratings", myreviews: "#my-reviews", account: "#account", name: "#name" };
+const SHEET_HASH = { setup: "#setup", test: "#test", allapps: "#all", webxdc: "#webxdc", about: "#about", imprint: "#imprint", problem: "#report", terms: "#terms", privacy: "#privacy", polished: "#polished", polishedapps: "#polished-apps", signin: "#signin", write: "#write", myratings: "#my-ratings", favourites: "#favourites", myreviews: "#my-reviews", account: "#account", name: "#name" };
 let nav = { tab: "discover", cat: null, sheet: null, d: 0 };
 let openSheet = null;
 function hashOf(s) {
@@ -1689,8 +1702,13 @@ if (location.hash === "#xs_continue") {
   // also with a token already here: it may have run out, and the service's session is the newer sign-in
   if (SERVICE) { signinFrom = "#profile"; startLogin("session"); }
 }
-function openSignIn(why) {
+// What to do after signing in (rate, or open the review sheet), for this opening of the sign-in sheet only: it is
+// kept for the way back from the service only when a sign-in really starts (startLogin), so leaving the sheet, with
+// its back button or the browser's, forgets it.
+let afterSignIn = null;
+function openSignIn(why, after = null) {
   if (!SERVICE) return;
+  afterSignIn = after;
   signinFrom = location.hash.startsWith("#signin") ? signinFrom : location.hash;
   $("#signin-why").textContent = why || "To rate and review apps and sync your favourites. No password and no email.";
   $("#signin-error").hidden = !loginError;
@@ -1704,6 +1722,11 @@ function startLogin(kind, instance) {
   try {
     sessionStorage.setItem("xs_nonce", nonce);
     sessionStorage.setItem("xs_back", signinFrom);
+    const after = openSheet === "signin" ? afterSignIn : null;
+    if (after?.rating) sessionStorage.setItem("xs_pending_rating", JSON.stringify(after.rating));
+    else sessionStorage.removeItem("xs_pending_rating");
+    if (after?.write) sessionStorage.setItem("xs_pending_write", after.write);
+    else sessionStorage.removeItem("xs_pending_write");
     if (instance) localStorage.setItem("xs_instance", instance);
   } catch {}
   const q = new URLSearchParams({ return_to: location.origin + location.pathname, nonce });
@@ -1907,7 +1930,18 @@ window.addEventListener("storage", (e) => {
 // other parts (ratings, reviews) hook in here
 const accountHooks = [];
 function accountChanged() { for (const f of accountHooks) f(); }
-if (loginError) setTimeout(() => openSignIn(), 0);
+// a sign-in that failed comes back to the sheet, with what it was for: the next try keeps it, leaving forgets it
+if (loginError) setTimeout(() => {
+  let after = null;
+  try {
+    const rating = JSON.parse(sessionStorage.getItem("xs_pending_rating") || "null");
+    const write = sessionStorage.getItem("xs_pending_write");
+    if (rating || write) after = { ...(rating && { rating }), ...(write && { write }) };
+    sessionStorage.removeItem("xs_pending_rating");
+    sessionStorage.removeItem("xs_pending_write");
+  } catch {}
+  openSignIn(undefined, after);
+}, 0);
 
 // ---------- favourites in the account: the same list on every device ----------
 // On the first sync after signing in, the favourites of the device are added to the ones in the account. From
@@ -2141,8 +2175,7 @@ function ratingSection(app) {
 }
 async function rateApp(app, stars) {
   if (!me) {
-    try { sessionStorage.setItem("xs_pending_rating", JSON.stringify({ app: app.id, stars })); } catch {}
-    return openSignIn(`Sign in to rate ${app.name}. No password and no email.`);
+    return openSignIn(`Sign in to rate ${app.name}. No password and no email.`, { rating: { app: app.id, stars } });
   }
   const used = $("#ratings")?.contains(document.activeElement);
   let outcome;
@@ -2375,8 +2408,7 @@ function drawWriteName() {
 }
 function openWrite(app) {
   if (!me) {
-    try { sessionStorage.setItem("xs_pending_write", app.id); } catch {}
-    return openSignIn(`Sign in to review ${app.name}. No password and no email.`);
+    return openSignIn(`Sign in to review ${app.name}. No password and no email.`, { write: app.id });
   }
   writing = app;
   const mine = myReviews[app.id];
@@ -2402,8 +2434,7 @@ function openWrite(app) {
 $("#w-body").addEventListener("input", () => { drawCount(true); saveDraft(); });
 // signed out while writing: sign in again, then the sheet comes back with the text
 function writeAgainAfterSignIn() {
-  try { sessionStorage.setItem("xs_pending_write", writing.id); } catch {}
-  openSignIn("Please sign in again. Your text is kept.");
+  openSignIn("Please sign in again. Your text is kept.", { write: writing.id });
 }
 $("#w-form").addEventListener("submit", async (e) => {
   e.preventDefault();

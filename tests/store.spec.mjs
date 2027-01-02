@@ -22,6 +22,14 @@ async function open(page, hash = "") {
   await expect(page.locator("#new-row .tile").first()).toBeAttached();
 }
 
+// the features are switched on in the page itself
+const withMeta = (page, metas) => page.route((u) => u.pathname === "/", async (r) => {
+  const res = await r.fetch();
+  let body = (await res.text()).replace(/<meta name="xdcstore-(service|submissions|beta)"[^>]*>/g, "");
+  for (const [name, content] of Object.entries(metas)) body = body.replace('<meta name="theme-color"', `<meta name="${name}" content="${content}"><meta name="theme-color"`);
+  await r.fulfill({ response: res, body });
+});
+
 test.describe("Discover", () => {
   test("shows picks, the New row, category rows and the all-apps link", async ({ page }) => {
     await open(page);
@@ -374,6 +382,35 @@ test.describe("Features", () => {
     await page.click("#search-open");
     await page.fill("#search", "idle");
     await expect(page.locator("#results-list .tile", { hasText: "Data Dealer" })).toBeVisible();
+  });
+
+  const profileOrder = (page) => page.$$eval("main.profile > *:not([hidden])", (l) => l.map((e) => e.id === "signin-card" ? "Account" : e.id === "p-setup-end" ? "Set up" : e.querySelector("h2").textContent));
+  for (const beta of ["off", "on"]) test(`Profile: order of the sections, sign-in ${beta}`, async ({ page }) => {
+    if (beta === "on") await withMeta(page, { "xdcstore-service": "https://api.store.example", "xdcstore-beta": "" });
+    const rest = [...(beta === "on" ? ["For developers"] : []), "Coming soon", "About", "Set up", "More"];
+    await open(page, "#profile");
+    // signing in comes first only when there is nothing else to show and it works
+    expect(await profileOrder(page)).toEqual(beta === "on" ? ["Account", "Favourites", ...rest] : ["Favourites", "Account", ...rest]);
+    await page.evaluate(() => setFavs(["md-docs"]));
+    expect(await profileOrder(page)).toEqual(["Favourites", "Account", ...rest]);
+    await page.evaluate(() => setFavs([]));
+    expect((await profileOrder(page))[0]).toBe(beta === "on" ? "Account" : "Favourites");
+  });
+
+  test("Profile shows the newest favourites, and all of them on a page of their own", async ({ page }) => {
+    await open(page, "#profile");
+    const ids = await page.evaluate(() => { const l = allApps.slice(0, 6).map((a) => a.id); setFavs(l.slice(0, 4)); return l; });
+    await expect(page.locator("#fav-list > li:visible")).toHaveCount(4);
+    await expect(page.locator("#p-favs-all")).toBeHidden();
+    const newest = await page.evaluate((l) => { setFavs(l); return allApps.find((a) => a.id === l[5]).name; }, ids);
+    await expect(page.locator("#fav-list > li:visible")).toHaveCount(3); // on a phone; 4 in two columns
+    await expect(page.locator("#fav-list > li").first()).toContainText(newest);
+    await page.getByRole("button", { name: "Show all 6 favourites" }).click();
+    await expect(page.locator("#favs-all-list > li")).toHaveCount(6);
+    await expect(page).toHaveURL(/#favourites$/);
+    await page.goBack();
+    await expect(page.locator("#favourites")).toBeHidden();
+    await expect(page.locator("#p-favs-all")).toBeFocused();
   });
 
   test("favourites show up in Profile and survive a reload", async ({ page }) => {
@@ -832,13 +869,6 @@ test.describe("Privacy policy", () => {
     await expect(page.locator('#operator a[href="https://example.org/impressum"]')).toBeVisible();
   });
 
-  // the features are switched on in the page itself
-  const withMeta = (page, metas) => page.route((u) => u.pathname === "/", async (r) => {
-    const res = await r.fetch();
-    let body = (await res.text()).replace(/<meta name="xdcstore-(service|submissions|beta)"[^>]*>/g, "");
-    for (const [name, content] of Object.entries(metas)) body = body.replace('<meta name="theme-color"', `<meta name="${name}" content="${content}"><meta name="theme-color"`);
-    await r.fulfill({ response: res, body });
-  });
   const policy = (page) => page.locator("#privacy");
 
   test("says nothing about accounts and submissions while they are off", async ({ page }) => {

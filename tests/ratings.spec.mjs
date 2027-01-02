@@ -50,6 +50,47 @@ test.describe("ratings", () => {
     expect(apps["md-docs"]).toEqual({ count: 1, average: 4, histogram: [0, 0, 0, 1, 0] });
   });
 
+  test("leaving the sign-in sheet forgets what was to happen after signing in", async ({ page }) => {
+    // a star, then the browser's back button
+    await page.goto(`${store.base}/#app/md-docs`);
+    await page.click('#ratings .r-stars button[aria-label="2 stars"]');
+    await expect(page.locator("#signin")).toBeVisible();
+    await page.goBack();
+    await expect(page.locator("#signin")).toBeHidden();
+    // "Write a review", then the sheet's own back button
+    await page.click("#ratings .r-write");
+    await expect(page.locator("#signin-why")).toContainText("Sign in to review MD-Docs");
+    await page.click("#signin [data-close]");
+    await expect(page.locator("#signin")).toBeHidden();
+    // signing in later from the profile does neither
+    await page.click("#detail-back");
+    await page.click(".tabbar [data-tab=profile]");
+    await page.click("#p-signin-dc");
+    await signInFedi(page, { username: "ben", display_name: "Ben" });
+    await page.goto(`${store.base}/#app/md-docs`);
+    await expect(page.locator("#ratings .r-stars button.on")).toHaveCount(0);
+    await expect(page.locator("#write")).toBeHidden();
+    const mine = await page.evaluate(async (svc) => (await fetch(`${svc}/api/ratings/mine`,
+      { headers: { authorization: `Bearer ${localStorage.getItem("xs_token")}` } })).json(), svc.base);
+    expect(mine).toEqual({});
+    // but a sign-in started from the sheet, which leaves the page, still comes back to it
+    await page.evaluate(() => signOut());
+    await page.reload();
+    await page.click("#ratings .r-write");
+    await signInFedi(page, { username: "ben", display_name: "Ben" });
+    await expect(page.locator("#write")).toBeVisible();
+  });
+
+  test("after a sign-in that failed, the next try still saves the star", async ({ page }) => {
+    await page.goto(`${store.base}/#app/halvsies`); // another app: the next test counts the votes of md-docs
+    await page.click('#ratings .r-stars button[aria-label="3 stars"]');
+    await page.fill("#si-instance", "127.0.0.1:1");
+    await page.click("#si-fedi button");
+    await expect(page.locator("#signin-error")).toContainText("Couldn't sign in with 127.0.0.1:1");
+    await signInFedi(page, { username: "cy", display_name: "Cy" });
+    await expect(page.locator("#ratings .r-stars button.on")).toHaveCount(3);
+  });
+
   test("the store shows the exported averages, and a rating can be changed", async ({ page }) => {
     await page.goto(`${store.base}/`);
     await page.evaluate(() => openSignIn());

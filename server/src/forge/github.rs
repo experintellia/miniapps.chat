@@ -87,13 +87,7 @@ impl GitHub {
         {
             return Ok(t.clone());
         }
-        let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
-        let claims = json!({ "iat": now - 60, "exp": now + 540, "iss": app_id });
-        let jwt = jsonwebtoken::encode(
-            &jsonwebtoken::Header::new(jsonwebtoken::Algorithm::RS256),
-            &claims,
-            key,
-        )?;
+        let jwt = app_jwt(app_id, key)?;
         let inst: Value = self
             .send(
                 self.http
@@ -592,9 +586,37 @@ pub fn verify_signature(secret: &str, headers: &HeaderMap, body: &[u8]) -> Resul
         .map_err(|_| anyhow!("bad signature"))
 }
 
+/// The short-lived token that proves to GitHub that we are the App.
+fn app_jwt(app_id: &str, key: &jsonwebtoken::EncodingKey) -> Result<String> {
+    let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
+    let claims = json!({ "iat": now - 60, "exp": now + 540, "iss": app_id });
+    Ok(jsonwebtoken::encode(
+        &jsonwebtoken::Header::new(jsonwebtoken::Algorithm::RS256),
+        &claims,
+        key,
+    )?)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_app_token_is_signed_with_the_apps_key() {
+        use aws_lc_rs::{encoding::AsDer, rsa, signature::KeyPair};
+        use base64::{Engine, engine::general_purpose::STANDARD};
+        let pair = rsa::KeyPair::generate(rsa::KeySize::Rsa2048).unwrap();
+        let der: aws_lc_rs::encoding::Pkcs8V1Der = pair.as_der().unwrap();
+        let pem = format!(
+            "-----BEGIN PRIVATE KEY-----\n{}\n-----END PRIVATE KEY-----\n",
+            STANDARD.encode(der.as_ref())
+        );
+        let jwt = app_jwt("1234", &GitHub::app_key(&pem).unwrap()).unwrap();
+        let public = jsonwebtoken::DecodingKey::from_rsa_der(pair.public_key().as_ref());
+        let mut rules = jsonwebtoken::Validation::new(jsonwebtoken::Algorithm::RS256);
+        rules.set_issuer(&["1234"]);
+        jsonwebtoken::decode::<Value>(&jwt, &public, &rules).unwrap();
+    }
 
     #[test]
     fn webhook_signature() {
