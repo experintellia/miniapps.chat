@@ -16,6 +16,7 @@
       <div><h2>Delta Chat</h2><p class="fine">Scan a QR code, or tap the link on this phone.</p></div></div>
     <form method="get" action="/auth/deltachat" class="stack">
       <input type="hidden" name="next" value="__NEXT__">
+      <input type="hidden" name="start" value="__START__">
       <button class="btn primary big"__DC__>Sign in with Delta Chat</button>
     </form>
   </section>
@@ -24,6 +25,7 @@
       <div><h2>Fediverse</h2><p class="fine">Mastodon, Pixelfed, Misskey and most others. We only read your profile and never post.</p></div></div>
     <form method="get" action="/auth/fediverse" class="stack">
       <input type="hidden" name="next" value="__NEXT__">
+      <input type="hidden" name="start" value="__START__">
       <label for="instance">Your server</label>
       <div class="auth-row">
         <input id="instance" name="instance" placeholder="social.example" autocomplete="off" autocapitalize="off" spellcheck="false" inputmode="url" required>

@@ -178,6 +178,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         )
         .route("/auth/deltachat", get(login::deltachat::start))
         .route("/auth/deltachat/callback", get(login::deltachat::callback))
+        .route("/auth/session", get(login::session))
         .route("/review", get(review_page))
         .route(
             "/static/review.js",
@@ -361,6 +362,7 @@ async fn login_page(
     let note = login::last_error(&headers)
         .map(|e| format!("<p class=\"notice bad\" role=alert>{}</p>", esc(&e)))
         .unwrap_or_default();
+    let start = login::start_value(&headers);
     let dc = if st.cfg.deltachat.is_some() {
         ""
     } else {
@@ -370,6 +372,7 @@ async fn login_page(
         LOGIN_HTML
             .replace("__NOTE__", &note)
             .replace("__NEXT__", &esc(&next))
+            .replace("__START__", &start)
             .replace("__DC__", dc)
             .replace("__FEDI__", if st.cfg.fediverse { "" } else { " hidden" })
             .replace("__PRIVACY__", &privacy_link(&st.cfg)),
@@ -377,6 +380,8 @@ async fn login_page(
     );
     let clear = header::HeaderValue::from_static(login::CLEAR_ERROR);
     res.headers_mut().insert(header::SET_COOKIE, clear);
+    res.headers_mut()
+        .append(header::SET_COOKIE, login::start_cookie(&st, &start));
     res
 }
 
@@ -415,7 +420,19 @@ async fn account_page(
                     &u.name
                 }),
             )
-            .replace("__HANDLE__", &esc(&auth::handle(&u.identity))),
+            .replace("__HANDLE__", &esc(&auth::handle(&u.identity)))
+            .replace("__IDENTITY__", &esc(&u.identity))
+            .replace(
+                "__STORE__",
+                &login::store_continue(&st)
+                    .map(|to| {
+                        format!(
+                            "<a class=\"btn primary\" href=\"{}\">Back to the store</a>",
+                            esc(&to)
+                        )
+                    })
+                    .unwrap_or_default(),
+            ),
     )
 }
 
