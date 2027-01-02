@@ -54,6 +54,8 @@ jobs:
           DATA_SERVER_URL: ${{ vars.DATA_SERVER_URL }}
           STORE_BASE_URL: ${{ steps.pages.outputs.base_url }}
           STORE_NAME: ${{ vars.STORE_NAME }}
+      - name: Store icon (icon.png in the app data, if there is one)
+        run: python3 scripts/store_icon.py
       - name: Imprint details (from repository variables, never from the repo)
         run: python3 scripts/write_operator.py
         env:

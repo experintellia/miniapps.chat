@@ -75,7 +75,12 @@ And in the files of your fork:
 - **About page, source code and issue links**, also in `site/index.html`, lead to the original project.
   The code is under the [AGPL](../LICENSE): if you change it, the people who use your store must be able to get your version.
   So point the source code link at your fork and keep the fork public. That covers changes to the server too.
-- **Icons** in `site/icons/` and the colours in `site/style.css`.
+- **Colours** in `site/style.css`.
+
+Your store's **icon** goes into the data repository, not into the fork: add a square `icon.png` of at least 512 by 512
+pixels, and the deploy makes every size from it. Fill the whole square with colour, without rounded corners, and keep what
+matters in the middle 80%, because phones cut the picture to a circle or a rounded square. Without it, your store shows the
+default icon. The server's pages use the same icon. Phones may keep the old icon until the store is installed again.
 
 Keep a list of what you changed: it is what you have to look at when you [update](#8-updates).
 
