@@ -2,7 +2,7 @@
 //! Nothing here assumes a domain: the public URL is whatever XDCSTORE_PUBLIC_URL says.
 
 use crate::db::Role;
-use crate::forge::{Forge, github, local};
+use crate::forge::{Forge, forgejo, github, local};
 use anyhow::{Context, Result, bail};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -38,15 +38,14 @@ pub struct Config {
     pub apps_source: Option<String>,
     /// Tests only: let Fediverse login talk plain http to loopback addresses (mock servers).
     pub insecure_fediverse: bool,
+    /// Tests only, with the above: where claims.rs finds a stand-in for the GitHub and Codeberg APIs.
+    pub claim_api: Option<String>,
     /// Serve the Monaco editor from this local directory (the package's min/vs folder) instead of the
     /// jsDelivr CDN, for instances that don't want a third-party CDN.
     pub monaco_dir: Option<PathBuf>,
-    /// XDCSTORE_SUBMIT=1 turns on POST /api/submit: anyone can upload an .xdc and the service opens
+    /// XDCSTORE_SUBMIT=1 lets signed-in people send apps and changes on the developer pages; the service opens
     /// the pull request for them. Off by default.
     pub submit_enabled: bool,
-    /// Origins (comma separated) of the store pages allowed to call /api/submit from the browser,
-    /// e.g. https://store.example. The store itself is static and usually on another origin.
-    pub submit_origins: Vec<String>,
     /// XDCSTORE_SANDBOX_DOMAIN, e.g. sandbox.example.net: the emulator then runs each chat member on its
     /// own subdomain of it (a wildcard DNS record and certificate), so apps get real storage that survives
     /// a reload. Unset = every member runs in an opaque origin on this service's own host, with storage
@@ -266,12 +265,10 @@ impl Config {
             }),
             store_origins: origins("XDCSTORE_STORE_ORIGINS"),
             insecure_fediverse: var("XDCSTORE_INSECURE_FEDIVERSE").is_some_and(|v| v == "1"),
+            claim_api: var("XDCSTORE_TEST_CLAIM_API")
+                .filter(|_| var("XDCSTORE_INSECURE_FEDIVERSE").is_some_and(|v| v == "1")),
             monaco_dir: var("XDCSTORE_MONACO_DIR").map(PathBuf::from),
             submit_enabled: var("XDCSTORE_SUBMIT").is_some_and(|v| v == "1"),
-            submit_origins: match origins("XDCSTORE_SUBMIT_ORIGINS") {
-                o if o.is_empty() => origins("XDCSTORE_STORE_ORIGINS"),
-                o => o,
-            },
             sandbox_domain: var("XDCSTORE_SANDBOX_DOMAIN")
                 .map(|v| SandboxDomain::parse(&v))
                 .transpose()?,
@@ -308,7 +305,7 @@ impl Config {
     }
 }
 
-/// Pick the forge adapter. XDCSTORE_FORGE = github (default) | local. New adapters get a branch here.
+/// Pick the forge adapter. XDCSTORE_FORGE = github (default) | forgejo | local. New adapters get a branch here.
 pub fn forge_from_env() -> Result<Arc<dyn Forge>> {
     match var("XDCSTORE_FORGE").as_deref().unwrap_or("github") {
         "github" => {
@@ -344,12 +341,27 @@ pub fn forge_from_env() -> Result<Arc<dyn Forge>> {
                 var("GITHUB_WEBHOOK_SECRET"),
             )?))
         }
+        "forgejo" => {
+            let need = |name: &str, what: &str| {
+                var(name).with_context(|| format!("{name} ({what}) is required"))
+            };
+            Ok(Arc::new(forgejo::Forgejo::new(
+                &need(
+                    "FORGEJO_URL",
+                    "address of the Forgejo server, e.g. https://forge.example",
+                )?,
+                &need("FORGEJO_REPO", "owner/name of the data repository")?,
+                var("FORGEJO_BRANCH").unwrap_or_else(|| "main".into()),
+                need("FORGEJO_TOKEN", "access token of the store's bot account")?,
+                var("FORGEJO_WEBHOOK_SECRET"),
+            )?))
+        }
         "local" => {
             let dir = var("XDCSTORE_LOCAL_DIR")
                 .context("XDCSTORE_LOCAL_DIR is required for the local forge")?;
             Ok(Arc::new(local::Local::new(dir.into())))
         }
-        other => bail!("unknown XDCSTORE_FORGE {other:?} (github or local)"),
+        other => bail!("unknown XDCSTORE_FORGE {other:?} (github, forgejo or local)"),
     }
 }
 

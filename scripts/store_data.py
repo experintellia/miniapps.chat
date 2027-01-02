@@ -27,13 +27,25 @@ def find(root: pathlib.Path = ROOT) -> pathlib.Path:
     return pathlib.Path(os.environ.get("STORE_DATA") or root / "data").resolve()
 
 
-RELEASE = re.compile(r"https://(github\.com|codeberg\.org)/([^/]+/[^/]+)/releases/download/([^/]+)/([^/?#]+)")
+HOST = re.compile(r"[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+")
+RELEASE = re.compile(r"https://([^/]+)/([^/]+/[^/]+)/releases/download/([^/]+)/([^/?#]+)")
 
 
-def release_repo(pin: dict) -> tuple[str, str, str] | None:
-    """(host, owner/repo, tag) the pinned file was released from."""
+def forgejo_servers(data: pathlib.Path | None = None) -> list[str]:
+    """The Forgejo (or Gitea) servers whose releases this store reads, besides GitHub: "forgejo_servers" in store.json.
+    Only whoever runs the store extends it, so a submission can't point the scripts at any other server."""
+    try:
+        found = json.loads(((data or find()) / "store.json").read_text(encoding="utf-8")).get("forgejo_servers")
+    except (OSError, ValueError, AttributeError):
+        found = None
+    return ["codeberg.org"] if found is None else found
+
+
+def release_repo(pin: dict, data: pathlib.Path | None = None) -> tuple[str, str, str] | None:
+    """(host, owner/repo, tag) the pinned file was released from, if that is GitHub or one of the store's servers."""
+    hosts = ["github.com", *forgejo_servers(data)]
     for url in pin.get("urls", []):
-        if m := RELEASE.match(url):
+        if (m := RELEASE.match(url)) and m[1] in hosts:
             return m[1], m[2], urllib.parse.unquote(m[3])
     return None
 
@@ -44,10 +56,10 @@ def is_listed(sub) -> bool:
     return isinstance(sub, dict) and sub.get("listed") is True
 
 
-def listed_pin(pin: dict, sub: dict) -> dict:
+def listed_pin(pin: dict, sub: dict, data: pathlib.Path | None = None) -> dict:
     """The pin of an app from catalog.json, moved to the version in its catalog/<id>.json. That version has to be a
     release of the repository the pinned file came from."""
-    src = release_repo(pin)
+    src = release_repo(pin, data)
     host, repo = str(sub.get("forge") or "github.com").lower(), str(sub.get("repo"))
     if not src or (src[0], src[1].lower()) != (host, repo.lower()):
         raise ValueError(f"{host}/{repo} is not where the version in pins.json was released")
@@ -79,7 +91,7 @@ def load_pins(data: pathlib.Path) -> dict[str, dict]:
     for app_id, pin in pins.items():
         if sub := listed.get(app_id.lower()):
             try:
-                new = listed_pin(pin, sub)
+                new = listed_pin(pin, sub, data)
                 # an update still has the old checksum until the review approves it: merged without that
                 if new["sha256"] == pin["sha256"] and new["version"] != pin["version"]:
                     raise ValueError(f"{new['version']} has the checksum of {pin['version']}, so it was merged without an approval")
@@ -116,7 +128,10 @@ def problems(data: pathlib.Path) -> list[str]:
     if not (data / "store.json").is_file():
         return [f"{data} has no store.json, so it is not the store's data. Clone the data repository there or name its folder in STORE_DATA (see README.md)"]
     try:
-        found = json.loads((data / "store.json").read_text(encoding="utf-8")).get("format")
+        store = json.loads((data / "store.json").read_text(encoding="utf-8"))
+        found, servers = store.get("format"), store.get("forgejo_servers", [])
+        if not isinstance(servers, list) or not all(isinstance(s, str) and HOST.fullmatch(s) and s != "github.com" for s in servers):
+            out.append('store.json: "forgejo_servers" must be a list of host names such as "codeberg.org" (lowercase, without https://)')
     except (ValueError, AttributeError) as e:
         found = str(e)
     if found != FORMAT:

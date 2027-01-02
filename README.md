@@ -113,7 +113,8 @@ checkout of it in `data/` (ignored by git), or in the folder named by the enviro
 
 The Pages workflow gets it from the repository named by the repository variable `DATA_REPO`, for example
 `experintellia/miniapps.chat-data`, and fails without that variable. `.github/workflows/catalog-check.yml` looks once an
-hour whether the data changed and deploys the store if so.
+hour whether the data changed and deploys the store if so. If the data is on a Forgejo server, `DATA_SERVER_URL` names it
+([how](docs/SELF-HOSTING.md#data-on-forgejo)).
 
 The build treats the data as untrusted: it stops at symbolic links, odd names and anything but pictures in
 `screenshots/`. `python3 scripts/check_data.py` checks that the data fits together (pins, licences, badges,

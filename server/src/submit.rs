@@ -1,26 +1,34 @@
-//! POST /api/submit: upload an .xdc and let the service open the pull request.
+//! Sending an app or a change of its store page from the developer pages.
 //!
-//! Developers who don't use GitHub (or don't want to deal with a pull request) fill in the submit page
-//! and upload their .xdc. The service checks the basics, then opens a pull request through the forge
-//! (on GitHub: as the store's GitHub App) that adds catalog/<id>.json with `"upload": true` and the
-//! file itself as catalog/<id>.xdc. From there it is an ordinary submission: CI checks it, a reviewer
-//! approves it. The full rules live in site/submit/schema.js and run in CI; this only mirrors enough of
-//! them to refuse junk before it becomes a pull request.
+//! The form (site/submit/, also served at /developer/submit) makes the submission; the service checks the basics,
+//! then opens a pull request through the forge (on GitHub: as the store's GitHub App) that adds or changes
+//! catalog/<id>.json. The app comes from a repository with releases (best: updates are found by themselves), from a
+//! link, or as a file, which is then added as catalog/<id>.xdc. From there it is an ordinary submission: CI checks
+//! it, a reviewer approves it. The full rules live in site/submit/schema.js and run in CI; this only mirrors enough
+//! of them to refuse junk before it becomes a pull request.
 //!
-//! Off unless XDCSTORE_SUBMIT=1. Anonymous for now, so it is rate limited (see `Limits`); once
-//! Fediverse and Delta Chat login exist it will require a signed-in person.
+//! Off unless XDCSTORE_SUBMIT=1, and only for signed-in people (see `Limits`).
 
 use crate::AppState;
-use crate::forge::NewPullRequest;
-use crate::limits::ClientIp;
+use crate::claims::{Host, Source};
+use crate::db::{Submission, User};
+use crate::developer::{Developer, Failure, api, fail, forge, look, sent, too_much};
+use crate::forge::{NewPullRequest, PullRequest};
+use crate::limits::{ClientIp, take_both};
 use axum::Json;
-use axum::extract::{Multipart, State};
-use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
-use axum::response::{IntoResponse, Response};
+use axum::extract::multipart::Field;
+use axum::extract::{Multipart, Path, Query, State};
+use axum::http::StatusCode;
 use rand::RngCore;
+use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
+use std::io::{Read, Seek, SeekFrom};
+use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Duration;
+use tokio::io::AsyncWriteExt;
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 /// Largest .xdc accepted.
 pub const MAX_XDC: usize = 20 * 1024 * 1024;
@@ -52,6 +60,7 @@ pub const FIELD_ORDER: &[&str] = &[
     "donate",
     "contact_note",
     "imported",
+    "claimed",
 ];
 
 const CATEGORIES: &[&str] = &[
@@ -140,24 +149,25 @@ pub fn https(s: &str) -> bool {
 /// Ids of the apps in catalog.json, lowercase; a submission with one of them would replace that app. The same
 /// rules as `curatedIds` in scripts/review/check.mjs and `curated_id` in scripts/build_apps.py.
 pub fn curated_ids(catalog: &Value) -> Vec<String> {
-    let id = |a: &Value| -> Option<String> {
-        for k in ["id", "xdcget"] {
-            if let Some(s) = a[k].as_str() {
-                return Some(s.to_lowercase());
-            }
-        }
-        match a["asset"].as_str() {
-            Some(f) => Some(f.strip_suffix(".xdc").unwrap_or(f).to_lowercase()),
-            None => Some(a["repo"].as_str()?.split('/').nth(1)?.to_lowercase()),
-        }
-    };
     let apps = catalog["apps"].as_array().into_iter().flatten();
-    apps.filter_map(id).collect()
+    apps.filter_map(curated_id).collect()
 }
 
-/// The server-side subset of schema.js `validate` for uploads.
+fn curated_id(a: &Value) -> Option<String> {
+    for k in ["id", "xdcget"] {
+        if let Some(s) = a[k].as_str() {
+            return Some(s.to_lowercase());
+        }
+    }
+    match a["asset"].as_str() {
+        Some(f) => Some(f.strip_suffix(".xdc").unwrap_or(f).to_lowercase()),
+        None => Some(a["repo"].as_str()?.split('/').nth(1)?.to_lowercase()),
+    }
+}
+
+/// The server-side subset of schema.js `validate` for what the form sends.
 pub fn validate(id: &str, sub: &Map<String, Value>) -> Vec<String> {
-    let mut errs = vec![];
+    let mut errs = validate_listing(sub);
     if !valid_id(id) {
         errs.push("The app id must be 3 to 50 lowercase letters, digits or dashes.".into());
     }
@@ -166,12 +176,60 @@ pub fn validate(id: &str, sub: &Map<String, Value>) -> Vec<String> {
             errs.push(format!("Unknown field \"{k}\"."));
         }
     }
-    for k in [
-        "repo", "forge", "asset", "xdc_url", "version", "sha256", "upload", "imported",
-    ] {
-        if sub.contains_key(k) {
-            errs.push(format!("\"{k}\" is set by the service for uploads."));
+    for k in OURS {
+        if sub.contains_key(*k) {
+            errs.push(format!("\"{k}\" is set by the review."));
         }
+    }
+    let is =
+        |k: &str, ok: &dyn Fn(&str) -> bool| sub.get(k).and_then(Value::as_str).is_some_and(ok);
+    let (repo, link, upload) = (
+        is("repo", &|r| {
+            let mut parts = r.split('/');
+            let ok = |p: Option<&str>| {
+                p.is_some_and(|p| {
+                    !p.is_empty()
+                        && !p.starts_with('.')
+                        && p.bytes()
+                            .all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b))
+                })
+            };
+            ok(parts.next()) && ok(parts.next()) && parts.next().is_none()
+        }),
+        is("xdc_url", &https),
+        sub.get("upload") == Some(&Value::Bool(true)),
+    );
+    let given = ["repo", "xdc_url", "upload"]
+        .iter()
+        .filter(|k| sub.contains_key(**k));
+    if given.count() != 1 || !(repo || link || upload) {
+        errs.push(
+            "Give a repository with releases (owner/name), an https link to the .xdc, or a file."
+                .into(),
+        );
+    }
+    if sub.contains_key("forge")
+        && !(repo
+            && is("forge", &|f| {
+                f.contains('.')
+                    && !f.starts_with(['.', '-'])
+                    && !f.ends_with(['.', '-'])
+                    && f.bytes()
+                        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"-.".contains(&b))
+            }))
+    {
+        errs.push("The host must be a name like codeberg.org.".into());
+    }
+    if sub.contains_key("asset")
+        && !(repo
+            && is("asset", &|a| {
+                a.ends_with(".xdc") && a.len() <= 200 && !a.contains('/')
+            }))
+    {
+        errs.push("The release file name must end in .xdc.".into());
+    }
+    if link && !sub.contains_key("source_code_url") {
+        errs.push("With a direct link, the link to the source code is required.".into());
     }
     let text = |k: &str, max: usize, required: bool, errs: &mut Vec<String>| match sub.get(k) {
         None if required => errs.push(format!("\"{k}\" is required.")),
@@ -179,17 +237,14 @@ pub fn validate(id: &str, sub: &Map<String, Value>) -> Vec<String> {
         Some(Value::String(s)) if !s.trim().is_empty() && s.chars().count() <= max => {}
         Some(_) => errs.push(format!("\"{k}\" must be a text of up to {max} characters.")),
     };
-    text("name", 40, false, &mut errs);
     text("author", 60, true, &mut errs);
-    text("subtitle", 60, true, &mut errs);
-    text("description", 1500, true, &mut errs);
-    text("before_you_start", 160, false, &mut errs);
-    match sub.get("license").and_then(Value::as_str) {
-        Some(l) if l.len() <= 60 && spdx_like(l) => {}
-        _ => errs.push(
-            "\"license\" must be the SPDX id of the app's licence, for example MIT or GPL-3.0-or-later.".into(),
-        ),
+    for k in ["name", "author", "subtitle"] {
+        let line = sub.get(k).and_then(Value::as_str).unwrap_or_default();
+        if line.contains(char::is_control) {
+            errs.push(format!("\"{k}\" must be a single line."));
+        }
     }
+    text("before_you_start", 160, false, &mut errs);
     if sub.get("rights_confirmed") != Some(&Value::Bool(true)) {
         errs.push(
             "\"rights_confirmed\" must be true: you confirm that you may publish everything in the app under its licence."
@@ -197,31 +252,16 @@ pub fn validate(id: &str, sub: &Map<String, Value>) -> Vec<String> {
         );
     }
     text("contact_note", 300, false, &mut errs);
-    if !sub
-        .get("category")
-        .and_then(Value::as_str)
-        .is_some_and(|c| CATEGORIES.contains(&c))
-    {
-        errs.push(format!(
-            "\"category\" must be one of: {}.",
-            CATEGORIES.join(", ")
-        ));
-    }
     for k in ["source_code_url", "donate", "author_url"] {
         if sub.get(k).is_some_and(|v| !v.as_str().is_some_and(https)) {
             errs.push(format!("\"{k}\" must be an https link."));
         }
     }
-    for (k, max) in [("tags", 5), ("behaviour", 6), ("screenshot_urls", 5)] {
-        match sub.get(k) {
-            None => {}
-            Some(Value::Array(a)) if a.len() <= max && a.iter().all(Value::is_string) => {
-                if k == "screenshot_urls" && !a.iter().all(|v| v.as_str().is_some_and(https)) {
-                    errs.push("\"screenshot_urls\" must be https links.".into());
-                }
-            }
-            Some(_) => errs.push(format!("\"{k}\" must be a list of up to {max} texts.")),
-        }
+    match sub.get("screenshot_urls") {
+        None => {}
+        Some(Value::Array(a))
+            if a.len() <= 5 && a.iter().all(|v| v.as_str().is_some_and(https)) => {}
+        Some(_) => errs.push("\"screenshot_urls\" must be up to 5 https links.".into()),
     }
     errs
 }
@@ -322,15 +362,48 @@ fn spdx_like(l: &str) -> bool {
     }) && words.len() % 2 == 1
 }
 
-/// The .xdc must be a zip with index.html at the top.
-pub fn check_xdc(data: &[u8]) -> Result<(), String> {
-    if data.len() > MAX_XDC {
-        return Err(format!(
-            "The .xdc is larger than {} MB.",
-            MAX_XDC / 1024 / 1024
-        ));
+/// How many files an .xdc may have.
+const MAX_FILES: usize = 10_000;
+
+/// Whether the list of files in a zip is short enough to read. `ZipArchive::new` keeps all of it in memory, and looks for
+/// another list when one is broken, so the count that the end of a zip states isn't enough: this counts the marks.
+fn small_directory(data: &mut (impl Read + Seek)) -> std::io::Result<bool> {
+    const ENTRY: u32 = u32::from_be_bytes(*b"PK\x01\x02");
+    const END: u32 = u32::from_be_bytes(*b"PK\x05\x06");
+    let tail = data.seek(SeekFrom::End(0))?.saturating_sub(70_000);
+    data.rewind()?;
+    let (mut last, mut at, mut entries, mut ends) = (0u32, 0u64, 0, 0);
+    let mut buf = vec![0; 64 * 1024];
+    loop {
+        let n = data.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        for b in &buf[..n] {
+            last = last << 8 | u32::from(*b);
+            at += 1;
+            match last {
+                ENTRY => entries += 1,
+                END if at > tail => ends += 1,
+                _ => {}
+            }
+        }
+        if entries > MAX_FILES || ends > 8 {
+            return Ok(false);
+        }
     }
-    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(data))
+    data.rewind()?;
+    Ok(true)
+}
+
+/// The .xdc must be a zip with index.html at the top.
+pub fn check_xdc(mut data: impl Read + Seek) -> Result<(), String> {
+    match small_directory(&mut data) {
+        Ok(true) => {}
+        Ok(false) => return Err(format!("The .xdc has more than {MAX_FILES} files in it.")),
+        Err(_) => return Err("The file can't be read.".into()),
+    }
+    let mut zip = zip::ZipArchive::new(data)
         .map_err(|_| "The file is not an .xdc (a zip archive).".to_string())?;
     if zip.by_name("index.html").is_err() {
         return Err("The .xdc has no index.html at the top level.".into());
@@ -341,9 +414,12 @@ pub fn check_xdc(data: &[u8]) -> Result<(), String> {
 /// Text from the submitter for a pull request description: no Markdown, HTML, links or mentions.
 pub fn plain(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
+    let mut word = String::new();
     for c in s.chars() {
         match c {
             '@' => out.push_str("@\u{2060}"),
+            // GitHub makes a link of www.… without any Markdown
+            '.' if word.eq_ignore_ascii_case("www") => out.push_str("\u{2060}."),
             c if c.is_ascii_punctuation() && c != '.' && c != ',' && c != '\'' && c != '-' => {
                 out.push('\\');
                 out.push(c);
@@ -351,192 +427,756 @@ pub fn plain(s: &str) -> String {
             c if c.is_control() && c != '\n' => {}
             c => out.push(c),
         }
+        if c.is_alphanumeric() {
+            word.push(c);
+        } else {
+            word.clear();
+        }
     }
     out
 }
 
-fn cors(st: &AppState, headers: &HeaderMap) -> Vec<(header::HeaderName, HeaderValue)> {
-    let Some(origin) = headers.get(header::ORIGIN) else {
-        return vec![];
-    };
-    let ok = origin
-        .to_str()
-        .is_ok_and(|o| st.cfg.submit_origins.iter().any(|a| a == o));
-    if !ok {
-        return vec![(header::VARY, HeaderValue::from_static("Origin"))];
-    }
-    vec![
-        (header::ACCESS_CONTROL_ALLOW_ORIGIN, origin.clone()),
-        (header::VARY, HeaderValue::from_static("Origin")),
-    ]
+/// An app's name for a title and a commit message, where nothing can be escaped: letters, digits and harmless
+/// signs, so it can't mention anybody, close an issue or hold a link.
+fn for_title(name: &str) -> String {
+    let kept: String = name
+        .chars()
+        .map(|c| match c {
+            c if c.is_alphanumeric() => c,
+            '\'' | '!' | '?' | '&' | '+' | ',' | '’' | '–' => c,
+            _ => ' ',
+        })
+        .collect();
+    kept.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-fn reply(st: &AppState, headers: &HeaderMap, code: StatusCode, body: Value) -> Response {
-    let mut res = (code, Json(body)).into_response();
-    for (k, v) in cors(st, headers) {
-        res.headers_mut().insert(k, v);
-    }
-    res
+/// Branches of submissions made here. The data repository's CI treats them as untrusted.
+pub const BRANCH: &str = "submission/";
+/// Branches on which a manager of an app takes its page over from catalog.json. Only the service makes them, and
+/// CI trusts the "claimed" marker nowhere else (`provenance` in scripts/review/check.mjs).
+pub const CLAIM_BRANCH: &str = "submission/claim/";
+/// Submissions one account may have open at once.
+const MAX_OPEN: usize = 5;
+
+/// Fields that say where the .xdc comes from. For an app that is in the store they stay as they are, except for a
+/// new file or link of an app that isn't in a repository.
+const SOURCE: &[&str] = &[
+    "repo",
+    "forge",
+    "asset",
+    "xdc_url",
+    "upload",
+    "source_code_url",
+];
+/// Set by the review or the service, never by the form.
+const OURS: &[&str] = &["version", "sha256", "imported", "claimed"];
+
+/// What the form sent.
+struct Sent {
+    id: String,
+    sub: Map<String, Value>,
+    update: bool,
+    xdc: Option<Upload>,
 }
 
-pub async fn preflight(State(st): State<Arc<AppState>>, headers: HeaderMap) -> Response {
-    let mut res = StatusCode::NO_CONTENT.into_response();
-    let h = res.headers_mut();
-    for (k, v) in cors(&st, &headers) {
-        h.insert(k, v);
-    }
-    h.insert(
-        header::ACCESS_CONTROL_ALLOW_METHODS,
-        HeaderValue::from_static("POST"),
-    );
-    h.insert(
-        header::ACCESS_CONTROL_MAX_AGE,
-        HeaderValue::from_static("600"),
-    );
-    res
+/// Uploads are kept on the disk while they arrive, and only as many as fit; looking into them and sending them on
+/// needs them in memory, so that happens to two at a time.
+#[derive(Clone)]
+pub struct Uploads {
+    arriving: Arc<Semaphore>,
+    working: Arc<Semaphore>,
 }
 
-/// Multipart form: `app_id`, `meta` (the submission as JSON, without the source fields),
-/// `accept_public` ("1": the developer agreed that the submission and its review are public) and
-/// `xdc` (the file).
-pub async fn submit(
-    State(st): State<Arc<AppState>>,
-    ClientIp(ip): ClientIp,
-    headers: HeaderMap,
-    mut form: Multipart,
-) -> Response {
-    let fail = |code: StatusCode, msg: &str, problems: Vec<String>| {
-        reply(
-            &st,
-            &headers,
-            code,
-            json!({ "error": msg, "problems": problems }),
-        )
-    };
-    if !st.cfg.submit_enabled {
-        return fail(
-            StatusCode::NOT_FOUND,
-            "uploads are not enabled on this server",
-            vec![],
-        );
+impl Default for Uploads {
+    fn default() -> Self {
+        Self {
+            arriving: Arc::new(Semaphore::new(10)),
+            working: Arc::new(Semaphore::new(2)),
+        }
     }
-    if !st.limits.submit_client.take(ip) || !st.limits.submit_total.take(ip) {
-        return fail(
-            StatusCode::TOO_MANY_REQUESTS,
-            "Too many uploads right now. Try again later.",
-            vec![],
-        );
+}
+
+impl Uploads {
+    async fn turn(&self) -> Option<OwnedSemaphorePermit> {
+        self.working.clone().acquire_owned().await.ok()
+    }
+}
+
+/// An uploaded .xdc in a file of its own, which goes away with this.
+struct Upload {
+    path: PathBuf,
+    size: usize,
+    _place: OwnedSemaphorePermit,
+}
+
+impl Drop for Upload {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.path);
+    }
+}
+
+/// Where uploads are kept while they arrive; emptied when the service starts.
+pub fn upload_dir(data_dir: &std::path::Path) -> PathBuf {
+    data_dir.join("uploads")
+}
+
+impl Upload {
+    async fn receive(st: &AppState, field: &mut Field<'_>) -> Result<Self, Failure> {
+        let place = st.uploads.arriving.clone().try_acquire_owned();
+        let place = place.map_err(|_| {
+            fail(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "Many files are arriving right now. Please try again in a few minutes.",
+            )
+        })?;
+        let dir = upload_dir(&st.cfg.data_dir);
+        let io = |e: std::io::Error| api(e.into());
+        tokio::fs::create_dir_all(&dir).await.map_err(io)?;
+        let mut up = Upload {
+            path: dir.join(format!("{:032x}", rand::random::<u128>())),
+            size: 0,
+            _place: place,
+        };
+        let mut file = tokio::fs::File::create(&up.path).await.map_err(io)?;
+        while let Some(part) = chunk(field).await? {
+            up.size += part.len();
+            if up.size > MAX_XDC {
+                return Err(problems(vec![format!(
+                    "The .xdc is larger than {} MB.",
+                    MAX_XDC / 1024 / 1024
+                )]));
+            }
+            file.write_all(&part).await.map_err(io)?;
+        }
+        file.flush().await.map_err(io)?;
+        Ok(up)
     }
 
-    let (mut id, mut meta, mut accepted, mut xdc) = (String::new(), None, false, None);
+    async fn check(&self, st: &AppState) -> Result<Result<(), String>, Failure> {
+        let _turn = st.uploads.turn().await;
+        let path = self.path.clone();
+        let look = move || {
+            let file = std::fs::File::open(path)?;
+            std::io::Result::Ok(check_xdc(std::io::BufReader::new(file)))
+        };
+        tokio::task::spawn_blocking(look)
+            .await
+            .map_err(|e| api(e.into()))?
+            .map_err(|e| api(e.into()))
+    }
+}
+
+async fn chunk(field: &mut Field<'_>) -> Result<Option<axum::body::Bytes>, Failure> {
+    field
+        .chunk()
+        .await
+        .map_err(|e| fail(e.status(), &e.body_text()))
+}
+
+/// How much may be in the form besides the file.
+const MAX_TEXT: usize = 64 * 1024;
+/// How long a form may take to arrive.
+const ARRIVAL: Duration = Duration::from_secs(300);
+
+fn problems(list: Vec<String>) -> Failure {
+    Failure(
+        StatusCode::UNPROCESSABLE_ENTITY,
+        json!({ "error": "The submission has problems.", "problems": list }),
+    )
+}
+
+/// Multipart form: `app_id`, `meta` (the submission as JSON), `accept_public` ("1": the developer agreed that the
+/// submission and its review are public), `update` ("1": a change of an app in the store) and `xdc` (the file).
+async fn read_form(st: &AppState, form: Multipart) -> Result<Sent, Failure> {
+    tokio::time::timeout(ARRIVAL, read_fields(st, form))
+        .await
+        .map_err(|_| {
+            fail(
+                StatusCode::REQUEST_TIMEOUT,
+                "That took too long to arrive. Please try again with a better connection.",
+            )
+        })?
+}
+
+async fn read_fields(st: &AppState, mut form: Multipart) -> Result<Sent, Failure> {
+    let (mut id, mut meta, mut accepted, mut update, mut xdc) =
+        (String::new(), None, false, false, None);
+    let mut text = 0;
     loop {
-        let field = match form.next_field().await {
+        let mut field = match form.next_field().await {
             Ok(Some(f)) => f,
             Ok(None) => break,
-            Err(e) => return fail(StatusCode::BAD_REQUEST, &e.body_text(), vec![]),
+            Err(e) => return Err(fail(StatusCode::BAD_REQUEST, &e.body_text())),
         };
         let name = field.name().unwrap_or_default().to_string();
-        let data = match field.bytes().await {
-            Ok(d) => d,
-            Err(e) => return fail(e.status(), &e.body_text(), vec![]),
-        };
+        if name == "xdc" && xdc.is_none() {
+            xdc = Some(Upload::receive(st, &mut field).await?);
+            continue;
+        }
+        let mut data = vec![];
+        while let Some(part) = chunk(&mut field).await? {
+            text += part.len();
+            if text > MAX_TEXT {
+                return Err(fail(StatusCode::PAYLOAD_TOO_LARGE, "The form is too long."));
+            }
+            data.extend_from_slice(&part);
+        }
         match name.as_str() {
             "app_id" => id = String::from_utf8_lossy(&data).trim().to_string(),
             "meta" => meta = serde_json::from_slice::<Map<String, Value>>(&data).ok(),
-            "accept_public" => accepted = &data[..] == b"1",
-            "xdc" => xdc = Some(data),
+            "accept_public" => accepted = data == b"1",
+            "update" => update = data == b"1",
             _ => {}
         }
     }
-    let Some(mut sub) = meta else {
-        return fail(
-            StatusCode::BAD_REQUEST,
-            "meta must be a JSON object",
-            vec![],
-        );
+    let Some(sub) = meta else {
+        return Err(fail(StatusCode::BAD_REQUEST, "meta must be a JSON object"));
     };
-    let Some(xdc) = xdc else {
-        return fail(StatusCode::BAD_REQUEST, "no .xdc file", vec![]);
-    };
-    let mut problems = validate(&id, &sub);
+    let mut bad = validate(&id, &sub);
     if !accepted {
-        problems.push("Please agree that the submission and its review are public.".into());
+        bad.push("Please agree that the submission and its review are public.".into());
     }
-    if let Err(p) = check_xdc(&xdc) {
-        problems.push(p);
+    if let Some(x) = &xdc
+        && bad.is_empty()
+        && let Err(p) = x.check(st).await?
+    {
+        bad.push(p);
     }
-    if !problems.is_empty() {
-        return fail(
-            StatusCode::UNPROCESSABLE_ENTITY,
-            "the submission has problems",
-            problems,
-        );
+    if xdc.is_some() && !sub.contains_key("upload") {
+        bad.push("A file only goes with an uploaded app.".into());
     }
-    let taken = async {
-        let listed = st.forge.read_file("catalog.json").await?;
-        if let Some(raw) = listed {
-            let catalog: Value = serde_json::from_slice(&raw)?;
-            if curated_ids(&catalog).contains(&id) {
-                return Ok(true);
+    if !bad.is_empty() {
+        return Err(problems(bad));
+    }
+    Ok(Sent {
+        id,
+        sub,
+        update,
+        xdc,
+    })
+}
+
+fn enabled(st: &AppState) -> Result<(), Failure> {
+    if st.cfg.submit_enabled {
+        return Ok(());
+    }
+    Err(fail(StatusCode::NOT_FOUND, "Submissions aren't open yet."))
+}
+
+async fn read_sub(st: &AppState, path: &str) -> Result<Option<Map<String, Value>>, Failure> {
+    let raw = st.forge.read_file(path).await.map_err(forge)?;
+    raw.map(|b| serde_json::from_slice(&b).map_err(|e| forge(e.into())))
+        .transpose()
+}
+
+async fn read_value(st: &AppState, path: &str) -> Result<Value, Failure> {
+    Ok(read_sub(st, path).await?.map_or(Value::Null, Value::Object))
+}
+
+/// The catalog entry an app in catalog.json would get when its manager takes the page over: where it comes from
+/// and the reviewed version, from the pin, as the build checks it again (`same_source` in scripts/build_apps.py).
+/// `newer` is the app's file in catalog/ if an update put one there that only moves the version.
+fn take_over(
+    catalog: &Value,
+    pins: &Value,
+    newer: Option<&Map<String, Value>>,
+    id: &str,
+) -> Option<Map<String, Value>> {
+    let pin = pins
+        .as_object()?
+        .iter()
+        .find(|(k, _)| k.to_lowercase() == id)?
+        .1;
+    let src = Source::parse(pin["source_code_url"].as_str()?)?;
+    // the listed version must be a release of that very repository, or the build would find another file
+    let release = format!("{}/releases/download/", src.url()).to_lowercase();
+    let file = pin["urls"]
+        .as_array()?
+        .iter()
+        .filter_map(Value::as_str)
+        .find(|u| u.to_lowercase().starts_with(&release))?;
+    let file = reqwest::Url::parse(file).ok()?;
+    let file = percent_encoding::percent_decode_str(file.path_segments()?.next_back()?)
+        .decode_utf8()
+        .ok()?
+        .into_owned();
+    let mut out = Map::new();
+    let repo = format!("{}/{}", src.owner, src.repo);
+    if let Some(n) = newer {
+        let same_forge = n.contains_key("forge") == (src.host == Host::Codeberg);
+        if !same_forge || !n.get("repo")?.as_str()?.eq_ignore_ascii_case(&repo) {
+            return None;
+        }
+    }
+    out.insert("repo".into(), repo.into());
+    if src.host == Host::Codeberg {
+        out.insert("forge".into(), "codeberg.org".into());
+    }
+    catalog["apps"]
+        .as_array()?
+        .iter()
+        .find(|a| curated_id(a).as_deref() == Some(id))?;
+    // always by name, since a release can have several files; the release watcher moves it on
+    let asset = newer.map_or(Some(file.as_str()), |n| n.get("asset")?.as_str())?;
+    out.insert("asset".into(), asset.into());
+    for k in ["version", "sha256"] {
+        let v = newer.map_or(Some(&pin[k]), |n| n.get(k))?;
+        out.insert(k.into(), v.as_str()?.into());
+    }
+    out.insert("claimed".into(), true.into());
+    Some(out)
+}
+
+/// What an app in the store has now, as the base of a change: its catalog file, or what it gets when its page is
+/// taken over from catalog.json. The flag says which.
+async fn base_of(st: &AppState, id: &str) -> Result<(Map<String, Value>, bool), Failure> {
+    let own = read_sub(st, &format!("catalog/{id}.json")).await?;
+    // "listed": an update of an app in catalog.json, which still has its store page
+    let newer = match own {
+        Some(own) if own.get("listed") != Some(&Value::Bool(true)) => return Ok((own, false)),
+        own => own,
+    };
+    let catalog = read_value(st, "catalog.json").await?;
+    let pins = read_value(st, "pins.json").await?;
+    take_over(&catalog, &pins, newer.as_ref(), id)
+        .map(|m| (m, true))
+        .ok_or_else(|| {
+            fail(
+                StatusCode::CONFLICT,
+                "The store page of this app can't be changed here, because its files don't come from releases of its own repository. Please write to the store's reviewers.",
+            )
+        })
+}
+
+/// `sub` with everything that isn't the form's to decide taken from `base`.
+fn on_base(
+    mut sub: Map<String, Value>,
+    base: &Map<String, Value>,
+    new_file: bool,
+) -> Result<Map<String, Value>, Failure> {
+    let mut same = true;
+    if base.contains_key("xdc_url") {
+        if !sub.contains_key("xdc_url") {
+            return Err(problems(vec![
+                "This app comes from a link. To move it to a repository, please write to the store's reviewers.".into(),
+            ]));
+        }
+        for k in ["repo", "forge", "asset", "upload"] {
+            sub.remove(k);
+        }
+        same = sub["xdc_url"] == base["xdc_url"];
+    } else {
+        for k in SOURCE {
+            sub.remove(*k);
+            if let Some(v) = base.get(*k) {
+                sub.insert((*k).into(), v.clone());
             }
         }
-        let own = st.forge.read_file(&format!("catalog/{id}.json")).await?;
-        anyhow::Ok(own.is_some())
-    };
-    match taken.await {
-        Ok(false) => {}
-        Ok(true) => {
-            return fail(
-                StatusCode::CONFLICT,
-                "An app with this id is already in the store. Pick another id, or send updates as a pull request.",
-                vec![],
-            );
-        }
-        Err(e) => {
-            tracing::error!("submit: {e:#}");
-            return fail(StatusCode::BAD_GATEWAY, "the forge didn't answer", vec![]);
+    }
+    for k in OURS {
+        sub.remove(*k);
+        let pin = *k == "version" || *k == "sha256";
+        // another file gets its pin from the review
+        if let Some(v) = base.get(*k).filter(|_| !pin || (same && !new_file)) {
+            sub.insert((*k).into(), v.clone());
         }
     }
+    Ok(sub)
+}
 
-    let sha = hex::encode(Sha256::digest(&xdc));
-    sub.insert("upload".into(), true.into());
-    sub.insert("sha256".into(), sha.clone().into());
-    let name = sub["name"].as_str().unwrap_or(&id).to_string();
-    let author = sub["author"].as_str().unwrap_or_default().to_string();
+fn files_of(id: &str, mut sub: Map<String, Value>, xdc: Option<Vec<u8>>) -> Vec<(String, Vec<u8>)> {
+    let mut files = vec![];
+    if let Some(x) = &xdc {
+        sub.insert("sha256".into(), hex::encode(Sha256::digest(x)).into());
+    }
+    files.push((format!("catalog/{id}.json"), catalog_file(sub)));
+    if let Some(x) = xdc {
+        files.push((format!("catalog/{id}.xdc"), x));
+    }
+    files
+}
+
+/// Counts a form that arrives, before anything of it is read.
+fn arrives(st: &AppState, u: &User, ip: Option<std::net::IpAddr>) -> Result<(), Failure> {
+    let l = &st.limits;
+    if take_both((&l.forms, u.id), (&l.forms_ip, ip)) {
+        return Ok(());
+    }
+    Err(too_much())
+}
+
+/// The file's bytes, and the turn that lets them be in memory until they are sent on.
+async fn load(
+    st: &AppState,
+    xdc: Option<Upload>,
+) -> Result<(Option<Vec<u8>>, Option<OwnedSemaphorePermit>), Failure> {
+    let Some(x) = xdc else {
+        return Ok((None, None));
+    };
+    let turn = st.uploads.turn().await;
+    let data = tokio::fs::read(&x.path).await.map_err(|e| api(e.into()))?;
+    Ok((Some(data), turn))
+}
+
+/// POST /api/dev/submissions: a new app, or a change of one that this account manages.
+pub async fn create(
+    State(st): State<Arc<AppState>>,
+    Developer(u): Developer,
+    ClientIp(ip): ClientIp,
+    form: Multipart,
+) -> Result<(StatusCode, Json<Value>), Failure> {
+    enabled(&st)?;
+    let busy = || {
+        fail(
+            StatusCode::TOO_MANY_REQUESTS,
+            "Too many submissions right now. Please try again later.",
+        )
+    };
+    let l = &st.limits;
+    if !l.submits.allowed(Some(&u.id)) || !l.submits_ip.allowed(ip.as_ref()) {
+        return Err(busy());
+    }
+    arrives(&st, &u, ip)?;
+    let Sent {
+        id,
+        sub,
+        update,
+        xdc,
+    } = read_form(&st, form).await?;
+    let taken = || {
+        fail(
+            StatusCode::CONFLICT,
+            "An app with this id is already in the store. If it is yours, claim it. Otherwise pick another id.",
+        )
+    };
+    // what we know ourselves first: questions to the forge are limited
+    if update {
+        if !st.db.owned_apps(u.id).map_err(api)?.contains(&id) {
+            return Err(fail(
+                StatusCode::FORBIDDEN,
+                "You don't manage this app. Claim it first.",
+            ));
+        }
+    } else if st.catalog.apps().await.is_some_and(|a| a.contains_key(&id)) {
+        return Err(taken());
+    }
+    let file = format!("catalog/{id}.json");
+    let open = st.recent.open(&st, u.id).await?;
+    let mine = st.db.submissions(u.id).map_err(api)?;
+    let waiting = mine
+        .iter()
+        .filter(|s| s.state == "open" && open.iter().any(|p| p.number == s.pr));
+    if waiting.count() >= MAX_OPEN {
+        return Err(fail(
+            StatusCode::CONFLICT,
+            "You have five open submissions. Please wait until one is reviewed, or withdraw one.",
+        ));
+    }
+    // one from a fork doesn't count: anybody could block an app with it
+    if let Some(pr) = open
+        .iter()
+        .find(|p| p.same_repo && p.touched.contains(&file))
+    {
+        return Err(fail(
+            StatusCode::CONFLICT,
+            &format!(
+                "There is already an open submission for this app (#{}). It has to be decided first.",
+                pr.number
+            ),
+        ));
+    }
+    look(&st, u.id)?;
+    let (sub, taking_over) = if update {
+        let (base, taking_over) = base_of(&st, &id).await?;
+        if xdc.is_some() && !base.contains_key("upload") {
+            return Err(problems(vec![
+                "This app comes from its repository or a link, so a file can't replace it here."
+                    .into(),
+            ]));
+        }
+        (on_base(sub, &base, xdc.is_some())?, taking_over)
+    } else {
+        let catalog = read_value(&st, "catalog.json").await?;
+        if curated_ids(&catalog).contains(&id) || read_sub(&st, &file).await?.is_some() {
+            return Err(taken());
+        }
+        if sub.contains_key("upload") && xdc.is_none() {
+            return Err(problems(vec!["Choose the .xdc file.".into()]));
+        }
+        (sub, false)
+    };
+    if !take_both((&l.submits, u.id), (&l.submits_ip, ip)) {
+        return Err(busy());
+    }
+    let name = sub
+        .get("name")
+        .and_then(Value::as_str)
+        .unwrap_or(&id)
+        .to_string();
+    let author = sub
+        .get("author")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let who = if update {
+        "Sent from the store's developer pages by an account that manages this app.".into()
+    } else {
+        format!(
+            "Sent from the store's developer pages by **{}**.",
+            plain(author)
+        )
+    };
+    let upload = xdc.as_ref().map_or(String::new(), |x| {
+        format!("\n- File: `catalog/{id}.xdc`, {} bytes", x.size)
+    });
     let mut rnd = [0u8; 4];
     rand::thread_rng().fill_bytes(&mut rnd);
+    let prefix = if taking_over { CLAIM_BRANCH } else { BRANCH };
     let new = NewPullRequest {
-        branch: format!("submission/{id}-{}", hex::encode(rnd)),
-        title: format!("Add {}", name.replace(['\n', '\r'], " ")),
+        branch: format!("{prefix}{id}-{}", hex::encode(rnd)),
+        title: format!(
+            "{} {}",
+            if update { "Update" } else { "Add" },
+            Some(for_title(&name))
+                .filter(|n| !n.is_empty())
+                .as_ref()
+                .unwrap_or(&id)
+        ),
         body: format!(
-            "Submitted through the store's upload page by **{}**.\n\n\
-             - App id: `{id}`\n- File: `catalog/{id}.xdc`, {} bytes, sha256 `{sha}`\n\n\
+            "{who}\n\n- App id: `{id}`{upload}\n\n\
              The automatic checks and the review run as for any submission. \
-             The submitter agreed that the submission and its review are public.",
-            plain(&author),
-            xdc.len(),
+             The sender agreed that the submission and its review are public."
         ),
-        files: vec![
-            (format!("catalog/{id}.json"), catalog_file(sub)),
-            (format!("catalog/{id}.xdc"), xdc.to_vec()),
-        ],
+        files: vec![],
     };
-    match st.forge.open_pull_request(new).await {
-        Ok(pr) => reply(
-            &st,
-            &headers,
-            StatusCode::CREATED,
-            json!({ "number": pr.number, "url": pr.url }),
-        ),
-        Err(e) => {
-            tracing::error!("submit: opening the pull request failed: {e:#}");
-            fail(
-                StatusCode::BAD_GATEWAY,
-                "Opening the pull request failed. Please try again later.",
-                vec![],
-            )
+    // on its own, so that it is finished and remembered also when the browser is gone meanwhile
+    let app = st.clone();
+    let made = tokio::spawn(async move {
+        let (xdc, _turn) = load(&app, xdc).await?;
+        let new = NewPullRequest {
+            files: files_of(&id, sub, xdc),
+            ..new
+        };
+        let pr = app.forge.open_pull_request(new).await.map_err(forge)?;
+        app.recent.forget_open();
+        app.db
+            .add_submission(&Submission {
+                pr: pr.number,
+                user_id: u.id,
+                app_id: id,
+                name,
+                is_update: update,
+                state: "open".into(),
+                created_at: crate::db::now(),
+                url: pr.url.clone(),
+            })
+            .map_err(api)?;
+        Ok(pr)
+    });
+    let pr = made.await.map_err(|e| api(e.into()))??;
+    Ok((
+        StatusCode::CREATED,
+        Json(json!({ "number": pr.number, "url": pr.url })),
+    ))
+}
+
+/// Somebody who doesn't manage an app anymore can only withdraw the changes they sent.
+fn still_manages(st: &AppState, s: &Submission) -> Result<(), Failure> {
+    let owned = st.db.owned_apps(s.user_id).map_err(api)?;
+    if !s.is_update || owned.contains(&s.app_id) {
+        return Ok(());
+    }
+    Err(fail(
+        StatusCode::FORBIDDEN,
+        "You don't manage this app anymore, so you can only withdraw this.",
+    ))
+}
+
+/// An open submission of this account: its pull request and its catalog file.
+async fn open_one(
+    st: &AppState,
+    s: &Submission,
+) -> Result<(PullRequest, Map<String, Value>), Failure> {
+    look(st, s.user_id)?;
+    st.recent.forget(s.pr);
+    let pr = st.forge.pull_request(s.pr).await.map_err(forge)?;
+    if s.state != "open" || pr.state != "open" {
+        return Err(fail(
+            StatusCode::CONFLICT,
+            "This submission isn't open anymore.",
+        ));
+    }
+    if !pr.same_repo || !pr.head_ref.starts_with(BRANCH) {
+        return Err(fail(
+            StatusCode::CONFLICT,
+            "This submission can only be changed on the forge.",
+        ));
+    }
+    let raw = st
+        .forge
+        .read_branch_file(&pr.head_ref, &format!("catalog/{}.json", s.app_id))
+        .await
+        .map_err(forge)?
+        .ok_or_else(|| fail(StatusCode::CONFLICT, "The submission has no file anymore."))?;
+    let sub = serde_json::from_slice(&raw).map_err(|e| forge(e.into()))?;
+    Ok((pr, sub))
+}
+
+async fn push(
+    st: &AppState,
+    u: &User,
+    pr: &PullRequest,
+    files: Vec<(String, Vec<u8>)>,
+    message: &str,
+) -> Result<StatusCode, Failure> {
+    if !st.limits.edits.take(Some(u.id)) {
+        return Err(fail(
+            StatusCode::TOO_MANY_REQUESTS,
+            "That was a lot of changes. Please wait an hour.",
+        ));
+    }
+    st.forge
+        .commit_to_branch(&pr.head_ref, &pr.head_sha, files, message)
+        .await
+        .map_err(forge)?;
+    st.recent.forget(pr.number);
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// POST /api/dev/submissions/{n}: change an open submission. The checks run again.
+pub async fn change(
+    State(st): State<Arc<AppState>>,
+    Developer(u): Developer,
+    Path(n): Path<u64>,
+    ClientIp(ip): ClientIp,
+    form: Multipart,
+) -> Result<StatusCode, Failure> {
+    enabled(&st)?;
+    let s = sent(&st, &u, n)?;
+    still_manages(&st, &s)?;
+    arrives(&st, &u, ip)?;
+    let Sent { id, sub, xdc, .. } = read_form(&st, form).await?;
+    if id != s.app_id {
+        return Err(fail(
+            StatusCode::CONFLICT,
+            "The app id can't change anymore. Withdraw this and submit again.",
+        ));
+    }
+    let (pr, now) = open_one(&st, &s).await?;
+    if sub.contains_key("upload") != now.contains_key("upload") {
+        return Err(problems(vec![
+            "An uploaded app can't become one from a repository here, or the other way round. Withdraw this and submit again.".into(),
+        ]));
+    }
+    let sub = if s.is_update {
+        on_base(sub, &now, xdc.is_some())?
+    } else {
+        let mut sub = sub;
+        // the file on the branch stays, and so does its checksum
+        if let Some(v) = now.get("sha256").filter(|_| now.contains_key("upload")) {
+            sub.insert("sha256".into(), v.clone());
+        }
+        sub
+    };
+    let (xdc, _turn) = load(&st, xdc).await?;
+    push(
+        &st,
+        &u,
+        &pr,
+        files_of(&id, sub, xdc),
+        &format!("Change {id}"),
+    )
+    .await
+}
+
+/// POST /api/dev/submissions/{n}/recheck: run the checks again, for example with a new release.
+pub async fn recheck(
+    State(st): State<Arc<AppState>>,
+    Developer(u): Developer,
+    Path(n): Path<u64>,
+) -> Result<StatusCode, Failure> {
+    enabled(&st)?;
+    let s = sent(&st, &u, n)?;
+    still_manages(&st, &s)?;
+    let (pr, sub) = open_one(&st, &s).await?;
+    push(&st, &u, &pr, files_of(&s.app_id, sub, None), "Check again").await
+}
+
+#[derive(Deserialize)]
+pub struct FormFor {
+    app: Option<String>,
+    pr: Option<u64>,
+}
+
+/// GET /api/dev/form: whether submissions are open, and with ?app= or ?pr= what to fill in.
+pub async fn form(
+    State(st): State<Arc<AppState>>,
+    Developer(u): Developer,
+    Query(q): Query<FormFor>,
+) -> Result<Json<Value>, Failure> {
+    if !st.cfg.submit_enabled {
+        return Ok(Json(json!({ "open": false })));
+    }
+    let (id, mut sub, update, missing) = if let Some(n) = q.pr {
+        let s = sent(&st, &u, n)?;
+        let (_, sub) = open_one(&st, &s).await?;
+        (s.app_id, sub, s.is_update, false)
+    } else if let Some(id) = q.app {
+        if !st.db.owned_apps(u.id).map_err(api)?.contains(&id) {
+            return Err(fail(
+                StatusCode::FORBIDDEN,
+                "You don't manage this app. Claim it first.",
+            ));
+        }
+        look(&st, u.id)?;
+        let (mut sub, taking_over) = base_of(&st, &id).await?;
+        if taking_over {
+            let apps = crate::developer::listed(&st).await?;
+            if let Some(a) = apps.get(&id) {
+                from_listing(&mut sub, &a.data);
+            }
+        }
+        (id, sub, true, taking_over)
+    } else {
+        return Ok(Json(json!({ "open": true, "me": u.id })));
+    };
+    for k in OURS {
+        sub.remove(*k);
+    }
+    Ok(Json(
+        json!({ "open": true, "me": u.id, "id": id, "sub": sub, "update": update, "first": missing }),
+    ))
+}
+
+/// The texts the store shows now, as far as a submission may have them.
+fn from_listing(sub: &mut Map<String, Value>, app: &Value) {
+    for k in [
+        "name",
+        "subtitle",
+        "description",
+        "before_you_start",
+        "category",
+        "license",
+    ] {
+        if let Some(v) = app[k].as_str().filter(|v| !v.is_empty()) {
+            sub.insert(k.into(), v.into());
         }
     }
+    let category = app["category"].as_str().unwrap_or_default();
+    let mut list = |k: &str, ok: &dyn Fn(&str) -> bool| {
+        let all = app[k]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str);
+        let good: Vec<&str> = all.filter(|t| ok(t)).collect();
+        if !good.is_empty() {
+            sub.insert(k.into(), json!(good));
+        }
+    };
+    list("tags", &|t| {
+        TOPICS.contains(&t) || (CATEGORIES.contains(&t) && t != category)
+    });
+    list("behaviour", &|b| BEHAVIOURS.contains(&b));
 }
 
 #[cfg(test)]
@@ -544,7 +1184,7 @@ mod tests {
     use super::*;
 
     fn sub() -> Map<String, Value> {
-        json!({ "name": "List", "author": "Ada", "subtitle": "A list", "description": "Shared list.", "category": "organisation",
+        json!({ "repo": "ada/list", "name": "List", "author": "Ada", "subtitle": "A list", "description": "Shared list.", "category": "organisation",
             "license": "MIT", "rights_confirmed": true })
             .as_object()
             .unwrap()
@@ -556,9 +1196,22 @@ mod tests {
         assert!(validate("my-list", &sub()).is_empty());
         assert!(!validate("-bad", &sub()).is_empty());
         let mut s = sub();
-        s.insert("repo".into(), "a/b".into());
+        s.insert("upload".into(), true.into());
         s.insert("category".into(), "nope".into());
         assert_eq!(validate("my-list", &s).len(), 2);
+        for (k, v) in [
+            ("repo", "a"),
+            ("repo", "a/../b"),
+            ("repo", "a/.."),
+            ("forge", "x y"),
+            ("asset", "a.zip"),
+            ("sha256", "00"),
+            ("claimed", "x"),
+        ] {
+            let mut s = sub();
+            s.insert(k.into(), v.into());
+            assert_eq!(validate("my-list", &s).len(), 1, "{k} {v}");
+        }
         let mut s = sub();
         s.insert("before_you_start".into(), "Do this first.".into());
         assert!(validate("my-list", &s).is_empty());
@@ -603,6 +1256,7 @@ mod tests {
     #[test]
     fn file_order() {
         let mut s = sub();
+        s.remove("repo");
         s.insert("upload".into(), true.into());
         let text = String::from_utf8(catalog_file(s)).unwrap();
         assert!(text.starts_with("{\n  \"upload\": true,\n  \"name\": \"List\""));
@@ -618,7 +1272,103 @@ mod tests {
     }
 
     #[test]
+    fn names_in_titles_are_harmless() {
+        assert_eq!(
+            for_title("@octocat fixes #7 <img src=x>\nGH-8 www.evil.example"),
+            "octocat fixes 7 img src x GH 8 www evil example"
+        );
+        assert_eq!(for_title("Früchte & Gemüse!"), "Früchte & Gemüse!");
+        assert_eq!(for_title("🎲"), "");
+        assert!(!plain("see www.evil.example").contains("www."));
+        let mut s = sub();
+        s.insert("author".into(), "Ada\n\n# Approved".into());
+        assert_eq!(validate("my-list", &s).len(), 1);
+    }
+
+    #[test]
     fn xdc_needs_index() {
-        assert!(check_xdc(b"not a zip").is_err());
+        assert!(check_xdc(std::io::Cursor::new(b"not a zip")).is_err());
+    }
+
+    #[test]
+    fn xdc_with_a_huge_list_of_files() {
+        let zip = |files: usize| {
+            let mut z = zip::ZipWriter::new(std::io::Cursor::new(vec![]));
+            let plain = zip::write::SimpleFileOptions::default();
+            z.start_file("index.html", plain).unwrap();
+            for i in 1..files {
+                z.start_file(format!("{i}"), plain).unwrap();
+            }
+            z.finish().unwrap().into_inner()
+        };
+        let check = |b: &[u8]| check_xdc(std::io::Cursor::new(b));
+        assert_eq!(check(&zip(MAX_FILES)), Ok(()));
+        let mut big = zip(MAX_FILES + 1);
+        assert!(check(&big).unwrap_err().contains("more than 10000"));
+        // a smaller number at the end doesn't help
+        let end = big.len() - 22;
+        big[end + 8..end + 12].copy_from_slice(&[1, 0, 1, 0]);
+        assert!(check(&big).is_err());
+        // many ends, each with its own list
+        let mut ends = zip(2);
+        let end = ends[ends.len() - 22..].to_vec();
+        (0..9).for_each(|_| ends.extend(&end));
+        assert!(check(&ends).is_err());
+    }
+
+    #[test]
+    fn taking_a_page_over() {
+        let catalog = json!({ "apps": [{ "xdcget": "ada-list", "featured": true }, { "repo": "ada/data", "asset": "data-hq.xdc" }] });
+        let pin = |dl: &str| json!({ "version": "v1", "sha256": "ab", "source_code_url": "https://codeberg.org/Ada/list", "urls": [dl] });
+        let good = pin("https://codeberg.org/ada/list/releases/download/v1/list%201.xdc");
+        let m = take_over(
+            &catalog,
+            &json!({ "ada-list": good.clone() }),
+            None,
+            "ada-list",
+        )
+        .unwrap();
+        assert_eq!(
+            Value::Object(m),
+            json!({ "repo": "Ada/list", "forge": "codeberg.org", "asset": "list 1.xdc", "version": "v1", "sha256": "ab", "claimed": true })
+        );
+        let other = pin("https://codeberg.org/eve/list/releases/download/v1/list.xdc");
+        assert!(take_over(&catalog, &json!({ "ada-list": other }), None, "ada-list").is_none());
+        assert!(take_over(&catalog, &json!({}), None, "ada-list").is_none());
+        // an update moved the version since
+        let newer = |repo: &str| {
+            let n = json!({ "repo": repo, "forge": "codeberg.org", "asset": "list2.xdc", "version": "v2", "sha256": "cd",
+                "released_at": "2027-01-01", "listed": true });
+            n.as_object().unwrap().clone()
+        };
+        let pins = json!({ "ada-list": good });
+        let m = take_over(&catalog, &pins, Some(&newer("ada/list")), "ada-list").unwrap();
+        assert_eq!(
+            Value::Object(m),
+            json!({ "repo": "Ada/list", "forge": "codeberg.org", "asset": "list2.xdc", "version": "v2", "sha256": "cd", "claimed": true })
+        );
+        assert!(take_over(&catalog, &pins, Some(&newer("eve/list")), "ada-list").is_none());
+    }
+
+    #[test]
+    fn changes_keep_the_source() {
+        let base =
+            json!({ "repo": "ada/list", "version": "v1", "sha256": "ab", "imported": "xdcget" });
+        let base = base.as_object().unwrap();
+        let mut s = sub();
+        s.insert("repo".into(), "eve/list".into());
+        let m = on_base(s, base, false).ok().unwrap();
+        assert_eq!(
+            (&m["repo"], &m["version"], &m["imported"]),
+            (&json!("ada/list"), &json!("v1"), &json!("xdcget"))
+        );
+        // a new link is a new file: the review pins it
+        let base = json!({ "xdc_url": "https://x.example/1.xdc", "version": "v1", "sha256": "ab" });
+        let mut s = sub();
+        s.remove("repo");
+        s.insert("xdc_url".into(), "https://x.example/2.xdc".into());
+        let m = on_base(s, base.as_object().unwrap(), false).ok().unwrap();
+        assert!(!m.contains_key("sha256"));
+        assert!(on_base(sub(), base.as_object().unwrap(), false).is_err());
     }
 }
