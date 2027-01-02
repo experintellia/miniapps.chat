@@ -1915,19 +1915,23 @@ async function syncFavs(changesOnly) {
   favSyncedAt = Date.now();
   takeFavAnswer(res, account, sent);
 }
-// The list on the device belongs to another account. If that one was still signed in and syncs, its favourites are
-// safe there and go off the device, like after signing out. If its sign-in ran out, this may be the only copy, so
-// it is treated like favourites made without an account. False: can't tell right now, try again later.
+// The list on the device belongs to another account, and it may be somebody else's. What that account has goes off
+// the device, like after signing out. If its sign-in ended (it ran out, or they signed out on the service's pages),
+// only changes that were never sent are left, and they go to the new account: nowhere else are they saved. The whole
+// list stays only if the account answers that it doesn't sync. False: can't tell right now, try again later.
 async function leavePreviousAccount(token) {
-  let safe = false, previous = null;
+  let previous = null;
   try { previous = localStorage.getItem(FAV_PREVIOUS_KEY); } catch {}
+  let left = null; // favourites that stay, null: the unsent ones
   if (previous) {
     const sent = favPending(), ids = Object.keys(sent);
     const body = { add: ids.filter((id) => sent[id]), remove: ids.filter((id) => !sent[id]) };
     try {
-      safe = (await svc("/api/favourites", { token: previous, ...(ids.length ? { method: "POST", body } : {}) })).sync;
+      const res = await svc("/api/favourites", { token: previous, ...(ids.length ? { method: "POST", body } : {}) });
+      left = res.sync ? [] : getFavs();
     } catch (e) {
-      if (e.status !== 401 && e.status !== 404) {
+      if (e.status === 404) left = getFavs(); // a service from before this feature
+      else if (e.status !== 401) {
         note(`favourites: ${e.message}`);
         favError = true;
         drawFavNote();
@@ -1936,8 +1940,10 @@ async function leavePreviousAccount(token) {
     }
     if (!me || storeToken() !== token) return false;
   }
+  const unsent = favPending();
   saveFavSync(null);
-  if (safe) { setFavs([]); drawHearts(); }
+  setFavs(left || Object.keys(unsent).filter((id) => unsent[id]));
+  drawHearts();
   return true;
 }
 // What the service knows now, plus what was tapped while the request was on its way

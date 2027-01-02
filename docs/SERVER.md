@@ -271,7 +271,8 @@ API for the store (bearer token); every call answers `{"sync": true, "apps": ["m
 account's list counts. Changes made without a connection wait on the device (`xs_fav_pending` in local storage). Signing
 out takes synced favourites off the device. They stay there when a sign-in runs out, when syncing is turned off, when
 the account is deleted and when someone leaves the beta.
-If another account replaces a sign-in on a device, the earlier account's synced favourites go off it and aren't added to the new one.
+When another account signs in on a device, the earlier account's favourites go off it and aren't added to the new one, also if the
+earlier sign-in had ended. Only changes that were never sent go to the new account, because they are saved nowhere else.
 
 ## Written reviews and moderation
 

@@ -201,6 +201,7 @@ test.describe("favourites in the account", () => {
     await heart(a, "md-docs");
     await signIn(a, old);
     if (ranOut) await a.evaluate(async () => { const t = storeToken(); await svc("/api/logout", { method: "POST" }); localStorage.setItem("xs_token", t); });
+    if (ranOut) await heart(a, "test-tool-5"); // never sent
     await svc.mocks.asMastodon({ username: now, display_name: now });
     await a.goto(`${svc.base}/login`);
     await a.fill('input[name="instance"]', svc.mocks.mastodon);
@@ -208,14 +209,35 @@ test.describe("favourites in the account", () => {
     await expect(a).toHaveURL(`${store.base}/#profile`);
     await a.waitForFunction((n) => me?.name === n && favSync !== null, now);
     await idle(a);
-    // still signed in before: the favourites are safe in that account and no business of the new one
-    const list = ranOut ? ["md-docs"] : [];
+    // the earlier account's favourites are no business of the new one; a heart that was never sent isn't lost
+    const list = ranOut ? ["test-tool-5"] : [];
     expect(await favs(a)).toEqual(list);
     expect((await saved(a)).apps).toEqual(list);
     expect(await a.evaluate(() => localStorage.getItem("xs_fav_previous"))).toBe(null);
     await a.evaluate(() => signOut());
     await signIn(a, old);
     expect(await favs(a)).toEqual(["md-docs"]);
+  });
+
+  test("signed out on the service's side: the same person gets everything back, the next person nothing", async ({ browser }) => {
+    const a = await device(browser);
+    const endSession = () => a.evaluate(async () => { const t = storeToken(); await svc("/api/logout", { method: "POST" }); localStorage.setItem("xs_token", t); });
+    await open(a);
+    await heart(a, "md-docs");
+    await signIn(a, "shared1");
+    await endSession();
+    await open(a);
+    await a.reload();
+    await expect(a.locator("#fav-note")).toContainText("Sign in again");
+    expect(await favs(a)).toEqual(["md-docs"]); // until the next sign-in
+    await signIn(a, "shared1");
+    expect(await favs(a)).toEqual(["md-docs"]);
+    await endSession();
+    await a.reload();
+    await expect(a.locator("#fav-note")).toContainText("Sign in again");
+    await signIn(a, "shared2");
+    expect(await favs(a)).toEqual([]);
+    expect(await saved(a)).toEqual({ sync: true, apps: [] });
   });
 
   test("switching on says it worked only if it did", async ({ browser }) => {
