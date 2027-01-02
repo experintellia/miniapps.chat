@@ -661,19 +661,26 @@ function catLink(cat, ...children) {
 function authorLink(name, cls = "") {
   return el("button", { class: `author-link ${cls}`.trim(), onclick: () => openAuthor(name) }, name, el("span", { class: "chev", "aria-hidden": "true" }, "›"));
 }
-/** One row of buttons for each account the apps come from, so links never stand for somebody with the same name elsewhere. */
-function authorActions(name, apps) {
-  const accounts = [...new Set(apps.map(accountOf))].filter(Boolean);
-  // the operator's donation link is only for the name: it shows once, and not beside a developer's own
-  const operators = accounts.some((a) => httpsLink(devLinks[a]?.donate)) ? null : httpsLink(developers[name]?.donate);
-  return accounts.map((account, i) => {
-    const own = devLinks[account] || {}, website = httpsLink(own.website);
-    const donate = httpsLink(own.donate) || (i === 0 ? operators : null);
-    const host = account.split("/")[0];
-    return el("div", { class: "a-actions" }, donateLink(name, donate),
-      website ? el("a", { class: "pill-btn ghost", href: website, target: "_blank", rel: "noopener", title: new URL(website).hostname }, "Website") : null,
-      el("a", { class: "pill-btn ghost", href: `https://${host}/${encodeURIComponent(name)}` }, host.replace(/^www\./, "")));
-  });
+/** The apps of a name, apart where their accounts have different links: a donation link must not stand for somebody with
+ *  the same name elsewhere. Accounts with the same links (one person sets them once for all) share one row of buttons. */
+function authorParts(apps) {
+  const parts = new Map();
+  for (const app of apps) {
+    const account = accountOf(app), own = devLinks[account] || {};
+    const links = { website: httpsLink(own.website), donate: httpsLink(own.donate) }, key = JSON.stringify(links);
+    if (!parts.has(key)) parts.set(key, { ...links, accounts: new Set(), apps: [] });
+    const part = parts.get(key);
+    part.apps.push(app);
+    if (account) part.accounts.add(account);
+  }
+  return [...parts.values()].sort((a, b) => Boolean(b.donate || b.website) - Boolean(a.donate || a.website));
+}
+const accountUrl = (name, account) => `https://${account.split("/")[0]}/${encodeURIComponent(name)}`;
+function authorActions(name, { accounts, website, donate }) {
+  if (!donate && !website && !accounts.size) return null;
+  return el("div", { class: "a-actions" }, donateLink(name, donate),
+    website ? el("a", { class: "pill-btn ghost", href: website, target: "_blank", rel: "noopener", title: new URL(website).hostname }, "Website") : null,
+    ...[...accounts].map((account) => el("a", { class: "pill-btn ghost", href: accountUrl(name, account) }, account.split("/")[0].replace(/^www\./, ""))));
 }
 const DONATE_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.5s-7.5-4.6-9.2-9.1C1.6 8 3.6 4.5 7.1 4.5c2 0 3.5 1.1 4.9 2.8 1.4-1.7 2.9-2.8 4.9-2.8 3.5 0 5.5 3.5 4.3 6.9-1.7 4.5-9.2 9.1-9.2 9.1Z"/></svg>';
 /** The link if it is https, else null: apps.json holds data from submissions, and a javascript: link would run here. */
@@ -700,16 +707,20 @@ function donateLink(name, url) {
   return a;
 }
 function authorView(name) {
-  const apps = allApps.filter((a) => a.author === name);
-  const cats = [...new Set(apps.map((a) => a.category))]; // primary only, so each app is listed once
+  const apps = allApps.filter((a) => a.author === name), parts = authorParts(apps), split = parts.length > 1;
+  // the operator's donation link is only for the name: it shows once, and not beside a developer's own
+  if (!parts.some((p) => p.donate)) parts[0].donate = httpsLink(developers[name]?.donate);
+  const list = (of) => [...new Set(of.map((a) => a.category))].map((cat) => el("section", { class: "block" }, // primary only, so each app is listed once
+    el("div", { class: "block-head" }, el(split ? "h3" : "h2", {}, catLink(cat, catIcon(cat, 30), CATEGORY_LABEL[cat] || capitalize(cat)))),
+    el("ol", { class: "chart plain", role: "list" }, ...of.filter((a) => a.category === cat).map((a) => tile(a)))));
   return [
     el("div", { class: "a-head" },
       el("div", {}, el("small", { class: "muted" }, "Developer"), el("h1", { id: "a-name" }, name),
-        el("p", { class: "muted" }, `${apps.length} app${apps.length === 1 ? "" : "s"}`),
-        ...authorActions(name, apps))),
-    ...cats.map((cat) => el("section", { class: "block" },
-      el("div", { class: "block-head" }, el("h2", {}, catLink(cat, catIcon(cat, 30), CATEGORY_LABEL[cat] || capitalize(cat)))),
-      el("ol", { class: "chart plain", role: "list" }, ...apps.filter((a) => a.category === cat).map((a) => tile(a))))),
+        el("p", { class: "muted" }, `${apps.length} app${apps.length === 1 ? "" : "s"}${split ? " from different accounts with this name" : ""}`),
+        split ? null : authorActions(name, parts[0]))),
+    ...(split ? parts.map((p) => el("section", { class: "a-part" },
+      el("div", { class: "a-part-head" }, el("h2", {}, ...(p.accounts.size ? [...p.accounts].map((a) => el("a", { href: accountUrl(name, a) }, a)) : ["Other apps"])),
+        authorActions(name, { ...p, accounts: new Set() })), ...list(p.apps))) : list(apps)),
   ];
 }
 function fillAuthor(name) {

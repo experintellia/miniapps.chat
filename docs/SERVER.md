@@ -430,8 +430,10 @@ link also shows with each of their apps.
   one repository isn't enough, because others can have access to it; the page then offers the other proof.
 - **Review:** new links wait in the database and nobody but reviewers sees them, at `/claims`. Accepting publishes them, declining deletes them, and
   the developer sees the note. Removing a link needs no review. Reviewers can also take public links off a page.
-- **Same name elsewhere:** links belong to the account, such as `github.com/example`. If a developer's page has apps of two accounts with the same name,
-  each has its own row of buttons. If several people prove the same account, the links accepted last count.
+- **Several accounts:** links belong to an account, such as `github.com/example`. Somebody who proved several accounts enters the
+  links once for all of them, or different ones for each.
+- **Same name elsewhere:** if a developer's page has apps of two accounts with the same name, accounts with the same links share one row of
+  buttons. Otherwise the page has a part for each, because they can be different people. If several people prove the same account, the links accepted last count.
 - **End:** when the claim ends, or the store account is deleted (also after `XDCSTORE_DELETE_UNUSED_DAYS` without a sign-in), the links go too.
 
 The store reads the accepted links from the export file `developers.json`. `developers.<name>.donate` in `catalog.json` still works, and

@@ -130,13 +130,18 @@ function linksState(accounts) {
   return [el("p", { class: "sm" }, hosts.length ? [...new Set(hosts)].join(", ") : "Visitors see them above your apps."),
     accounts.some((a) => a.waiting) ? badge("links") : accounts.some((a) => a.declined) ? badge("rejected") : null];
 }
-function linksCard(a) {
-  const id = a.account.replace(/[^a-z0-9]/g, "-"), from = a.waiting || a;
-  const head = el("div", { class: "ch" }, el("h2", { tabindex: "-1" }, a.name), a.waiting ? badge("links") : null);
-  const where = el("p", { class: "sm" }, a.account);
-  if (!a.proven) return el("section", { class: "card", id }, head, where,
-    el("p", {}, `You manage an app from here, but the store doesn't know yet that the whole account “${a.name}” is yours. Show it with a code in the account's description, then you can set its links.`),
-    el("a", { class: "btn wide", href: `/developer/claim?app=${encodeURIComponent(a.app)}` }, "Show that it's yours"));
+/** What somebody entered last: what waits, or else what is public. */
+const entered = (a) => a.waiting || a;
+const filled = (a) => Boolean(entered(a).website || entered(a).donate);
+const unproven = (a) => el("section", { class: "card" }, el("div", { class: "ch" }, el("h2", {}, a.name)), el("p", { class: "sm" }, a.account),
+  el("p", {}, `You manage an app from here, but the store doesn't know yet that the whole account “${a.name}” is yours. Show it with a code in the account's description, then you can set its links.`),
+  el("a", { class: "btn wide", href: `/developer/claim?app=${encodeURIComponent(a.app)}` }, "Show that it's yours"));
+/** The links of one account, or of several that have the same ones. */
+function linksCard(accounts) {
+  const main = accounts.find(filled) || accounts[0], from = entered(main), several = accounts.length > 1;
+  const waiting = accounts.some((a) => a.waiting), declined = accounts.find((a) => a.declined)?.declined;
+  const without = filled(main) ? accounts.filter((a) => !filled(a)) : [];
+  const id = accounts[0].account.replace(/[^a-z0-9]/g, "-");
   const field = (name, label, hint) => {
     const input = el("input", { id: `${id}-${name}`, type: "url", inputmode: "url", autocomplete: "off", autocapitalize: "none", spellcheck: "false", maxlength: 300, placeholder: "https://", value: from[name], "aria-describedby": `${id}-${name}-hint` });
     return [input, el("div", { class: "lfield" }, el("label", { for: input.id }, label), input, el("p", { class: "sm", id: `${id}-${name}-hint` }, hint))];
@@ -146,26 +151,39 @@ function linksCard(a) {
   // "ada.example" is what people type
   const full = (input) => { const v = input.value.trim(); return !v || /^[a-z][a-z0-9+.-]*:/i.test(v) ? v : `https://${v}`; };
   const send = async (links, said) => {
-    const { waiting } = await api("/api/dev/links", { method: "PUT", body: { account: a.account, ...links } });
-    await linksPage();
+    let waits = false;
+    for (const a of accounts) {
+      const { website, donate } = links(a);
+      waits = (await api("/api/dev/links", { method: "PUT", body: { account: a.account, website, donate } })).waiting || waits;
+    }
+    await linksPage(!several);
     $(`#${id} h2`).focus();
-    say(waiting ? "Sent to a reviewer" : said);
+    say(waits ? "Sent to a reviewer" : said);
   };
-  return el("section", { class: "card", id }, head,
-    el("p", { class: "sm" }, a.account, https(a.page) ? [" · ", el("a", { href: a.page, target: "_blank", rel: "noopener" }, "See your page")] : null),
-    a.declined ? el("div", { class: "say" }, el("b", {}, "A reviewer didn't accept your links."), a.declined.note ? `\n${a.declined.note}` : "") : null,
-    a.waiting ? el("p", { class: "say" }, "A reviewer looks at your new links first. Until then, your page stays as it is.") : null,
+  return el("section", { class: "card", id },
+    el("div", { class: "ch" }, el("h2", { tabindex: "-1" }, several ? "For all your accounts" : main.name), waiting ? badge("links") : null),
+    accounts.map((a) => el("p", { class: "sm" }, a.account, https(a.page) ? [" · ", el("a", { href: a.page, target: "_blank", rel: "noopener", "aria-label": `See your page for ${a.account}` }, "See your page")] : null)),
+    declined ? el("div", { class: "say" }, el("b", {}, "A reviewer didn't accept your links."), declined.note ? `\n${declined.note}` : "") : null,
+    waiting ? el("p", { class: "say" }, "A reviewer looks at your new links first. Until then, your page stays as it is.") : null,
+    without.length ? el("p", { class: "say" }, `${without.map((a) => a.account).join(" and ")} ${without.length > 1 ? "have" : "has"} no links yet. Save to use these there too.`) : null,
     w, g,
     el("div", { class: "row" },
-      action(a.waiting ? "Send again" : "Save", "btn primary", () => send({ website: full(website), donate: full(donate) }, "Saved")),
-      a.waiting ? action("Take back", "btn", () => send({ website: a.website, donate: a.donate }, "Taken back")) : null));
+      action(waiting ? "Send again" : "Save", "btn primary", () => send(() => ({ website: full(website), donate: full(donate) }), "Saved")),
+      waiting ? action("Take back", "btn", () => send((a) => a, "Taken back")) : null));
 }
-async function linksPage() {
+/** Somebody with several accounts enters the links once for all, unless they want different ones. */
+async function linksPage(apart) {
   const { accounts } = await api("/api/dev/links");
-  show("Website and donation link", back(), el("h1", {}, "Website and donation link"),
+  const mine = accounts.filter((a) => a.proven), several = mine.length > 1;
+  const differ = new Set(mine.filter(filled).map((a) => JSON.stringify([entered(a).website, entered(a).donate]))).size > 1;
+  const draw = (apart) => show("Website and donation link", back(), el("h1", {}, "Website and donation link"),
     el("p", { class: "lead" }, "Visitors see these on your page in the store. A reviewer looks at new links before they show. Removing one counts at once."),
-    accounts.length ? accounts.map(linksCard) : el("section", { class: "card" }, el("p", {}, "You need an app in the store first. If one is yours already, claim it."),
-      el("a", { class: "btn wide", href: "/developer/claim" }, "Claim an app")));
+    accounts.length ? null : el("section", { class: "card" }, el("p", {}, "You need an app in the store first. If one is yours already, claim it."),
+      el("a", { class: "btn wide", href: "/developer/claim" }, "Claim an app")),
+    several && !apart ? linksCard(mine) : mine.map((a) => linksCard([a])),
+    several ? el("button", { class: "btn wide", onclick: () => { draw(!apart); focusTitle(); } }, apart ? "Use the same links for all accounts" : "Use different links for each account") : null,
+    accounts.filter((a) => !a.proven).map(unproven));
+  draw(several && (apart || differ));
 }
 
 // ---------- one app ----------
@@ -399,7 +417,7 @@ async function submission(n) {
 }
 
 const [, , page, arg] = location.pathname.split("/");
-const route = { app: async () => oneApp(decodeURIComponent(arg)), claim, links: linksPage, submission: () => submission(Number(arg)) }[page] || home;
+const route = { app: async () => oneApp(decodeURIComponent(arg)), claim, links: () => linksPage(), submission: () => submission(Number(arg)) }[page] || home;
 $(`#nav-${page === "claim" ? "claim" : "apps"}`).setAttribute("aria-current", "page");
 // Back shows a page as it was; what is on it may have changed since
 addEventListener("pageshow", (e) => { if (e.persisted) location.reload(); });

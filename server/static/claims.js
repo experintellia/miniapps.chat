@@ -82,7 +82,18 @@ function claim(c) {
 /** A link in full, so nothing about it is hidden. */
 const link = (label, u, now) => el("li", {}, `${label}: `, https(u) ? el("a", { href: u, target: "_blank", rel: "noopener noreferrer" }, u) : "none",
   now === undefined || now === u ? null : now ? ` (now ${now})` : u ? " (new)" : null);
-const decideLinks = (l, action, note = "") => api("/api/claims/links", { method: "POST", body: { user_id: l.user_id, account: l.account, website: l.website, donate: l.donate, action, note } });
+const decideLinks = async (l, action, note = "") => {
+  for (const account of l.accounts) await api("/api/claims/links", { method: "POST", body: { user_id: l.user_id, account, website: l.website, donate: l.donate, action, note } });
+};
+/** The same links that one person set for several accounts are one thing to look at. */
+function together(links) {
+  const all = new Map();
+  for (const l of links) {
+    const key = JSON.stringify([l.user_id, l.website, l.donate, l.now]);
+    if (all.has(key)) all.get(key).accounts.push(l.account); else all.set(key, { ...l, accounts: [l.account] });
+  }
+  return [...all.values()].map((l) => ({ ...l, account: l.accounts.join(", ") }));
+}
 function newLinks(l) {
   const id = `note-${l.user_id}-${l.account.replace(/[^a-z0-9]/g, "-")}`;
   const note = el("textarea", { id, rows: 2, maxlength: 500 });
@@ -110,8 +121,8 @@ async function show() {
   main.replaceChildren(el("h1", { tabindex: "-1" }, "Claims"),
     el("p", { class: "muted intro" }, "Who manages which app. They see its numbers and can send changes of its store page, which you review like any other."),
     ...(requests.length ? requests.map(request) : links.waiting.length ? [] : [el("p", { class: "muted empty" }, "Nobody is waiting for an answer.")]),
-    ...(links.waiting.length ? [el("h2", { class: "sub" }, "New links"), el("p", { class: "muted intro" }, "For developers' pages in the store. Open them and look: are they really about this developer, and is the donation page theirs?"), ...links.waiting.map(newLinks)] : []),
-    ...(links.public.length ? [el("h2", { class: "sub" }, "Links in the store"), el("ul", { class: "card rows" }, links.public.map(publicLinks))] : []),
+    ...(links.waiting.length ? [el("h2", { class: "sub" }, "New links"), el("p", { class: "muted intro" }, "For developers' pages in the store. Open them and look: are they really about this developer, and is the donation page theirs?"), ...together(links.waiting).map(newLinks)] : []),
+    ...(links.public.length ? [el("h2", { class: "sub" }, "Links in the store"), el("ul", { class: "card rows" }, together(links.public).map(publicLinks))] : []),
     ...(claims.length ? [el("h2", { class: "sub" }, "Managed apps"), el("ul", { class: "card rows" }, claims.map(claim))] : []));
 }
 (async () => {
