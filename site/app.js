@@ -2203,7 +2203,9 @@ async function rateApp(app, stars) {
 function refreshRatings() {
   if (!allApps.length) return;
   // ratings arrive at any time: somebody going through the lists with the keyboard stays where they are
-  const home = $("#home"), inside = home.contains(document.activeElement);
+  const home = $("#home"), at = document.activeElement.getBoundingClientRect();
+  // the rows start at their beginning again; but whoever scrolled on since isn't pulled back to the focus
+  const inside = home.contains(document.activeElement) && at.bottom > 0 && at.top < innerHeight && at.right > 0 && at.left < innerWidth;
   keepFocus(home, () => { renderHome(); renderCategories(); renderProfile(); });
   if (inside) document.activeElement.scrollIntoView({ block: "nearest", inline: "nearest" });
   if (nav.sheet === "detail" && findApp(nav.app)) renderDetail(findApp(nav.app));

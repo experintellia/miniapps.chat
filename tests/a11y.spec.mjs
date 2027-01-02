@@ -110,6 +110,17 @@ test.describe("Focus", () => {
     expect(await page.evaluate(() => [...document.querySelectorAll(".cat-card")].indexOf(document.activeElement))).toBe(1);
   });
 
+  test("doesn't pull the page back to it when the ratings arrive", async ({ page }) => {
+    await open(page);
+    await app(page, "#new-row", "Test Tool 6").focus();
+    await page.evaluate(() => scrollTo({ top: document.body.scrollHeight, behavior: "instant" }));
+    const y = await page.evaluate(() => scrollY);
+    expect(y).toBeGreaterThan(300);
+    await page.evaluate(() => refreshRatings());
+    expect(await page.evaluate(() => scrollY)).toBe(y);
+    expect(await focused(page)).toBe("Test Tool 6");
+  });
+
   test("stays where it is when favourites arrive", async ({ page }) => {
     await open(page, "#profile");
     await page.evaluate(() => setFavs(["test-game-0", "test-game-1", "test-game-2"]));
