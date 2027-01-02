@@ -38,6 +38,35 @@ GITHUB_WEBHOOK_SECRET=... XDCSTORE_DATA=/var/lib/xdcstore \
 On a VPS (a small Hetzner one is plenty): a system user, the binary, a systemd unit with these variables
 in an `EnvironmentFile`, and Caddy for TLS (`review.apps.slothful.chat { reverse_proxy 127.0.0.1:8080 }`).
 
+## Container image
+
+`server/Dockerfile` builds the service as an image (build from the repository root:
+`docker build -f server/Dockerfile .`). It runs as user 1000, keeps everything in the `/data` volume
+(database, cached review bundles, the editor's files), listens on port 8080, stops cleanly on SIGTERM and
+has a health check (`xdcstore healthcheck`, which calls `/healthz`). `server/app.json` gives Dokku the same
+health check for zero-downtime deploys.
+
+The **Service image** workflow (`.github/workflows/service-image.yml`) only runs when started by hand. It
+builds the image for amd64 and arm64, pushes it to `ghcr.io/<owner>/miniapps-api` (or the
+`SERVICE_IMAGE` variable) tagged with the commit and `latest`, and with **deploy** ticked runs
+`dokku git:from-image <app> <image>@<digest>` on the server. For that, set the variables `DOKKU_HOST`,
+`DOKKU_KNOWN_HOSTS` (the server's host key, from `ssh-keyscan`, checked) and optionally `DOKKU_APP`
+(default `miniapps-api`), and the secret `DOKKU_SSH_KEY` (a key added with `dokku ssh-keys:add`). The
+deploy job uses the `production` environment, where required reviewers can be added. New packages on
+the GitHub registry are private: make it public, or log the server in with `dokku registry:login ghcr.io`.
+
+Set the service's variables on the server before the first deploy, e.g.:
+
+```
+dokku config:set --no-restart miniapps-api XDCSTORE_TRUST_PROXY=1 XDCSTORE_PUBLIC_URL=https://review.example.org \
+  GITHUB_REPO=<owner>/<repo> GITHUB_APP_ID=... GITHUB_APP_PRIVATE_KEY=... GITHUB_WEBHOOK_SECRET=... XDCSTORE_REVIEWER_TOKEN=...
+dokku storage:mount miniapps-api /var/lib/dokku/data/storage/miniapps-api:/data
+```
+
+(`XDCSTORE_LISTEN=0.0.0.0:8080` and `XDCSTORE_DATA=/data` are the image's defaults. The storage folder on
+the host must belong to user 1000.) The GitHub App's private key can be one line with `\n` for the line
+breaks.
+
 Try it without GitHub: make a bundle with `node scripts/review/run.mjs --out /tmp/forge/1 --xdc app.xdc
 catalog/app.json`, then run with `XDCSTORE_FORGE=local XDCSTORE_LOCAL_DIR=/tmp/forge`. Merges, comments
 and commits are written to `/tmp/forge/actions.jsonl` instead, committed files to `branches/`, merged
