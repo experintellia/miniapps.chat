@@ -81,6 +81,15 @@ export function startDriver(files, script = DRIVER) {
   };
 }
 
+/** The file extension for a picture the store takes, from its first bytes (is_image in scripts/store_data.py), or null. */
+export function pictureType(buf) {
+  const at = (i, s) => buf.subarray(i, i + s.length).equals(Buffer.from(s, "latin1"));
+  if (at(0, "\x89PNG\r\n\x1a\n")) return "png";
+  if (at(0, "\xff\xd8\xff")) return "jpg";
+  if (at(0, "GIF8")) return "gif";
+  return at(0, "RIFF") && at(8, "WEBP") ? "webp" : null;
+}
+
 /** Developer screenshots and the first screen. No AI, safe to run anywhere. */
 export async function baseShots(browser, dir) {
   const report = JSON.parse(fs.readFileSync(path.join(dir, "report.json"), "utf8"));
@@ -90,9 +99,10 @@ export async function baseShots(browser, dir) {
   for (const [i, url] of (report.submission.screenshot_urls || []).entries()) {
     try {
       const res = await fetch(url, { headers: { accept: "image/*", "user-agent": "xdc-store-review" }, signal: AbortSignal.timeout(30_000) });
-      const ext = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "image/gif": "gif" }[(res.headers.get("content-type") || "").split(";")[0]];
-      if (!res.ok || !ext) { await res.body?.cancel(); continue; }
+      if (!res.ok) { await res.body?.cancel(); continue; }
       const buf = await readCapped(res, 5_000_000); // stops downloading at the limit
+      const ext = pictureType(buf); // not what the server says: the store build only takes these four
+      if (!ext) { meta.notes.push(`Screenshot ${i + 1} isn't a PNG, JPEG, GIF or WebP picture, so it was left out.`); continue; }
       const seen = report.submission.screenshot_sha256?.[i]; // what a reviewer saw before this became public
       if (seen && crypto.createHash("sha256").update(buf).digest("hex") !== seen) {
         meta.notes.push(`Screenshot ${i + 1} isn't the picture anymore that a reviewer let through, so it was left out.`);

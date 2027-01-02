@@ -349,6 +349,14 @@ pub async fn approve(
         }
         let report = read_json(&dir.join(id).join("report.json"));
         let edits = body.listing.get(id);
+        // the checks look at this file only when the submission says that it is the app
+        let beside = format!("catalog/{id}.xdc");
+        if report["submission"]["upload"] != true && pr.touched.contains(&beside) {
+            return Err(err(
+                StatusCode::CONFLICT,
+                format!("this pull request also changes {beside}, which the app doesn't use"),
+            ));
+        }
         let (pinned, changed) = pin(&report, edits).map_err(|e| match e {
             PinError::NoHash => err(
                 StatusCode::CONFLICT,

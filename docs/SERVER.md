@@ -170,7 +170,7 @@ ones to `main/`.
 
 ## Rate limits
 
-In memory only, nothing is stored: starting a sign-in, 20 per client and 2000 overall per
+In memory only, nothing is stored: starting a sign-in, 20 per client, 100 per IPv6 /48 and 20,000 overall per
 15 minutes; registering the app on a Fediverse server we haven't seen, 5 per client, 3 per domain and 500
 overall per hour; submissions, 5 per account per hour and 10 per client per day, with at most
 5 open or waiting ones per account (how many can wait in all: [SUBMISSIONS.md](SUBMISSIONS.md#a-first-look-before-anything-is-public)); sending the form at all, 40 per account and 60 per client per hour, and 2 files at the same time per account and per

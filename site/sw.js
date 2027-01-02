@@ -29,7 +29,7 @@ self.addEventListener("fetch", (e) => {
     fetch(e.request, { cache: "no-cache" })
       .then((res) => {
         const copy = res.clone();
-        caches.open(VERSION).then((c) => c.put(e.request, copy));
+        caches.open(VERSION).then((c) => c.put(url.hash ? url.href.split("#")[0] : e.request, copy));
         return res;
       })
       .catch(() => caches.match(e.request))

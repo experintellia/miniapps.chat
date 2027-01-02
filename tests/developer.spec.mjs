@@ -507,14 +507,18 @@ test.describe("developer pages", () => {
     await expect(page.locator("iframe, main img, main video"), "nothing opens by itself").toHaveCount(0);
     await page.click('[data-file="index.html"]');
     await expect(page.locator(".looking pre")).toContainText("Shared list");
+    await page.click("text=‹ Files"); // on a phone a file opens over the whole screen
     await page.click('[data-file="icon.png"]');
     await expect(page.locator(".looking img")).toHaveCount(0);
     await page.click("text=Uncover this picture");
     await expect(page.locator(".looking img")).toBeVisible();
     await page.click("text=Cover it again");
     await expect(page.locator(".looking img")).toHaveCount(0);
+    await page.click("text=‹ Files");
     await page.click("#show-all");
+    await page.click('[data-file="icon.png"]');
     await expect(page.locator(".looking img")).toBeVisible();
+    await page.click("text=‹ Files");
     await page.click("#show-all");
     await expect(page.locator(".looking img")).toHaveCount(0);
     await fits(page);
@@ -621,6 +625,7 @@ test.describe("developer pages", () => {
     await expect(page.locator("#shots img")).toBeVisible();
     await page.click('[data-file="icon.png"]');
     await expect(page.locator(".looking img")).toBeVisible();
+    await page.click("text=‹ Files");
     await page.click("text=Cover all pictures");
     await expect(page.locator("main img")).toHaveCount(0);
     expect((await letThrough(page)).length).toBe(1);
@@ -719,6 +724,22 @@ test("a new version of an app in the store is compared with the one there", asyn
     await expect(page.locator(".change:visible")).toHaveCount(2);
     await page.click('[data-file="index.html"]');
     await expect(page.locator(".looking .lines > *").first()).toBeVisible(); // the comparison, or the whole file without Monaco
+    // on a phone: the whole screen, steps through the changes, and back with the browser's own button
+    const sheet = page.locator(".file-sheet"), title = sheet.locator("h2");
+    expect(await sheet.boundingBox()).toEqual({ x: 0, y: 0, ...page.viewportSize() });
+    await expect(title).toHaveText("index.html");
+    await expect(sheet).toContainText("1 of 2 changes");
+    await expect(sheet.getByRole("button", { name: "Previous" })).toBeDisabled();
+    await sheet.getByRole("button", { name: "Next" }).click();
+    await expect(title).toHaveText("style.css");
+    await expect(sheet.getByRole("button", { name: "Next" })).toBeDisabled();
+    await page.goBack();
+    await expect(sheet).toHaveCount(0);
+    await expect(page).toHaveURL(at(`/review#/waiting/${waiting}`));
+    await expect(page.locator('[data-file="style.css"]')).toBeFocused();
+    await page.click('[data-file="style.css"]');
+    await page.keyboard.press("Escape");
+    await expect(sheet).toHaveCount(0);
     const get = async (where) => (await page.request.get(at(`/api/waiting/${waiting}/${where}/index.html`))).text();
     expect(await get("before")).not.toBe(await get("file"));
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), "no sideways scrolling").toBe(true);

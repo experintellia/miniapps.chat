@@ -58,9 +58,35 @@ pub enum Bundle {
     /// The zip, and the forge's id for it (see `Forge::review_bundle_id`).
     Zip {
         id: String,
-        bytes: Vec<u8>,
+        file: std::fs::File,
     },
     Dir(PathBuf),
+}
+
+/// How big a zip from CI may be.
+const MAX_BUNDLE: usize = 400 * 1024 * 1024;
+
+/// Keeps a download on the disk instead of in memory. The file has no name, so it is gone when it is closed.
+async fn to_file(mut res: reqwest::Response) -> Result<std::fs::File> {
+    use tokio::io::{AsyncSeekExt, AsyncWriteExt};
+    let path = std::env::temp_dir().join(format!("xs-bundle-{:032x}", rand::random::<u128>()));
+    let mut new = tokio::fs::OpenOptions::new();
+    let mut file = new
+        .read(true)
+        .write(true)
+        .create_new(true)
+        .open(&path)
+        .await?;
+    tokio::fs::remove_file(&path).await?;
+    let mut size = 0;
+    while let Some(part) = res.chunk().await? {
+        size += part.len();
+        anyhow::ensure!(size <= MAX_BUNDLE, "the review bundle is too big");
+        file.write_all(&part).await?;
+    }
+    file.flush().await?;
+    file.rewind().await?;
+    Ok(file.into_std().await)
 }
 
 /// A new pull request the store opens itself, for an app sent on the developer pages.
