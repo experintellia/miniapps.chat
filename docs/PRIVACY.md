@@ -25,7 +25,7 @@ into the policy of an open store if something really enforces it.
 | What developers send, until a reviewer lets it through | until the decision, or until the sender takes it back or deletes the account. If it is turned down: texts, file and screenshots at once, the app's id, name and the reason after 30 days | the service (`waiting.rs`) |
 | Sign-ins | 180 days (store), 30 days (staff pages) | the service (`auth.rs`) |
 | The `xs_browser` cookie of the service (a random value that links the store's and the staff pages' sign-ins of one browser, so signing out on either side ends both) | 180 days after the last sign-in in that browser; signing out on the staff pages removes it, signing out in the store can't | the cookie's expiry (`auth.rs`) |
-| IP addresses for rate limits | up to a day, in memory only | the service (`limits.rs`) |
+| IP addresses for rate limits | up to a day, for live connections as long as they are open, in memory only | the service (`limits.rs`, `live.rs`) |
 
 After restoring a backup, delete the accounts again that were deleted since it was made.
 

@@ -32,10 +32,12 @@ pub struct Setting {
     sync: bool,
 }
 
-/// What every call answers: {"sync": true, "apps": ["md-docs", …]}
+/// What every call answers: {"sync": true, "version": 12, "apps": ["md-docs", …]}
 fn state(st: &AppState, user_id: i64) -> Response {
     match st.db.favourites(user_id) {
-        Ok((sync, apps)) => Json(json!({ "sync": sync, "apps": apps })).into_response(),
+        Ok((sync, version, apps)) => {
+            Json(json!({ "sync": sync, "version": version, "apps": apps })).into_response()
+        }
         Err(e) => err(StatusCode::INTERNAL_SERVER_ERROR, e),
     }
 }
@@ -62,7 +64,10 @@ pub async fn change(
     // one broken entry on a device doesn't block the rest.
     c.add.retain(|a| valid_app_id(a));
     match st.db.change_favourites(u.id, &c.add, &c.remove, MAX) {
-        Ok(true) => state(&st, u.id),
+        Ok(true) => {
+            st.live.wake(u.id);
+            state(&st, u.id)
+        }
         Ok(false) => err(StatusCode::UNPROCESSABLE_ENTITY, "too many favourites"),
         Err(e) => err(StatusCode::INTERNAL_SERVER_ERROR, e),
     }
@@ -78,7 +83,10 @@ pub async fn setting(
         return r;
     }
     match st.db.set_favourites_sync(u.id, s.sync) {
-        Ok(()) => state(&st, u.id),
+        Ok(()) => {
+            st.live.wake(u.id);
+            state(&st, u.id)
+        }
         Err(e) => err(StatusCode::INTERNAL_SERVER_ERROR, e),
     }
 }

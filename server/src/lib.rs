@@ -18,6 +18,7 @@ pub mod fetch;
 pub mod forge;
 pub mod limits;
 pub mod links;
+pub mod live;
 pub mod login;
 pub mod polished;
 pub mod ratings;
@@ -56,6 +57,8 @@ pub struct AppState {
     pub recent: developer::Recent,
     /// Apps being fetched and looked into right now.
     pub fetching: submit::Fetching,
+    /// Open connections to the store on people's devices (see live.rs).
+    pub live: Arc<live::Live>,
     /// One decision about what waits for a first look at a time.
     pub deciding: tokio::sync::Mutex<()>,
 }
@@ -77,6 +80,7 @@ impl AppState {
             counted: Default::default(),
             recent: Default::default(),
             fetching: Default::default(),
+            live: Arc::new(live::Live::new(cfg.live_max)),
             deciding: Default::default(),
             cfg,
         }
@@ -513,6 +517,7 @@ fn store_api(state: Arc<AppState>) -> Router<Arc<AppState>> {
                 .put(favourites::setting)
                 .options(|| async {}),
         )
+        .route("/api/live", get(live::connect).options(|| async {}))
         .route("/api/reviews/mine", get(reviews::mine).options(|| async {}))
         .route(
             "/api/reviews/{app}",
