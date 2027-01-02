@@ -157,6 +157,19 @@ test.describe("reviews and moderation", () => {
     await expect(shop.locator(".rv-list .rv .rv-who")).toHaveText("Ann Example");
   });
 
+  test("every team page leads back to the store, also on a phone", async ({ browser }) => {
+    const mod = await (await browser.newContext({ viewport: { width: 320, height: 640 } })).newPage();
+    await modSignIn(mod);
+    for (const path of ["/moderate", "/review", "/downloads"]) {
+      await mod.goto(`${svc.base}${path}`);
+      await expect(mod.locator("#me")).toContainText("reviewer");
+      await expect(mod.getByRole("link", { name: "Store", exact: true })).toBeVisible();
+      expect(await mod.evaluate(() => document.documentElement.scrollWidth <= innerWidth), path).toBe(true);
+    }
+    await mod.getByRole("link", { name: "Store", exact: true }).click();
+    await expect(mod).toHaveURL(new RegExp(`^${store.base}/.*#profile$`));
+  });
+
   test("Ann shows her handle; a reader marks the review helpful", async ({ page }) => {
     await page.goto(`${store.base}/`);
     await page.evaluate(() => openSignIn());
