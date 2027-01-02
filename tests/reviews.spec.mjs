@@ -120,7 +120,7 @@ test.describe("reviews and moderation", () => {
     const page = await (await browser.newContext(DESK)).newPage();
     const context = await browser.newContext();
     await modSignIn(page);
-    await expect(page.locator('.tabs [data-key="waiting"]')).toHaveText("Waiting (1)");
+    await expect(page.locator('.tabs [data-key="waiting"]')).toHaveText("Waiting 1");
     const card = page.locator(".mcard").first();
     await expect(card.locator(".body")).toContainText("Syncing between two phones");
     await expect(card.locator(".author")).toContainText("@ann@127.0.0.1:8222");
@@ -130,11 +130,11 @@ test.describe("reviews and moderation", () => {
     await expect(card).toContainText("Published.");
     await expect(card.getByRole("button", { name: "Undo" })).toBeFocused();
     await expect(page.locator("#status")).toHaveText("Published.");
-    await expect(page.locator('.tabs [data-key="waiting"]')).toHaveText("Waiting (0)");
+    await expect(page.locator('.tabs [data-key="waiting"]')).toHaveText("Waiting");
     // Undo puts it back in the queue, unpublished, ready to decide again
     await card.getByRole("button", { name: "Undo" }).click();
     await expect(page.locator(".toast")).toHaveText("Back in Waiting.");
-    await expect(page.getByRole("heading", { name: "md-docs, review by Ann Example" })).toBeFocused();
+    await expect(page.getByRole("heading", { name: "MD-Docs, review by Ann Example" })).toBeFocused();
     // the tabs work with the arrow keys and keep the focus
     await page.locator('.tabs [data-key="waiting"]').focus();
     await page.keyboard.press("ArrowRight");
@@ -142,10 +142,10 @@ test.describe("reviews and moderation", () => {
     await expect(page.locator("#tabbody")).toContainText("No reports.");
     await page.keyboard.press("Home");
     await expect(page.locator("#tabbody .mcard")).toHaveCount(1);
-    await expect(page.locator('.tabs [data-key="waiting"]')).toHaveText("Waiting (1)");
+    await expect(page.locator('.tabs [data-key="waiting"]')).toHaveText("Waiting 1");
     await page.reload();
     await expect(page.locator(".mcard")).toHaveCount(1);
-    await expect(page.locator(".mcard .badge")).toHaveText("waiting");
+    await expect(page.locator(".mcard .app")).toHaveText("MD-Docs"); // the name from the store's list, not the id
     await page.locator(".mcard").getByRole("button", { name: "Publish", exact: true }).click();
     await expect(page.locator(".mcard")).toContainText("Published.");
     await waitFor(async () => (await published("md-docs")).length === 1);
@@ -216,7 +216,7 @@ test.describe("reviews and moderation", () => {
     await card.getByLabel("Not about the app").check();
     await card.getByLabel("Note to the author").fill("Please write about the app itself.");
     await card.getByRole("button", { name: "Take down", exact: true }).click();
-    await expect(card).toContainText("Not published.");
+    await expect(card).toContainText("Taken down.");
     await waitFor(async () => (await published("md-docs")).length === 0);
 
     const ann = await (await browser.newContext()).newPage();
@@ -267,7 +267,8 @@ test.describe("reviews and moderation", () => {
     const pat = await (await browser.newContext(DESK)).newPage();
     await modSignIn(pat, { username: "pat", display_name: "Pat" }).catch(() => {});
     await pat.goto(`${svc.base}/moderate`);
-    await expect(pat.locator("#tabbody")).toHaveText("Your account isn't a moderator.");
+    await expect(pat.locator("h1")).toHaveText("Your account isn't on the team");
+    await expect(pat.locator(".identity")).toHaveText("fedi:@pat@127.0.0.1:8222"); // for XDCSTORE_REVIEWERS
   });
 
   test("deleting your account takes your rating and review with it", async ({ page, browser }) => {
@@ -341,7 +342,7 @@ test.describe("reviews and moderation", () => {
     await modSignIn(mod);
     const card = mod.locator(".mcard", { hasText: "Gus likes splitting bills." });
     await expect(card).toContainText("account name: Gus Realname");
-    await expect(card).toContainText("name looks official");
+    await expect(card).toContainText("Name looks official");
     await card.getByRole("button", { name: "Publish", exact: true }).click();
     await expect(mod.locator("#status")).toHaveText("Published.");
     await waitFor(async () => (await published("halvsies")).some((r) => r.name === "Moderator Gus"));

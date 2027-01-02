@@ -67,5 +67,6 @@ test("the privacy policy says whether downloads are counted", async ({ page }) =
   await expect(policy).toContainText("Counting downloads", { useInnerText: true });
   await expect(policy).toContainText("The server runs at Example Hosting GmbH (Germany), which processes data on our behalf.", { useInnerText: true });
   await expect(policy).not.toContainText("Downloads are not counted.", { useInnerText: true });
+  await expect(policy).toContainText("When you choose one there, Delta Chat asks our server for it", { useInnerText: true });
   await expect(policy).not.toContainText("no analytics", { useInnerText: true });
 });

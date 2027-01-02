@@ -76,7 +76,7 @@ Counterpoints raised there, worth keeping in mind:
   - **Counted by our own server only**, once it exists: it counts each "Get" per app and day
     (shown as total and last 30 days; built, see [SERVER.md](SERVER.md#download-counts)), with only aggregate counters and no IPs, cookies or user
     identifiers. Downloads through Delta Chat's app picker on phones
-    count too; Desktop's own app list loads the files directly and doesn't.
+    count too, and so do those from Desktop's own app list, which go through the server.
   - **No release counters:** GitHub/Codeberg `download_count` doesn't reflect real downloads,
     because the official xdcget deployment fetches each file once and then acts as a CDN, and
     our store will serve the files itself too. So nothing is counted until the server exists.
@@ -141,7 +141,7 @@ Counterpoints raised there, worth keeping in mind:
   counts, submissions and moderation. Fits together with the tag database. Until then the store
   stays a static site.
 - **Order of user features**:
-  1. favourites stored locally in the browser, no login (done);
+  1. favourites stored locally in the browser, no login (done), synced between devices when signed in (done);
   2. login + ratings and reviews;
   3. app submission from the Profile tab.
 - **Login via Delta Chat** as the auth method for the store website. The Delta Chat forum already

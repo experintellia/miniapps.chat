@@ -1,6 +1,6 @@
 // Minimal service worker: makes the store installable and usable offline.
 // Bump VERSION when the shell changes.
-const VERSION = "v73";
+const VERSION = "v76";
 const SHELL = ["./", "index.html", "style.css", "app.js", "apps.json", "polished.json", "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png"];
 
 self.addEventListener("install", (e) => {
