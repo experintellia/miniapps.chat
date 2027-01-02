@@ -215,6 +215,10 @@ cookie); any other link to `/auth/…` without `return_to` leads to `/login`. Se
 `/account` instead, which says that the account has no role and shows the identity to put into `XDCSTORE_REVIEWERS`
 or `XDCSTORE_MODERATORS`. A sign-in from a store whose address isn't listed warns in the log with that address.
 
+Signing out on the service's pages (`POST /logout`) or in the store (`POST /api/logout`) signs that browser out of
+both, and no other device: every session notes a random value of the browser it started in (the `xs_browser` cookie,
+as long as a store token lives, used for nothing else). Sessions from before that value end alone.
+
 A login is tied to the browser that started it (an `xs_login` cookie, `Path=/auth`, 15 minutes), so
 nobody can sign someone else in to their own account by sending them a callback link. Where to go
 afterwards (`next`) must be a plain path on this service. Answers from Fediverse servers are read up to

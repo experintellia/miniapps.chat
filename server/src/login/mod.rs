@@ -299,7 +299,33 @@ pub fn urlencode(s: &str) -> String {
 /// The end of every login: remember the person, then start a session of the right kind. `bound` says
 /// whether the login method proves that this browser is the one that confirmed; without that, someone could
 /// have been tricked into confirming the login of another browser, so it never opens the staff tools.
-pub fn finish(st: &AppState, p: &Profile, ret: &Return, bound: bool) -> Response {
+pub fn finish(
+    st: &AppState,
+    p: &Profile,
+    ret: &Return,
+    bound: bool,
+    headers: &HeaderMap,
+) -> Response {
+    let browser = auth::browser_of(headers);
+    let mut res = finish_in(st, p, ret, bound, &browser);
+    // only when a session started: a token for the store, or this service's cookie
+    let started = res
+        .headers()
+        .get(header::LOCATION)
+        .and_then(|l| l.to_str().ok())
+        .is_some_and(|l| l.contains("#xs_token="))
+        || res.headers().get_all(header::SET_COOKIE).iter().any(|c| {
+            c.as_bytes()
+                .starts_with(format!("{}=", auth::COOKIE).as_bytes())
+        });
+    if started {
+        res.headers_mut()
+            .append(header::SET_COOKIE, auth::browser_cookie(st, &browser));
+    }
+    res
+}
+
+fn finish_in(st: &AppState, p: &Profile, ret: &Return, bound: bool, browser: &str) -> Response {
     let role = st.cfg.configured_role(p.identity).unwrap_or(Role::User);
     let user = match st.db.login_user(p, role) {
         Ok(u) => u,
@@ -308,7 +334,7 @@ pub fn finish(st: &AppState, p: &Profile, ret: &Return, bound: bool) -> Response
     // the account number only: the log keeps no names, handles or key fingerprints
     tracing::info!("signed in: account {} ({})", user.id, user.role.as_str());
     match ret {
-        Return::Store(url, nonce) => match auth::start_store_session(st, &user) {
+        Return::Store(url, nonce) => match auth::start_store_session(st, &user, browser) {
             Ok(token) => Redirect::to(&format!("{url}#xs_token={token}&n={nonce}")).into_response(),
             Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
         },
@@ -324,6 +350,7 @@ pub fn finish(st: &AppState, p: &Profile, ret: &Return, bound: bool) -> Response
             } else {
                 SessionKind::LimitedCookie
             },
+            browser,
         ) {
             Ok(cookie) => {
                 let to = match (user.role, path.as_str()) {
@@ -384,11 +411,15 @@ pub async fn session(
         }
         _ => return fail(&ret, "You're signed out here. Please sign in again."),
     };
-    let token = match auth::start_store_session(&st, &user) {
+    let browser = auth::browser_of(&headers);
+    let token = match auth::start_store_session(&st, &user, &browser) {
         Ok(t) => t,
         Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
     };
-    let to = Redirect::to(&format!("{url}#xs_token={token}&n={nonce}"));
+    let to = (
+        [(header::SET_COOKIE, auth::browser_cookie(&st, &browser))],
+        Redirect::to(&format!("{url}#xs_token={token}&n={nonce}")),
+    );
     if user.role != Role::User {
         return to.into_response();
     }
@@ -399,7 +430,11 @@ pub async fn session(
         "{}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0",
         auth::COOKIE
     );
-    ([(header::SET_COOKIE, gone)], to).into_response()
+    let mut res = to.into_response();
+    if let Ok(v) = HeaderValue::from_str(&gone) {
+        res.headers_mut().append(header::SET_COOKIE, v);
+    }
+    res
 }
 
 /// This service's start page for a role.
