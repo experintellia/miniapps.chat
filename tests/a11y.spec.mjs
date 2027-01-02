@@ -99,6 +99,17 @@ test.describe("Focus", () => {
     expect(await page.evaluate(() => document.activeElement.getAttribute("aria-pressed"))).toBe("true");
   });
 
+  test("stays where it is when the ratings arrive", async ({ page }) => {
+    await open(page);
+    await app(page, "#new-row", "Test Tool 6").focus();
+    await page.evaluate(() => refreshRatings());
+    expect(await focused(page)).toBe("Test Tool 6");
+    await page.goto("/#categories");
+    await page.locator(".cat-card").nth(1).focus();
+    await page.evaluate(() => refreshRatings());
+    expect(await page.evaluate(() => [...document.querySelectorAll(".cat-card")].indexOf(document.activeElement))).toBe(1);
+  });
+
   test("isn't hidden under the dock", async ({ page }) => {
     await open(page);
     for (let i = 0; i < 30; i++) {
@@ -123,6 +134,17 @@ test("search results, copying and the page title are announced", async ({ page }
   await expect(page).toHaveTitle("Use this store in Delta Chat · xdc store");
   await page.click("#copy-url");
   await expect(page.locator("#status")).toHaveText(/Copied|Selected/);
+});
+
+test("an error about a text field belongs to the field, until the next try", async ({ page }) => {
+  await open(page);
+  const nick = page.locator("#p-nick");
+  await page.evaluate(() => showError($("#p-nick"), "Not saved: too long"));
+  await expect(nick).toHaveAttribute("aria-invalid", "true");
+  await expect(nick).toHaveAccessibleDescription(/^Not saved: too long/);
+  await page.evaluate(() => showError($("#p-nick"), ""));
+  await expect(nick).toHaveAttribute("aria-invalid", "false");
+  await expect(nick).toHaveAttribute("aria-describedby", "p-nick-hint");
 });
 
 test("enlarged text doesn't overlap on picks and app facts", async ({ page }) => {

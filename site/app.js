@@ -1733,12 +1733,18 @@ async function signOut() {
   setStoreToken(null);
   takeFavsOffDevice();
 }
-// An error below what it is about, until the next try
+// An error below what it is about, until the next try. Text fields are marked as wrong and point to it.
 function showError(near, text) {
   const next = near.nextElementSibling;
   if (next?.classList.contains("inline-error")) next.remove();
+  const field = near.matches("input, textarea"), id = `${near.id}-error`;
+  if (field) {
+    const others = (near.getAttribute("aria-describedby") || "").split(" ").filter((x) => x && x !== id);
+    near.setAttribute("aria-describedby", [...(text ? [id] : []), ...others].join(" "));
+    near.setAttribute("aria-invalid", String(!!text));
+  }
   if (!text) return;
-  near.after(el("p", { class: "si-error inline-error" }, text));
+  near.after(el("p", { class: "si-error inline-error", ...(field ? { id } : {}) }, text));
   say(text);
 }
 // A symbol from the sprite in index.html, and as the coloured tile of a menu row
@@ -2050,9 +2056,9 @@ function drawFavNote() {
   const key = [text, action, settings].join();
   if (where.dataset.shows !== key) { // not drawn anew for nothing: a button in it may have the focus
     where.dataset.shows = key;
-    where.replaceChildren(...(action ? [`${text} · `, el("button", { type: "button", class: "linklike", onclick: () => openSignIn("To keep your favourites and sync them. Until then, they are only saved on this device.") }, action)]
+    keepFocus(where, () => where.replaceChildren(...(action ? [`${text} · `, el("button", { type: "button", class: "linklike", onclick: () => openSignIn("To keep your favourites and sync them. Until then, they are only saved on this device.") }, action)]
       : settings ? [el("button", { type: "button", class: "linklike state", "aria-label": `${text}. Change this in your account`, onclick: () => showSheet("account") }, text, el("span", { "aria-hidden": "true" }, " ›"))]
-        : [text]));
+        : [text])));
   }
   row.hidden = !settings;
   row.querySelector("input").checked = favSync === true;
@@ -2142,7 +2148,7 @@ function ratingSection(app) {
       "aria-pressed": String(n === mine), onclick: () => rateApp(app, n) }, "★")));
   const rate = el("div", { class: "r-rate" },
     el("span", { class: "r-label" }, mine ? "Your rating" : "Tap to rate"), buttons,
-    mine ? el("button", { class: "linklike r-remove", onclick: () => rateApp(app, 0) }, "Remove") : null);
+    mine ? el("button", { class: "linklike r-remove", "aria-label": "Remove your rating", onclick: () => rateApp(app, 0) }, "Remove") : null);
   const thanks = justRated === app.id
     ? el("p", { class: "r-thanks" }, "Thanks! The average above updates within a few minutes.",
       me && me.instance && me.instance !== "deltachat"
@@ -2181,9 +2187,10 @@ async function rateApp(app, stars) {
 }
 function refreshRatings() {
   if (!allApps.length) return;
-  renderHome();
-  renderCategories();
-  renderProfile();
+  // ratings arrive at any time: somebody going through the lists with the keyboard stays where they are
+  const home = $("#home"), inside = home.contains(document.activeElement);
+  keepFocus(home, () => { renderHome(); renderCategories(); renderProfile(); });
+  if (inside) document.activeElement.scrollIntoView({ block: "nearest", inline: "nearest" });
   if (nav.sheet === "detail" && findApp(nav.app)) renderDetail(findApp(nav.app));
 }
 async function loadRatings() {

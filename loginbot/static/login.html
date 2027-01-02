@@ -9,7 +9,7 @@
 </head>
 <body>
 <main>
-  <h1>Sign in with Delta Chat</h1>
+  <h1 id="title" tabindex="-1">Sign in with Delta Chat</h1>
   <section id="scan">
     <p class="lead">Scan this code with Delta Chat on your phone.</p>
     <div class="qr"><img id="qr" alt="QR code for signing in" hidden><span id="loading">Loading…</span></div>
@@ -17,7 +17,7 @@
       <a class="btn primary" id="open">Open in Delta Chat</a>
       <button class="btn" id="copy" type="button">Copy link</button>
     </div>
-    <ol class="steps">
+    <ol class="steps" role="list">
       <li>Scan the code, or open the link if Delta Chat is on this device.</li>
       <li>Delta Chat asks whether you want to join a group. Join it to get a 6-digit code.</li>
       <li>Come back to this page and type the code.</li>
@@ -29,6 +29,7 @@
     <button class="btn primary">Sign in</button>
   </form>
   <p class="status" id="status" role="status"></p>
+  <p class="visually-hidden" id="said" role="status"></p>
   <button class="btn" id="again" type="button" hidden>Start again</button>
 </main>
 <script>
@@ -41,6 +42,7 @@ function stop(message) {
   $("scan").hidden = $("confirm").hidden = true;
   $("status").textContent = message;
   $("again").hidden = false;
+  $("again").focus(); // what was used is gone
 }
 
 /** Asks for the state of this sign-in. Returns true while nobody has scanned the code. */
@@ -104,14 +106,15 @@ $("again").onclick = () => {
   $("again").hidden = $("qr").hidden = $("actions").hidden = true;
   $("loading").hidden = $("scan").hidden = false;
   $("status").textContent = $("code").value = "";
+  $("title").focus();
   start();
 };
 
 $("copy").onclick = async () => {
   try {
     await navigator.clipboard.writeText($("open").href);
-    $("copy").textContent = "Copied";
-    setTimeout(() => { $("copy").textContent = "Copy link"; }, 1500);
+    $("copy").textContent = $("said").textContent = "Copied";
+    setTimeout(() => { $("copy").textContent = "Copy link"; $("said").textContent = ""; }, 1500);
   } catch { $("status").textContent = "Copying didn't work. Press and hold the button above to copy its link."; }
 };
 start(true);

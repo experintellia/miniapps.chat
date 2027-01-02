@@ -8,6 +8,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
+import { axe } from "./axe.mjs";
 import { BIN, startService, startHere } from "./service.mjs";
 
 const PORT = 8187;
@@ -94,13 +95,17 @@ test.describe("reviewer UI", () => {
     expect((await request.get("/api/submissions")).status()).toBe(401);
   });
 
-  test("works on a phone: nothing sticks out sideways", async ({ browser }) => {
-    const page = await (await browser.newContext({ baseURL: BASE, viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })).newPage();
+  test("works on a phone: nothing sticks out sideways, and axe finds nothing", async ({ browser }) => {
+    test.setTimeout(90_000);
+    const page = await (await browser.newContext({ bypassCSP: true, baseURL: BASE, viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })).newPage();
     await svc.mocks.asMastodon(REVIEWER);
     await page.goto("/login?next=/review");
     await page.fill('input[name="instance"]', svc.mocks.mastodon);
     await page.click("text=Continue");
-    const fits = async (what) => expect(await page.evaluate(() => document.documentElement.scrollWidth), what).toBe(390);
+    const fits = async (what) => {
+      expect(await page.evaluate(() => document.documentElement.scrollWidth), what).toBe(390);
+      expect.soft(await axe(page), what).toEqual([]);
+    };
     await expect(page.locator(".list a.card").first()).toBeVisible();
     await fits("list");
     for (const n of [9, 10]) { // an update and an import

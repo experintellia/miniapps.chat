@@ -1,12 +1,12 @@
 /* Review UI. Plain CSS, light + dark, same look as the store. */
 :root {
-  --bg: #f5f5f7; --surface: #fff; --fg: #111318; --muted: #666c79; --line: rgba(0,0,0,.1); --field: #858a95;
-  --accent: #2563eb; --solid: #2563eb; --ok: #166534; --warn: #92400e; --bad: #b91c1c; --bad-solid: #dc2626; --info: #1d4ed8; --raised: #fff;
+  --bg: #f5f5f7; --surface: #fff; --fg: #111318; --muted: #5f6571; --line: rgba(0,0,0,.1); --field: #858a95;
+  --accent: #2563eb; --solid: #2563eb; --ok: #166534; --warn: #92400e; --bad: #b91c1c; --bad-solid: #dc2626; --info: #1d4ed8; --import: #6d28d9; --raised: #fff;
   color-scheme: light dark;
 }
 @media (prefers-color-scheme: dark) {
   :root { --bg: #000; --surface: #1c1c1e; --fg: #f5f5f7; --muted: #9a9aa2; --line: rgba(255,255,255,.12); --accent: #5b8cff; --solid: #2f6bed;
-    --field: #74747c; --ok: #4ade80; --warn: #fbbf24; --bad: #f87171; --info: #8ab4ff; --raised: #3a3a3e; }
+    --field: #74747c; --ok: #4ade80; --warn: #fbbf24; --bad: #f87171; --info: #8ab4ff; --import: #b197fc; --raised: #3a3a3e; }
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
@@ -70,14 +70,15 @@ input, textarea, select { font: inherit; padding: 9px 11px; border-radius: 10px;
 .tabs .count { display: inline-block; min-width: 20px; margin-left: 3px; padding: 0 6px; border-radius: 999px; background: var(--bad-solid); color: #fff; font-size: 13px; text-align: center; }
 .tabs button[aria-selected="true"] .count { background: #fff; color: #1d4ed8; }
 table.kv { border-collapse: collapse; width: 100%; }
-table.kv td { padding: 6px 8px; border-top: 1px solid var(--line); vertical-align: top; }
-table.kv td:first-child { color: var(--muted); width: 180px; }
+table.kv :is(td, th) { padding: 6px 8px; text-align: left; font-weight: inherit; border-top: 1px solid var(--line); vertical-align: top; }
+table.kv th { color: var(--muted); }
+table.kv :is(td, th):first-child { color: var(--muted); width: 180px; }
 ul.findings { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
 ul.findings li { display: grid; grid-template-columns: 70px 1fr; gap: 8px; }
 .where { color: var(--muted); font-size: 12px; }
 .grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; overflow-wrap: anywhere; }
 @media (max-width: 900px) { .grid2 { grid-template-columns: minmax(0, 1fr); } }
-@media (max-width: 600px) { table.kv td:first-child { width: 110px; } }
+@media (max-width: 600px) { table.kv :is(td, th):first-child { width: 110px; } }
 /* emulator */
 .emu { display: flex; gap: 16px; overflow-x: auto; padding-bottom: 8px; }
 .peer { flex: 0 0 auto; }
@@ -97,7 +98,7 @@ ul.findings li { display: grid; grid-template-columns: 70px 1fr; gap: 8px; }
 @media (max-width: 800px) { .code { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(300px, 1fr); height: auto; }
   .code .files { max-height: 30vh; } .code .editor { height: 60vh; } }
 .files { overflow: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 6px; }
-.files button { display: flex; justify-content: space-between; width: 100%; text-align: left; font: 13px ui-monospace, Menlo, monospace; background: none; border: 0; padding: 4px 6px; border-radius: 6px; color: var(--fg); cursor: pointer; }
+.files button { display: flex; justify-content: space-between; align-items: center; min-height: 28px; width: 100%; text-align: left; font: 13px ui-monospace, Menlo, monospace; background: none; border: 0; padding: 4px 6px; border-radius: 6px; color: var(--fg); cursor: pointer; }
 .files button[aria-current="true"] { background: color-mix(in srgb, var(--accent) 18%, transparent); }
 .files small { color: var(--muted); }
 #editor, .editor { border: 1px solid var(--line); border-radius: 12px; overflow: hidden; min-height: 300px; }
@@ -243,7 +244,7 @@ fieldset.reject legend + * { clear: both; }
 }
 /* store page editor */
 #dlg-text { white-space: pre-line; }
-.badge.import { background: color-mix(in srgb, #7c3aed 16%, transparent); color: #8b5cf6; }
+.badge.import { background: color-mix(in srgb, #7c3aed 16%, transparent); color: var(--import); }
 .import-note { margin-bottom: 14px; border-color: color-mix(in srgb, #7c3aed 40%, var(--line)); }
 .import-note p { margin: 4px 0 8px; }
 .todo { list-style: none; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 6px 16px; }
@@ -324,6 +325,11 @@ table.counts tbody th { font-weight: 600; }
 .edit-note svg { flex: none; width: 18px; height: 18px; margin-top: 1px; fill: currentColor; }
 .changes del { background: color-mix(in srgb, var(--bad) 16%, transparent); color: var(--bad); text-decoration: line-through; border-radius: 4px; }
 .changes ins { background: color-mix(in srgb, var(--ok) 20%, transparent); text-decoration: none; border-radius: 4px; }
+/* most screen readers don't say that text was deleted or inserted */
+.changes :is(del, ins)::before, .changes :is(del, ins)::after { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.changes del::before { content: " [removed: "; }
+.changes ins::before { content: " [new: "; }
+.changes :is(del, ins)::after { content: "] "; }
 .versions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .versions section { min-width: 0; padding: 10px 12px; border-radius: 12px; background: var(--bg); color: var(--muted); }
 .versions .new { background: color-mix(in srgb, var(--ok) 12%, transparent); color: inherit; }
