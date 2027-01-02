@@ -161,4 +161,41 @@ test.describe("edited reviews", () => {
     await expect(card).toContainText("Published.");
     await waitFor(async () => (await shown()).includes("I review apps here, and I like this one."));
   });
+
+  test("a published review that shows an older name says so, until the edit with the new name is approved", async ({ page, browser }) => {
+    test.setTimeout(60_000);
+    await storeSignIn(page, { username: "bo", display_name: "Bo" });
+    await write(page, "Bo likes the lists.");
+    const mod = await modPage(browser);
+    const card = () => mod.locator(".mcard", { hasText: "Bo likes the lists" });
+    await card().getByRole("button", { name: "Publish", exact: true }).click();
+    await waitFor(async () => (await shown()).includes("Bo likes the lists."));
+    const note = page.locator("#p-reviews-list .mr-name");
+    const openList = async () => { await page.goto(`${store.base}/?fresh=${Date.now()}#my-reviews`); await expect(page.locator("#p-reviews-list li")).toHaveCount(1); };
+    // same name: nothing to say
+    await openList();
+    await expect(note).toHaveCount(0);
+    // another name now
+    await page.evaluate(() => svc("/api/me", { method: "PUT", body: { nickname: "Bobby" } }));
+    await openList();
+    await expect(note).toHaveText("Published as “Bo”. To show it as “Bobby”, edit it. A moderator approves the edit first.");
+    await page.goto(`${store.base}/#app/md-docs`);
+    await expect(page.locator("#ratings .mr-name")).toHaveText("Published as “Bo”. To show it as “Bobby”, edit it. A moderator approves the edit first.");
+    // the edit carries the new name, and waits
+    await page.click("#ratings .r-edit");
+    await page.fill("#w-body", "Bo likes the lists a lot.");
+    await page.click("#w-send");
+    await openList();
+    await expect(note).toHaveText("The store shows it as “Bo” until a moderator approves your edit.");
+    await mod.reload();
+    await mod.locator(".mcard", { hasText: "Bobby" }).getByRole("button", { name: "Publish", exact: true }).click();
+    await waitFor(async () => (await shown()).includes("Bo likes the lists a lot."));
+    await openList();
+    await expect(note).toHaveCount(0);
+    // Anonymous counts as a name too
+    await page.evaluate(() => svc("/api/me", { method: "PUT", body: { nickname: "anonymous" } }));
+    await openList();
+    await expect(note).toHaveText("Published as “Bobby”. To show it as Anonymous, edit it. A moderator approves the edit first.");
+    await mod.context().close();
+  });
 });

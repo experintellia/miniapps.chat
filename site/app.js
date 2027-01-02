@@ -805,21 +805,42 @@ function updateCatBar() {
 }
 window.addEventListener("scroll", updateCatBar, { passive: true });
 
-function renderMyRatings() {
-  const rated = Object.entries(myRatings).map(([id, n]) => [findApp(id), n]).filter(([a]) => a);
-  $("#p-ratings").hidden = !rated.length;
-  $("#p-ratings-sum").textContent = `${rated.length} app${rated.length === 1 ? "" : "s"} rated`;
-  $("#p-ratings-list").replaceChildren(...rated.map(([a, n]) => {
-    const t = tile(a);
-    t.querySelector(".tile-text").append(el("span", { class: "my-stars", role: "img", "aria-label": `You gave ${n} stars` }, "★".repeat(n), el("i", {}, "★".repeat(5 - n))));
-    return t;
-  }));
+// "Your ratings and reviews": apps you only rated first, each with a way to write about it, then your reviews.
+let ratedOpen = false;
+const RATED_SHOWN = 5;
+function starsOf(n, label = `You gave ${plural(n, "star")}`) {
+  return el("span", { class: "my-stars", role: "img", "aria-label": label }, "★".repeat(n), el("i", {}, "★".repeat(5 - n)));
 }
+function renderMyRatings() {
+  const rated = Object.entries(myRatings).filter(([id]) => !myReviews[id]).map(([id, n]) => [findApp(id), n]).filter(([a]) => a);
+  const reviewed = Object.entries(myReviews).map(([id, r]) => [findApp(id), r]).filter(([a]) => a);
+  const all = rated.length + reviewed.length;
+  $("#p-ratings").hidden = !all;
+  const waiting = reviewed.filter(([, r]) => r.status === "pending").length;
+  const declined = reviewed.filter(([, r]) => r.status === "rejected").length;
+  $("#p-ratings-sum").textContent = [plural(rated.length + reviewed.filter(([a]) => myRatings[a.id]).length, "app") + " rated",
+    reviewed.length ? plural(reviewed.length, "review") : "", waiting ? `${waiting} waiting` : "", declined ? `${declined} not published` : ""]
+    .filter(Boolean).join(" · ");
+  $("#mine-rated").hidden = !rated.length;
+  const some = ratedOpen || rated.length <= RATED_SHOWN + 1 ? rated : rated.slice(0, RATED_SHOWN);
+  $("#p-ratings-list").replaceChildren(...some.map(([a, n]) => el("li", { class: "mine-rated" },
+    el("button", { class: "mine-open", onclick: () => openDetail(a.id) }, icon(a, 40),
+      el("span", {}, el("b", {}, a.name), starsOf(n))),
+    el("button", { class: "mine-write", "aria-label": `Write a review of ${a.name}`, onclick: () => openWrite(a) }, "Write a review"))));
+  $("#p-ratings-more").hidden = some === rated;
+  $("#p-ratings-more").textContent = `Show all ${rated.length}`;
+  $("#mine-reviews").hidden = !reviewed.length;
+  $("#p-reviews-list").replaceChildren(...reviewed.map(([a, r]) => el("li", {},
+    el("button", { onclick: () => openDetail(a.id) }, icon(a, 40),
+      el("span", {}, el("b", {}, a.name), r.stars ? starsOf(r.stars) : null, el("span", { class: "muted" }, r.body),
+        nameNote(r) ? el("span", { class: "muted mr-name" }, nameNote(r)) : null),
+      el("span", { class: `st ${r.status}` }, statusText(r))))));
+}
+$("#p-ratings-more").addEventListener("click", () => { ratedOpen = true; renderMyRatings(); });
 // synced favourites can arrive at any time: the keyboard focus stays where it is
 function renderProfile() { keepFocus($("#view-profile"), drawProfile); }
 function drawProfile() {
   renderMyRatings();
-  renderMyReviews();
   // favourites saved before an app got editions point at an edition id
   const favs = [...new Set(getFavs().map((id) => allApps.find((a) => a.id === id || (a.editions && a.editions.some((e) => e.id === id)))))].filter(Boolean);
   favs.reverse(); // the newest first: with many of them, that one would be the one not shown here
@@ -854,7 +875,7 @@ for (const sh of document.querySelectorAll(".sheet")) {
   sh.append(scroll);
 }
 const scrollBox = (id) => $(`#${id} .sheet-scroll`);
-const SHEET_HASH = { setup: "#setup", test: "#test", allapps: "#all", webxdc: "#webxdc", about: "#about", imprint: "#imprint", problem: "#report", terms: "#terms", privacy: "#privacy", polished: "#polished", polishedapps: "#polished-apps", signin: "#signin", write: "#write", myratings: "#my-ratings", favourites: "#favourites", myreviews: "#my-reviews", account: "#account", name: "#name" };
+const SHEET_HASH = { setup: "#setup", test: "#test", allapps: "#all", webxdc: "#webxdc", about: "#about", imprint: "#imprint", problem: "#report", terms: "#terms", privacy: "#privacy", polished: "#polished", polishedapps: "#polished-apps", signin: "#signin", write: "#write", myratings: "#my-ratings", favourites: "#favourites", account: "#account", name: "#name" };
 let nav = { tab: "discover", cat: null, sheet: null, d: 0 };
 let openSheet = null;
 function hashOf(s) {
@@ -879,6 +900,7 @@ function stateFromHash() {
   if (h === "#copyright") return { tab: "discover", sheet: "problem", topic: "copyright" }; // the old copyright page
   if (h === "#categories" || h === "#profile") return { tab: h.slice(1) };
   for (const [id, hh] of Object.entries(SHEET_HASH)) if (h === hh) return { tab: "discover", sheet: id };
+  if (h === "#my-reviews") return { tab: "discover", sheet: "myratings" }; // the reviews had a page of their own
   return { tab: "discover" };
 }
 // ---------- keyboard focus ----------
@@ -1841,6 +1863,17 @@ function drawNickHint() {
     ["i-clock", anon ? `${NAME_TEXT.later} ${NAME_TEXT.past}` : NAME_TEXT.later],
   ].map(([id, text]) => el("li", {}, useIcon(id), el("span", {}, text))));
 }
+// A published review that the store still shows under another name than reviews get now: say so, and how that
+// changes. The link to the Fediverse profile follows the setting at once, except that Anonymous never has one.
+function nameNote(r) {
+  if (!me || r.public_name == null) return null;
+  const plain = (n) => isAnonymous(n) ? "" : n, said = (n) => n ? `“${n}”` : "Anonymous";
+  const shown = plain(r.public_name), now = reviewName();
+  if (shown === now) return null;
+  return r.status === "pending" && plain(r.written_as) === now
+    ? `The store shows it as ${said(shown)} until a moderator approves your edit.`
+    : `Published as ${said(shown)}. To show it as ${said(now)}, edit it. A moderator approves the edit first.`;
+}
 function drawNameSum() {
   const name = reviewName();
   $("#p-name-sum").textContent = (name || "Anonymous") + (profileLinked(name) ? ", links to your profile" : "");
@@ -1860,6 +1893,8 @@ $("#p-nickname").addEventListener("submit", async (e) => {
     const res = await svc("/api/me", { method: "PUT", body: { nickname: value } });
     me.nickname = res.nickname ?? value;
     drawNickname();
+    renderMyRatings(); // published reviews may now show another name than the chosen one
+    refreshRatings();
     if (writing && me) drawWriteName(); // opened from the review being written
     if (nav.sheet === "name") back();
     say("Name saved.");
@@ -2247,8 +2282,10 @@ const REJECT_TEXT = { spam: "it looked like spam or advertising", "off-topic": "
 function fmtDate(t) { return new Date(t * 1000).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }); }
 function myReviewRow(app) {
   const r = myReviews[app.id];
-  if (!r) return el("button", { class: "r-write", onclick: () => openWrite(app) },
-    useIcon("i-edit"), "Write a review");
+  // right after the stars, while people still know what they think
+  const nudge = justRated === app.id && myRatings[app.id];
+  if (!r) return el("button", { class: `r-write${nudge ? " nudge" : ""}`, onclick: () => openWrite(app) },
+    useIcon("i-edit"), nudge ? `Say why you gave ${plural(myRatings[app.id], "star")}` : "Write a review");
   return el("div", { class: `my-review ${r.status}` },
     el("div", { class: "mr-head" }, el("b", {}, "Your review"), el("span", { class: `st ${r.status}` }, statusText(r))),
     ...cutOff(el("p", { class: "mr-body" }, r.body), `mine-${app.id}`),
@@ -2258,6 +2295,7 @@ function myReviewRow(app) {
     r.public_body ? el("p", { class: "mr-note" }, r.status === "pending"
       ? "Until a moderator approves it, the store shows your earlier version:" : "The store still shows your earlier version:") : null,
     r.public_body ? el("p", { class: "mr-body mr-earlier" }, r.public_body) : null,
+    nameNote(r) ? el("p", { class: "mr-note mr-name" }, nameNote(r)) : null,
     el("button", { class: "linklike r-edit", onclick: () => openWrite(app) }, "Edit"));
 }
 // Long reviews are cut off after a few lines; "More" shows the rest. It is only there when something is cut off.
@@ -2486,18 +2524,6 @@ $("#w-delete-yes").addEventListener("click", async () => {
     $("#w-error").hidden = false;
   }
 });
-function renderMyReviews() {
-  const list = Object.entries(myReviews).map(([id, r]) => [findApp(id), r]).filter(([a]) => a);
-  $("#p-reviews").hidden = !list.length;
-  const waiting = list.filter(([, r]) => r.status === "pending").length;
-  const declined = list.filter(([, r]) => r.status === "rejected").length;
-  $("#p-reviews-sum").textContent = [`${list.length} review${list.length === 1 ? "" : "s"}`,
-    waiting ? `${waiting} waiting` : "", declined ? `${declined} not published` : ""].filter(Boolean).join(" · ");
-  $("#p-reviews-list").replaceChildren(...list.map(([a, r]) => el("li", {},
-    el("button", { onclick: () => openDetail(a.id) }, icon(a, 40),
-      el("span", {}, el("b", {}, a.name), el("span", { class: "muted" }, r.body)),
-      el("span", { class: `st ${r.status}` }, statusText(r))))));
-}
 accountHooks.push(async () => {
   try {
     const { reviews } = await svc("/api/reviews/mine");
@@ -2513,7 +2539,6 @@ accountHooks.push(async () => {
 });
 
 $("#p-ratings-row").addEventListener("click", () => showSheet("myratings"));
-$("#p-reviews-row").addEventListener("click", () => showSheet("myreviews"));
 
 loadMe();
 
