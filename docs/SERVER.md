@@ -152,10 +152,15 @@ app's number for the day. Reviewers see the list at `/downloads`: the last 30 da
 To turn it on, in this order:
 
 1. Set `XDCSTORE_APPS` on the server. Only apps in that list are counted; without it, none are.
-2. Check that nothing in front of the service writes access logs, because they contain addresses and the privacy
-   policy says addresses are forgotten after an hour. Dokku's nginx writes them by default: turn them off with
-   `dokku nginx:set <app> access-log-path off` and `dokku proxy:build-config <app>`, then tap around and see
-   that no log grows. Check Caddy or any other proxy too, and delete the old logs.
+2. Make sure that nothing in front of the service saves visitors' addresses, because the privacy policy says they
+   are forgotten after an hour. Do this before step 3, and look at the running server, not only at its settings:
+   - **Error logs:** Caddy writes the visitor's full address into its log when a request fails, for example while the
+     service restarts, also with access logs off. Set its log to leave addresses out. To check, stop the service,
+     tap Get, and look for your address in the log (`journalctl`, and `/var/log/syslog` if there is one).
+   - **Access logs:** turn them off, or leave addresses out. Behind Caddy, Dokku's nginx logs only `127.0.0.1`, unless it
+     is set up to use the real address. To turn its log off: `dokku nginx:set <app> access-log-path off`, then
+     `dokku proxy:build-config <app>`.
+   - Delete older logs that have addresses. Backups of the server can still contain them until they are overwritten.
 3. Set the repository variable `STORE_DOWNLOADS_URL` of the store to the address of this service, and
    `STORE_SERVICE_HOST` to the company that hosts it and its country (the deploy stops without it). Run the deploy workflow.
 
