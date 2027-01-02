@@ -1,4 +1,5 @@
 """Unit tests of the store build (python3 -m unittest tests/test_build_apps.py). No network."""
+import re
 import hashlib
 import importlib.util
 import io
@@ -114,16 +115,38 @@ class Build(unittest.TestCase):
         pins = {"dev-list": {"source_code_url": "https://codeberg.org/dev/list", "urls": ["https://apps.example/dev-list.xdc"]},
                 "other-app": {"source_code_url": "https://github.com/someone/other"}}
         imported = {"id": "dev-list", "repo": "dev/list", "forge": "codeberg.org", "imported": "xdcget"}
-        kept = build.imports_replacing_picks(picks, [imported], pins)
+        kept = build.replace_picks(picks, [imported], pins)
         self.assertEqual(kept, [{"xdcget": "other-app"}])
         self.assertTrue(imported["featured"])  # the editorial flag moves to the reviewed file
         # same id but another source, or not marked as an import: the hand-picked app stays
         for sub in ({"id": "dev-list", "repo": "mallory/list", "forge": "codeberg.org", "imported": "xdcget"},
                     {"id": "dev-list", "repo": "dev/list", "forge": "codeberg.org"},
                     {"id": "dev-list", "repo": "dev/list", "imported": "xdcget"}):
-            self.assertEqual(len(build.imports_replacing_picks(picks, [sub], pins)), 2, sub)
+            self.assertEqual(len(build.replace_picks(picks, [sub], pins)), 2, sub)
         by_link = {"id": "dev-list", "xdc_url": "https://apps.example/dev-list.xdc", "imported": "xdcget"}
-        self.assertEqual(len(build.imports_replacing_picks(picks, [by_link], pins)), 1)
+        self.assertEqual(len(build.replace_picks(picks, [by_link], pins)), 1)
+
+    def test_knows_the_tags_of_the_form(self):
+        text = (pathlib.Path(__file__).parent.parent / "site/submit/schema.js").read_text()
+        topics = re.findall(r'"([^"]+)"', re.search(r"export const TOPICS = \[(.*?)\]", text, re.S)[1])
+        categories = re.findall(r"(\w+): \"", re.search(r"export const CATEGORIES = \{(.*?)\}", text, re.S)[1])
+        self.assertEqual(build.SUBMITTED_TAGS, {*topics, *categories})
+
+    def test_a_proven_developer_takes_the_page_over(self):
+        picks = [{"repo": "ada/list", "featured": True, "screenshots": "list-pictures"}]
+        pins = {"list": {"source_code_url": "https://github.com/ada/list", "urls": []}}
+        claimed = {"id": "list", "repo": "ada/list", "claimed": True}
+        self.assertEqual(build.replace_picks(picks, [claimed], pins), [])
+        self.assertTrue(claimed["featured"])
+        self.assertEqual(claimed["screenshots"], "list-pictures")
+        # the developer can't pick the store's finer tags, so those stay; what they left out on purpose doesn't
+        picks[0]["tags"] = ["household", "family", "travel"]
+        claimed["tags"] = ["travel"]
+        build.replace_picks(picks, [claimed], pins)
+        self.assertEqual(claimed["tags"], ["travel", "household"])
+        for sub in ({"id": "list", "repo": "mallory/list", "claimed": True}, {"id": "list", "repo": "ada/list"},
+                    {"id": "list", "repo": "ada/list", "imported": "xdcget"}):  # not from the official collection
+            self.assertEqual(len(build.replace_picks(picks, [sub], pins)), 1, sub)
 
 
 if __name__ == "__main__":

@@ -2,14 +2,14 @@
 
 This store is made to be copied: fork it, choose your own apps, and publish it under your own name. The store is a
 static site, so **GitHub is all you need for a store that works**. The server is only for reviewing submissions in the
-browser and letting people upload apps, and you can add it later or never.
+browser and for accounts, ratings and the developer pages, and you can add it later or never.
 
 | Part | What it is | Needed? |
 | --- | --- | --- |
 | Code repository | your fork of this repository; builds and publishes the site | yes |
 | [Data repository](#2-your-app-data) | your app list, store pages, pinned versions, screenshots | yes |
 | [Submissions](#6-submissions-optional) | pull requests for apps, with automatic checks | no |
-| [Server](#7-the-server-optional) | review in the browser, uploads without a GitHub account | no |
+| [Server](#7-the-server-optional) | review in the browser, sign-in, ratings, developer pages to submit and claim apps | no |
 
 The examples use `you` for your GitHub name, `my-store` and `my-store-data` for the repositories, and `store.example` and
 `review.store.example` for the addresses.
@@ -118,7 +118,9 @@ How it works: [SUBMISSIONS.md](SUBMISSIONS.md).
 4. For the AI report, set up the [AI sign-in](SUBMISSIONS.md#ai-sign-in) in the **data** repository. Without it the
    checks run and the AI part is skipped.
 5. Before you start the xdcget import, put the apps you don't want into the variable `XDCGET_SKIP`.
-6. In the code repository, set the variable `SUBMISSIONS_OPEN` to `true`, link the submit page in `site/index.html` (the entry
+6. Make sure that `.github/code-commit` names a commit that is at least as new as the code your server runs. Older checks don't
+   know changes by an app's developer and report them as errors.
+7. In the code repository, set the variable `SUBMISSIONS_OPEN` to `true`, link the submit page in `site/index.html` (the entry
    that says "Soon") and deploy.
 
 ## 7. The server (optional)
@@ -186,11 +188,13 @@ confirms the sign-in in the browser, like the one in `loginbot/`; Misskey-type a
 [SERVER.md](SERVER.md#login-and-roles)). In the app's settings on GitHub, *Advanced → Recent Deliveries* shows whether
 the webhooks arrive.
 
-To let people upload apps without a GitHub account, set `XDCSTORE_SUBMIT=1` and `XDCSTORE_SUBMIT_ORIGINS=https://store.example`, and put
-the server's address into the repository variable `STORE_SERVICE_URL` (with `STORE_SERVICE_HOST`): the deploy writes it
+To let developers send apps from the server's `/developer` page, without a GitHub account, set `XDCSTORE_SUBMIT=1`.
+Set it together with the variable `SUBMISSIONS_OPEN` of [step 6](#6-submissions-optional), so that the store, its privacy policy and the
+server say the same. `GITHUB_REPO` has to be the **data** repository, because that is where the pull requests go.
+For the store to link there, set `XDCSTORE_STORE_ORIGINS=https://store.example` and put the server's address into the repository variable `STORE_SERVICE_URL` (with `STORE_SERVICE_HOST`): the deploy writes it
 into the `xdcstore-service` meta tags of `site/index.html` and `site/submit/index.html`. The same variable turns on
-sign-in, ratings and reviews in the store; while `xdcstore-beta` is `on` (the default), only browsers that opened the
-store with `?beta=1` show them. Read [PRIVACY.md](PRIVACY.md) first.
+sign-in, ratings and reviews in the store, for everyone. While `xdcstore-beta` is `on` (the default), only browsers that
+opened the store with `?beta=1` show the way to submit an app. Read [PRIVACY.md](PRIVACY.md) first.
 
 ## 8. Updates
 

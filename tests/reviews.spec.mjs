@@ -160,7 +160,7 @@ test.describe("reviews and moderation", () => {
   test("every team page leads back to the store, also on a phone", async ({ browser }) => {
     const mod = await (await browser.newContext({ viewport: { width: 320, height: 640 } })).newPage();
     await modSignIn(mod);
-    for (const path of ["/moderate", "/review", "/downloads"]) {
+    for (const path of ["/moderate", "/review", "/claims", "/downloads"]) {
       await mod.goto(`${svc.base}${path}`);
       await expect(mod.locator("#me")).toContainText("reviewer");
       await expect(mod.getByRole("link", { name: "Store", exact: true })).toBeVisible();

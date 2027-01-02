@@ -7,6 +7,8 @@
 //! `other_base` (a branch name) plays one that doesn't go to the store's branch.
 //! `removed` (app ids, written by run.mjs) plays one that takes other apps away.
 //!
+//! A file `slow` with a number of milliseconds makes listing and opening pull requests take that long.
+//!
 //! Everything the store would do on a real forge is appended to actions.jsonl instead. Commits land
 //! in branches/<branch>/, merged files in main/, and branch heads are kept in branches.json.
 
@@ -34,6 +36,13 @@ impl Local {
         }
     }
 
+    async fn wait(&self) {
+        let slow = std::fs::read_to_string(self.dir.join("slow")).ok();
+        if let Some(ms) = slow.and_then(|s| s.trim().parse().ok()) {
+            tokio::time::sleep(std::time::Duration::from_millis(ms)).await;
+        }
+    }
+
     fn log(&self, action: Value) -> Result<()> {
         let mut f = std::fs::OpenOptions::new()
             .create(true)
@@ -43,12 +52,12 @@ impl Local {
         Ok(())
     }
 
-    fn merged(&self, number: u64) -> bool {
+    fn did(&self, action: &str, number: u64) -> bool {
         std::fs::read_to_string(self.dir.join("actions.jsonl"))
             .unwrap_or_default()
             .lines()
             .filter_map(|l| serde_json::from_str::<Value>(l).ok())
-            .any(|v| v["action"] == "merge" && v["pr"] == number)
+            .any(|v| v["action"] == action && v["pr"] == number)
     }
 
     fn branches(&self) -> Map<String, Value> {
@@ -127,8 +136,10 @@ impl Local {
             author: ix["author"].as_str().unwrap_or("local").into(),
             head_sha,
             url: format!("file://{}", self.dir.join(number.to_string()).display()),
-            state: if self.merged(number) {
+            state: if self.did("merge", number) {
                 "merged".into()
+            } else if self.did("close", number) {
+                "closed".into()
             } else {
                 "open".into()
             },
@@ -214,6 +225,7 @@ impl Forge for Local {
     }
 
     async fn open_submissions(&self) -> Result<Vec<PullRequest>> {
+        self.wait().await;
         Ok(numbers(&self.dir)
             .into_iter()
             .filter_map(|n| self.read(n).ok())
@@ -231,6 +243,7 @@ impl Forge for Local {
     }
 
     async fn open_pull_request(&self, new: NewPullRequest) -> Result<PullRequest> {
+        self.wait().await;
         let _g = self.lock.lock().unwrap();
         let number = numbers(&self.dir).last().copied().unwrap_or(0) + 1;
         let dir = self.dir.join(number.to_string());
@@ -335,6 +348,28 @@ impl Forge for Local {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
             Err(e) => Err(e.into()),
         }
+    }
+
+    async fn read_branch_file(&self, branch: &str, path: &str) -> Result<Option<Vec<u8>>> {
+        if path
+            .split('/')
+            .any(|c| c.is_empty() || c == "." || c == "..")
+        {
+            return Err(anyhow!("bad path {path}"));
+        }
+        // what was committed on it, else what its pull request was opened with
+        let opened = numbers(&self.dir)
+            .into_iter()
+            .filter(|n| self.index(*n).is_ok_and(|ix| head_ref(*n, &ix) == branch))
+            .map(|n| self.dir.join(n.to_string()).join("pr-files").join(path));
+        let committed = self.dir.join("branches").join(branch).join(path);
+        Ok(std::iter::once(committed)
+            .chain(opened)
+            .find_map(|p| std::fs::read(p).ok()))
+    }
+
+    async fn close_pull_request(&self, number: u64) -> Result<()> {
+        self.log(json!({ "action": "close", "pr": number }))
     }
 
     fn verify_webhook(&self, _headers: &HeaderMap, _body: &[u8]) -> Result<WebhookEvent> {

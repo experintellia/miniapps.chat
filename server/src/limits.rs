@@ -1,4 +1,4 @@
-//! In-memory rate limits (login attempts, anonymous submissions).
+//! In-memory rate limits (login attempts, submissions, claims).
 //!
 //! Nothing here is written to disk: client addresses are only held in memory for the length of the
 //! window and are forgotten on restart. That matches the plan in issue #24 to store no IP addresses.
@@ -70,6 +70,20 @@ impl<K: Hash + Eq> Limiter<K> {
         }
         ok
     }
+}
+
+/// One more event for this account and this address, if both limits allow it. Accounts cost nothing, so one
+/// address with many of them counts as one person.
+pub fn take_both(
+    (accounts, user): (&Limiter<i64>, i64),
+    (addresses, ip): (&Limiter, Option<IpAddr>),
+) -> bool {
+    let ok = accounts.allowed(Some(&user)) && addresses.allowed(ip.as_ref());
+    if ok {
+        accounts.record(Some(user));
+        addresses.record(ip);
+    }
+    ok
 }
 
 /// The client's address: the peer address, or with XDCSTORE_TRUST_PROXY=1 (behind a reverse proxy
@@ -144,6 +158,19 @@ mod tests {
         assert!(l.take(Some("evil.example".into())));
         assert!(!l.allowed(Some(&"evil.example".to_string())));
         assert!(l.allowed(Some(&"social.example".to_string())));
+    }
+
+    #[test]
+    fn many_accounts_of_one_address() {
+        let accounts: Limiter<i64> = Limiter::new(2, 100, Duration::from_secs(60));
+        let addresses: Limiter = Limiter::new(3, usize::MAX, Duration::from_secs(60));
+        let ip = Some("192.0.2.1".parse().unwrap());
+        let other = Some("192.0.2.2".parse().unwrap());
+        let take = |u, ip| take_both((&accounts, u), (&addresses, ip));
+        assert!(take(1, ip) && take(1, ip));
+        assert!(!take(1, ip) && take(2, ip));
+        assert!(!take(3, ip), "a fresh account, the same address");
+        assert!(take(3, other));
     }
 
     #[test]

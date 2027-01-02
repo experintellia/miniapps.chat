@@ -11,6 +11,12 @@ import { validate, FIELD_ORDER, BEHAVIOURS, NEEDS_UPDATES, NEEDS_REALTIME, SHARE
 /** Branch prefix of the xdcget import's pull requests (scripts/review/import-xdcget.mjs BRANCH). */
 export const IMPORT_BRANCH = "import/xdcget/";
 
+/**
+ * Branch prefix for an app whose proven developer takes its store page over from catalog.json. Only the store's
+ * service makes these (server/src/submit.rs CLAIM_BRANCH).
+ */
+export const CLAIM_BRANCH = "submission/claim/";
+
 /** Branch prefix of the release watcher's pull requests: update/<id>/<tag> (scripts/review/watch-releases.mjs). */
 export const UPDATE_BRANCH = "update/";
 
@@ -65,6 +71,9 @@ export function pickRelease(sub, releases) {
   }
   return null;
 }
+
+/** A file name without its version: the same for "list-1.2.xdc" and "list-1.10.xdc". */
+export const shapeOf = (name) => String(name ?? "").replace(/\d+(\.\d+)*/g, "0").toLowerCase();
 
 /** Download the .xdc a submission points at. Returns {data, version, released_at, url}. */
 export async function fetchXdc(sub) {
@@ -313,7 +322,9 @@ export function listingChanges(before, after) {
     return ["repo", "forge"].filter((k) => before[k] !== after[k]).map((field) => ({ field, before: before[field] ?? null, after: after[field] ?? null }));
   const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
   return [...new Set([...FIELD_ORDER, ...Object.keys(before), ...Object.keys(after)])]
-    .filter((k) => k !== "sha256" && k !== "version" && !same(before[k], after[k]))
+    .filter((k) => !["sha256", "version", "claimed", "rights_confirmed"].includes(k) && !same(before[k], after[k]))
+    // the release watcher moves it on with the version
+    .filter((k) => !(k === "asset" && after.claimed === true && before.asset && after.asset && shapeOf(before.asset) === shapeOf(after.asset)))
     .map((field) => ({ field, before: before[field] ?? null, after: after[field] ?? null }));
 }
 // who made the app, where it comes from and where money goes: an update that changes these may be a takeover
@@ -385,6 +396,8 @@ async function compareWithApproved(dir, previous, files, report) {
  * an import/xdcget/<id> branch of this repository, or an update of a file that was imported before.
  * `pr` is {head_ref, same_repo} (null when checking local files), `curated` the ids
  * from curatedIds(). An app in catalog.json that isn't from the collection can't be replaced by an import either.
+ * "claimed": true (the app's developer takes the page over) is trusted in the same way, on the service's own
+ * submission/claim/<id>-… branches, and replaces any listing from catalog.json; the build checks that the source stays the same.
  * "listed": true (a new version of an app in catalog.json) is trusted only on the release watcher's update/<id>/<tag>
  * branches of this repository, for an app that is in catalog.json, and from the same source as before.
  */
@@ -408,8 +421,18 @@ export function provenance(id, sub, { pr = null, curated = new Map(), previous =
       findings.push({ level: "error", code: "listed", text: `This version comes from ${forgeOf(sub)}/${sub.repo}, the one in the store from ${forgeOf(old)}/${old.repo}.` });
     return findings;
   }
-  if (curated.has(id) && !(curated.get(id) && imported && (fromImport || wasImported)))
-    findings.push({ level: "error", code: "curated-id", text: `"${id}" is the id of an app listed in catalog.json. A submission would replace that app; pick another id. (Only the xdcget import can replace a listing from the official webxdc collection.)` });
+  const fromClaim = Boolean(pr && pr.same_repo && new RegExp(`^${CLAIM_BRANCH}${id}-[0-9a-f]+$`).test(pr.head_ref));
+  const wasClaimed = previous?.sub?.claimed === true;
+  const claimed = sub.claimed === true;
+  if (claimed && !fromClaim && !wasClaimed)
+    findings.push(pr
+      ? { level: "error", code: "claimed", text: '"claimed" is set only by the store\'s developer pages, for people who showed there that the app is theirs. Remove it.' }
+      : { level: "warn", code: "claimed", text: '"claimed" can\'t be verified outside a pull request from the store\'s developer pages.' });
+  const old = previous?.sub;
+  if (claimed && curated.has(id) && old?.repo && (String(old.repo).toLowerCase() !== String(sub.repo).toLowerCase() || forgeOf(old) !== forgeOf(sub)))
+    findings.push({ level: "error", code: "claimed", text: `This comes from ${forgeOf(sub)}/${sub.repo}, the app in the store from ${forgeOf(old)}/${old.repo}. The store would go back to its version in catalog.json; change the source there first.` });
+  if (curated.has(id) && !(claimed && (fromClaim || wasClaimed)) && !(curated.get(id) && imported && (fromImport || wasImported)))
+    findings.push({ level: "error", code: "curated-id", text: `"${id}" is the id of an app listed in catalog.json. A submission would replace that app; pick another id. If the app is yours, claim it on the store's developer pages and change it there.` });
   return findings;
 }
 

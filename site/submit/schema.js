@@ -146,6 +146,8 @@ export function validate(sub, id, servers = null) {
   list("screenshot_urls", https, LIMITS.screenshots);
   // set by the xdcget import (scripts/review/import-xdcget.mjs): the developer didn't write this store page
   if (sub.imported !== undefined && sub.imported !== "xdcget") errs.push('"imported" can only be "xdcget".');
+  // set by the store's service when the app's manager takes the page over from catalog.json (server/src/submit.rs)
+  if (sub.claimed !== undefined && sub.claimed !== true) errs.push('"claimed" can only be true.');
   if (sub.donate !== undefined && !https(sub.donate)) errs.push('"donate" must be an https link.');
   if (sub.author_url !== undefined && !https(sub.author_url)) errs.push('"author_url" (the developer\'s profile link) must be an https link.');
   const b = new Set(sub.behaviour || []);
@@ -156,7 +158,7 @@ export function validate(sub, id, servers = null) {
 
 /** Field order for the file the submit page writes, so diffs stay readable. */
 export const FIELD_ORDER = ["repo", "forge", "asset", "xdc_url", "upload", "source_code_url", "version", "sha256", "name", "author", "author_url",
-  "subtitle", "description", "before_you_start", "category", "tags", "behaviour", "license", "rights_confirmed", "screenshot_urls", "donate", "contact_note", "imported"];
+  "subtitle", "description", "before_you_start", "category", "tags", "behaviour", "license", "rights_confirmed", "screenshot_urls", "donate", "contact_note", "imported", "claimed"];
 
 export function toFile(sub) {
   const out = {};
