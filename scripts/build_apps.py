@@ -17,6 +17,7 @@ build still works, and the lists show the original icons.
 Set STORE_BASE_URL to the public URL of site/ (CI does), so the desktop list has absolute
 download URLs and the app pages absolute addresses, and STORE_NAME to the name of the store.
 """
+import concurrent.futures
 import hashlib
 import http.client
 import io
@@ -491,6 +492,22 @@ def replace_picks(catalog_apps: list[dict], submitted: list[dict], pins: dict) -
     return kept
 
 
+DOWNLOADS = 4  # apps downloaded at once; not more, because nearly all come from the same two servers
+
+
+def download_app(item: dict, pin: dict | None) -> tuple[bytes, str | None]:
+    """What an app in catalog.json needs from the network: its pinned file, and the folder with the screenshots
+    from its README, if it takes them from there."""
+    app_id = app_id_of(item)
+    if not pin:
+        raise ValueError(f"no pinned version, run: python3 scripts/pin_apps.py {app_id}")
+    data = pinned_file(app_id, pin)
+    folder = None
+    if "screenshots" not in item and "xdcget" in item and item.get("readme_screenshots", True):
+        folder = readme_screenshots(app_id, pin.get("source_code_url") or "")
+    return data, folder
+
+
 def build_catalog_apps() -> list[dict]:
     """Every app in catalog.json, at its pinned version (store_data.load_pins), and the approved submissions in catalog/.
     New releases wait until someone has looked at them and moved the pin (scripts/pin_apps.py, or a reviewed
@@ -499,14 +516,14 @@ def build_catalog_apps() -> list[dict]:
     pins = store_data.load_pins(DATA)
     submitted = submitted_apps()
     curated = replace_picks(catalog["apps"], submitted, pins)
+    pool = concurrent.futures.ThreadPoolExecutor(DOWNLOADS)
+    downloads = [pool.submit(download_app, item, pins.get(app_id_of(item))) for item in curated]
     apps = []
-    for item in curated:
+    for item, download in zip(curated, downloads):
         app_id = app_id_of(item)
+        pin = pins.get(app_id)
         try:
-            pin = pins.get(app_id)
-            if not pin:
-                raise ValueError(f"no pinned version, run: python3 scripts/pin_apps.py {app_id}")
-            data = pinned_file(app_id, pin)
+            data, folder = download.result()
             meta = {
                 **item,
                 # texts written in catalog.json win over the ones recorded with the pin
@@ -517,10 +534,8 @@ def build_catalog_apps() -> list[dict]:
                 "released": (pin.get("released_at") or "")[:10] or None,
                 "released_at": pin.get("released_at"),
             }
-            if "screenshots" not in item and "xdcget" in item and item.get("readme_screenshots", True):
-                folder = readme_screenshots(app_id, pin.get("source_code_url") or "")
-                if folder:
-                    meta["screenshots"] = folder
+            if folder:
+                meta["screenshots"] = folder
             apps.append(write_app(app_id, data, meta))
         except Exception as e:  # one broken app shouldn't take the store down
             print(f"::warning::skipped {app_id}: {e}", file=sys.stderr)

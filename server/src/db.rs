@@ -200,7 +200,9 @@ CREATE TABLE IF NOT EXISTS ratings (
   updated_at INTEGER NOT NULL,
   PRIMARY KEY (user_id, app_id)
 );
-CREATE INDEX IF NOT EXISTS ratings_app ON ratings(app_id);
+-- with the stars, so that the averages need only the index
+CREATE INDEX IF NOT EXISTS ratings_app_stars ON ratings(app_id, stars);
+DROP INDEX IF EXISTS ratings_app;
 -- Favourite apps, in the order they were added (rowid). Only their owner sees them.
 CREATE TABLE IF NOT EXISTS favourites (
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -230,6 +232,9 @@ CREATE TABLE IF NOT EXISTS reviews (
   UNIQUE (user_id, app_id)
 );
 CREATE INDEX IF NOT EXISTS reviews_status ON reviews(status, updated_at);
+CREATE INDEX IF NOT EXISTS reviews_app ON reviews(app_id);
+-- the newest decisions, for moderators
+CREATE INDEX IF NOT EXISTS reviews_decided ON reviews(moderated_at);
 -- Helpful votes on published reviews, one per reader. Also a trust signal: real people interact.
 CREATE TABLE IF NOT EXISTS helpful (
   review_id INTEGER NOT NULL REFERENCES reviews(id) ON DELETE CASCADE,
@@ -237,6 +242,7 @@ CREATE TABLE IF NOT EXISTS helpful (
   created_at INTEGER NOT NULL,
   PRIMARY KEY (review_id, user_id)
 );
+CREATE INDEX IF NOT EXISTS helpful_user ON helpful(user_id);
 -- Reports of published reviews by readers. Open (resolved_at NULL) until a moderator decided on the
 -- review again; resolved_at is then that decision's moderated_at, so Undo can reopen them. Editing the
 -- review deletes its reports: they were about the old text.
@@ -2110,11 +2116,21 @@ impl Db {
     /// Every rated app with its summary, sorted by app id. Every vote counts the same for now; weighting
     /// (account age, caps per server) comes later and only changes this function.
     pub fn summaries(&self) -> Result<Vec<(String, Summary)>> {
+        self.summaries_of(None)
+    }
+
+    /// The summary of one app, None without ratings.
+    pub fn summary(&self, app: &str) -> Result<Option<Summary>> {
+        Ok(self.summaries_of(Some(app))?.pop().map(|(_, s)| s))
+    }
+
+    fn summaries_of(&self, app: Option<&str>) -> Result<Vec<(String, Summary)>> {
         let c = self.0.lock().unwrap();
-        let mut st = c.prepare(
-            "SELECT app_id, stars, COUNT(*) FROM ratings GROUP BY app_id, stars ORDER BY app_id",
-        )?;
-        let rows = st.query_map([], |r| {
+        let only = app.map_or("", |_| "WHERE app_id = ?1");
+        let mut st = c.prepare(&format!(
+            "SELECT app_id, stars, COUNT(*) FROM ratings {only} GROUP BY app_id, stars ORDER BY app_id",
+        ))?;
+        let rows = st.query_map(rusqlite::params_from_iter(app), |r| {
             Ok((
                 r.get::<_, String>(0)?,
                 r.get::<_, i64>(1)?,
@@ -2709,17 +2725,28 @@ impl Db {
 
     /// Published reviews of every app, newest first, for the export.
     pub fn public_reviews(&self) -> Result<Vec<(String, Vec<PublicReview>)>> {
+        self.public_reviews_in(None)
+    }
+
+    /// The same for one app.
+    pub fn public_reviews_of(&self, app: &str) -> Result<Vec<PublicReview>> {
+        let one = self.public_reviews_in(Some(app))?.pop();
+        Ok(one.map(|(_, r)| r).unwrap_or_default())
+    }
+
+    fn public_reviews_in(&self, app: Option<&str>) -> Result<Vec<(String, Vec<PublicReview>)>> {
         let c = self.0.lock().unwrap();
-        let mut st = c.prepare(
+        let only = app.map_or("", |_| "AND v.app_id = ?1");
+        let mut st = c.prepare(&format!(
             "SELECT v.app_id, v.id, v.pub_name,
                CASE WHEN u.show_handle = 1 AND v.pub_name != '' THEN u.identity ELSE '' END, r.stars, v.pub_body,
                v.pub_at, (SELECT COUNT(*) FROM helpful h WHERE h.review_id = v.id) AS n
              FROM reviews v
              JOIN users u ON u.id = v.user_id
              LEFT JOIN ratings r ON r.user_id = v.user_id AND r.app_id = v.app_id
-             WHERE v.pub_body IS NOT NULL ORDER BY v.app_id, n DESC, v.pub_at DESC",
-        )?;
-        let rows = st.query_map([], |r| {
+             WHERE v.pub_body IS NOT NULL {only} ORDER BY v.app_id, n DESC, v.pub_at DESC",
+        ))?;
+        let rows = st.query_map(rusqlite::params_from_iter(app), |r| {
             Ok((
                 r.get::<_, String>(0)?,
                 PublicReview {
@@ -2778,7 +2805,7 @@ impl Db {
                 "v.status = 'pending' AND w.nth <= ?4 ORDER BY w.first, v.user_id, w.nth"
             }
             Queue::Reported => {
-                "v.pub_body IS NOT NULL AND EXISTS (SELECT 1 FROM reports p WHERE p.review_id = v.id AND p.resolved_at IS NULL)
+                "v.pub_body IS NOT NULL AND v.id IN (SELECT review_id FROM reports WHERE resolved_at IS NULL)
                  ORDER BY v.updated_at ASC"
             }
             Queue::Decided => "v.status != 'pending' ORDER BY v.moderated_at DESC",
@@ -2794,12 +2821,13 @@ impl Db {
                u.id, {name}, u.identity, u.instance, u.account_created_at, u.post_count,
                (SELECT COUNT(*) FROM reviews x WHERE x.user_id = u.id),
                (SELECT COUNT(*) FROM reviews x WHERE x.user_id = u.id AND x.pub_body IS NOT NULL),
-               (SELECT COUNT(*) FROM reviews x WHERE x.user_id = u.id AND x.status = 'rejected'),
+               -- the +: look through the author's few reviews, not through all with that status
+               (SELECT COUNT(*) FROM reviews x WHERE x.user_id = u.id AND +x.status = 'rejected'),
                (SELECT COUNT(*) FROM helpful h WHERE h.user_id = u.id),
                (SELECT COUNT(*) FROM helpful h WHERE h.review_id = v.id), u.name,
                CASE WHEN v.status != 'approved' THEN v.pub_body END, u.id = ?2,
                CASE WHEN v.status != 'approved' THEN v.pub_at END,
-               (SELECT COUNT(*) FROM reviews x WHERE x.user_id = u.id AND x.status = 'pending')
+               (SELECT COUNT(*) FROM reviews x WHERE x.user_id = u.id AND +x.status = 'pending')
              FROM reviews v
              LEFT JOIN (SELECT id, ROW_NUMBER() OVER (PARTITION BY user_id ORDER BY updated_at, id) AS nth,
                           MIN(updated_at) OVER (PARTITION BY user_id) AS first
@@ -3564,6 +3592,10 @@ mod tests {
         db.rate(&b, "md-docs", 1).unwrap();
         db.rate(&b, "halvsies", 3).unwrap();
         let s = db.summaries().unwrap();
+        for (app, one) in &s {
+            assert_eq!(db.summary(app).unwrap().as_ref(), Some(one));
+        }
+        assert_eq!(db.summary("unrated").unwrap(), None);
         assert_eq!(s[0].0, "halvsies");
         assert_eq!(
             s[1],
@@ -3634,6 +3666,11 @@ mod tests {
         assert!(db.set_helpful(id, r.id, true).unwrap()); // once per reader
         db.set_show_handle(a.id, true).unwrap();
         let pubs = db.public_reviews().unwrap();
+        assert_eq!(
+            serde_json::to_value(db.public_reviews_of(&pubs[0].0).unwrap()).unwrap(),
+            serde_json::to_value(&pubs[0].1).unwrap()
+        );
+        assert!(db.public_reviews_of("unreviewed").unwrap().is_empty());
         assert_eq!(
             (pubs[0].1[0].handle.as_str(), pubs[0].1[0].helpful),
             ("@a@fediverse.example", 1)
@@ -3834,7 +3871,7 @@ mod tests {
             "CREATE TABLE users (id INTEGER PRIMARY KEY, identity TEXT NOT NULL UNIQUE, name TEXT NOT NULL);
              CREATE TABLE reviews (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, app_id TEXT NOT NULL,
                body TEXT NOT NULL, status TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
-               author_name TEXT NOT NULL DEFAULT '');
+               author_name TEXT NOT NULL DEFAULT '', moderated_at INTEGER);
              INSERT INTO users VALUES (1, 'dc:8A1D2C3B4E5F60718293A4B5C6D7E8F901234567', 'Delta Chat 8A1D2C3B');
              INSERT INTO reviews (user_id, app_id, body, status, created_at, updated_at, author_name)
                VALUES (1, 'md-docs', 'Nice', 'approved', 1, 1, 'Delta Chat 8A1D2C3B');",
