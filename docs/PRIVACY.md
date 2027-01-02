@@ -18,7 +18,7 @@ into the policy of an open store if something really enforces it.
 | What | Proposed | Enforced by |
 | --- | --- | --- |
 | Accounts nobody signs in to | deleted after 24 months | **missing**: the service has `last_login_at`, but no clean-up yet |
-| Logs of the service and the web server in front of it | 14 days | **missing**: set it on the server. The service logs the account with sign-ins and moderation decisions |
+| Logs of the service and the web server in front of it | 14 days | **missing**: set it on the server. Container logs are often limited by size, not by time, and the system log (`/var/log/syslog`) can keep a copy for weeks, so check both. Backups can hold logs for 7 more days. The service logs the account with sign-ins and moderation decisions |
 | What the Delta Chat sign-in bot knows (name, chat address, key, messages) | 30 days | **missing**: the bot keeps them in its `/data` for good, also after somebody deletes their store account |
 | Backups of the server | 7 days | the backup settings of the server. Longer backups need a longer period in the policy |
 | Sign-ins | 180 days (store), 30 days (staff pages) | the service (`auth.rs`) |
@@ -38,8 +38,8 @@ After restoring a backup, delete the accounts again that were deleted since it w
 
 1. Make the periods above true, or change them in the policy.
 2. Set the repository variable `STORE_SERVICE_HOST` (company and country).
-3. Delta Chat: set the repository variable `STORE_LOGIN_RELAY` to the relay the sign-in bot has its address on. The policy
-   says that you run the bot yourself, on your own server. Change that if somebody else runs yours.
+3. Delta Chat: the policy says that you run the sign-in bot yourself, on your own server. Change that if somebody else
+   runs yours.
 4. Link the policy from both sign-in pages: the store's sign-in sheet and the service's `/login`.
 5. Set `xdcstore-service`, and the date under "Last updated".
 

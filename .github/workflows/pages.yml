@@ -65,7 +65,6 @@ jobs:
           STORE_DMCA_URL: ${{ vars.STORE_DMCA_URL }}
           STORE_DMCA_EMAIL: ${{ vars.STORE_DMCA_EMAIL }}
           STORE_SERVICE_HOST: ${{ vars.STORE_SERVICE_HOST }}
-          STORE_LOGIN_RELAY: ${{ vars.STORE_LOGIN_RELAY }}
           STORE_AI_PROVIDER: ${{ vars.STORE_AI_PROVIDER }}
       - name: Let Chromium use its sandbox (Ubuntu blocks the user namespaces it needs)
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0

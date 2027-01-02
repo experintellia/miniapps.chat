@@ -17,7 +17,6 @@ never from the repository, so a fork shows no one's name until its owner sets th
   STORE_DMCA_EMAIL        address for copyright (DMCA) notices, used if STORE_REPORT_EMAIL is empty
   STORE_SERVICE_HOST      company that hosts the store's service (server/), with its country, for the
                           privacy policy, e.g. "Example Hosting GmbH (Germany)"
-  STORE_LOGIN_RELAY       Delta Chat relay that the sign-in bot has its address on, likewise, e.g. "relay.example"
   STORE_AI_PROVIDER       company that runs the AI model for reviews, with its country, likewise
   GITHUB_REPOSITORY       set by GitHub Actions: owner/name of the repository
 
@@ -34,8 +33,7 @@ FIELDS = [("imprint_url", "STORE_IMPRINT_URL"), ("name", "STORE_OPERATOR_NAME"),
           ("phone", "STORE_OPERATOR_PHONE"), ("dmca_url", "STORE_DMCA_URL"),
           ("dmca_email", "STORE_DMCA_EMAIL"), ("report_email", "STORE_REPORT_EMAIL"),
           ("languages", "STORE_CONTACT_LANGUAGES"),
-          ("service_host", "STORE_SERVICE_HOST"), ("login_relay", "STORE_LOGIN_RELAY"),
-          ("ai_provider", "STORE_AI_PROVIDER"),
+          ("service_host", "STORE_SERVICE_HOST"), ("ai_provider", "STORE_AI_PROVIDER"),
           ("repository", "GITHUB_REPOSITORY")]
 
 out = {}

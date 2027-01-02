@@ -1382,7 +1382,6 @@ function fillPolicyOperator(imprintUrl) {
     for (const a of document.querySelectorAll(".policy-history")) a.href = `https://github.com/${op.repository}/commits/main/site/index.html`;
   // who processes data for the operator; without these the policy only says what kind of company it is
   if (op.service_host) $("#policy-host").textContent = `${op.service_host}, which only processes data on our behalf`;
-  if (op.login_relay) $("#policy-relay").textContent = `the one our bot uses, ${op.login_relay}`;
   if (op.ai_provider) $("#policy-ai").textContent = `The model is run by ${op.ai_provider}.`;
   const email = op.email && /^[^\s@<>]+@[^\s@<>]+$/.test(op.email) ? op.email : null;
   if (op.name) $("#operator").replaceChildren(

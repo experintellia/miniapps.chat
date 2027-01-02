@@ -154,7 +154,6 @@ one, or the operator fields:
 | `STORE_DMCA_EMAIL` | Address for copyright (DMCA) notices; used for all reports if `STORE_REPORT_EMAIL` is empty |
 | `STORE_DMCA_URL` | Link to a copyright policy elsewhere (https); the report page links to it |
 | `STORE_SERVICE_HOST` | Only with the store's service: the company that hosts it and its country, for the privacy policy |
-| `STORE_LOGIN_RELAY` | Only with Delta Chat sign-in: the relay (mail server) that the sign-in bot has its address on, for the privacy policy |
 | `STORE_AI_PROVIDER` | Only with AI checks of submissions: the company that runs the model and its country, for the privacy policy |
 
 They end up on the public site, so they are variables, not secrets. Forks don't copy them: with none
