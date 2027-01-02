@@ -606,6 +606,7 @@ pub async fn app(
         "id": id, "name": a.name, "icon": icon(&st, a), "forge": st.forge.name(),
         "version": a.data["version"], "released_at": a.data["released_at"],
         "source": a.data["source_code_url"],
+        "watched": crate::claims::Source::of(a).is_some(),
         // nobody has shown yet that the source is theirs, and they could
         "unproven": proof == "submission" && crate::claims::Source::of(a).is_some(),
         "store": store_page(&st, &id),
@@ -727,7 +728,11 @@ mod tests {
     fn a_change_is_live_when_the_list_shows_it() {
         let list = |subtitle: &str| -> Apps {
             let body = json!({ "apps": [{ "id": "list", "name": "List", "subtitle": subtitle }] });
-            Arc::new(crate::catalog::parse(body.to_string().as_bytes()).unwrap())
+            Arc::new(
+                crate::catalog::parse(body.to_string().as_bytes())
+                    .unwrap()
+                    .0,
+            )
         };
         let (old, new) = (list("Old"), list("New"));
         let mut s = Submission {

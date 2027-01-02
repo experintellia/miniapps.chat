@@ -145,6 +145,20 @@ test.describe("developer pages", () => {
     expect(await res.json()).toEqual({ claimed: [{ id: "bell-box", name: "Bell Box" }], unsure: [], left: [] });
   });
 
+  test("claims an app on another Forgejo server of the store's list", async ({ page }) => {
+    await signInMastodon(page, w, { username: "nils", display_name: "Nils" }, "/developer/claim?app=star-chart");
+    await expect(page.locator("main")).toContainText("forge.example");
+    await expect(page.locator('a[href="https://forge.example/user/settings"]')).toBeVisible();
+    const { code } = await (await page.request.get("/api/dev/claim")).json();
+    const claim = () => page.request.post("/api/dev/claim", { headers: H, data: { app: "star-chart", way: "profile" } });
+    expect((await claim()).status(), "without the code").toBe(422);
+    w.hosts.bio["forge.example/nils"] = code;
+    expect((await (await claim()).json()).claimed.map((a) => a.id).sort(), "also from the second page of repositories").toEqual(["moon-phase", "star-chart"]);
+    // its page can be changed then, and the submit page offers the same servers
+    await page.goto("/developer/submit");
+    await expect(page.locator('meta[name="xdcstore-forgejo-servers"]')).toHaveAttribute("content", "codeberg.org forge.example");
+  });
+
   test("a reviewer decides the rest and can take claims away", async ({ page }) => {
     await signInMastodon(page, w, EVE, "/developer/claim?app=far-away");
     await page.getByLabel("How can we see that it is yours?").fill("I write on git.example as someone.");
