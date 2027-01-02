@@ -261,7 +261,23 @@ test.describe("accessibility of the developer pages", () => {
     const sent = await page.request.post("/api/dev/submissions", { headers: H, multipart: { app_id: "soup-poll", accept_public: "1", meta: JSON.stringify({ repo: "example/soup-poll",
       name: "Soup Poll", author: "Ada", subtitle: "What soup today?", description: "Vote for a soup.", category: "poll", license: "MIT", rights_confirmed: true }) } });
     expect(sent.ok(), await sent.text()).toBe(true);
-    const { number: n } = await sent.json();
+    const { waiting } = await sent.json();
+    await page.goto(`/developer/waiting/${waiting}`);
+    await expect(page.locator(".steps")).toBeVisible();
+    await check(page, "waiting for a first look");
+    await team.goto("/review");
+    await expect(team.locator("#first-looks a")).toBeVisible();
+    await check(team, "submissions waiting for a first look");
+    await team.locator("#first-looks a").click();
+    await expect(team.locator(".look-actions")).toBeVisible();
+    await check(team, "a first look");
+    await team.getByRole("button", { name: "Turn it down" }).click();
+    await check(team, "turning it down");
+    await team.locator("dialog[open]").getByRole("button", { name: "Cancel" }).click();
+    await team.getByRole("button", { name: "Let it through" }).click();
+    await team.getByRole("button", { name: "Make it public" }).click();
+    await expect(team).toHaveURL(/#\/$/);
+    const n = (await (await page.request.get("/api/dev/apps")).json()).submissions[0].pr;
     await page.goto(`/developer/submission/${n}`);
     await expect(page.locator(".steps")).toBeVisible();
     await check(page, "a submission that is being checked");

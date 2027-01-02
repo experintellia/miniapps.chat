@@ -171,10 +171,10 @@ ones to `main/`.
 
 In memory only, nothing is stored: starting a sign-in, 20 per client and 2000 overall per
 15 minutes; registering the app on a Fediverse server we haven't seen, 5 per client, 3 per domain and 500
-overall per hour; submissions, 5 per account per hour, 10 per client and 50 overall per day, with at most
-5 open ones per account; sending the form at all, 40 per account and 60 per client per hour, and 2 files at the same time per account and per
+overall per hour; submissions, 5 per account per hour and 10 per client per day, with at most
+5 open or waiting ones per account (how many can wait in all: [SUBMISSIONS.md](SUBMISSIONS.md#a-first-look-before-anything-is-public)); sending the form at all, 40 per account and 60 per client per hour, and 2 files at the same time per account and per
 client (10 overall; one that sends nothing for 20 seconds is dropped); changes to an open submission, 30 per
-account and 100 overall per hour; claims, 20 per account, 40 per client and 300 overall per hour; questions to reviewers about an app,
+account per hour; claims, 20 per account, 40 per client and 300 overall per hour; questions to reviewers about an app,
 10 per account and 20 per client per day; questions to the forge for the developer pages, 120 per account and 600 overall per hour;
 the developer pages' API, 600 requests per client per hour.
 
@@ -395,7 +395,8 @@ developer and to reviewers.
 
 Each account gets a code such as `xdc-claim-…`, valid for a week and only for that account. There are two ways to prove an app:
 
-- **Account description**: put the code into the description (bio) of the GitHub or Codeberg account that the source code link
+- **Account description**: put the code into the description (bio) of the GitHub, Codeberg or other
+  Forgejo account that the source code link
   of the app belongs to, also an organisation's. This proves all apps of that account.
 - **A file**: put `xdc-claim.txt`, with the text the page shows, at the top of the repository's default branch. This proves the
   apps from that repository. The file says what it allows, so nobody merges it without knowing.
@@ -411,7 +412,10 @@ Reviewers see requests and all claims at `/claims`, and can confirm, decline and
 can claim it with a code anymore, only through a reviewer, and its former developer can't change what they sent for it. Several accounts can manage one app.
 Whoever sent a new app from `/developer` manages it once it is in the store. Nobody proved that the source is theirs then, so `/claims`
 marks these as *Not proven*.
-The service calls `api.github.com` and `codeberg.org` for this. With a GitHub App set up, it uses the App's token on GitHub, because
+The service calls `api.github.com`, `codeberg.org` and the other [Forgejo servers](SUBMISSIONS.md#forgejo-servers) on the store's list
+for this. It reads the list from `XDCSTORE_APPS`, where the build writes it, so a new server counts here once the store is built again.
+Servers other than Codeberg are only asked at public addresses and without following redirects. Whoever runs such a server can make up
+accounts, dates and sizes, and so claim any app whose source is there. That is accepted: they control that source and its releases anyway. With a GitHub App set up, it uses the App's token on GitHub, because
 without one an address may only ask 60 times an hour.
 
 What a claim allows: seeing the numbers, and proposing a new store page. It never changes the store by itself. A change is a pull

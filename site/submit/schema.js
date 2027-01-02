@@ -106,7 +106,7 @@ export function validate(sub, id, servers = null) {
   if (sub.forge !== undefined && (!hasRepo || typeof sub.forge !== "string" || !HOST_RE.test(sub.forge)))
     errs.push('"forge" is the host of "repo" (default github.com, e.g. codeberg.org) and only goes with "repo".');
   else if (servers && sub.forge !== undefined && ![...servers, "github.com"].includes(sub.forge))
-    errs.push(`"repo" is on ${sub.forge}, but this store reads releases only from ${["github.com", ...servers].join(", ")}. Give a direct link to the .xdc ("xdc_url") instead, or ask the store to add the server.`);
+    errs.push(`"repo" is on ${sub.forge}, but this store reads releases only from ${["github.com", ...servers].join(", ")}. Ask the store to add the server.`);
   if (sub.asset !== undefined && (!hasRepo || typeof sub.asset !== "string" || !sub.asset.endsWith(".xdc")))
     errs.push('"asset" is the release file name (ending in .xdc) and only goes with "repo".');
   if (hasUrl && !https(sub.xdc_url)) errs.push('"xdc_url" must be an https link.');
@@ -144,6 +144,10 @@ export function validate(sub, id, servers = null) {
   list("tags", (t) => TOPICS.includes(t) || (CATEGORIES[t] && t !== sub.category), LIMITS.tags);
   list("behaviour", (b) => b in BEHAVIOURS, 6);
   list("screenshot_urls", https, LIMITS.screenshots);
+  // set by the store's service: the screenshots a reviewer saw before this became public, in the same order
+  const sums = sub.screenshot_sha256;
+  if (sums !== undefined && !(Array.isArray(sums) && sums.length === sub.screenshot_urls?.length && sums.every((s) => typeof s === "string" && /^[0-9a-f]{64}$/.test(s))))
+    errs.push('"screenshot_sha256" must have a checksum (64 lowercase hex digits) for each screenshot.');
   // set by the xdcget import (scripts/review/import-xdcget.mjs): the developer didn't write this store page
   if (sub.imported !== undefined && sub.imported !== "xdcget") errs.push('"imported" can only be "xdcget".');
   // set by the store's service when the app's manager takes the page over from catalog.json (server/src/submit.rs)
@@ -158,7 +162,7 @@ export function validate(sub, id, servers = null) {
 
 /** Field order for the file the submit page writes, so diffs stay readable. */
 export const FIELD_ORDER = ["repo", "forge", "asset", "xdc_url", "upload", "source_code_url", "version", "sha256", "name", "author", "author_url",
-  "subtitle", "description", "before_you_start", "category", "tags", "behaviour", "license", "rights_confirmed", "screenshot_urls", "donate", "contact_note", "imported", "claimed"];
+  "subtitle", "description", "before_you_start", "category", "tags", "behaviour", "license", "rights_confirmed", "screenshot_urls", "screenshot_sha256", "donate", "contact_note", "imported", "claimed"];
 
 export function toFile(sub) {
   const out = {};

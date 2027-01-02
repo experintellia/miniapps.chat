@@ -627,7 +627,10 @@ def main() -> None:
     # editor's picks first, then newest release first
     apps = [a for a in apps if a["featured"]] + sorted(
         (a for a in apps if not a["featured"]), key=lambda a: a["released_at"] or "", reverse=True)
-    (ROOT / "site" / "apps.json").write_text(json.dumps({"apps": apps, "developers": load_developers(apps)}, indent=2) + "\n")
+    (ROOT / "site" / "apps.json").write_text(json.dumps({
+        "apps": apps, "developers": load_developers(apps),
+        "forgejo_servers": store_data.forgejo_servers(DATA),  # for the service's developer pages
+    }, indent=2) + "\n")
     write_desktop_lock(apps)
     app_pages.write(apps, ROOT / "site")
 

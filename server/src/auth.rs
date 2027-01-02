@@ -236,11 +236,14 @@ pub async fn me(
         .then(|| st.db.queue_counts().ok())
         .flatten()
         .map(|(waiting, reported)| {
-            let claims = match u.role {
-                Role::Reviewer => st.db.open_claim_requests().map_or(0, |r| r.len()),
-                _ => 0,
+            let (claims, submissions) = match u.role {
+                Role::Reviewer => (
+                    st.db.open_claim_requests().map_or(0, |r| r.len()),
+                    st.db.all_waiting().map_or(0, |w| w.len()),
+                ),
+                _ => (0, 0),
             };
-            json!({ "waiting": waiting, "reported": reported, "claims": claims })
+            json!({ "waiting": waiting, "reported": reported, "claims": claims, "submissions": submissions })
         });
     axum::Json(json!({
         "queue": queue,
@@ -259,8 +262,11 @@ pub async fn me(
 /// DELETE /api/me: delete the signed-in account and everything it made (see `Db::delete_account`).
 /// The published files are written again in the next export round, within XDCSTORE_EXPORT_SECS.
 pub async fn delete_me(State(st): State<Arc<AppState>>, SignedIn(u): SignedIn) -> Response {
+    let sent = st.db.my_waiting(u.id).unwrap_or_default();
     match st.db.delete_account(u.id) {
         Ok(published) => {
+            let files: Vec<String> = sent.into_iter().map(|w| w.file).collect();
+            crate::waiting::delete_files(&st, &files);
             if published {
                 st.export.dirty();
             }

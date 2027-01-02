@@ -110,14 +110,11 @@ test("explains problems in plain words", async ({ page }) => {
   await expect(page.locator("#open-pr")).toHaveAttribute("aria-disabled", "true");
 });
 
-test("a direct .xdc link needs the source code link", async ({ page }) => {
-  await fill(page);
-  await page.check('input[name="source"][value="url"]');
-  await expect(page.locator('input[name="repo"]')).toBeHidden();
-  await page.fill('input[name="xdc_url"]', "https://codeberg.org/someone/app/releases/download/v1/app.xdc");
-  await expect(page.locator("#problems")).toContainText('"Source code"');
-  await page.fill('input[name="source_code_url"]', "https://codeberg.org/someone/app");
-  await expect(page.locator("#problems li")).toHaveCount(0);
+test("an app needs a repository: no file and no link", async ({ page }) => {
+  await expect(page.locator("#needs-repo")).toContainText("public repository");
+  await expect(page.locator(".source-card:visible")).toHaveCount(2);
+  await expect(page.locator('input[type="file"]')).toHaveCount(0);
+  await expect(page.locator('input[name="xdc_url"]')).toBeHidden();
 });
 
 test("leads to what is missing, for keyboard and screen reader too", async ({ page }) => {
@@ -162,7 +159,7 @@ test("keeps a draft when the page is reloaded", async ({ page }) => {
 test("fits a small phone: no sideways scrolling, big enough buttons", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 640 });
   await fill(page);
-  for (const source of ["repo", "codeberg", "url"]) {
+  for (const source of ["repo", "codeberg"]) {
     await page.locator(`.source-card:has(input[value="${source}"])`).click();
     const wide = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth);
     expect(wide, `no overflow with source ${source}`).toBe(false);
@@ -206,7 +203,6 @@ test("a store with accounts points to the developer pages, where a file can be s
   await expect(page.locator("#to-service")).toContainText("Sign in with Delta Chat or the Fediverse");
   await expect(page.locator("#to-service a")).toHaveAttribute("href", "https://api.store.example/developer/submit");
   // this page itself still only makes the pull request
-  await expect(page.locator("#source-upload")).toBeHidden();
   await expect(page.locator("#upload")).toBeHidden();
   await expect(page.locator("#open-pr")).toBeVisible();
 });
@@ -252,10 +248,5 @@ test.describe("other Forgejo servers", () => {
     await expect(page.locator("#problems li")).toHaveCount(1);
     await expect(page.locator("#forge-help")).toContainText("This store reads releases from codeberg.org.");
     expect(new URL(await page.locator("#ask-server").getAttribute("href")).pathname).toBe("/experintellia/miniapps.chat-data/issues/new");
-    await page.click("#use-link");
-    await expect(page.locator('input[name="xdc_url"]')).toBeFocused();
-    await page.keyboard.type("https://git.example/ada/app/releases/download/v1/app.xdc");
-    await page.fill('input[name="source_code_url"]', "https://git.example/ada/app");
-    await expect(page.locator("#problems li")).toHaveCount(0);
   });
 });

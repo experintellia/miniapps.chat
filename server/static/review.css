@@ -353,3 +353,27 @@ table.counts tbody th { font-weight: 600; }
 @media (max-width: 640px) { .versions { grid-template-columns: minmax(0, 1fr); } }
 /* four team pages on the smallest phones */
 @media (max-width: 370px) { .top nav a { padding: 6px 1px; font-size: 12.5px; } }
+
+/* a first look */
+#first-looks { margin-bottom: 24px; }
+.backlink { display: inline-flex; align-items: center; min-height: 44px; text-decoration: none; font-weight: 600; color: var(--accent); }
+.look { margin-bottom: 16px; }
+.look h2 { margin: 0 0 8px; font-size: 18px; }
+.looks { width: 100%; table-layout: fixed; }
+.looks th { width: 30%; text-align: left; font-weight: 600; vertical-align: top; }
+.looks td { white-space: pre-wrap; overflow-wrap: anywhere; vertical-align: top; }
+.look summary { padding: 12px 0; cursor: pointer; font-weight: 600; }
+.look-actions { position: sticky; bottom: 0; margin-top: 16px; padding: 12px 0; background: var(--bg); } /* always there: turning it down needs no look */
+.note-box { margin: 0 0 12px; padding: 10px 12px; border-radius: 10px; overflow-wrap: anywhere; }
+.covered { margin: 0 0 12px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); overflow-wrap: anywhere; }
+.covered p { margin: 0 0 8px; }
+.covered :is(img, video) { display: block; max-width: 100%; max-height: 60vh; margin-top: 12px; }
+.covered audio { display: block; width: 100%; margin-top: 12px; }
+#app-files .files button { gap: 10px; }
+#app-files .files span { overflow-wrap: anywhere; }
+#app-files .files small { flex: none; text-align: right; }
+#app-files .code { height: 60vh; grid-template-columns: 340px minmax(0, 1fr); }
+@media (max-width: 800px) { #app-files .code { height: auto; grid-template-columns: minmax(0, 1fr); } #app-files .editor { height: auto; min-height: 120px; max-height: 60vh; } }
+.looking { padding: 12px; overflow: auto; background: var(--surface); }
+.looking pre { height: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+#look-for, #elsewhere { margin-bottom: 16px; }

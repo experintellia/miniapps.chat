@@ -230,11 +230,19 @@ test("a pinned sha256 that doesn't match is an error; uploads need the file", as
   const ok = await checkSubmission("shared-list", sub, out, { xdc: { data, url: "upload" } });
   assert.equal(ok.sha256.length, 64);
   assert.ok(!ok.findings.some((f) => f.code === "sha256"));
-  const pinned = await checkSubmission("shared-list", { ...sub, sha256: "0".repeat(64) }, out, { xdc: { data, url: "upload" } });
+  const fresh = fs.mkdtempSync(path.join(os.tmpdir(), "rc-"));
+  const pinned = await checkSubmission("shared-list", { ...sub, sha256: "0".repeat(64) }, fresh, { xdc: { data, url: "upload" } });
   assert.ok(pinned.findings.some((f) => f.level === "error" && f.code === "sha256"));
   assert.equal(pinned.ok, false);
+  assert.deepEqual(fs.readdirSync(path.join(fresh, "shared-list")).sort(), ["report.json", "submission.json"], "a file that nobody has seen isn't published");
   const missing = await checkSubmission("shared-list", sub, out, {});
   assert.equal(missing.ok, false);
+});
+
+test("schema: checksums of screenshots", () => {
+  const base = { upload: true, subtitle: "A list", description: "Lists.", category: "organisation", license: "MIT", rights_confirmed: true, screenshot_urls: ["https://files.example/a.png"] };
+  assert.deepEqual(validate({ ...base, screenshot_sha256: ["a".repeat(64)] }, "my-list"), []);
+  for (const bad of [[], ["x"], "a".repeat(64), ["a".repeat(64), "b".repeat(64)]]) assert.equal(validate({ ...base, screenshot_sha256: bad }, "my-list").length, 1);
 });
 
 test("schema: exactly one source; upload, sha256 and author", () => {

@@ -462,14 +462,15 @@ export async function checkSubmission(id, sub, outDir, { isUpdate = false, other
   if (!report.findings.some((f) => f.level === "error")) {
     try {
       const got = xdc || await fetchXdc(sub);
-      fs.writeFileSync(path.join(dir, "app.xdc"), got.data);
       const sha256 = sha(got.data);
       // what the reviewer sees is pinned by this hash when the app is approved
       Object.assign(report, { xdc_url: got.url, version: got.version || sub.version || null, released_at: got.released_at, size: got.data.length, sha256 });
       // an update may keep the old pin; approving it pins the new file
       const keptOldPin = previous?.sub?.sha256 && sub.sha256 === previous.sub.sha256;
+      // a reviewer had a look at the pinned file before this became public; nobody has seen the other one, so it isn't kept
       if (sub.sha256 && sub.sha256 !== sha256 && !keptOldPin)
-        report.findings.push({ level: "error", code: "sha256", text: `The .xdc doesn't match the pinned sha256 (${sub.sha256.slice(0, 12)}…, got ${sha256.slice(0, 12)}…). A new version needs a new sha256 and a new review.` });
+        throw Object.assign(new Error("sha256"), { finding: { level: "error", code: "sha256", text: `The .xdc doesn't match the pinned sha256 (${sub.sha256.slice(0, 12)}…, got ${sha256.slice(0, 12)}…). A new version needs a new sha256 and a new review.` } });
+      fs.writeFileSync(path.join(dir, "app.xdc"), got.data);
       const files = readZip(got.data);
       for (const f of files) {
         const p = path.join(dir, "files", f.name);
@@ -485,7 +486,8 @@ export async function checkSubmission(id, sub, outDir, { isUpdate = false, other
         if (c) report.update = { from: c.from, changed: c.changed.length, added: c.added.length, removed: c.removed.length, unchanged: c.unchanged };
       }
     } catch (e) {
-      fail("xdc", `Could not read the app: ${e.message}`);
+      if (e.finding) report.findings.push(e.finding);
+      else fail("xdc", `Could not read the app: ${e.message}`);
     }
   }
   report.ok = !report.findings.some((f) => f.level === "error");

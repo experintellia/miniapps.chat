@@ -83,8 +83,9 @@ const chevron = () => el("span", { class: "chev", "aria-hidden": "true" }, "›"
 const https = (u) => (typeof u === "string" && u.startsWith("https://") ? u : null);
 
 const STATUS = {
+  first: ["Waiting for a first look", "info"], rejected: ["Not accepted", ""],
   checking: ["Being checked", "info"], failed: ["Needs a fix", "error"], changes: ["Changes asked for", "warn"],
-  waiting: ["Waiting for review", "info"], approved: ["Approved", "ok"], listed: ["In the store", "ok"],
+  waiting: ["Waiting for review", "info"], approved: ["Approved", "ok"], listed: ["In the store", "ok"], gone: ["Not in the store anymore", ""],
   closed: ["Not accepted", ""], withdrawn: ["Withdrawn", ""], unknown: ["Can't be read right now", ""],
 };
 const badge = (status) => { const [text, cls] = STATUS[status] || STATUS.unknown; return el("span", { class: `badge ${cls}` }, text); };
@@ -96,7 +97,8 @@ async function home() {
   const row = (href, ic, ...text) => el("li", {}, el(href ? "a" : "div", { class: "arow", href }, ic, el("div", {}, ...text), href ? chevron() : null));
   const subs = d.submissions.filter((s) => s.status !== "listed"); // those are below, as apps
   const asked = d.requests.filter((r) => !d.apps.some((a) => a.id === r.id));
-  const empty = !subs.length && !asked.length && !d.apps.length;
+  const first = d.first_look;
+  const empty = !subs.length && !first.length && !asked.length && !d.apps.length;
   show("Your apps",
     el("h1", {}, "Your apps"),
     el("p", { class: "lead" }, empty ? "See how your apps are doing, and change what the store says about them." : "What you submitted and what you claimed."),
@@ -106,7 +108,8 @@ async function home() {
       el("a", { class: `btn${d.open ? "" : " primary"}`, href: "/developer/claim" }, "Claim an app")),
     empty ? el("div", { class: "card hello" }, el("p", {}, el("b", {}, "Is an app of yours in the store already? "), "Claim it, and you see its downloads, ratings and reviews here."),
       el("p", {}, el("b", {}, "Made something new? "), d.open ? "Submit it. Best from a repository with releases, then updates come to the store by themselves." : "Submitting opens soon.")) : null,
-    subs.length ? [el("h2", { class: "sect" }, "Submissions"), el("ul", { class: "card rows", role: "list" }, subs.map((s) => row(`/developer/submission/${s.pr}`, icon(s.icon),
+    subs.length || first.length ? [el("h2", { class: "sect" }, "Submissions"), el("ul", { class: "card rows", role: "list" }, first.map((w) => row(`/developer/waiting/${w.id}`, icon(),
+      el("b", {}, w.name), el("p", { class: "sm" }, `${w.is_update || w.pr ? "Change" : "New app"} · ${w.state === "waiting" ? "sent" : "decided"} ${date(w.created_at * 1000)}`), badge(w.state === "waiting" ? "first" : "rejected"))), subs.map((s) => row(`/developer/submission/${s.pr}`, icon(s.icon),
       el("b", {}, s.name), el("p", { class: "sm" }, `${s.is_update ? "Change" : "New app"} · sent ${date(s.created_at * 1000)}`), badge(s.status))))] : null,
     asked.length ? [el("h2", { class: "sect" }, "Claims"), el("ul", { class: "card rows", role: "list" }, asked.map((r) => row(r.state === "declined" ? `/developer/claim?app=${encodeURIComponent(r.id)}` : null, icon(r.icon),
       el("b", {}, r.name), r.state === "open" ? el("span", { class: "badge info" }, "A reviewer looks at it")
@@ -157,15 +160,16 @@ function chart(first, days) {
   return [readout, plot, table];
 }
 function versions(a) {
-  const own = a.waiting?.find((w) => w.mine);
+  const first = a.first_look, own = first || a.waiting?.find((w) => w.mine);
   return el("section", { class: "card" }, el("h2", {}, "Versions"), el("ul", { class: "vers", role: "list" },
     a.waiting ? null : el("li", { class: "ver" }, el("p", { class: "sm" }, "We can't see right now whether a change is waiting for a review. Please look again in a minute.")),
+    first ? el("li", { class: "ver" }, el("div", {}, el("b", {}, "Your change"), el("p", { class: "sm" }, "Not public yet · ", el("a", { href: `/developer/waiting/${first.id}` }, "See how it goes"))), badge("first")) : null,
     (a.waiting || []).map((w) => el("li", { class: "ver" }, el("div", {}, el("b", {}, w.version && w.version !== a.version ? w.version.replace(/^v/, "") : "A change"),
       el("p", { class: "sm" }, w.mine ? "Sent by you" : "Not sent from this account", " · ",
         w.mine ? el("a", { href: `/developer/submission/${w.pr}` }, "See how it goes") : https(w.url) ? el("a", { href: w.url, target: "_blank", rel: "noopener" }, "See it on GitHub") : `#${w.pr}`)), badge(w.status))),
     el("li", { class: "ver" }, el("div", {}, el("b", {}, a.version ? a.version.replace(/^v/, "") : "Current version"),
       a.released_at ? el("p", { class: "sm" }, `Released ${date(a.released_at)}`) : null), badge("listed"))),
-  /^https:\/\/(github\.com|codeberg\.org)\//.test(a.source || "") ? el("p", { class: "sm" }, "The store looks for new releases by itself. Each one is checked and reviewed before it replaces this version.") : null,
+  a.watched ? el("p", { class: "sm" }, "The store looks for new releases by itself. Each one is checked and reviewed before it replaces this version.") : null,
   a.open && !own ? el("a", { class: "btn wide", href: `/developer/submit?app=${encodeURIComponent(a.id)}` }, "Change the store page") : null);
 }
 function polishedCard(a) {
@@ -235,7 +239,7 @@ async function claim() {
   show("Claim an app", back(), el("h1", {}, "Claim an app"),
     el("p", { class: "lead" }, "Is an app of yours in the store, but somebody else added it? Show that its source code is yours. Then you see its numbers here and can change its store page."),
     el("label", { class: "find" }, el("span", { class: "visually-hidden" }, "Find your app"),
-      el("input", { type: "search", placeholder: "App, or your name on GitHub or Codeberg", autocomplete: "off", oninput: (e) => {
+      el("input", { type: "search", placeholder: "App, or your name on GitHub or Forgejo", autocomplete: "off", oninput: (e) => {
         const n = draw(e.target.value);
         clearTimeout(typing);
         typing = setTimeout(() => say(n ? many(n, "app") : "No app in the store matches."), 500);
@@ -300,7 +304,7 @@ function askCard(d, a, open) {
   try { note.value = sessionStorage.getItem(kept) || ""; } catch { /* private mode */ }
   open ||= Boolean(note.value);
   const box = el("details", { class: "card ask", open }, el("summary", {}, el("h2", {}, a.host ? "Can't do either?" : "Ask a reviewer")),
-    el("p", {}, !a.host ? "Its source code isn't on GitHub or Codeberg, so a reviewer looks at it by hand." : "A reviewer can look at it by hand. The app stays in the store meanwhile."),
+    el("p", {}, !a.host ? "Its source code isn't on GitHub or a Forgejo server that the store knows, so a reviewer looks at it by hand." : "A reviewer can look at it by hand. The app stays in the store meanwhile."),
     el("label", { for: "ask-note" }, "How can we see that it is yours?"), note,
     action("Ask a reviewer", "btn", async () => {
       await api("/api/dev/claim/ask", { method: "POST", body: { app: a.id, note: note.value } });
@@ -313,28 +317,39 @@ function askCard(d, a, open) {
 }
 
 // ---------- one submission ----------
+const step = (mark, cls, title, ...kids) => el("li", {}, el("span", { class: `dot ${cls}`, "aria-hidden": "true" }, mark), el("div", {}, el("b", {}, title), ...kids));
+const small = (...text) => el("p", { class: "sm" }, ...text);
+/** Where it ends, shown from the start. */
+const lastStep = (number, isUpdate, over, s = {}) => step(s.live_at != null ? "✓" : number, s.live_at != null ? "ok" : over ? "now" : "", isUpdate ? "Change is live in the store" : "In the store",
+  s.live_at == null ? small(over ? "Usually within an hour" : "Usually within an hour after the approval")
+    : [s.live_at ? small(`Since ${date(s.live_at * 1000)}`) : null, s.status === "gone" ? small("The app isn't in the store anymore.") : s.store ? el("p", {}, el("a", { href: s.store }, "See it in the store")) : null]);
 async function submission(n) {
   const s = await api(`/api/dev/submissions/${n}`);
-  const open = ["checking", "failed", "changes", "waiting"].includes(s.status), over = s.status === "listed" || s.status === "approved";
-  const step = (mark, cls, title, ...kids) => el("li", {}, el("span", { class: `dot ${cls}`, "aria-hidden": "true" }, mark), el("div", {}, el("b", {}, title), ...kids));
-  const edit = (label, cls) => el("a", { class: `btn ${cls}`, href: `/developer/submit?pr=${n}` }, label);
-  const again = () => (s.upload ? null : action("Check again", "btn", async () => { await api(`/api/dev/submissions/${n}/recheck`, { method: "POST" }); await submission(n); focusTitle(); say("The checks run again"); }));
+  const open = ["checking", "failed", "changes", "waiting"].includes(s.status), over = ["approved", "listed", "gone"].includes(s.status);
+  const w = s.first_look;
+  const edit = (label, cls) => el("a", { class: `btn ${cls}`, href: w ? `/developer/waiting/${w.id}` : `/developer/submit?pr=${n}` }, w ? "See your change" : label);
+  const again = () => action("Check again", "btn", async () => {
+    const r = await api(`/api/dev/submissions/${n}/recheck`, { method: "POST" });
+    if (r?.waiting) { location.href = `/developer/waiting/${r.waiting}`; return; } // a new release that nobody has seen yet
+    await submission(n); focusTitle(); say("The checks run again"); });
   const list = (items) => (items?.length ? el("ul", { class: "finds" }, items.map((t) => el("li", {}, t))) : null);
-  const buttons = (first) => el("div", { class: "row" }, edit(s.upload ? "Send a new file or text" : "Change it", first ? "primary" : ""), again());
-  const how = s.upload ? "Send a new file." : "Publish a new release and check again.";
-  const steps = [step("✓", "ok", "Sent", el("p", { class: "sm" }, date(s.created_at * 1000)))];
+  const buttons = (first) => el("div", { class: "row" }, edit("Change it", first ? "primary" : ""), again());
+  const how = "Publish a new release and check again.";
+  const steps = [step("✓", "ok", "Sent", small(date(s.created_at * 1000))), step("✓", "ok", "First look by a reviewer")];
   if (s.ok) steps.push(step("✓", "ok", "Automatic checks passed", s.hints?.length ? el("details", { class: "more" }, el("summary", {}, many(s.hints.length, "hint")), list(s.hints)) : null));
   else if (s.status === "failed" || (s.errors?.length && open)) steps.push(step("!", "bad", "The automatic checks found a problem", list(s.errors), s.status === "failed" ? [el("p", { class: "sm" }, how), buttons(true)] : null));
-  else if (open) steps.push(step("2", "now", "Automatic checks", el("p", { class: "sm" }, "They take a few minutes. You don't have to wait here.")));
+  else if (open) steps.push(step(String(steps.length + 1), "now", "Automatic checks", el("p", { class: "sm" }, "They take a few minutes. You don't have to wait here.")));
   if (s.asked && open) steps.push(step(s.asked.answered ? "✓" : "!", s.asked.answered ? "ok" : "warn", "Changes asked for", el("p", { class: "sm" }, `${date(s.asked.at * 1000)}, by a reviewer`),
     el("p", { class: "say" }, s.asked.note), s.status === "changes" ? buttons(true) : null));
-  if (s.status === "waiting") steps.push(step("…", "now", s.asked ? "Waiting for the next look" : "Waiting for a reviewer", el("p", { class: "sm" }, "They try the app with several people in a simulated chat.")));
-  if (over) steps.push(step("✓", "ok", s.status === "listed" ? "In the store" : "Approved", el("p", { class: "sm" }, s.status === "listed" ? el("a", { href: `/developer/app/${encodeURIComponent(s.app_id)}` }, "See its numbers") : "It shows up in the store within about an hour.")));
-  else if (s.status === "closed") steps.push(step("–", "", "Not accepted", el("p", { class: "sm" }, "The reason is in the public discussion, linked below.")));
+  if (s.status === "waiting") steps.push(step(String(steps.length + 1), "now", s.asked ? "Waiting for the next look" : "Waiting for a reviewer", el("p", { class: "sm" }, "They try the app with several people in a simulated chat.")));
+  else if (open) steps.push(step(String(steps.length + 1), "", "Review"));
+  if (over) steps.push(step("✓", "ok", "Automatic checks and review", small("Approved")));
+  if (over || open) steps.push(lastStep(String(steps.length + 1), s.is_update, over, s));
+  else if (s.status === "closed") steps.push(step("–", "", "Not accepted", small("The reason is in the public discussion, linked below.")));
   else if (s.status === "withdrawn") steps.push(step("–", "", "Withdrawn"));
-  else if (open) steps.push(step(String(steps.length + 1), "", "In the store", el("p", { class: "sm" }, "After the approval, usually within an hour")));
   show(s.name, back(), el("div", { class: "head" }, icon(s.icon, "l"), el("div", {}, el("h1", {}, s.name),
     el("p", { class: "sm" }, [s.is_update ? "Change of an app in the store" : "New app", s.version && `version ${s.version.replace(/^v/, "")}`].filter(Boolean).join(" · ")))),
+  w && open ? el("p", { class: "card", id: "first-look" }, "Your change waits for a first look by a reviewer. It isn't public yet. ", el("a", { href: `/developer/waiting/${w.id}` }, "See your change")) : null,
   el("section", { class: "card" }, el("div", { class: "ch" }, el("h2", {}, "Where it is"), badge(s.status)),
     s.status === "unknown" ? el("p", {}, "We can't read it right now. Please try again in a few minutes.") : el("ol", { class: "steps", role: "list" }, steps),
     s.status === "waiting" ? buttons(false) : null),
@@ -348,8 +363,27 @@ async function submission(n) {
   }) : null);
 }
 
+// ---------- something that waits for a first look ----------
+async function waiting(id) {
+  const w = await api(`/api/dev/waiting/${id}`);
+  const change = w.is_update || w.pr, no = w.state === "rejected";
+  const gone = async () => { await api(`/api/dev/waiting/${id}`, { method: "DELETE" }); location.href = w.pr ? `/developer/submission/${w.pr}` : "/developer"; };
+  show(w.name, w.pr ? back(`/developer/submission/${w.pr}`, "Submission") : back(), el("div", { class: "head" }, icon(null, "l"), el("div", {}, el("h1", {}, w.name), el("p", { class: "sm" }, change ? "Change" : "New app"))),
+    el("section", { class: "card" }, el("div", { class: "ch" }, el("h2", {}, "Where it is"), badge(no ? "rejected" : "first")),
+      el("ol", { class: "steps", role: "list" }, no ? [
+        step("–", "", "A reviewer didn't accept it", el("p", { class: "sm" }, date(w.created_at * 1000)), w.note ? el("p", { class: "say" }, w.note) : null,
+          el("p", { class: "sm" }, "It was never public. We deleted your texts and the files."))] : [
+        step("✓", "ok", "Sent", el("p", { class: "sm" }, date(w.created_at * 1000))),
+        step("2", "now", "First look by a reviewer", el("p", { class: "sm" }, "Until then only our reviewers can see it. You can still change it or take it back.")),
+        step("3", "", "Automatic checks and review", small("From here on it is public.")), lastStep("4", w.is_update)]),
+      no ? null : el("div", { class: "row" }, el("a", { class: "btn", href: `/developer/submit?waiting=${id}` }, "Change it"))),
+    no ? action("Remove from the list", "btn", gone) : action("Take it back", "btn danger", async () => {
+      if (await sure("Take it back?", "We delete the texts and files you sent. Only our reviewers could see them.", "Take it back")) await gone();
+    }));
+}
+
 const [, , page, arg] = location.pathname.split("/");
-const route = { app: async () => oneApp(decodeURIComponent(arg)), claim, submission: () => submission(Number(arg)) }[page] || home;
+const route = { app: async () => oneApp(decodeURIComponent(arg)), claim, submission: () => submission(Number(arg)), waiting: () => waiting(Number(arg)) }[page] || home;
 $(`#nav-${page === "claim" ? "claim" : "apps"}`).setAttribute("aria-current", "page");
 // Back shows a page as it was; what is on it may have changed since
 addEventListener("pageshow", (e) => { if (e.persisted) location.reload(); });
