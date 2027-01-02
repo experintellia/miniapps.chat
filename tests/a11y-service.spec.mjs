@@ -121,8 +121,21 @@ test.describe("accessibility with the service", () => {
   test("moderation", async ({ browser }) => {
     await review(await storeAs(browser, BEN), "md-docs", 1, "See https://spam.example for more.");
     const page = await teamAs(browser, REVIEWER);
-    await expect(page.locator(".mcard")).toHaveCount(3);
+    // Ann's two are one row, which opens
+    await expect(page.locator("#tabbody > .card")).toHaveCount(2);
     await check(page, "waiting reviews");
+    const row = page.locator(".pgroup");
+    await row.getByRole("button", { name: "Reject all 2…" }).click();
+    await expect(page.locator(".mcard")).toHaveCount(3);
+    await check(page, "reasons for all of one person");
+    await row.locator("> fieldset").getByLabel("Other").check();
+    await row.locator("> fieldset").getByRole("button", { name: "Reject all 2" }).click();
+    await expect(row.getByRole("button", { name: "Undo" })).toBeFocused();
+    await check(page, "all of one person rejected");
+    await row.getByRole("button", { name: "Undo" }).click();
+    await row.getByRole("button", { name: "Show reviews" }).click();
+    await expect(page.locator(".mcard")).toHaveCount(3);
+    await check(page, "one person's reviews");
     const card = page.locator(".mcard", { hasText: "weekly shopping" });
     await card.getByRole("button", { name: "Don't publish…" }).click();
     await check(page, "reasons");

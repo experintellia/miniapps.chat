@@ -342,6 +342,14 @@ The moderation page is `/moderate` (moderators and reviewers, cookie sign-in):
 - **Waiting**: new and edited reviews, oldest first. Each shows the stars, the app, the text and the
   author: server, account age, post count and their earlier reviews here, with young accounts, few posts
   and earlier rejections highlighted. Publish, or don't publish with a reason and an optional note.
+  Someone with several waiting reviews gets one row that opens, and the list holds only the first few of each
+  person (`?user=<id>` has them all), so nobody can bury the others. "Reject all" turns down what that person
+  has waiting, with one reason and one Undo (`POST /api/moderation/users/{id}/reviews` with `{"action":
+  "reject"|"reopen", "reviews": [{"id", "updated_at"}], "reason"?, "note"?}`); it answers with the numbers it
+  was `done` for and leaves alone what was edited or decided since the page loaded it.
+  Marks also point out links, the same text sent again, and many young accounts from one Fediverse server
+  (`signals` in the queue, `add_signals` in db.rs). They are hints for moderators: nothing is decided by them,
+  and neither the store, the public files nor the author's own list has them.
 - **Reported**: shown reviews with open reports. Keep published (closes the reports) or take down. While an
   edit of it waits, the card is about the shown version (`"public": true`, with its `public_at` as
   `updated_at`), and the edit stays in Waiting; an edit shows what changed from the shown version.
