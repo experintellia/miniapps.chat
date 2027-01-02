@@ -392,8 +392,9 @@ $("#hero-prev").addEventListener("click", () => moveHero(-1));
 $("#hero-next").addEventListener("click", () => moveHero(1));
 window.addEventListener("resize", updateHero);
 // a card that is half off the screen comes into view when it gets the keyboard focus
+let keepingFocus = false; // a redraw gives the focus back, which isn't a move (keepFocus)
 document.addEventListener("focusin", (e) => {
-  if (e.target.matches(":focus-visible")) e.target.closest(".hero-card, .row-track .tile")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  if (!keepingFocus && e.target.matches(":focus-visible")) e.target.closest(".hero-card, .row-track .tile")?.scrollIntoView({ block: "nearest", inline: "nearest" });
 });
 const scrollBehavior = () => (matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth");
 
@@ -924,7 +925,10 @@ const headingOf = (s) => (s.sheet ? document.getElementById($(`#${s.sheet}`).get
 function keepFocus(box, draw) {
   const f = box.contains(document.activeElement) ? focusPlace() : null;
   draw();
-  if (f) focusOn(findPlace(f));
+  if (!f) return;
+  keepingFocus = true;
+  focusOn(findPlace(f));
+  keepingFocus = false;
 }
 
 const STORE_NAME = document.title; // as index.html has it, so a fork only names its store there
