@@ -199,7 +199,13 @@ pub async fn me(
     let queue = (u.role != Role::User)
         .then(|| st.db.queue_counts().ok())
         .flatten()
-        .map(|(waiting, reported)| json!({ "waiting": waiting, "reported": reported }));
+        .map(|(waiting, reported)| {
+            let claims = match u.role {
+                Role::Reviewer => st.db.open_claim_requests().map_or(0, |r| r.len()),
+                _ => 0,
+            };
+            json!({ "waiting": waiting, "reported": reported, "claims": claims })
+        });
     axum::Json(json!({
         "queue": queue,
         "show_handle": st.db.show_handle(u.id).unwrap_or(false),

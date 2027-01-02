@@ -643,6 +643,7 @@ pub async fn webhook(State(st): State<Arc<AppState>>, headers: HeaderMap, body: 
     match st.forge.verify_webhook(&headers, &body) {
         Ok(WebhookEvent::PullRequest(n)) => {
             tracing::info!("webhook: pull request #{n} changed");
+            st.recent.forget(n);
             StatusCode::NO_CONTENT.into_response()
         }
         Ok(ev) => {

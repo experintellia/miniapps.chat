@@ -13,7 +13,7 @@ function el(tag, attrs = {}, ...kids) {
     else if (k === "class") e.className = v;
     else e.setAttribute(k, v === true ? "" : v);
   }
-  for (const k of kids.flat()) if (k != null && k !== false) e.append(k instanceof Node ? k : String(k));
+  for (const k of kids.flat(Infinity)) if (k != null && k !== false) e.append(k instanceof Node ? k : String(k));
   return e;
 }
 async function api(path, { method = "GET", body } = {}) {
@@ -30,7 +30,7 @@ function say(text) {
 }
 function show(title, ...kids) {
   document.title = `${title} · xdc store`;
-  main.replaceChildren(...kids.flat().filter(Boolean));
+  main.replaceChildren(...kids.flat(Infinity).filter(Boolean));
 }
 /** Runs `fn` for a button; what goes wrong shows below it. */
 function action(label, cls, fn) {

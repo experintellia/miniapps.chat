@@ -81,13 +81,13 @@ pub fn icon(st: &AppState, app: &App) -> Option<String> {
     crate::reviews::store_url(st.cfg.store_origins.first()?, app.icon.as_deref()?)
 }
 
-/// Pull requests asked for in the last half minute, so looking at a page again doesn't ask the forge again.
+/// Pull requests asked for in the last ten seconds, so looking at a page again doesn't ask the forge again.
 #[derive(Default)]
 pub struct Recent(Mutex<HashMap<u64, (Instant, PullRequest)>>);
 
 impl Recent {
     async fn get(&self, st: &AppState, n: u64) -> anyhow::Result<PullRequest> {
-        let fresh = |t: &Instant| t.elapsed() < Duration::from_secs(30);
+        let fresh = |t: &Instant| t.elapsed() < Duration::from_secs(10);
         if let Some((t, pr)) = self.0.lock().unwrap().get(&n)
             && fresh(t)
         {

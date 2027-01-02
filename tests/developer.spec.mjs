@@ -1,0 +1,292 @@
+// The developer pages of the Rust service (server/): claiming, numbers, submissions. Runs when XDCSTORE_BIN points
+// at a built binary, like review-ui.spec.mjs; skipped otherwise.
+import { test, expect } from "@playwright/test";
+import fs from "node:fs";
+import { BIN, signInMastodon } from "./service.mjs";
+import { startWorld, SHA } from "./developer-world.mjs";
+
+const PORT = 8160, MASTODON = 8162;
+const BASE = `http://127.0.0.1:${PORT}`;
+const H = { "x-xdcstore": "1" };
+const ADA = { username: "ada", display_name: "Ada" }, EVE = { username: "eve", display_name: "Eve" }, RITA = { username: "rita", display_name: "Rita Reviewer" };
+const XDC = fs.readFileSync("tests/fixtures/shared-list.xdc");
+const SUB = { repo: "example/soup-poll", name: "Soup Poll", author: "Ada", subtitle: "What soup today?", description: "Vote for a soup.", category: "poll", license: "MIT", rights_confirmed: true };
+const form = (id, sub, over = {}) => ({ headers: H, multipart: { app_id: id, meta: JSON.stringify(sub), accept_public: "1", ...over } });
+const file = { name: "x.xdc", mimeType: "application/octet-stream", buffer: XDC };
+let w;
+
+test.describe("developer pages", () => {
+  test.skip(!BIN, "set XDCSTORE_BIN to the xdcstore binary");
+  test.describe.configure({ mode: "serial" });
+  test.use({ baseURL: BASE, actionTimeout: 5000 });
+  test.beforeAll(async () => { w = await startWorld({ port: PORT, side: 8161, mockPorts: { mastodon: MASTODON, misskey: 8163, loginbot: 8164 } }); });
+  test.afterAll(async () => { await w?.stop(); });
+
+  const errors = [];
+  test.beforeEach(({ page }) => { errors.length = 0; page.on("pageerror", (e) => errors.push(e.message)); });
+  test.afterEach(() => expect(errors, "no uncaught errors").toEqual([]));
+  const fits = (page) => expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "no sideways scrolling").toBe(true);
+
+  test("needs a sign-in, and a store token isn't enough", async ({ page, request }) => {
+    for (const p of ["/api/dev/apps", "/api/dev/claim", "/api/dev/form", "/api/claims"]) expect((await request.get(p)).status(), p).toBe(401);
+    await page.goto("/developer/claim?app=plant-diary");
+    await expect(page).toHaveURL(`${BASE}/login?next=%2Fdeveloper%2Fclaim%3Fapp%3Dplant-diary`);
+    await signInMastodon(page, w, ADA, "/developer");
+    await expect(page.locator("h1")).toHaveText("Your apps");
+    await expect(page.locator("main")).toContainText("Is an app of yours in the store already?");
+    await fits(page);
+    const claim = page.request.post("/api/dev/claim", { data: { app: "plant-diary", way: "profile" } });
+    expect((await claim).status(), "no x-xdcstore header").toBe(403);
+    expect((await page.request.get("/api/dev/apps", { headers: { authorization: "Bearer x" } })).status()).toBe(401);
+    expect((await page.request.get("/api/claims")).status()).toBe(403);
+    expect((await page.request.get("/api/dev/apps/plant-diary")).status(), "nobody else's numbers").toBe(404);
+  });
+
+  test("claims all apps of an account with a code in its description", async ({ page }) => {
+    await signInMastodon(page, w, ADA, "/developer/claim");
+    await page.getByPlaceholder("App, or your name").fill("https://codeberg.org/example-org");
+    await expect(page.locator(".arow")).toHaveCount(1);
+    await page.getByPlaceholder("App, or your name").fill("plant");
+    await page.click("text=Plant Diary");
+    await expect(page.locator(".opt.on")).toContainText("This also claims 2 other apps");
+    await fits(page);
+    await page.click("text=Check now");
+    await expect(page.locator(".err").first()).toHaveText("The code isn't in the description of github.com/example yet.");
+    const code = await page.locator(".opt.on .codebox code").textContent();
+    expect(code).toMatch(/^xdc-claim-[a-z2-9]{12}$/);
+    w.hosts.bio["github.com/example"] = `I make small apps. ${code}`;
+    await page.click("text=Check now");
+    // the third app is older than the account, so it may be from somebody who had the name before
+    await expect(page.locator("h1")).toHaveText("2 apps are yours");
+    await page.click("text=See your apps");
+    await expect(page.locator(".rows b")).toHaveText(["Plant Diary", "Tile Tangle"]);
+    // the code is no use to anybody else
+    await signInMastodon(page, w, EVE, "/developer");
+    expect((await page.request.post("/api/dev/claim", { headers: H, data: { app: "plant-diary", way: "profile" } })).status()).toBe(422);
+  });
+
+  test("claims one app with a file that says what it allows", async ({ page }) => {
+    await signInMastodon(page, w, EVE, "/developer/claim?app=bell-box");
+    await page.getByLabel("Only this app").check();
+    const text = await page.locator(".opt.on .codebox code").textContent();
+    const claim = () => page.request.post("/api/dev/claim", { headers: H, data: { app: "bell-box", way: "repository" } });
+    w.hosts.files["codeberg.org/example-org/bell-box"] = text.split("\n")[1];
+    expect((await (await claim()).json()).error).toContain("not the sentence");
+    w.hosts.files["codeberg.org/example-org/bell-box"] = text;
+    // somebody took over the name of a deleted repository: its releases are new, or there are none
+    for (const released of ["2026-12-20T00:00:00Z", null]) {
+      w.hosts.released = released;
+      await page.click("text=Check now");
+      await expect(page.locator(".err").first()).toContainText("A reviewer has to look at it");
+      await expect(page.locator("details.ask")).toHaveAttribute("open", "");
+    }
+    w.hosts.released = "2026-11-12T10:00:00Z";
+    await page.click("text=Check now");
+    await expect(page.locator("h1")).toHaveText("Bell Box is yours");
+  });
+
+  test("a description of an organisation works too", async ({ page }) => {
+    await signInMastodon(page, w, { username: "olga", display_name: "Olga" }, "/developer");
+    const { code } = await (await page.request.get("/api/dev/claim")).json();
+    w.hosts.bio["codeberg.org/example-org"] = code;
+    const res = await page.request.post("/api/dev/claim", { headers: H, data: { app: "bell-box", way: "profile" } });
+    expect(await res.json()).toEqual({ claimed: [{ id: "bell-box", name: "Bell Box" }] });
+  });
+
+  test("a reviewer decides the rest and can take claims away", async ({ page }) => {
+    await signInMastodon(page, w, EVE, "/developer/claim?app=far-away");
+    await page.getByLabel("How can we see that it is yours?").fill("I write on git.example as someone.");
+    await page.click("button:text('Ask a reviewer')");
+    await expect(page.locator(".ask")).toContainText("Sent");
+    expect(w.hosts.asked.some((a) => a.includes("far-away")), "no other host is ever asked").toBe(false);
+    await page.goto("/developer");
+    await expect(page.locator("main")).toContainText("A reviewer looks at it");
+
+    await signInMastodon(page, w, RITA, "/moderate");
+    expect((await (await page.request.get("/api/me")).json()).queue.claims).toBe(1);
+    await page.click("#nav-claims");
+    await expect(page.locator(".mcard")).toContainText("I write on git.example as someone.");
+    for (const width of [390, 320]) { await page.setViewportSize({ width, height: 700 }); await fits(page); }
+    await page.click("text=It's theirs");
+    await expect(page.locator(".mcard")).toHaveCount(0);
+    const row = page.locator(".person", { hasText: "Far Away" });
+    await expect(row).toContainText("Decided by a reviewer");
+    await row.locator("button").click();
+    await row.locator("button").click();
+    await expect(row).toHaveCount(0);
+  });
+
+  test("shows an app's numbers, reviews and what is missing for Polished", async ({ page }) => {
+    const mac = { "user-agent": "x" };
+    for (let i = 0; i < 2; i++) await fetch(`${BASE}/api/downloads/plant-diary/count`, { headers: mac });
+    await signInMastodon(page, w, EVE, "/developer");
+    await expect(page.locator("h1")).toHaveText("Your apps");
+    const put = await page.request.put("/api/reviews/plant-diary", { headers: H, data: { stars: 4, body: "Works <b>well</b> for our balcony plants." } });
+    expect(put.status(), await put.text()).toBeLessThan(300);
+    await signInMastodon(page, w, RITA, "/moderate");
+    const { reviews } = await (await page.request.get("/api/moderation/queue?status=waiting")).json();
+    expect((await page.request.post(`/api/moderation/reviews/${reviews[0].id}`, { headers: H, data: { action: "approve", updated_at: reviews[0].updated_at } })).ok()).toBe(true);
+
+    await signInMastodon(page, w, ADA, "/developer");
+    await expect(page.locator(".arow", { hasText: "Plant Diary" })).toContainText("★ 4.0 (1 rating)1 download in 30 days");
+    await page.click("text=Plant Diary");
+    await expect(page.locator(".ver")).toContainText("1.4.2");
+    await expect(page.locator(".nums")).toHaveText("1last 30 days1in total");
+    await page.locator(".plot").focus();
+    await page.keyboard.press("End");
+    await expect(page.locator(".readout")).toContainText(": 1 download");
+    await expect(page.locator(".rev")).toContainText("Works <b>well</b> for our balcony plants.");
+    await expect(page.locator("#polished")).toContainText("2 to go");
+    await expect(page.locator("#polished .missing").first()).toContainText("Dark modeThe calendar stays white in dark mode.");
+    await expect(page.locator("#polished")).toContainText("Looked at with version 1.4.1");
+    await fits(page);
+  });
+
+  test("changes the store page of an app that came from elsewhere", async ({ page }) => {
+    await signInMastodon(page, w, ADA, "/developer/app/plant-diary");
+    await page.click("text=Change the store page");
+    await page.fill('input[name="dev_name"]', "Ada");
+    await page.click("#dev-save");
+    await expect(page.locator("#title")).toHaveText("Change the store page");
+    await expect(page.locator("#from")).toContainText("github.com/example/plant-diary");
+    await expect(page.locator('input[name="app_id"]')).not.toBeEditable();
+    await expect(page.locator('input[name="subtitle"]')).toHaveValue("Plant Diary for your chat");
+    await expect(page.locator("#sources")).toBeHidden();
+    await page.fill('input[name="subtitle"]', "Who watered last?");
+    await page.check('input[name="rights_confirmed"]');
+    await page.click("#upload", { force: true });
+    await expect(page.locator("#problems")).toContainText("stays public"); // and it leads there
+    await page.check('input[name="accept_public"]');
+    await fits(page);
+    await page.click("#upload");
+    await expect(page).toHaveURL(/\/developer\/submission\/1$/);
+    await expect(page.locator(".steps")).toContainText("They take a few minutes");
+    const { branch, data } = w.file(1, "catalog/plant-diary.json");
+    expect(branch).toMatch(/^submission\/claim\/plant-diary-[0-9a-f]{8}$/);
+    expect(JSON.parse(data)).toEqual({ repo: "example/plant-diary", version: "v1.4.2", sha256: SHA, name: "Plant Diary", author: "Ada", subtitle: "Who watered last?",
+      description: "Plant Diary, together with everyone in the chat.", category: "organisation", tags: ["family"], behaviour: ["collaborative"], license: "MIT", rights_confirmed: true, claimed: true });
+    expect(w.opened(1).body, "the account isn't named").not.toContain("@ada");
+    await page.goto("/developer/app/plant-diary");
+    await expect(page.locator(".ver").first()).toContainText("Sent by you");
+    await expect(page.locator("text=Change the store page")).toHaveCount(0); // one at a time
+
+    // not without the app, not with somebody else's source, and never with the service's own fields
+    const change = (over) => ({ ...SUB, repo: "example/tile-tangle", ...over });
+    await signInMastodon(page, w, EVE, "/developer");
+    expect((await page.request.post("/api/dev/submissions", form("tile-tangle", change(), { update: "1" }))).status()).toBe(403);
+    expect((await page.request.post("/api/dev/submissions", form("tile-tangle", change()))).status()).toBe(409);
+    await signInMastodon(page, w, ADA, "/developer");
+    expect((await page.request.post("/api/dev/submissions", form("tile-tangle", change({ claimed: true }), { update: "1" }))).status()).toBe(422);
+    expect((await page.request.post("/api/dev/submissions", form("plant-diary", change(), { update: "1" }))).status()).toBe(409);
+    const res = await page.request.post("/api/dev/submissions", form("tile-tangle", change({ repo: "eve/other" }), { update: "1" }));
+    expect(res.status()).toBe(201);
+    expect(JSON.parse(w.file(2, "catalog/tile-tangle.json").data)).toMatchObject({ repo: "example/tile-tangle", version: "2.0.1", claimed: true });
+  });
+
+  test("sends a new app from a repository, answers a reviewer, and manages it once it is in", async ({ page }) => {
+    test.setTimeout(60_000);
+    await signInMastodon(page, w, { username: "sam", display_name: "Sam" }, "/developer");
+    await page.click("main >> text=Submit an app");
+    await page.fill('input[name="dev_name"]', "Sam");
+    await page.click("#dev-save");
+    await expect(page.locator('input[name="source"][value="repo"]')).toBeChecked();
+    await expect(page.locator("#preview, #open-pr, #copy")).toHaveCount(3);
+    for (const s of ["#preview", "#open-pr", "#copy"]) await expect(page.locator(s)).toBeHidden();
+    await page.fill('input[name="app_id"]', "soup-poll");
+    await page.fill('input[name="repo"]', "example/soup-poll");
+    await page.fill('input[name="app_name"]', "Soup Poll");
+    await page.fill('input[name="subtitle"]', "What soup today?");
+    await page.fill('textarea[name="description"]', "Vote for a soup.");
+    await page.selectOption("#category", "poll");
+    await page.fill('input[name="license"]', "MIT");
+    await page.check('input[name="rights_confirmed"]');
+    await page.check('input[name="accept_public"]');
+    await page.click("#upload");
+    await expect(page).toHaveURL(/\/developer\/submission\/3$/);
+    expect(w.opened(3).branch).toMatch(/^submission\/soup-poll-[0-9a-f]{8}$/);
+
+    // the checks found something; a new release and another look
+    w.report(3, "soup-poll", { ok: false, version: "v0.9.0", findings: [{ level: "error", code: "no-index", text: "There is no index.html at the top of the .xdc." }] });
+    await page.reload();
+    await expect(page.locator(".steps")).toContainText("There is no index.html");
+    await page.getByRole("button", { name: "Check again" }).click();
+    await expect.poll(() => w.actions().filter((a) => a.action === "commit").length).toBe(1);
+    w.report(3, "soup-poll", { ok: true, version: "v0.9.1", findings: [{ level: "warn", code: "x", text: "There is no icon." }] });
+    await page.reload();
+    await expect(page.locator(".ch .badge")).toHaveText("Waiting for review");
+    await expect(page.locator("details.more")).toContainText("1 hint");
+
+    // a reviewer asks for something
+    await signInMastodon(page, w, RITA, "/review");
+    const { pr } = await (await page.request.get("/api/submissions/3")).json();
+    expect((await page.request.post("/api/submissions/3/request-changes", { headers: H, data: { head_sha: pr.head_sha, note: "Votes get lost." } })).ok()).toBe(true);
+    await signInMastodon(page, w, { username: "sam", display_name: "Sam" }, "/developer");
+    await expect(page.locator(".arow", { hasText: "Soup Poll" })).toContainText("Changes asked for");
+    await page.click("text=Soup Poll");
+    await expect(page.locator(".say")).toHaveText("Votes get lost.");
+    await expect(page.locator("main"), "no names of reviewers").not.toContainText("Rita");
+    await fits(page);
+    await page.click("text=Change it");
+    await expect(page.locator("#title")).toHaveText("Change your submission");
+    await expect(page.locator("#source-upload")).toBeHidden();
+    await page.fill('textarea[name="description"]', "Vote for a soup. No vote gets lost.");
+    await page.check('input[name="accept_public"]');
+    await page.click("#upload");
+    await expect(page.locator(".steps")).toContainText("Waiting for the next look");
+    expect(JSON.parse(w.file(3, "catalog/soup-poll.json").data)).toMatchObject({ repo: "example/soup-poll", description: "Vote for a soup. No vote gets lost." });
+
+    // approved: the sender manages it from now on
+    w.did({ action: "merge", pr: 3 });
+    await expect(async () => {
+      await page.goto("/developer");
+      await expect(page.locator(".badge.ok")).toHaveText("Approved", { timeout: 500 });
+    }).toPass({ timeout: 15_000 }); // the forge is asked again after ten seconds
+    expect((await (await page.request.get("/api/dev/apps")).json()).apps.map((a) => a.id)).toEqual(["soup-poll"]);
+  });
+
+  test("sends a file, replaces it and withdraws it", async ({ page }) => {
+    await signInMastodon(page, w, EVE, "/developer");
+    const { repo, ...sub } = { ...SUB, upload: true };
+    const post = (id, s, over) => page.request.post("/api/dev/submissions", form(id, s, over));
+    expect((await post("bell-tower", sub)).status(), "no file").toBe(422);
+    expect((await post("bell-tower", sub, { xdc: { ...file, buffer: Buffer.from("no zip") } })).status()).toBe(422);
+    expect((await post("bell-tower", sub, { xdc: file, accept_public: "0" })).status()).toBe(422);
+    expect((await post("bell-tower", { ...SUB, upload: true }, { xdc: file })).status(), "two sources").toBe(422);
+    expect((await post("far-away", sub, { xdc: file })).status(), "taken").toBe(409);
+    const { number } = await (await post("bell-tower", sub, { xdc: file })).json();
+    expect(w.file(number, "catalog/bell-tower.xdc").data.equals(XDC)).toBe(true);
+    const first = JSON.parse(w.file(number, "catalog/bell-tower.json").data);
+    expect(first).toMatchObject({ upload: true });
+    expect((await post("bell-tower", sub, { xdc: file })).status(), "one at a time").toBe(409);
+
+    // another text keeps the file, another file brings its own checksum
+    const change = (s, over) => page.request.post(`/api/dev/submissions/${number}`, form("bell-tower", s, over));
+    expect((await change({ ...sub, subtitle: "New words" })).status()).toBe(204);
+    expect(JSON.parse(w.file(number, "catalog/bell-tower.json").data)).toMatchObject({ sha256: first.sha256, subtitle: "New words" });
+    expect((await change(SUB)).status(), "stays a file").toBe(422);
+    expect((await change(sub, { xdc: { ...file, buffer: fs.readFileSync("tests/fixtures/shared-list-v2.xdc") } })).status()).toBe(204);
+    expect(JSON.parse(w.file(number, "catalog/bell-tower.json").data).sha256).not.toBe(first.sha256);
+
+    // somebody else can't touch it
+    await signInMastodon(page, w, ADA, "/developer");
+    expect((await change(sub)).status()).toBe(404);
+    expect((await page.request.delete(`/api/dev/submissions/${number}`, { headers: H })).status()).toBe(404);
+
+    await signInMastodon(page, w, EVE, `/developer/submission/${number}`);
+    await page.click("text=Withdraw this submission");
+    await page.click("dialog >> text=Cancel");
+    await page.click("text=Withdraw this submission");
+    await page.click('dialog button[value="yes"]');
+    await expect(page.locator(".ch .badge")).toHaveText("Withdrawn");
+    expect(w.actions().slice(-2).map((a) => a.action)).toEqual(["close", "delete-branch"]);
+  });
+
+  test("deleting the account forgets its claims and submissions, the apps stay", async ({ page }) => {
+    await signInMastodon(page, w, ADA, "/developer");
+    expect((await page.request.delete("/api/me", { headers: H })).status()).toBe(204);
+    await signInMastodon(page, w, ADA, "/developer");
+    expect(await (await page.request.get("/api/dev/apps")).json()).toMatchObject({ apps: [], submissions: [], requests: [] });
+    await signInMastodon(page, w, RITA, "/claims");
+    await expect(page.locator(".person", { hasText: "Plant Diary" })).toHaveCount(0);
+  });
+});
