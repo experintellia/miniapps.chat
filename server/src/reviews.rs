@@ -223,7 +223,7 @@ pub async fn decide(
         "reject" => false,
         "reopen" => {
             let done = st.db.reopen(id, m.id, d.updated_at);
-            return decided(&st, id, &d.action, &m.identity, done);
+            return decided(&st, id, &d.action, m.id, done);
         }
         _ => {
             return err(
@@ -248,20 +248,20 @@ pub async fn decide(
     let done = st
         .db
         .moderate(id, m.id, d.updated_at, approve, reason, note.as_deref());
-    decided(&st, id, &d.action, &m.identity, done)
+    decided(&st, id, &d.action, m.id, done)
 }
 
 fn decided(
     st: &AppState,
     id: i64,
     action: &str,
-    by: &str,
+    by: i64,
     done: anyhow::Result<Moderated>,
 ) -> Response {
     match done {
         Ok(Moderated::Done(status)) => {
             st.export.dirty();
-            tracing::info!("review {id} {action} by {by}");
+            tracing::info!("review {id} {action} by account {by}"); // account numbers, no names or handles in the log
             Json(json!({ "id": id, "status": status })).into_response()
         }
         Ok(Moderated::NotFound) => err(StatusCode::NOT_FOUND, "no such review"),
@@ -322,7 +322,11 @@ pub async fn set_role(
     };
     match st.db.set_role(id, role) {
         Ok(true) => {
-            tracing::info!("user {id} is now {} (by {})", role.as_str(), r.identity);
+            tracing::info!(
+                "account {id} is now {} (by account {})",
+                role.as_str(),
+                r.id
+            );
             // The server's configuration (XDCSTORE_REVIEWERS / XDCSTORE_MODERATORS) gives its role back
             // at every sign-in; say so instead of pretending the change sticks.
             let configured = st

@@ -32,6 +32,7 @@ GITHUB_WEBHOOK_SECRET=... XDCSTORE_DATA=/var/lib/xdcstore \
 | `XDCSTORE_EXPORT_DIR` | `<data>/public` | where the static JSON (rating averages, published reviews) is written |
 | `XDCSTORE_EXPORT_SECS` | `300` | how often to write it, when something changed |
 | `XDCSTORE_EXPORT_HOOK` | | shell command run in the export folder after each export, e.g. an rsync or CDN upload; retried next round if it fails |
+| `XDCSTORE_DELETE_UNUSED_DAYS` | `730` | accounts nobody signed in to for this many days are deleted, once a day, as if their owner had deleted them; `0` keeps them |
 | `XDCSTORE_APPS` | `<first store origin>/apps.json` | the store's `apps.json` (URL or file path); only apps listed there can be rated. Unset with no store origin: any app id |
 | `XDCSTORE_INSECURE_FEDIVERSE` | | tests only: Fediverse login over plain http to local mock servers |
 | `XDCSTORE_FORGE` | `github` | which forge adapter: `github` or `local` |
@@ -192,6 +193,14 @@ public files are written again in the next export round, so the store and CDN co
 `XDCSTORE_EXPORT_SECS` plus the CDN's cache time. Reviews they moderated stay, without their name. If
 they were a reviewer who decided on app submissions, that record of who approved an app stays, under
 "Deleted account" with nothing that identifies the person. Signing in again later starts a new account.
+
+A published review shows the name its author had when they wrote or last edited it. Names come from the
+Fediverse server or Delta Chat at every sign-in, so a new name only reaches the store with a new version of
+the review, which waits for a moderator again.
+
+The service's log names accounts by their number only (sign-ins, moderation decisions, role changes), never
+by name, handle or key fingerprint. How long the log is kept is up to the host: with Docker or Dokku, set the
+log driver's rotation (for example `max-size` and `max-file`) to match the privacy policy.
 
 The moderation page is `/moderate` (moderators and reviewers, cookie sign-in):
 - **Waiting**: new and edited reviews, oldest first. Each shows the stars, the app, the text and the

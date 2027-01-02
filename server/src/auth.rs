@@ -229,6 +229,42 @@ pub async fn delete_me(State(st): State<Arc<AppState>>, SignedIn(u): SignedIn) -
     }
 }
 
+/// Once a day: delete accounts nobody signed in to for `delete_unused_days` (see `Db::delete_account`).
+pub async fn delete_unused_accounts(st: Arc<AppState>) {
+    if st.cfg.delete_unused_days == 0 {
+        return;
+    }
+    loop {
+        let before = crate::db::now() - (st.cfg.delete_unused_days * 86_400) as i64;
+        let db = st.clone();
+        let done = tokio::task::spawn_blocking(move || -> anyhow::Result<(usize, bool)> {
+            let mut published = false;
+            let ids = db.db.unused_accounts(before)?;
+            for id in &ids {
+                published |= db.db.delete_account(*id)?;
+            }
+            Ok((ids.len(), published))
+        })
+        .await;
+        match done {
+            Ok(Ok((n, published))) => {
+                if published {
+                    st.export.dirty();
+                }
+                if n > 0 {
+                    tracing::info!(
+                        "deleted {n} account(s) unused for {} days",
+                        st.cfg.delete_unused_days
+                    );
+                }
+            }
+            Ok(Err(e)) => tracing::error!("deleting unused accounts: {e:#}"),
+            Err(e) => tracing::error!("deleting unused accounts: {e}"),
+        }
+        tokio::time::sleep(std::time::Duration::from_secs(86_400)).await;
+    }
+}
+
 /// The handle next to someone's name: `@name@instance` for the Fediverse. Delta Chat has no handle,
 /// only a display name (the key fingerprint is never shown), so it is empty there.
 pub fn handle(identity: &str) -> String {

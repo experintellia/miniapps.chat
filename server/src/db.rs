@@ -161,6 +161,9 @@ CREATE TABLE IF NOT EXISTS reviews (
   updated_at INTEGER NOT NULL,
   moderated_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
   moderated_at INTEGER,
+  -- the author's name when they wrote this text: moderators see it and it is what gets published, so a
+  -- name changed later (names come from the Fediverse or Delta Chat at every sign-in) needs a new review
+  author_name TEXT NOT NULL DEFAULT '',
   UNIQUE (user_id, app_id)
 );
 CREATE INDEX IF NOT EXISTS reviews_status ON reviews(status, updated_at);
@@ -219,6 +222,7 @@ const ADDED_COLUMNS: &[(&str, &str, &str)] = &[
     ("users", "last_login_at", "INTEGER"),
     ("users", "role_from_config", "INTEGER NOT NULL DEFAULT 0"),
     ("users", "show_handle", "INTEGER NOT NULL DEFAULT 0"),
+    ("reviews", "author_name", "TEXT NOT NULL DEFAULT ''"),
     ("reports", "resolved_at", "INTEGER"),
     // sessions from before store tokens were all cookie sessions
     ("sessions", "kind", "TEXT NOT NULL DEFAULT 'cookie'"),
@@ -235,6 +239,11 @@ fn migrate(c: &Connection) -> Result<()> {
             c.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN {col} {def}"))?;
         }
     }
+    // reviews from before author_name: their name as it is now
+    c.execute(
+        "UPDATE reviews SET author_name = (SELECT name FROM users WHERE users.id = reviews.user_id) WHERE author_name = ''",
+        [],
+    )?;
     Ok(())
 }
 
@@ -678,8 +687,10 @@ impl Db {
     pub fn save_review(&self, user_id: i64, app: &str, body: &str) -> Result<i64> {
         let c = self.0.lock().unwrap();
         c.execute(
-            "INSERT INTO reviews (user_id, app_id, body, status, created_at, updated_at) VALUES (?1, ?2, ?3, 'pending', ?4, ?4)
-             ON CONFLICT(user_id, app_id) DO UPDATE SET body = excluded.body, status = 'pending', reason = NULL,
+            "INSERT INTO reviews (user_id, app_id, body, status, created_at, updated_at, author_name)
+               VALUES (?1, ?2, ?3, 'pending', ?4, ?4, (SELECT name FROM users WHERE id = ?1))
+             ON CONFLICT(user_id, app_id) DO UPDATE SET body = excluded.body, author_name = excluded.author_name,
+               status = 'pending', reason = NULL,
                note = NULL, moderated_by = NULL, moderated_at = NULL,
                updated_at = MAX(excluded.updated_at, reviews.updated_at + 1)",
             params![user_id, app, body, now()],
@@ -736,7 +747,7 @@ impl Db {
     pub fn public_reviews(&self) -> Result<Vec<(String, Vec<PublicReview>)>> {
         let c = self.0.lock().unwrap();
         let mut st = c.prepare(
-            "SELECT v.app_id, v.id, u.name, CASE WHEN u.show_handle = 1 THEN u.identity ELSE '' END, r.stars, v.body,
+            "SELECT v.app_id, v.id, v.author_name, CASE WHEN u.show_handle = 1 THEN u.identity ELSE '' END, r.stars, v.body,
                v.updated_at, (SELECT COUNT(*) FROM helpful h WHERE h.review_id = v.id) AS n
              FROM reviews v
              JOIN users u ON u.id = v.user_id
@@ -781,7 +792,7 @@ impl Db {
         };
         let mut st = c.prepare(&format!(
             "SELECT v.id, v.app_id, v.body, r.stars, v.status, v.reason, v.note, v.updated_at, m.name, v.moderated_at,
-               u.id, u.name, u.identity, u.instance, u.account_created_at, u.post_count,
+               u.id, v.author_name, u.identity, u.instance, u.account_created_at, u.post_count,
                (SELECT COUNT(*) FROM reviews x WHERE x.user_id = u.id),
                (SELECT COUNT(*) FROM reviews x WHERE x.user_id = u.id AND x.status = 'approved'),
                (SELECT COUNT(*) FROM reviews x WHERE x.user_id = u.id AND x.status = 'rejected'),
@@ -989,6 +1000,19 @@ impl Db {
         }
         tx.commit()?;
         Ok(published > 0)
+    }
+
+    /// Accounts with no sign-in (and, for old rows, no creation) since `before` (unix seconds).
+    /// Accounts already reduced to "Deleted account" are left out.
+    pub fn unused_accounts(&self, before: i64) -> Result<Vec<i64>> {
+        let c = self.0.lock().unwrap();
+        let mut st = c.prepare(
+            "SELECT id FROM users WHERE COALESCE(last_login_at, created_at) < ?1 AND identity NOT LIKE 'deleted:%'",
+        )?;
+        let ids = st
+            .query_map([before], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(ids)
     }
 
     pub fn show_handle(&self, user_id: i64) -> Result<bool> {
@@ -1295,6 +1319,54 @@ mod tests {
             ("rejected", Some("spam"))
         );
         assert!(!db.delete_review(a.id, "md-docs").unwrap());
+    }
+
+    #[test]
+    fn a_new_name_needs_a_new_review_before_it_is_published() {
+        let db = Db::memory().unwrap();
+        let ann = db
+            .upsert_user("fedi:@ann@fediverse.example", "Ann", Role::User)
+            .unwrap();
+        let m = db
+            .upsert_user("fedi:@m@social.example", "M", Role::Moderator)
+            .unwrap();
+        let id = db.save_review(ann.id, "md-docs", "Nice app").unwrap();
+        let seen = db.queue(Queue::Waiting, 10).unwrap()[0].updated_at;
+        assert!(matches!(
+            db.moderate(id, m.id, seen, true, None, None).unwrap(),
+            Moderated::Done(_)
+        ));
+        // her next sign-in brings a new display name from her server
+        db.upsert_user(
+            "fedi:@ann@fediverse.example",
+            "Buy pills at example.com",
+            Role::User,
+        )
+        .unwrap();
+        assert_eq!(db.public_reviews().unwrap()[0].1[0].name, "Ann");
+        // only a new version of the review, which waits for a moderator again, carries the new name
+        db.save_review(ann.id, "md-docs", "Nice app!").unwrap();
+        assert!(db.public_reviews().unwrap().is_empty());
+        let q = db.queue(Queue::Waiting, 10).unwrap();
+        assert_eq!(q[0].author.name, "Buy pills at example.com");
+    }
+
+    #[test]
+    fn unused_accounts_are_found_by_their_last_sign_in() {
+        let db = Db::memory().unwrap();
+        let old = db.upsert_user("dc:OLD", "Old", Role::User).unwrap();
+        let new = db.upsert_user("dc:NEW", "New", Role::User).unwrap();
+        let c = db.0.lock().unwrap();
+        c.execute(
+            "UPDATE users SET last_login_at = 1000 WHERE id = ?1",
+            [old.id],
+        )
+        .unwrap();
+        drop(c);
+        assert_eq!(db.unused_accounts(2000).unwrap(), vec![old.id]);
+        db.delete_account(old.id).unwrap();
+        assert!(db.unused_accounts(2000).unwrap().is_empty());
+        assert!(db.user(new.id).unwrap().is_some());
     }
 
     #[test]

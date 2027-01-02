@@ -29,6 +29,9 @@ pub struct Config {
     /// Where the static JSON (rating averages, approved reviews) is written; see export.rs.
     pub export_dir: PathBuf,
     pub export_secs: u64,
+    /// Accounts nobody signed in to for this many days are deleted with everything they made
+    /// (XDCSTORE_DELETE_UNUSED_DAYS, default 730, about 24 months; 0 keeps them).
+    pub delete_unused_days: u64,
     pub export_hook: Option<String>,
     /// The store's apps.json (URL or file), so only real apps can be rated; see catalog.rs. Default:
     /// `<first store origin>/apps.json`.
@@ -85,6 +88,9 @@ impl Config {
             export_secs: var("XDCSTORE_EXPORT_SECS")
                 .and_then(|v| v.parse().ok())
                 .unwrap_or(300),
+            delete_unused_days: var("XDCSTORE_DELETE_UNUSED_DAYS")
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(730),
             export_hook: var("XDCSTORE_EXPORT_HOOK"),
             listen: var("XDCSTORE_LISTEN").unwrap_or_else(|| "127.0.0.1:8080".into()),
             public_url: var("XDCSTORE_PUBLIC_URL").map(|u| u.trim_end_matches('/').to_string()),
