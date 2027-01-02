@@ -1973,8 +1973,8 @@ async function signOut() {
   await saveFavsBeforeSignOut();
   try { await svc("/api/logout", { method: "POST" }); } catch {}
   setStoreToken(null);
+  forgetMy();
   takeFavsOffDevice();
-  loadMy();
 }
 // An error below what it is about, until the next try. Text fields are marked as wrong and point to it.
 function showError(near, text) {
@@ -2145,6 +2145,7 @@ $("#p-delete-yes").addEventListener("click", async () => {
   drafts.clear();
   forgetFavSync(); // the service deleted its copy; the one on this device stays
   setStoreToken(null);
+  forgetMy();
   showDeleteConfirm(false, false);
   refreshRatings();
   leaveAccount();
@@ -2176,6 +2177,7 @@ window.addEventListener("storage", (e) => {
   forgetSeen();
   me = meToken = favSync = null;
   favError = false;
+  if (!e.newValue) forgetMy();
   drawFavNote();
   updateLive();
   meLoading = loadMe();
@@ -2441,6 +2443,15 @@ async function loadMy() {
   drawFavNote();
 }
 loadMy();
+// Signing out: the next person here must not find the favourites again through an address
+function forgetMy() {
+  my = address = null;
+  try { sessionStorage.removeItem(MY_KEY); localStorage.removeItem(MY_KEY); } catch {}
+  drawAddress();
+  renderMyRow();
+  renderProfile();
+  drawHearts();
+}
 $("#my-fixed-close").addEventListener("click", () => $("#my-fixed").close());
 
 // Making, showing and stopping it

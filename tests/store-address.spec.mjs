@@ -116,4 +116,27 @@ test.describe("personal store address", () => {
     await expect(browserPage.locator("#my-row")).toBeHidden();
     expect(await browserPage.evaluate(() => getFavs())).toEqual(["md-docs"]);
   });
+
+  test("signing out leaves nothing of an address, also in another tab", async () => {
+    const own = await browserPage.evaluate(async () => (await svc("/api/address", { method: "POST" })).key);
+    const other = await browserPage.context().newPage();
+    for (const p of [browserPage, other]) {
+      await p.goto(`${store.base}/?y#my=${own}`);
+      await p.waitForFunction(() => favSync === true);
+      await p.evaluate(async (key) => { await openAddress(); localStorage.setItem("xs_my", JSON.stringify({ key, apps: ["md-docs"] })); my.apps = ["md-docs"]; }, own);
+      await expect(p.locator("#ad-phone")).toContainText(own);
+    }
+    await browserPage.evaluate(() => signOut());
+    for (const p of [browserPage, other]) {
+      await p.waitForFunction(() => !storeToken() && !my);
+      const left = () => p.evaluate(() => [JSON.stringify(localStorage) + JSON.stringify(sessionStorage) + document.body.innerHTML, shownFavs()]);
+      const [text, favs] = await left();
+      expect(text).not.toContain(own);
+      expect(favs).toEqual([]);
+      await p.reload();
+      await p.waitForFunction(() => allApps.length > 0);
+      expect((await left())[1]).toEqual([]);
+      await expect(p.locator("#my-row")).toBeHidden();
+    }
+  });
 });

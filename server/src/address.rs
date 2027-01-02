@@ -3,7 +3,8 @@
 //!
 //! It holds a long random key of its own. Whoever has it can read the account's favourites and nothing else: not whose
 //! they are, and it can't change or sign in to anything. One per account. Making a new one ends the old one. The key is
-//! saved as it is, so the store can show the address again; it opens nothing that isn't next to it in the database.
+//! saved as it is, so the store can show the address again. Somebody with an old backup could therefore read later
+//! favourites too, until the key is replaced; backups are kept for 7 days.
 //!
 //! - Phones open `<store>/#my=<key>`. What is after the # never reaches the store's server; the store asks us.
 //! - Desktop gets `<service>/my/<key>` and adds `/xdcget-lock.json`, so there the key is part of the path. `log_request`
