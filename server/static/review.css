@@ -244,3 +244,5 @@ table.counts thead th { border-top: 0; }
 table.counts .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 table.counts tbody th { font-weight: 600; }
 .bar { display: block; height: 6px; margin-top: 4px; border-radius: 3px; background: var(--accent); }
+.auth-card .identity { display: block; overflow-wrap: anywhere; user-select: all; padding: 8px 10px; border-radius: 8px; background: var(--bg); border: 1px solid var(--line); }
+.auth-card a.btn { text-decoration: none; display: inline-flex; align-items: center; }

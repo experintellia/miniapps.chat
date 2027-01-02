@@ -178,6 +178,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         )
         .route("/auth/deltachat", get(login::deltachat::start))
         .route("/auth/deltachat/callback", get(login::deltachat::callback))
+        .route("/auth/session", get(login::session))
         .route("/review", get(review_page))
         .route(
             "/static/review.js",
@@ -415,7 +416,19 @@ async fn account_page(
                     &u.name
                 }),
             )
-            .replace("__HANDLE__", &esc(&auth::handle(&u.identity))),
+            .replace("__HANDLE__", &esc(&auth::handle(&u.identity)))
+            .replace("__IDENTITY__", &esc(&u.identity))
+            .replace(
+                "__STORE__",
+                &login::store_continue(&st)
+                    .map(|to| {
+                        format!(
+                            "<a class=\"btn primary\" href=\"{}\">Back to the store</a>",
+                            esc(&to)
+                        )
+                    })
+                    .unwrap_or_default(),
+            ),
     )
 }
 

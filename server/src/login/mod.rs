@@ -181,6 +181,15 @@ pub fn parse_return(st: &AppState, q: &StartQuery) -> Return {
         let ok = nonce.len() <= 64 && nonce.bytes().all(|b| b.is_ascii_alphanumeric());
         return Return::Store(u.to_string(), if ok { nonce } else { "" }.to_string());
     }
+    if let Some(r) = q.return_to.as_deref() {
+        // a store whose address XDCSTORE_STORE_ORIGINS doesn't list (www, http, another port): its sign-ins
+        // would end on this service's pages instead. The store's address names nobody, so it may be logged.
+        let origin = reqwest::Url::parse(r).map(|u| u.origin().ascii_serialization());
+        tracing::warn!(
+            "a sign-in asked to return to {}, which XDCSTORE_STORE_ORIGINS doesn't list",
+            origin.as_deref().unwrap_or("an address that isn't a URL")
+        );
+    }
     Return::Page(
         q.next
             .as_deref()
@@ -279,15 +288,46 @@ pub fn finish(st: &AppState, p: &Profile, ret: &Return, bound: bool) -> Response
             },
         ) {
             Ok(cookie) => {
-                let to = if path == "/" {
-                    home_for(user.role)
-                } else {
-                    path.as_str()
+                let to = match (user.role, path.as_str()) {
+                    // no staff role: back to the store, which then asks for a token of this session
+                    // (`session`), so the person is signed in there too
+                    (Role::User, "/") => store_continue(st).unwrap_or_else(|| "/account".into()),
+                    // sent here from a staff page: /account says that this account has no role
+                    (Role::User, _) => "/account".into(),
+                    (role, "/") => home_for(role).into(),
+                    (_, p) => p.into(),
                 };
-                ([(header::SET_COOKIE, cookie)], Redirect::to(to)).into_response()
+                ([(header::SET_COOKIE, cookie)], Redirect::to(&to)).into_response()
             }
             Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
         },
+    }
+}
+
+/// The store's address that signs a tab in with this service's session, if the store is known. `?beta=1`: while
+/// the store runs its beta, only testers' browsers show that they're signed in.
+pub fn store_continue(st: &AppState) -> Option<String> {
+    st.cfg
+        .store_origins
+        .first()
+        .map(|o| format!("{o}/?beta=1#xs_continue"))
+}
+
+/// GET /auth/session?return_to=…&nonce=…: someone signed in on this service's own pages gets a store token
+/// for the store tab that asked, like at the end of a login started there. It goes only to a store origin,
+/// in the fragment next to the store's random value, so no other site can get it, and a link made by someone
+/// else only hands people their own session. Without a session, the store shows the sign-in sheet.
+pub async fn session(st: S, user: Result<auth::SignedIn, Response>, q: Q) -> Response {
+    let ret = parse_return(&st, &q);
+    let Return::Store(url, nonce) = &ret else {
+        return Redirect::to("/account").into_response();
+    };
+    let Ok(auth::SignedIn(user)) = user else {
+        return fail(&ret, "You're signed out here. Please sign in again.");
+    };
+    match auth::start_store_session(&st, &user) {
+        Ok(token) => Redirect::to(&format!("{url}#xs_token={token}&n={nonce}")).into_response(),
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
     }
 }
 

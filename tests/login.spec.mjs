@@ -106,8 +106,49 @@ test.describe("login", () => {
     await expect(page.getByRole("link", { name: "privacy policy" })).toHaveAttribute("href", `http://127.0.0.1:${STORE}/?beta=1#privacy`);
     await page.fill('input[name="instance"]', `@kai@${svc.mocks.misskey}`);
     await page.click("text=Continue");
-    await expect(page).toHaveURL(`${svc.base}/account`);
+    // no staff role: back to the store, signed in there too
+    await expect(page).toHaveURL(`${store.base}/#profile`);
+    await expect(page.locator("#signin-card")).toHaveClass(/signed-in/);
+    await page.goto(`${svc.base}/account`);
     await expect(page.locator("main")).toContainText("@kai@127.0.0.1:8203");
+  });
+
+  test("people without a role who sign in on the service end up signed in in the store", async ({ page }) => {
+    const beta = await startStore({ port: BETA_STORE, service: svc.base, beta: "on" });
+    try {
+      await svc.mocks.asMastodon({ username: "ren", display_name: "Ren" });
+      await page.goto(`${svc.base}/login`);
+      await page.fill('input[name="instance"]', svc.mocks.mastodon);
+      await page.click("text=Continue");
+      // to the first store origin with ?beta=1, which the store keeps, then a token for this session
+      await expect(page).toHaveURL(`${store.base}/#profile`);
+      await expect(page.locator("#signin-card")).toHaveClass(/signed-in/);
+      await expect(page.locator("#signin-card .signin-text")).toContainText("Ren");
+      expect(await page.evaluate(() => localStorage.getItem("xs_beta"))).toBe("1");
+      // the beta store (another listed origin) gets its own token from the same session, no second sign-in
+      await page.goto(`${beta.base}/?beta=1#xs_continue`);
+      await expect(page).toHaveURL(`${beta.base}/#profile`);
+      await expect(page.locator("#signin-card")).toHaveClass(/signed-in/);
+    } finally { beta.stop(); }
+  });
+
+  test("sent to sign in from a staff page, people without a role learn it and find their identity", async ({ page }) => {
+    await page.goto(`${svc.base}/login?next=/moderate`);
+    await page.click("text=Sign in with Delta Chat");
+    await expect(page).toHaveURL(`${svc.base}/account`);
+    await expect(page.locator("main")).toContainText("your account doesn't have a role");
+    await expect(page.locator("main .identity")).toHaveText("dc:8A1D2C3B4E5F60718293A4B5C6D7E8F901234567");
+    await expect(page.getByRole("link", { name: "Back to the store" })).toHaveAttribute("href", `${store.base}/?beta=1#xs_continue`);
+    await page.getByRole("link", { name: "Back to the store" }).click();
+    await expect(page).toHaveURL(`${store.base}/#profile`);
+    await expect(page.locator("#signin-card")).toHaveClass(/signed-in/);
+  });
+
+  test("a store tab only gets a token of a session that exists, and only on a store origin", async ({ request }) => {
+    const out = await request.get(`${svc.base}/auth/session?return_to=${encodeURIComponent(`${store.base}/`)}&nonce=abc`, { maxRedirects: 0 });
+    expect(out.headers().location).toMatch(/#xs_error=.*&n=abc$/);
+    const elsewhere = await request.get(`${svc.base}/auth/session?return_to=https://evil.example/&nonce=abc`, { maxRedirects: 0 });
+    expect(elsewhere.headers().location).toBe("/account");
   });
 
   test("a server that can't be reached comes back as a message", async ({ page }) => {

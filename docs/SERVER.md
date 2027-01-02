@@ -205,6 +205,12 @@ by hand; configuration wins for anyone it lists. Entries are compared the way lo
 (fingerprints in capitals without spaces, Fediverse handles in lower case), so `dc:8a1d 2c3b …` or
 `fedi:@Simon@Fediverse.Example` work too; an entry that is neither is skipped with a warning in the log.
 
+Someone without a role who signs in on the service's own `/login` goes back to the store (the first of
+`XDCSTORE_STORE_ORIGINS`, with `?beta=1`), and the store tab gets a token of that session from `GET /auth/session`,
+only for a store origin and next to the tab's own random value. Sent to `/login` from a staff page, they land on
+`/account` instead, which says that the account has no role and shows the identity to put into `XDCSTORE_REVIEWERS`
+or `XDCSTORE_MODERATORS`. A sign-in from a store whose address isn't listed warns in the log with that address.
+
 A login is tied to the browser that started it (an `xs_login` cookie, `Path=/auth`, 15 minutes), so
 nobody can sign someone else in to their own account by sending them a callback link. Where to go
 afterwards (`next`) must be a plain path on this service. Answers from Fediverse servers are read up to

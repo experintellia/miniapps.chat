@@ -1646,6 +1646,13 @@ async function svc(path, { method = "GET", body } = {}) {
   else if (m[1] === "token") setStoreToken(m[2]);
   else try { loginError = decodeURIComponent(m[2]); } catch { loginError = "Signing in didn't work."; }
 })();
+// Signed in on the service's own /login: it sends people without a staff role back here with #xs_continue, and
+// this tab asks the service for a token of that session (GET /auth/session, with the service's cookie and this
+// tab's random value), the same way as a sign-in started here.
+if (location.hash === "#xs_continue") {
+  history.replaceState(null, "", location.pathname + location.search + "#profile");
+  if (SERVICE && !storeToken()) { signinFrom = "#profile"; startLogin("session"); }
+}
 function openSignIn(why) {
   if (!SERVICE) return;
   signinFrom = location.hash.startsWith("#signin") ? signinFrom : location.hash;
