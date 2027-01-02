@@ -3,13 +3,14 @@
 //! The catalog lives in a Git repository and every app submission is a pull request. Everything the
 //! service needs from the forge goes through the [`Forge`] trait below.
 //!
-//! **This is an interface on purpose.** Only the GitHub adapter ([`github::GitHub`], a GitHub App) and a
-//! local adapter for development and tests ([`local::Local`]) exist today, but the store is meant to be
-//! self-hostable on other forges too. To support Forgejo/Gitea (with a bot token), GitLab or anything
-//! else, implement this trait in a new module and pick it in `config.rs`; nothing else in the service
-//! knows which forge it talks to. Adapters may also extend the trait with new operations when a forge
-//! can do more; give new methods a default implementation so existing adapters keep compiling.
+//! **This is an interface on purpose.** There are adapters for GitHub ([`github::GitHub`], a GitHub App),
+//! for Forgejo ([`forgejo::Forgejo`], a bot account's token) and a local one for development and tests
+//! ([`local::Local`]). To support GitLab or anything else, implement this trait in a new module and pick it
+//! in `config.rs`; nothing else in the service knows which forge it talks to. docs/SERVER.md, "Another
+//! forge", says what an adapter has to get right. Adapters may also extend the trait with new operations
+//! when a forge can do more; give new methods a default implementation so existing adapters keep compiling.
 
+pub mod forgejo;
 pub mod github;
 pub mod local;
 
@@ -131,9 +132,10 @@ pub trait Forge: Send + Sync {
 
     async fn delete_branch(&self, branch: &str) -> Result<()>;
 
-    /// Merge `branch` into the default branch with a merge commit. Pull requests whose head commit is
-    /// now on the default branch count as merged.
-    async fn merge_branch(&self, branch: &str, message: &str) -> Result<()>;
+    /// Merge `branch`, which holds the reviewed commit of `pr` and what the store put on top, into the
+    /// default branch with a merge commit. `pr` must not stay open afterwards: where the forge doesn't see by
+    /// itself that its commit is on the default branch now, the adapter has to mark it as merged.
+    async fn merge_branch(&self, pr: &PullRequest, branch: &str, message: &str) -> Result<()>;
 
     /// A file on the default branch, or None if there is none.
     async fn read_file(&self, path: &str) -> Result<Option<Vec<u8>>>;

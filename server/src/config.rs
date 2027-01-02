@@ -2,7 +2,7 @@
 //! Nothing here assumes a domain: the public URL is whatever XDCSTORE_PUBLIC_URL says.
 
 use crate::db::Role;
-use crate::forge::{Forge, github, local};
+use crate::forge::{Forge, forgejo, github, local};
 use anyhow::{Context, Result, bail};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -305,7 +305,7 @@ impl Config {
     }
 }
 
-/// Pick the forge adapter. XDCSTORE_FORGE = github (default) | local. New adapters get a branch here.
+/// Pick the forge adapter. XDCSTORE_FORGE = github (default) | forgejo | local. New adapters get a branch here.
 pub fn forge_from_env() -> Result<Arc<dyn Forge>> {
     match var("XDCSTORE_FORGE").as_deref().unwrap_or("github") {
         "github" => {
@@ -341,12 +341,27 @@ pub fn forge_from_env() -> Result<Arc<dyn Forge>> {
                 var("GITHUB_WEBHOOK_SECRET"),
             )?))
         }
+        "forgejo" => {
+            let need = |name: &str, what: &str| {
+                var(name).with_context(|| format!("{name} ({what}) is required"))
+            };
+            Ok(Arc::new(forgejo::Forgejo::new(
+                &need(
+                    "FORGEJO_URL",
+                    "address of the Forgejo server, e.g. https://forge.example",
+                )?,
+                &need("FORGEJO_REPO", "owner/name of the data repository")?,
+                var("FORGEJO_BRANCH").unwrap_or_else(|| "main".into()),
+                need("FORGEJO_TOKEN", "access token of the store's bot account")?,
+                var("FORGEJO_WEBHOOK_SECRET"),
+            )?))
+        }
         "local" => {
             let dir = var("XDCSTORE_LOCAL_DIR")
                 .context("XDCSTORE_LOCAL_DIR is required for the local forge")?;
             Ok(Arc::new(local::Local::new(dir.into())))
         }
-        other => bail!("unknown XDCSTORE_FORGE {other:?} (github or local)"),
+        other => bail!("unknown XDCSTORE_FORGE {other:?} (github, forgejo or local)"),
     }
 }
 

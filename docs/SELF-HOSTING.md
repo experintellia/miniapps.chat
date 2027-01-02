@@ -1,7 +1,8 @@
 # Run your own store
 
 This store is made to be copied: fork it, choose your own apps, and publish it under your own name. The store is a
-static site, so **GitHub is all you need for a store that works**. The server is only for reviewing submissions in the
+static site, so **GitHub is all you need for a store that works**. The app data can also be on a
+[Forgejo server](#data-on-forgejo). The server is only for reviewing submissions in the
 browser and for accounts, ratings and the developer pages, and you can add it later or never.
 
 | Part | What it is | Needed? |
@@ -60,6 +61,7 @@ In your code repository, under *Settings → Secrets and variables → Actions �
 | Variable | What |
 | --- | --- |
 | `DATA_REPO` | `you/my-store-data`. **Required**, nothing is built without it. |
+| `DATA_SERVER_URL` | only if the data repository is [on a Forgejo server](#data-on-forgejo): its address, such as `https://forge.example` |
 | `STORE_NAME` | the name of your store; without it, "xdc store" |
 | `STORE_IMPRINT_URL`, `STORE_OPERATOR_NAME`, ... | who runs the store and how to report a problem, see the [README](../README.md#imprint-impressum). Some countries require an imprint. |
 
@@ -160,6 +162,8 @@ The server works on your data repository as a GitHub App: it reads the pull requ
    To get the key as one line: `awk 'NF {printf "%s\\n", $0}' my-store.private-key.pem`. Keep key and secret on the
    server only, never in a repository, and delete the downloaded file.
 
+If your data is on Forgejo, set up [a bot account](#data-on-forgejo) instead.
+
 ### Start it
 
 Build the image by starting the **Service image** workflow by hand, or yourself with `docker build -f server/Dockerfile -t my-store-server .`
@@ -172,7 +176,7 @@ XDCSTORE_TRUST_PROXY=1
 # login bot from loginbot/), or a Fediverse account on a Mastodon-type server (Mastodon, Pleroma,
 # Akkoma, GoToSocial, Pixelfed)
 XDCSTORE_REVIEWERS=dc:0123456789ABCDEF0123456789ABCDEF01234567,fedi:@you@fediverse.example
-# and the four GITHUB_ settings from above
+# and the four GITHUB_ settings from above, or the FORGEJO_ ones
 ```
 
 ```sh
@@ -196,10 +200,71 @@ into the `xdcstore-service` meta tags of `site/index.html` and `site/submit/inde
 sign-in, ratings and reviews in the store, for everyone. While `xdcstore-beta` is `on` (the default), only browsers that
 opened the store with `?beta=1` show the way to submit an app. Read [PRIVACY.md](PRIVACY.md) first.
 
+### Data on Forgejo
+
+The data repository can be on a Forgejo server, your own or one you have an account on. The code repository stays on GitHub,
+which builds and publishes the store.
+
+> **Nobody runs a store this way yet.** miniapps.chat has its data on GitHub. This was tried once, on a throwaway
+> Forgejo 17.0.5 with a runner on the same machine:
+>
+> - Worked: the checks on a fork's pull request, on one pushed to `refs/for/main` and on apps sent from the developer pages; seeing the
+>   results in the review page; approving, which merged them; withdrawing; webhooks. The server and Forgejo's branch protection both
+>   refused a pull request that changes the workflow.
+> - Not tried: a real AI report, installing Chromium's libraries in the job's image (the test image had them already),
+>   publishing a store with `DATA_SERVER_URL`, and use over a longer time.
+>
+> If you try it, please [tell us](https://github.com/experintellia/miniapps.chat/issues/121) how it went.
+
+You need **Forgejo 17** (older ones, such as 15 LTS, don't let the server fetch the results of the checks), a
+public data repository, and a [runner](https://forgejo.org/docs/latest/admin/actions/) with the label `docker`. Submissions
+run unknown apps, so use a runner that does nothing else.
+
+1. Put your data repository there, as in [step 2](#2-your-app-data). In the code repository on GitHub, set the variables `DATA_REPO` and
+   `DATA_SERVER_URL`. Your store now works; the rest is for submissions.
+2. **Checks**: copy [`docs/forgejo/submission.yml`](forgejo/submission.yml) to `.forgejo/workflows/submission.yml` in the data
+   repository, and put the commit of the code repository whose scripts should run into `.forgejo/code-commit`. To run your
+   fork's scripts, change `CODE_REPO` at the top. If you forked miniapps.chat-data, delete its `.github/`.
+3. Turn on *Actions* in the repository's settings, and under *Pull requests* the merge style **Manually merged**. For AI
+   reports, add the secret `AI_API_KEY` ([other settings](SUBMISSIONS.md#ai-provider)); the sign-in without a key is
+   GitHub's only. Make the label `ai-review`.
+4. **Bot account**: make a user for the store, and add it to the data repository as a collaborator with *write* access, and to
+   nothing else. Signed in as the bot, make a token under *Settings → Applications* with read and write for *repository* and
+   *issue*.
+5. **Protect `main`** (*Settings → Branches*), or the bot and the checks could change the workflows:
+   - push: only you
+   - merge: you and the bot
+   - protected file patterns: `.forgejo/**;.github/**`
+
+   This stops you too. To change these files, such as `code-commit`, open a pull request and, as the repository's admin, merge
+   it despite the protection.
+6. **Webhook**: *Settings → Webhooks → Forgejo*, with `https://review.store.example/webhook`, a secret from `openssl rand -hex 32`, and the
+   events *Modification* and *Synchronized* of pull requests, and *Failure* and *Success* of action runs. If the server has a private address, the
+   admin of the Forgejo server has to allow it (`[webhook] ALLOWED_HOST_LIST`).
+7. Give the store's server these settings instead of the `GITHUB_` ones:
+
+   | Setting | Value |
+   | --- | --- |
+   | `XDCSTORE_FORGE` | `forgejo` |
+   | `FORGEJO_URL` | `https://forge.example` |
+   | `FORGEJO_REPO` | `you/my-store-data` |
+   | `FORGEJO_TOKEN` | the bot's token |
+   | `FORGEJO_WEBHOOK_SECRET` | the secret from step 6 |
+
+What doesn't work with data on Forgejo yet:
+
+- **No automatic updates of apps.** The daily look for new releases and the xdcget import are GitHub workflows. Use
+  [`pin_apps.py`](#5-keep-the-apps-up-to-date), or let developers send new versions.
+- **The submit page in the store** can't open a pull request there. Developers use the server's `/developer` page, or a
+  fork. Some of its texts say "GitHub"; change them in `site/submit/index.html`.
+- **The AI report for forks** only runs after you add the label `ai-review`, for members' forks too.
+- **Chromium's own sandbox is off** in the checks, because containers don't allow it. The container is the fence.
+
 ## 8. Updates
 
 - **Code**: merge the new version into your fork, look at the files you changed in step 3, and let the deploy run.
-- **Checks in the data repository**: put the new commit into `.github/code-commit`, in a pull request.
+- **Checks in the data repository**: put the new commit into `.github/code-commit`, in a pull request. On Forgejo it is
+  `.forgejo/code-commit`; compare `submission.yml` with the one in `docs/forgejo/` too.
 - **Server**: build a new image, then stop the old container and start the new one with the same volume. Make a backup first.
   Or let the **Service image** workflow deploy by itself after each merge that changes the server: see
   [SERVER.md](SERVER.md#container-image).

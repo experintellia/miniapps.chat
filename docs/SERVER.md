@@ -37,7 +37,7 @@ GITHUB_WEBHOOK_SECRET=... XDCSTORE_DATA=/var/lib/xdcstore \
 | `XDCSTORE_DELETE_UNUSED_DAYS` | `730` | accounts nobody signed in to for this many days are deleted, once a day, as if their owner had deleted them; `0` keeps them |
 | `XDCSTORE_APPS` | `<first store origin>/apps.json` | the store's `apps.json` (URL or file path); only apps listed there can be rated, and it turns on [download counts](#download-counts). Unset with no store origin: any app id can be rated, no downloads are counted |
 | `XDCSTORE_INSECURE_FEDIVERSE` | | tests only: Fediverse login over plain http to local mock servers |
-| `XDCSTORE_FORGE` | `github` | which forge adapter: `github` or `local` |
+| `XDCSTORE_FORGE` | `github` | which forge adapter: `github`, `forgejo` or `local` |
 | `XDCSTORE_MONACO_DIR` | | serve the code editor from here (`monaco-editor/min`) instead of the copy the service fetches from jsDelivr once and checks against known hashes |
 | `XDCSTORE_LOCAL_DIR` | | for `local`: folder of review bundles, one per pull request number |
 | `XDCSTORE_SUBMIT` | | `1` lets developers send new apps and changes of their apps from `/developer` (the service opens the pull request) |
@@ -47,6 +47,10 @@ GITHUB_WEBHOOK_SECRET=... XDCSTORE_DATA=/var/lib/xdcstore \
 | `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY` or `_FILE` | | the GitHub App |
 | `GITHUB_WEBHOOK_SECRET` | | the app's webhook secret |
 | `GITHUB_TOKEN` | | development only, instead of an app |
+| `FORGEJO_URL` | | for `forgejo`: address of the server, e.g. `https://forge.example` |
+| `FORGEJO_REPO`, `FORGEJO_BRANCH` | `main` | the repository with the app data there, `owner/name` |
+| `FORGEJO_TOKEN` | | access token of the store's bot account, see [Forgejo](#forgejo) |
+| `FORGEJO_WEBHOOK_SECRET` | | the webhook's secret |
 
 On a VPS (a small Hetzner one is plenty): a system user, the binary, a systemd unit with these variables
 in an `EnvironmentFile`, and Caddy for TLS (`review.store.example { reverse_proxy 127.0.0.1:8080 }`).
@@ -454,8 +458,23 @@ matches what the store does. Set the date under "Last updated" in `site/index.ht
 All forge access goes through the `Forge` trait (`server/src/forge/mod.rs`): list submissions, read a pull
 request and its review bundle, open/update/comment on/merge a pull request, commit to a branch, create,
 merge and delete branches, read a file, verify webhooks.
-It is an interface on purpose, so people can write an adapter for their forge or extend it. Only GitHub
-(and `local` for development) exist today; Forgejo/Gitea with a bot token and GitLab are planned.
+It is an interface on purpose, so people can write an adapter for their forge or extend it. There are adapters
+for GitHub, for Forgejo and, for development, `local`.
+
+### Another forge
+
+An adapter is one file that implements the trait, plus a branch in `forge_from_env` (`config.rs`). `forgejo.rs`
+is the one to start from. What it has to get right, because approving relies on it:
+
+- **The list of changed files** is complete, with both names of a renamed file, or says that something is missing.
+- **`same_repo`** is only true for a branch that needed write access. Checks and server trust those more.
+- **Commits and merges are tied to the reviewed commit**: if somebody pushed since, they fail.
+- **Review bundles** only count when they come from the submission workflow as the default branch has it. Anything a
+  pull request can change, such as its own workflow files, could upload a bundle with the right name.
+- **`merge_branch`** leaves the fork's pull request merged or closed, not open.
+
+The checks (`scripts/review/`) read the pull request too, through `scripts/review/forge.mjs`, and need a workflow
+for that forge's CI.
 
 ## GitHub App
 
@@ -484,3 +503,18 @@ Then install it on the repository with the app data and no other, generate a pri
 Permissions are used for: reading pull requests and CI artifacts (the review bundles); contents write for
 opening upload pull requests, committing the pinned file and screenshots to the pull request's branch,
 `review/pr-<n>` branches for forks, and merging; commenting.
+
+## Forgejo
+
+[SELF-HOSTING.md](SELF-HOSTING.md#data-on-forgejo) has the setup. How it differs from GitHub:
+
+- **A bot account** instead of an app. Its token (`write:repository`, `write:issue`) doesn't expire and reaches every
+  repository the bot can write to, so the bot is a collaborator of the data repository only. It could change workflows,
+  which the GitHub App can't; the protected default branch prevents that.
+- **Forks**: Forgejo merges only pull requests, so for `review/pr-<n>` the service opens one of its own, merges it at once
+  and marks the developer's as "manually merged". If the repository doesn't allow that, it is closed instead. The
+  approval comment says what happened.
+- **Pull requests without a branch** (pushed to `refs/for/main`) count as a fork's, although Forgejo says that they come
+  from the repository itself.
+- **Commits**: the API can't be told which commit to build on. The service compares the parent afterwards, and doesn't merge
+  if somebody pushed in between.

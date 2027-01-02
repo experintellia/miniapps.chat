@@ -27,9 +27,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           DATA_REPO: ${{ vars.DATA_REPO }}
+          DATA_SERVER_URL: ${{ vars.DATA_SERVER_URL || 'https://github.com' }}
           BRANCH: ${{ github.event.repository.default_branch }}
         run: |
-          newest=$(git ls-remote "https://github.com/$DATA_REPO.git" HEAD | cut -f1)
+          newest=$(git ls-remote "${DATA_SERVER_URL%/}/$DATA_REPO.git" HEAD | cut -f1)
           [ -n "$newest" ] || { echo "::error::$DATA_REPO can't be read"; exit 1; }
           store=$(gh api "repos/$GITHUB_REPOSITORY/pages" --jq .html_url)
           live=$(curl -fsSL --max-time 30 "${store%/}/data-version.txt?$newest" || echo unknown)

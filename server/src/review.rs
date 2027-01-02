@@ -601,7 +601,7 @@ async fn land(
         forge
             .commit_to_branch(&branch, &pr.head_sha, files, &commit_msg)
             .await?;
-        forge.merge_branch(&branch, &merge_msg).await
+        forge.merge_branch(pr, &branch, &merge_msg).await
     }
     .await;
     if let Err(e) = forge.delete_branch(&branch).await {
