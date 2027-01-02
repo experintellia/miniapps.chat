@@ -5,7 +5,7 @@ Polished marks apps that look good **and** integrate cleanly with webxdc. An app
 every criterion below that applies to it. Bonus points are never required. Apps without the badge are
 simply normal apps, and updates keep the badge by default.
 
-Want to know what is missing for your app? See [how the apps did](APP-REVIEWS.md).
+Want to know what is missing for your app? See [how the apps did](https://github.com/experintellia/miniapps.chat-data/blob/main/APP-REVIEWS.md).
 
 ## webxdc basics: checked automatically where possible, otherwise by a reviewer
 
@@ -56,13 +56,16 @@ What to expect depends on the app. Some examples:
 
 ## Reviewing an app
 
+For a submission or an update, fill in the checklist in the [review page](SUBMISSIONS.md#polished-badge). For an app
+that is already in the store:
+
 ```sh
 node scripts/check-polished.mjs my-app.xdc --write   # or an app id, after scripts/build_apps.py
 ```
 
 This runs the automatic checks and starts the record `polished/<app id>.json` (the file name without `.xdc`,
 so name the file like the app's id in the store). Then use the app with two members, fill in the rest and commit
-the file. The build reads it and awards the badge once nothing is open. The answers:
+the file in the data repository. The build reads it and awards the badge once nothing is open. The answers:
 
 | Answer | Meaning |
 | --- | --- |

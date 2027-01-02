@@ -56,6 +56,10 @@ what's possible with it. The rules below come on top of the store's terms of use
   borrowed code, art or sounds and go through these rules with you. The responsibility stays with you.
 - Not every app has to be in this store. Reviewers may turn down an app that doesn't fit, and say why.
 
+**Want the Polished badge?** It's optional: an app doesn't need it to be in the store. Before you submit, have
+a look at [what the badge asks for](POLISHED.md). If your app meets every point that applies to it, it can get the
+badge with the approval. If something is missing, the approval comment says what.
+
 **Code of conduct.** Be kind and respectful to each other, in submissions, reviews, pull requests and
 reports, whatever someone's background or views. Discuss the app, not the person. Insults, harassment
 and pile-ons aren't welcome; reviewers may hide such comments or reviews.
@@ -65,8 +69,8 @@ and pile-ons aren't welcome; reviewers may hide such comments or reviews.
 The published store only has this page when the repository variable `SUBMISSIONS_OPEN` is `true`
 (`.github/workflows/pages.yml` leaves it out otherwise).
 
-A static page in the store. Profile → Submit an app says "Soon" and doesn't link to it until the app data has
-its own repository. Before the first app it asks for the **developer
+A static page in the store. Profile → Submit an app says "Soon" and doesn't link to it until submissions
+are open. Before the first app it asks for the **developer
 profile** (name required; profile and donation links optional), kept in the browser until store accounts
 exist and then part of the account. Release sources (GitHub, Codeberg) are the recommended ones. Guided fields with explanations, live validation
 with the same rules CI uses (`site/submit/schema.js`), and the chat behaviours with the exact labels and icons the
@@ -83,10 +87,14 @@ store shows on app pages, grouped, with different options for apps and games. Tw
 Self-hosted stores point the page at their repository with the `xdcstore-repo` and `xdcstore-branch`
 meta tags in `site/submit/index.html`, and at their service with `xdcstore-service`.
 
-## 2. Checks in CI (`.github/workflows/submission.yml`, `scripts/review/`)
+## 2. Checks in CI (`submission.yml`, `scripts/review/`)
+
+The app data, and the pull requests that change it, are in the [data repository](../README.md#app-data). So are the
+workflows `submission.yml`, `release-watch.yml` and `xdcget-import.yml`; they run the scripts of this repository at
+the commit named in the data repository's `.github/code-commit`. Repository variables and secrets for them belong there too.
 
 Runs for every pull request that touches `catalog/`, with `pull_request_target`. It **never checks out or
-runs the pull request's code**: it runs our own scripts from the base branch and reads the submission
+runs the pull request's code**: it runs our own scripts at that commit and reads the submission
 files through the API as data. The submitted app only runs in headless Chromium, cut off from the network:
 its page's only proxy is the app's own file server, which answers for nothing else (so no other hosts and
 no other ports on the runner, also not over WebSocket or from workers), WebRTC may only use that proxy and
@@ -128,7 +136,7 @@ that for local runs). Two jobs:
   Without an AI token: the first screen.
 
 The output is a **review bundle** (`index.json`, then per app `report.json`, `ai-report.json`,
-`screenshots.json`, `screenshots/`, `files/`, `app.xdc`), uploaded as the artifact
+`screenshots.json`, `polished.json`, `screenshots/`, `files/`, `app.xdc`), uploaded as the artifact
 `review-pr-<number>-<head commit>`; the ai job adds the AI parts and uploads `review-pr-<…>-ai`, which the
 review UI prefers. The check job fails when a check found an error, so the pull request shows it.
 The review UI only trusts such an artifact when it was made by a `submission.yml` run for a pull request
@@ -169,8 +177,7 @@ Two ways, pick one:
   | `ANTHROPIC_WORKSPACE_ID` | only if the rule covers several workspaces, `wrkspc_…` |
 
   In the Claude Console (Workload identity → Connect workload, issuer GitHub Actions), make a rule that
-  matches **only this job**, with `<owner>/<repo>` being the repository this workflow runs in (after the
-  split into a separate catalog repository, that one):
+  matches **only this job**, with `<owner>/<repo>` being the data repository, where this workflow runs:
 
   - subject: `repo:<owner>/<repo>:pull_request` (what a `pull_request_target` run's token carries; a
     manual run carries `repo:<owner>/<repo>:ref:refs/heads/main`, so it needs a second rule or a
@@ -191,6 +198,7 @@ Two ways, pick one:
 
 ```sh
 npm ci
+git clone https://github.com/experintellia/miniapps.chat-data data   # the apps whose ids are taken
 node scripts/review/run.mjs --out review-out catalog/my-app.json            # downloads the .xdc
 node scripts/review/run.mjs --out review-out --xdc my-app.xdc catalog/my-app.json   # uses a local file
 ```
@@ -207,12 +215,13 @@ Part of the one small service (see [SERVER.md](SERVER.md)). A reviewer opens a p
   sandbox domain if the instance has one; its own capability URL, CSP). **Reopen app** closes and opens
   the app in every member while the updates stay;
 - **Screenshots**: pick and order the screenshots the store shows;
+- **Polished**: the checklist of the [Polished badge](#polished-badge);
 - **Code**: every file of the `.xdc` in a read-only Monaco editor. The service fetches the pinned version
   from a CDN once, checks each file against `server/static/monaco-files.json` and serves it itself.
 
 **Approve and merge** first commits, on top of the reviewed commit, the catalog file **pinned** to the
 reviewed `.xdc` (its `sha256`, and the release tag as `version`) and the approved screenshots
-(`screenshots/<app id>/`), then merges, and comments on the pull request. Everything is pinned to the
+(`screenshots/<app id>/`), plus the Polished checklist if the reviewer filled it in, then merges, and comments on the pull request. Everything is pinned to the
 reviewed commit, so a later push can't slip through. For pull requests from the repository itself the
 commit goes on their branch; forks can't be pushed to, so their reviewed commit is copied to a
 `review/pr-<n>` branch, gets the commit there and is merged from it (GitHub then shows the pull request as
@@ -235,7 +244,7 @@ still says a lot. Above the files, a table shows the old and new value of every 
 and a warning appears when the source, author or donation link did. The store's screenshots stay unless the reviewer picks new ones.
 
 Apps from **GitHub or Codeberg releases** update by themselves: the **release watcher**
-(`.github/workflows/release-watch.yml`, `scripts/review/watch-releases.mjs`; started by
+(`release-watch.yml`, `scripts/review/watch-releases.mjs`; started by
 hand for now, daily later) looks for a newer
 release of every pinned app and opens an update pull request that moves `version` to the new tag, then
 starts the checks on it. One update per app at a time; newer releases wait until it is merged or closed.
@@ -251,11 +260,25 @@ description, category, behaviours) one click away. Edits go with **Approve and m
 merged catalog file; the service accepts only these fields and checks them with the submission rules.
 The approval comment says which fields the reviewer changed.
 
+### Polished badge
+
+The **Polished** tab has the checklist of the [Polished badge](POLISHED.md) (`site/polished.json`). The check job runs the
+automatic checks (`scripts/check-polished.mjs`) and writes them to `polished.json` in the bundle; the reviewer
+answers the rest with *Met*, *Not met* or *Doesn't apply*, and can overrule an automatic check. The line above the
+list says what approving will do to the badge. [REVIEWING.md](REVIEWING.md) says how to test an app for it.
+
+- With **Approve and merge**, the service writes the record `polished/<app id>.json` for the reviewed `.xdc`, and the
+  next store build awards the badge if nothing required is open. The approval comment lists what isn't met or not checked yet.
+- Without any answer nothing is written. So the checklist is optional, and an update keeps the badge it has.
+- Answers for an update start a new checklist, which replaces the old one. The tab warns if the app would lose its badge.
+- The service checks the answers again and doesn't take "passed automatically" from the page, only from the bundle.
+- The app's entry in `reviews.json` isn't changed. If it no longer fits the badge, the tab and the approval comment say so.
+
 ### Apps from the official collection (xdcget import)
 
 The apps of the official webxdc collection ([webxdc.org/apps](https://webxdc.org/apps/), built with xdcget)
 are not taken over as they are: each one comes in as its own pull request and is reviewed like a submission.
-`.github/workflows/xdcget-import.yml` runs `scripts/review/import-xdcget.mjs`, which reads
+`xdcget-import.yml` runs `scripts/review/import-xdcget.mjs`, which reads
 `xdcget-lock.json` and, newest first, opens a pull request per app that the store doesn't have yet, branch
 `import/xdcget/<app id>`, label `xdcget-import`. The file is prefilled from what xdcget knows (name, its
 one-line description, the release on GitHub or Codeberg, the developer from the repo owner, screenshots from
@@ -263,7 +286,7 @@ the README) and from our earlier hand-picked entry in `catalog.json`, and marked
 The pull request lists what still needs a human.
 
 - Only a few are open at a time (input `max_open`, or the variable `XDCGET_MAX_OPEN`, default 2). The
-  workflow is only started by hand for now. Once the app data has its own repository, a daily run and every merged
+  workflow is only started by hand for now. Once submissions are open, a daily run and every merged
   or closed import open the next ones by themselves.
 - In the review UI an imported app opens on the **Store page** tab with a checklist: subtitle, description,
   category, behaviours, screenshots, licence, tried in the Test tab. A field counts once edited or marked *Looks good*.

@@ -1,5 +1,5 @@
 // Runs an unpacked .xdc outside a messenger: a small stand-in for the webxdc API (one user, updates
-// echo back to the app) and a local web server. Used by screenshots.mjs and check-polished.mjs.
+// echo back to the app) and a local web server. Used by screenshots.mjs.
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";

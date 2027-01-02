@@ -10,6 +10,7 @@ pub mod config;
 pub mod db;
 pub mod forge;
 pub mod limits;
+pub mod polished;
 pub mod review;
 pub mod sandbox;
 pub mod submit;
@@ -120,6 +121,10 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route(
             "/static/schema.js",
             get(|| async { asset("text/javascript; charset=utf-8", SCHEMA_JS) }),
+        )
+        .route(
+            "/static/polished.json",
+            get(|| async { asset("application/json", polished::CRITERIA_JSON) }),
         )
         .route("/vendor/monaco/{*path}", get(monaco))
         .route("/api/me", get(auth::me))

@@ -19,12 +19,16 @@ test.describe("reviewer UI", () => {
   test.use({ ...{ viewport: { width: 1280, height: 900 }, isMobile: false, hasTouch: false }, baseURL: BASE });
 
   test.beforeAll(async () => {
+    test.setTimeout(90_000); // the pipeline opens the app several times for each of the three bundles
     dir = fs.mkdtempSync(path.join(os.tmpdir(), "xs-"));
+    const data = path.join(dir, "data"); // the store's app data: no hand-picked apps
+    fs.mkdirSync(data);
+    fs.writeFileSync(path.join(data, "catalog.json"), '{"apps":[]}');
     const sub = path.join(dir, "shared-list.json");
     fs.writeFileSync(sub, JSON.stringify({ xdc_url: "https://example.org/shared-list.xdc", source_code_url: "https://github.com/experintellia/potential-octo-parakeet",
       subtitle: "A shared shopping list", description: "Add items together.", category: "organisation", license: "MIT", rights_confirmed: true, behaviour: ["collaborative", "realtime"] }));
     const bundle = path.join(dir, "forge", "7");
-    execFileSync("node", ["scripts/review/run.mjs", "--out", bundle, "--xdc", "tests/fixtures/shared-list.xdc", sub], { stdio: "inherit", env: { ...process.env, AI_API_KEY: "" } });
+    execFileSync("node", ["scripts/review/run.mjs", "--out", bundle, "--xdc", "tests/fixtures/shared-list.xdc", sub], { stdio: "inherit", env: { ...process.env, AI_API_KEY: "", STORE_DATA: data } });
     const ix = JSON.parse(fs.readFileSync(path.join(bundle, "index.json"), "utf8"));
     fs.writeFileSync(path.join(bundle, "index.json"), JSON.stringify({ ...ix, title: "Add Shared List", author: "alice-dev", head_sha: "abc123def4567890" }));
     // the same submission again, as a pull request from a fork
@@ -49,7 +53,7 @@ test.describe("reviewer UI", () => {
     const updSub = path.join(dir, "update", "shared-list.json");
     fs.mkdirSync(path.dirname(updSub));
     fs.writeFileSync(updSub, JSON.stringify({ upload: true, subtitle: "A shared shopping list", description: "Add items together.", category: "organisation", license: "MIT", rights_confirmed: true, behaviour: ["collaborative", "realtime"], donate: "https://pay.example/eve" }));
-    execFileSync("node", ["scripts/review/run.mjs", "--out", upd, "--xdc", "tests/fixtures/shared-list-v2.xdc", "--previous", path.join(prev, "shared-list.json"), updSub], { stdio: "inherit", env: { ...process.env, AI_API_KEY: "" } });
+    execFileSync("node", ["scripts/review/run.mjs", "--out", upd, "--xdc", "tests/fixtures/shared-list-v2.xdc", "--previous", path.join(prev, "shared-list.json"), updSub], { stdio: "inherit", env: { ...process.env, AI_API_KEY: "", STORE_DATA: data } });
     const uix = JSON.parse(fs.readFileSync(path.join(upd, "index.json"), "utf8"));
     fs.writeFileSync(path.join(upd, "index.json"), JSON.stringify({ ...uix, title: "Update Shared List", author: "alice-dev", head_sha: "9999aaaa9999aaaa" }));
     // an app from the xdcget import: one-line store page, the AI drafted a better one
@@ -58,7 +62,7 @@ test.describe("reviewer UI", () => {
     fs.mkdirSync(path.dirname(impSub));
     fs.writeFileSync(impSub, JSON.stringify({ xdc_url: "https://example.org/shared-list.xdc", source_code_url: "https://codeberg.org/dev/shared-list",
       name: "Shared List", author: "dev", subtitle: "Shared list", description: "Shared list", category: "tool", license: "MIT", imported: "xdcget" }));
-    execFileSync("node", ["scripts/review/run.mjs", "--out", imp, "--xdc", "tests/fixtures/shared-list.xdc", impSub], { stdio: "inherit", env: { ...process.env, AI_API_KEY: "" } });
+    execFileSync("node", ["scripts/review/run.mjs", "--out", imp, "--xdc", "tests/fixtures/shared-list.xdc", impSub], { stdio: "inherit", env: { ...process.env, AI_API_KEY: "", STORE_DATA: data } });
     const iix = JSON.parse(fs.readFileSync(path.join(imp, "index.json"), "utf8"));
     fs.writeFileSync(path.join(imp, "index.json"), JSON.stringify({ ...iix, title: "Import Shared List from the webxdc collection", author: "github-actions", head_sha: "1010abab1010abab" }));
     fs.writeFileSync(path.join(imp, "shared-list", "ai-report.json"), JSON.stringify({ risk: "low", summary: "A small shared list.", findings: [], matches_description: true,
@@ -307,6 +311,82 @@ test.describe("reviewer UI", () => {
       behaviour: ["collaborative", "realtime"], license: "GPL-3.0-or-later", imported: "xdcget", source_code_url: "https://codeberg.org/dev/shared-list" });
     expect(merged.description).toContain("\n\nNew items show up");
     expect(done.find((a) => a.action === "comment").body).toContain("Store page edited in the review: shared-list (subtitle, description, category, behaviour, license)");
+  });
+
+  test("the Polished checklist starts with the automatic checks and is saved with the approval", async ({ page }) => {
+    for (const [n, head] of [[14, "1414141414141414"], [15, "1515151515151515"]]) {
+      const from = path.join(dir, "forge", "7"), to = path.join(dir, "forge", String(n));
+      fs.cpSync(from, to, { recursive: true });
+      const ix = JSON.parse(fs.readFileSync(path.join(to, "index.json"), "utf8"));
+      fs.writeFileSync(path.join(to, "index.json"), JSON.stringify({ ...ix, title: `Polish ${n}`, head_sha: head }));
+    }
+    // 15 has the badge already, from an older version
+    const file = path.join(dir, "forge", "15", "shared-list", "polished.json");
+    const checks = JSON.parse(fs.readFileSync(file, "utf8"));
+    expect(checks.results.offline.answer).toBe("auto");
+    const criteria = JSON.parse(fs.readFileSync("site/polished.json", "utf8")).sections.filter((s) => !s.bonus);
+    const all = Object.fromEntries(criteria.flatMap((s) => s.items.map((i) => [i.id, s.by])));
+    fs.writeFileSync(file, JSON.stringify({ ...checks, listed: "badge", previous: { version: "v0.9", sha256: "0", reviewed: "2026-12-20", checks: all } }));
+
+    await page.goto("/review");
+    await page.fill('input[name="token"]', "t0ken");
+    await page.click("button.primary");
+    await page.click('.list a.card:has-text("Polish 14")');
+    await page.click('button[data-key="polished"]');
+    const item = (id) => page.locator(`[data-criterion="${id}"]`);
+    await expect(item("offline")).toContainText("Automatic check: passed");
+    await expect(item("offline").locator(".mark")).toHaveText("✓");
+    await expect(item("mobile").locator(".mark")).toHaveText("○");
+    await expect(item("mobile").getByRole("button")).toHaveText(["Met", "Not met"]); // applies to every app
+    await expect(page.locator(".polished-status")).toContainText("No checklist is saved");
+
+    await item("touch").getByRole("button", { name: "Not met" }).click();
+    await expect(page.locator(".polished-status")).toContainText("doesn't get the Polished badge: 2 not met"); // and it has no dark mode
+    await page.reload(); // the answers survive that
+    await page.click('button[data-key="polished"]');
+    await expect(item("touch").getByRole("button", { name: "Not met" })).toHaveAttribute("aria-pressed", "true");
+    for (const s of criteria) for (const i of s.items) if (!/✓/.test(await item(i.id).locator(".mark").textContent())) await item(i.id).getByRole("button", { name: "Met", exact: true }).click();
+    await expect(page.locator(".polished-status")).toContainText("gets the Polished badge.");
+    let before = actions().length;
+    await page.click("text=Approve and merge");
+    await expect(page.locator("#dlg-text")).toContainText("gets the Polished badge.");
+    await page.click("#dlg-ok");
+    await expect(page.locator(".toast")).toHaveText("Approved and merged.");
+    let done = actions().slice(before);
+    expect(done[0].files).toContain("polished/shared-list.json");
+    expect(done.at(-1).body).toContain("gets the badge");
+    const record = path.join(dir, "forge", "main", "polished", "shared-list.json");
+    const saved = JSON.parse(fs.readFileSync(record, "utf8"));
+    expect(saved).toMatchObject({ sha256: sha256("tests/fixtures/shared-list.xdc"), checks: { offline: "auto", touch: "reviewer", undo: null } });
+    // the store build agrees that this earns the badge
+    const py = "import sys,pathlib; sys.path.insert(0,'scripts'); import polished; polished.RECORDS=pathlib.Path(sys.argv[1]); print(list(polished.load_badges()))";
+    expect(execFileSync("python3", ["-c", py, path.dirname(record)], { encoding: "utf8" })).toContain("['shared-list']");
+
+    // an app that has the badge keeps it without answers, and the page warns before it is lost
+    await page.goto("/review#/pr/15");
+    await page.click('button[data-key="polished"]');
+    await expect(page.locator(".polished-status")).toContainText("keeps its Polished badge.");
+    await item("touch").getByRole("button", { name: "Not met" }).click();
+    await expect(page.locator(".polished-status")).toContainText("loses its Polished badge");
+    await page.getByRole("button", { name: "Clear my answers" }).click();
+    await expect(page.locator(".polished-status")).toContainText("keeps its Polished badge.");
+    before = actions().length;
+    await page.click("text=Approve and merge");
+    await page.click("#dlg-ok");
+    await expect(page.locator(".pr-head")).toContainText("merged");
+    done = actions().slice(before);
+    expect(done[0].files).not.toContain("polished/shared-list.json");
+  });
+
+  test("the approve API refuses Polished answers that make no sense", async ({ request }) => {
+    await signIn(request);
+    const approve = (polished) => request.post("/api/submissions/11/approve", { headers: { "x-xdcstore": "1" },
+      data: { head_sha: "1010101010101010", screenshots: {}, polished } });
+    const ix = path.join(dir, "forge", "11", "index.json");
+    fs.writeFileSync(ix, JSON.stringify({ ...JSON.parse(fs.readFileSync(ix, "utf8")), outside_catalog: [] }));
+    expect((await approve({ "shared-list": { mobile: "skip" } })).status()).toBe(422);
+    expect((await approve({ "shared-list": { offline: "auto" } })).status()).toBe(422);
+    expect((await approve({ "other-app": { touch: "no" } })).status()).toBe(400);
   });
 
   // last, because it locks this client out of signing in for 15 minutes

@@ -5,10 +5,13 @@ The name comes from STORE_NAME at deploy time (a GitHub Actions repository varia
 the repository, so a fork doesn't show up under someone else's name. Without it the store keeps
 the neutral working title "xdc store".
 
+The links to the app data (review results, "look again" requests, submissions) go to the repository in
+DATA_REPO (owner/name), the one the store is built from.
+
 The link preview tags also need full addresses, so with STORE_BASE_URL (the public URL of site/) it
 fills those in, with the picture that app_pages.py made if there is one.
 
-It rewrites site/index.html and site/manifest.webmanifest in place, because the browser reads
+It rewrites site/index.html, site/submit/index.html and site/manifest.webmanifest in place, because the browser reads
 the page title and the installed app's name before any script runs. Usage:
 
   STORE_NAME="my store" python3 scripts/set_store_name.py [site folder]
@@ -17,15 +20,28 @@ import html
 import json
 import os
 import pathlib
+import re
 import sys
 
 DEFAULT = "xdc store"
+DEFAULT_DATA_REPO = "experintellia/miniapps.chat-data"
 # every place in index.html that shows the name
 PLACES = ["<title>{}</title>", '<meta property="og:title" content="{}">', '<meta name="apple-mobile-web-app-title" content="{}">',
           '<span class="store-name">{}</span>']
 
 name = " ".join(os.environ.get("STORE_NAME", "").split())
 site = pathlib.Path(sys.argv[1]) if len(sys.argv) > 1 else pathlib.Path(__file__).resolve().parent.parent / "site"
+
+data_repo = os.environ.get("DATA_REPO", "").strip()
+if data_repo:
+    if not re.fullmatch(r"[A-Za-z0-9-]+/[A-Za-z0-9._-]+", data_repo):
+        sys.exit(f"DATA_REPO must be owner/name, not {data_repo!r}")
+    for file in (site / "index.html", site / "submit" / "index.html"):
+        old = file.read_text(encoding="utf-8")
+        if DEFAULT_DATA_REPO not in old:
+            sys.exit(f"{file}: no link to {DEFAULT_DATA_REPO} found")
+        file.write_text(old.replace(DEFAULT_DATA_REPO, data_repo), encoding="utf-8")
+    print(f"app data: {data_repo}")
 
 page = site / "index.html"
 text = page.read_text(encoding="utf-8")

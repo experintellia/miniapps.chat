@@ -42,7 +42,7 @@ except ImportError:
     Image = None
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-DATA = store_data.find()  # the app data: this repository, or a checkout of the data repository
+DATA = store_data.find()  # the app data, a checkout of the data repository
 OUT = ROOT / "site" / "apps"
 
 # API call pattern -> tag shown in the store

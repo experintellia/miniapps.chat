@@ -6,7 +6,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        The [app reviews](https://github.com/experintellia/miniapps.chat/blob/main/docs/APP-REVIEWS.md) were made by AI and can be wrong, so thank you for telling us.
+        The [app reviews](https://github.com/experintellia/miniapps.chat-data/blob/main/APP-REVIEWS.md) were made by AI and can be wrong, so thank you for telling us.
         Found a security problem? Please don't describe it here, issues are public. Use the store's "Report a problem" page.
   - type: input
     id: app

@@ -5,9 +5,9 @@ site/apps.json
 __pycache__/
 site/xdcget-lock.json
 site/operator.json
-site/screenshots/auto/
 node_modules/
-site/screenshots/readme/
+site/screenshots/
+site/reviews.json
 # a checkout of the app data repository (scripts/store_data.py)
 /data
 test-results/

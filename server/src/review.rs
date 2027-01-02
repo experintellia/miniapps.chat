@@ -4,6 +4,7 @@ use crate::AppState;
 use crate::auth::Reviewer;
 use crate::bundles::{self, safe_join, valid_app_id};
 use crate::forge::WebhookEvent;
+use crate::polished;
 use axum::Json;
 use axum::body::Bytes;
 use axum::extract::{Path, State};
@@ -81,6 +82,7 @@ pub async fn detail(
             "ai": read_json(&app_dir.join("ai-report.json")),
             "screenshots": read_json(&app_dir.join("screenshots.json")),
             "changes": read_json(&app_dir.join("changes.json")),
+            "polished": read_json(&app_dir.join("polished.json")),
             "sandbox": format!("/sandbox/{cap}"),
             "sandbox_origin": st.cfg.sandbox_domain.as_ref().map(|d| d.origin_template()),
         }));
@@ -233,6 +235,10 @@ pub struct Approve {
     /// `submit::LISTING`). They replace the submitted ones in the merged catalog file.
     #[serde(default)]
     listing: BTreeMap<String, Map<String, Value>>,
+    /// The reviewer's answers to the Polished checklist, per app. Apps without answers get no record, so an
+    /// update keeps the badge it has.
+    #[serde(default)]
+    polished: BTreeMap<String, BTreeMap<String, String>>,
     #[serde(default)]
     note: String,
 }
@@ -307,9 +313,11 @@ pub async fn approve(
     let mut files = vec![];
     let mut chosen = BTreeMap::new();
     let mut edited: Vec<String> = vec![];
+    let mut checklists: Vec<String> = vec![];
     if let Some(id) = body
         .listing
         .keys()
+        .chain(body.polished.keys())
         .find(|id| !apps.iter().any(|a| a["id"] == id.as_str()))
     {
         return Err(err(
@@ -338,6 +346,19 @@ pub async fn approve(
             edited.push(format!("{id} ({})", changed.join(", ")));
         }
         files.push((format!("catalog/{id}.json"), pinned));
+        if let Some(answers) = body.polished.get(id).filter(|a| !a.is_empty()) {
+            let checks = read_json(&dir.join(id).join("polished.json"));
+            let today = polished::date(crate::db::now());
+            let record =
+                polished::record(&report, &checks, answers, &today).map_err(|problems| {
+                    err(
+                        StatusCode::UNPROCESSABLE_ENTITY,
+                        format!("{id}: {}", problems.join(" ")),
+                    )
+                })?;
+            checklists.push(polished_comment(id, &record, checks["listed"].as_str()));
+            files.push((format!("polished/{id}.json"), record.file));
+        }
         let known = read_json(&dir.join(id).join("screenshots.json"));
         let known: Vec<&str> = known["shots"]
             .as_array()
@@ -363,7 +384,15 @@ pub async fn approve(
     }
 
     let what = ids.join(", ");
-    land(st.forge.as_ref(), &pr, files, &what, !edited.is_empty())
+    let mut steps = vec![];
+    if !edited.is_empty() {
+        steps.push("edit the store page");
+    }
+    if !checklists.is_empty() {
+        steps.push("save the Polished checklist");
+    }
+    steps.push("add screenshots");
+    land(st.forge.as_ref(), &pr, files, &what, &steps.join(", "))
         .await
         .map_err(internal)?;
     for (id, picked) in &chosen {
@@ -391,6 +420,9 @@ pub async fn approve(
             edited.join("; ")
         ));
     }
+    for c in &checklists {
+        comment.push_str(&format!("\n\n{c}"));
+    }
     if !body.note.trim().is_empty() {
         comment.push_str(&format!("\n\n> {}", body.note.trim().replace('\n', "\n> ")));
     }
@@ -398,6 +430,32 @@ pub async fn approve(
         problems.push(format!("the comment failed: {e:#}"));
     }
     Ok(Json(json!({ "merged": true, "problems": problems })).into_response())
+}
+
+/// What the approval comment says about a saved checklist. `listed` is the app's result in reviews.json, which
+/// the approval doesn't change.
+fn polished_comment(id: &str, record: &polished::Record, listed: Option<&str>) -> String {
+    let badge = record.earns_badge();
+    let mut s = if badge {
+        format!("{id} meets every Polished criterion that applies to it and gets the badge.")
+    } else {
+        let mut s = format!("Polished checklist saved for {id}, no badge yet.");
+        for (label, list) in [
+            ("Not met", &record.not_met),
+            ("Not checked yet", &record.open),
+        ] {
+            if !list.is_empty() {
+                s.push_str(&format!(" {label}: {}.", list.join(", ")));
+            }
+        }
+        s
+    };
+    if let Some(listed) = listed.filter(|l| (*l == "badge") != badge) {
+        s.push_str(&format!(
+            " Its result in reviews.json is still \"{listed}\" and has to be changed too."
+        ));
+    }
+    s
 }
 
 pub enum PinError {
@@ -500,14 +558,10 @@ async fn land(
     pr: &crate::forge::PullRequest,
     files: Vec<(String, Vec<u8>)>,
     what: &str,
-    edited: bool,
+    steps: &str,
 ) -> anyhow::Result<()> {
     let n = pr.number;
-    let commit_msg = if edited {
-        format!("Pin {what} to the reviewed release, edit the store page, add screenshots (#{n})")
-    } else {
-        format!("Pin {what} to the reviewed release, add screenshots (#{n})")
-    };
+    let commit_msg = format!("Pin {what} to the reviewed release, {steps} (#{n})");
     let merge_msg = format!("Add {what} (#{n})");
     if pr.same_repo {
         let sha = forge
