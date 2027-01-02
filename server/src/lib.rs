@@ -133,12 +133,18 @@ pub fn shown_char(c: char) -> bool {
         && !matches!(c, '\u{200E}' | '\u{200F}' | '\u{061C}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}')
 }
 
-/// The staff pages' CSP; with a sandbox domain, the emulator's frames come from its subdomains.
+/// The staff pages' CSP; with a sandbox domain, the emulator's frames come from its subdomains. Pictures may
+/// also come from the store, for the app icons.
 fn page_csp(cfg: &config::Config) -> String {
-    match &cfg.sandbox_domain {
-        Some(d) => PAGE_CSP.replace("frame-src 'self'", &format!("frame-src {}", d.csp_source())),
-        None => PAGE_CSP.to_string(),
+    let mut csp = PAGE_CSP.to_string();
+    if let Some(d) = &cfg.sandbox_domain {
+        csp = csp.replace("frame-src 'self'", &format!("frame-src {}", d.csp_source()));
     }
+    // the app icons come from the store
+    if let Some(store) = cfg.store_origins.first() {
+        csp = csp.replace("img-src 'self'", &format!("img-src 'self' {store}"));
+    }
+    csp
 }
 
 /// On the sandbox domain only the emulator's files are served: apps under review never get the review
@@ -227,6 +233,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/public/{*path}", get(export::serve))
         .route("/api/moderation/votes", get(ratings::votes))
         .route("/api/moderation/queue", get(reviews::queue))
+        .route("/api/moderation/apps", get(reviews::apps))
         .route("/api/moderation/reviews/{id}", post(reviews::decide))
         .route("/api/moderation/users", get(reviews::users))
         .route("/api/moderation/users/{id}/role", post(reviews::set_role))

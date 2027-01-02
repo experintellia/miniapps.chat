@@ -129,7 +129,7 @@ test.describe("edited reviews", () => {
     // the author edits: the report stays, about the version the store shows
     await write(page, "Nice app.");
     await mod.reload();
-    await expect(mod.locator('.tabs [data-key="reported"]')).toHaveText("Reported (1)");
+    await expect(mod.locator('.tabs [data-key="reported"]')).toHaveText("Reported 1");
     await mod.click('.tabs [data-key="reported"]');
     const card = mod.locator(".mcard").first();
     await expect(card.locator(".body")).toHaveText("Nice app, visit my shop.");

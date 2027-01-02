@@ -415,6 +415,7 @@ body { padding-bottom: calc(env(safe-area-inset-bottom) + 96px); }
 .menu b { display: block; font-weight: 600; }
 .menu .muted { display: block; font-size: calc(13px + var(--grow)); }
 .menu .chev { font-size: 22px; color: var(--muted); }
+.menu .count { flex: none; min-width: 24px; padding: 2px 7px; border-radius: 999px; background: #dc2626; color: #fff; font-size: calc(13px + var(--grow)); font-weight: 700; text-align: center; }
 .profile .block-head { margin-top: 6px; }
 .fav-note { margin: -2px 0 10px; padding: 0 var(--pad); font-size: calc(14px + var(--grow)); line-height: 1.4; }
 .fav-note .linklike { color: var(--accent); }
