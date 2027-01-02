@@ -4,7 +4,7 @@
 import { execFileSync } from "node:child_process";
 import path from "node:path";
 import { test, expect } from "@playwright/test";
-import { device, fine, signInStore as inStore, status } from "./passkey-help.mjs";
+import { device, fine, managerWindow, signInStore as inStore, status } from "./passkey-help.mjs";
 import { BIN, signInMastodon, startService, startStore } from "./service.mjs";
 
 const PORT = 8351, STORE = 4251, SVC = `http://localhost:${PORT}`;
@@ -28,6 +28,8 @@ async function firstPasskey(page) {
   return code;
 }
 const reset = (who) => execFileSync(BIN, ["reset-passkeys", who], { env: { ...process.env, XDCSTORE_DATA: path.join(svc.dir, "data") } }).toString();
+/** As if everybody had signed in and used their passkey more than 10 minutes ago. */
+const old = () => execFileSync("python3", ["-c", "import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute('UPDATE sessions SET passkey_at = passkey_at - 700, created_at = created_at - 700'); c.commit()", path.join(svc.dir, "data", "xdcstore.sqlite")]);
 
 test.describe("one sign-in and passkeys", () => {
   test.skip(!BIN, "set XDCSTORE_BIN to the xdcstore binary");
@@ -256,8 +258,7 @@ test.describe("one sign-in and passkeys", () => {
     const first = await device(page);
     await signInHere(page, REY, "/passkey");
     await firstPasskey(page);
-    const sql = (q) => execFileSync("python3", ["-c", "import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute(sys.argv[2]); c.commit()", path.join(svc.dir, "data", "xdcstore.sqlite"), q]);
-    sql("UPDATE sessions SET passkey_at = passkey_at - 700, created_at = created_at - 700");
+    old();
     const add = page.getByRole("button", { name: "Add another passkey" });
     await add.click();
     await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
@@ -280,6 +281,40 @@ test.describe("one sign-in and passkeys", () => {
     await now.click();
     await expect(page.getByRole("dialog")).toHaveCount(0);
     await expect(page.locator(".keys li")).toHaveCount(2);
+  });
+
+  test("a password manager's window takes clicks while our own dialog is open", async ({ page }) => {
+    reset("fedi:@rey@127.0.0.1:8352");
+    const first = await device(page);
+    await signInHere(page, REY, "/passkey");
+    await firstPasskey(page);
+    old();
+    await managerWindow(page);
+    // where a person would click, whatever lies on top there
+    const save = async () => {
+      const at = await page.locator("#manager button").boundingBox();
+      await page.mouse.click(at.x + at.width / 2, at.y + at.height / 2);
+    };
+    await page.getByRole("button", { name: "Add another passkey" }).click();
+    const own = page.getByRole("dialog");
+    const before = await own.boundingBox();
+    await page.getByRole("button", { name: "Use passkey" }).click();
+    await expect(page.locator("#manager")).toBeVisible();
+    expect(await own.boundingBox()).toEqual(before); // it doesn't jump
+    await save();
+    await expect(own).toContainText("Now the new passkey");
+    await first.off();
+    await device(page);
+    await own.getByRole("button", { name: "Add passkey" }).click();
+    await expect(page.locator("#manager")).toBeVisible();
+    await page.mouse.click(5, 400); // next to it: cancelled, and ours is a modal dialog again
+    await expect(own.locator(".err")).toContainText("Your password manager didn't give us a passkey");
+    expect(await own.evaluate((d) => d.matches(":modal"))).toBe(true);
+    await own.getByRole("button", { name: "Add passkey" }).click();
+    await save();
+    await expect(own).toHaveCount(0);
+    await expect(page.locator(".keys li")).toHaveCount(2);
+    await expect(page.getByRole("button", { name: "Add another passkey" })).toBeEnabled();
   });
 
   test("roles need a passkey from just now, asked for in place", async ({ page }) => {
