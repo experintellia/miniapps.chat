@@ -328,6 +328,11 @@ When someone taps **Get**, the store calls `GET /api/downloads/<app>/count`, and
 app's number for the day. Reviewers see the list at `/downloads`: the last 30 days and in total, per app
 (each edition is an app of its own). It is meant as a rough signal of which apps people are interested in.
 
+Delta Chat Desktop doesn't show the store's page but its own list, from the store's `xdcget-lock.json`. When counting
+is on, the download addresses in that file are `GET /api/downloads/<app>/file` on the service, which counts and
+redirects to the file in the store (`apps/<app>.xdc` next to `apps.json`, never an address from the request).
+For this, `XDCSTORE_APPS` has to be a web address, not a file.
+
 To turn it on, in this order:
 
 1. Set `XDCSTORE_APPS` on the server, or `XDCSTORE_STORE_ORIGINS` (then it is `<first origin>/apps.json`).
@@ -349,12 +354,16 @@ matches what the store does. Set the date under "Last updated" in `site/index.ht
 
 - **Saved:** the app, the day and a number. No addresses, cookies or accounts. To count a client once per app
   and hour, the service holds the address in memory for up to an hour (an IPv6 address as its /64 network).
-- **Not counted:** Delta Chat Desktop's own app list, which loads the files directly, and apps shared in a chat.
+- **Not counted:** apps shared in a chat.
 - **Rough:** it counts taps, not installs. People who share one address count once per hour, and someone with many
   addresses can push a number up. To take out an app's numbers for a bad day, make a backup and then run this on the
   server, with the database from the `/data` volume:
   `sqlite3 xdcstore.sqlite "DELETE FROM downloads WHERE app_id = 'some-app' AND day = unixepoch('2027-01-31') / 86400"`
-- If the service is down, Get works as always and the tap isn't counted.
+- **If the service is down**, Get works as always and the tap isn't counted. Delta Chat Desktop's list can't do that:
+  choosing an app there fails until the service is back. The build asks the service first, and if it doesn't
+  answer, the list gets the files' own addresses and the log a warning. So during a longer outage, run the deploy
+  workflow: Desktop works again, uncounted, once it has loaded the new list (it keeps the old one for up to an
+  hour). Run it once more when the service is back.
 
 ## Forges are adapters
 
