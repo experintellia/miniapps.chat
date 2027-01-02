@@ -159,7 +159,7 @@ The server works on your data repository as a GitHub App: it reads the pull requ
 
 ### Start it
 
-Build the image with the **Service image** workflow, or yourself with `docker build -f server/Dockerfile -t my-store-server .`
+Build the image by starting the **Service image** workflow by hand, or yourself with `docker build -f server/Dockerfile -t my-store-server .`
 Then, with the settings in a file `server.env` that only you can read:
 
 ```sh
@@ -188,14 +188,16 @@ the webhooks arrive.
 To let people upload apps without a GitHub account, set `XDCSTORE_SUBMIT=1` and `XDCSTORE_SUBMIT_ORIGINS=https://store.example`, and put
 the server's address into the repository variable `STORE_SERVICE_URL` (with `STORE_SERVICE_HOST`): the deploy writes it
 into the `xdcstore-service` meta tags of `site/index.html` and `site/submit/index.html`. The same variable turns on
-sign-in, ratings and reviews in the store; while `xdcstore-beta` is `on` (the default), only browsers that opened the
-store with `?beta=1` show them. Read [PRIVACY.md](PRIVACY.md) first.
+sign-in, ratings and reviews in the store, for everyone. While `xdcstore-beta` is `on` (the default), only browsers that
+opened the store with `?beta=1` show the way to submit an app. Read [PRIVACY.md](PRIVACY.md) first.
 
 ## 8. Updates
 
 - **Code**: merge the new version into your fork, look at the files you changed in step 3, and let the deploy run.
 - **Checks in the data repository**: put the new commit into `.github/code-commit`, in a pull request.
 - **Server**: build a new image, then stop the old container and start the new one with the same volume. Make a backup first.
+  Or let the **Service image** workflow deploy by itself after each merge that changes the server: see
+  [SERVER.md](SERVER.md#container-image).
 
 If the code says it reads another `format` than your `store.json` has, the data layout has changed. The build stops and your
 published store stays as it was.

@@ -60,17 +60,26 @@ in an `EnvironmentFile`, and Caddy for TLS (`review.store.example { reverse_prox
 has a health check (`xdcstore healthcheck`, which calls `/healthz`). `server/app.json` gives Dokku the same
 health check for zero-downtime deploys.
 
-The **Service image** workflow (`.github/workflows/service-image.yml`) only runs when started by hand. It
-builds the image for amd64 and arm64 and pushes it to `ghcr.io/<owner>/miniapps-api` (or the
-`SERVICE_IMAGE` variable), tagged with the full commit SHA and `latest`. Make the package public once after
-the first build (the package's settings on GitHub → Change visibility), so the server can pull it.
+The **Service image** workflow (`.github/workflows/service-image.yml`) builds the image for amd64 and arm64
+and pushes it to `ghcr.io/<owner>/miniapps-api` (or the `SERVICE_IMAGE` variable), tagged with the full
+commit SHA and `latest`. Make the package public once after the first build (the package's settings on
+GitHub → Change visibility), so the server can pull it.
 
-With **deploy** ticked, and only when run from the default branch, it then makes one SSH call to the
-server that sends nothing but that tag. The server does the rest: limit the key there to a forced command
-that pulls `<image>:<tag>`, checks it and deploys it, so a leaked key can do nothing else. Set the
-variables `DEPLOY_HOST`, `DEPLOY_HOSTKEY` (the server's host key from `ssh-keyscan`, checked) and
-optionally `DEPLOY_USER` (default `ci`), and the secret `DEPLOY_KEY`. The deploy job uses the `production`
-environment, where required reviewers can be added.
+Once the variable `DEPLOY_HOST` is set, it runs by itself after every merge to `main` that changes what goes
+into the image: `server/`, `site/submit/schema.js`, `site/polished.json` or `.dockerignore`. It runs the
+tests for that commit first, then builds and deploys. If the tests fail, nothing is published or deployed and
+the service keeps running as it was; after a test that failed by chance, use **Re-run failed jobs** on that
+run. Without `DEPLOY_HOST`, as in a new fork, a merge builds and deploys nothing.
+
+It can also be started by hand (Actions → Service image → Run workflow), for the first image or to deploy
+again. That skips the tests, and it deploys only with **deploy** ticked and from the default branch.
+
+To deploy, it makes one SSH call to the server that sends nothing but that tag. The server does the rest:
+limit the key there to a forced command that pulls `<image>:<tag>`, checks it and deploys it, so a leaked
+key can do nothing else. Set the variables `DEPLOY_HOST`, `DEPLOY_HOSTKEY` (the server's host key from
+`ssh-keyscan`, checked) and optionally `DEPLOY_USER` (default `ci`), and the secret `DEPLOY_KEY`. The deploy
+job uses the `production` environment: add required reviewers there if every deploy should wait for
+someone's OK.
 
 With Dokku, the service's settings go in with `dokku config:set` before the first deploy, and `/data` needs
 a storage mount that belongs to user 1000. `XDCSTORE_LISTEN=0.0.0.0:8080` and `XDCSTORE_DATA=/data` are the
@@ -206,7 +215,7 @@ by hand; configuration wins for anyone it lists. Entries are compared the way lo
 `fedi:@Simon@Fediverse.Example` work too; an entry that is neither is skipped with a warning in the log.
 
 Someone without a role who signs in on the service's own `/login` goes back to the store (the first of
-`XDCSTORE_STORE_ORIGINS`, with `?beta=1`), and the store tab gets a token of that session from `GET /auth/session`,
+`XDCSTORE_STORE_ORIGINS`), and the store tab gets a token of that session from `GET /auth/session`,
 only for a store origin, next to the tab's own random value, and only for the service's cookie (never a store
 token). For someone without a role the service's session ends there, so signing out in the store is enough. Logins
 that end on the service's own pages only start from its `/login` (a value in its forms and in a `SameSite=Strict`
@@ -225,13 +234,11 @@ afterwards (`next`) must be a plain path on this service. Answers from Fediverse
 
 The store shows sign-in when its `<meta name="xdcstore-service">` names this service. The Pages deploy fills it
 from the repository variable `STORE_SERVICE_URL` (with `STORE_SERVICE_HOST`; see `scripts/set_service.py`), so the
-repository itself, and every fork, stays unconnected. While
-`<meta name="xdcstore-beta" content="on">` (the default), sign-in, ratings and reviews only show in a browser that
-opened the store with `?beta=1`; it stays on there (also through sign-in and reloads) until `?beta=0`, which also
-signs that browser out. The service's `/login` links to the policy with `?beta=1`, so people who sign in there read
-the part about accounts. Empty the meta
-tag to show them to everyone. The beta only hides the buttons: anyone who knows the parameter can join, and what
-testers publish (approved reviews, rating averages in the export) is as public as later.
+repository itself, and every fork, stays unconnected. Sign-in, ratings and reviews then show for everyone. While
+`<meta name="xdcstore-beta" content="on">` (the default), only the way to submit an app is a beta: it only shows in a
+browser that opened the store with `?beta=1`, and stays on there until `?beta=0`. Empty the meta tag to show it to
+everyone. The beta only hides the buttons: anyone who knows the parameter can join, and the service takes uploads
+from whoever it lets in (`XDCSTORE_SUBMIT`), beta or not.
 
 ## Ratings and the static export
 
@@ -273,8 +280,8 @@ API for the store (bearer token); every call answers `{"sync": true, "apps": ["m
 
 300 changes per person per hour. On its first sync after signing in, a device adds its favourites to the account; after that the
 account's list counts. Changes made without a connection wait on the device (`xs_fav_pending` in local storage). Signing
-out takes synced favourites off the device. They stay there when a sign-in runs out, when syncing is turned off, when
-the account is deleted and when someone leaves the beta.
+out takes synced favourites off the device. They stay there when a sign-in runs out, when syncing is turned off, and when
+the account is deleted.
 When another account signs in on a device, the earlier account's favourites go off it and aren't added to the new one, also if the
 earlier sign-in had ended. Only changes that were never sent go to the new account, because they are saved nowhere else.
 

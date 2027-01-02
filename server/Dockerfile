@@ -9,7 +9,8 @@ RUN mkdir src && echo 'fn main() {}' > src/main.rs && touch src/lib.rs \
  && cargo build --release --locked && rm -rf src
 COPY server/src src
 COPY server/static static
-# built into the binary too (include_str!, relative to server/src)
+# built into the binary too (include_str!, relative to server/src); files from outside server/ must also be
+# listed under "paths" in service-image.yml, or changing them doesn't deploy the service
 COPY site/submit/schema.js /site/submit/schema.js
 COPY site/polished.json /site/polished.json
 # COPY keeps the files' old times, so touch them or cargo keeps the placeholder build
