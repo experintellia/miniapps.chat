@@ -355,8 +355,8 @@ pub async fn approve(
             let data = std::fs::read(dir.join(id).join("screenshots").join(name))
                 .map_err(|e| internal(e.into()))?;
             let ext = name.rsplit('.').next().unwrap_or("jpg");
-            // the store build picks up site/screenshots/<app id>/ by default
-            files.push((format!("site/screenshots/{id}/{}.{ext}", i + 1), data));
+            // the store build picks up screenshots/<app id>/ of the catalog repository
+            files.push((format!("screenshots/{id}/{}.{ext}", i + 1), data));
         }
         chosen.insert(id.to_string(), picked);
     }

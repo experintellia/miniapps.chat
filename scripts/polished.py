@@ -13,9 +13,11 @@ import pathlib
 import re
 import sys
 
+import store_data
+
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 CRITERIA = ROOT / "site" / "polished.json"
-RECORDS = ROOT / "polished"
+RECORDS = store_data.find() / "polished"
 DOC = ROOT / "docs" / "POLISHED.md"
 
 # what a record can say about a criterion

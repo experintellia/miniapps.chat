@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
-"""How each app did in the Polished review: writes the public list docs/APP-REVIEWS.md.
+"""How each app did in the Polished review: writes the public list APP-REVIEWS.md.
 
-The results are in site/reviews.json. The store shows them on the app pages too, for people who switch
+The results are in reviews.json: at the top of the data repository with the list beside it, or in site/
+and docs/ when the app data is in this repository (store_data.py). The store shows them on the app pages too, for people who switch
 that on at the end of the Polished page. "big" (rules not met) and "small" (not fully met) say for each rule
 what we found, in one short line. "details" adds the steps or cause for the few that need it; only the public list has them.
 docs/REVIEWING.md says how to write that. Don't put security problems or anything about a person in there,
 the file is public.
 
-  python3 scripts/app_reviews.py docs     write docs/APP-REVIEWS.md
+  python3 scripts/app_reviews.py docs     write APP-REVIEWS.md
   python3 scripts/app_reviews.py check    check that it is up to date and that the results are valid
 """
 import json
@@ -17,11 +18,15 @@ import sys
 import urllib.parse
 
 import polished
+import store_data
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-REVIEWS = ROOT / "site" / "reviews.json"
-DOC = ROOT / "docs" / "APP-REVIEWS.md"
+DATA = store_data.find()
+# in a data repository both are at the top; the build copies the results into the store
+REVIEWS, DOC = ((DATA / "reviews.json", DATA / "APP-REVIEWS.md") if (DATA / "reviews.json").exists()
+                else (ROOT / "site" / "reviews.json", ROOT / "docs" / "APP-REVIEWS.md"))
 REPO = "https://github.com/experintellia/miniapps.chat"
+RULES = f"{REPO}/blob/main/docs/POLISHED.md"
 # words from the reviewer's own notes: the audit tool, screenshot files and test runs
 SHORTHAND = re.compile(r"\b(?:audit|shots?|sweep|\w+\.(?:png|jpg|mjs)|runs?/|(?:two|2) runs)\b", re.I)
 LINE, DETAILS, SUMMARY = 105, 300, 110  # characters
@@ -49,10 +54,10 @@ def unhelpful(found, limit: int) -> str | None:
 
 def problems(reviews: dict) -> list[str]:
     known = titles()
-    pins = json.loads((ROOT / "pins.json").read_text())
+    pins = json.loads((DATA / "pins.json").read_text())
     pinned = pins.get("apps", pins)
     badges = polished.load_badges()
-    out = [f"{app}: not in the store any more, remove its entry from site/reviews.json" for app in reviews["apps"] if app not in pinned]
+    out = [f"{app}: not in the store any more, remove its entry from reviews.json" for app in reviews["apps"] if app not in pinned]
     out += [f"{app}: has the badge, so its result must be \"badge\"" for app in badges
             if app in reviews["apps"] and reviews["apps"][app]["result"] != "badge"]
     out += [f"{app}: its result is \"badge\", but it doesn't have the badge" for app, r in reviews["apps"].items()
@@ -87,10 +92,10 @@ def markdown(reviews: dict) -> str:
     apps = sorted(reviews["apps"].items(), key=lambda a: (a[1]["name"].lower(), a[0]))
     groups = {g: [a for a in apps if a[1]["result"] == g] for g in LABELS}
     out = [
-        "<!-- Generated from site/reviews.json by `python3 scripts/app_reviews.py docs`. Edit that file, not this one. -->",
+        "<!-- Generated from reviews.json by `python3 scripts/app_reviews.py docs`. Edit that file, not this one. -->",
         "# Polished results for developers",
         "",
-        f"We checked the {len(apps)} apps in the store against the criteria of the [Polished badge](POLISHED.md) {reviews['checked']}. "
+        f"We checked the {len(apps)} apps in the store against the criteria of the [Polished badge]({RULES}) {reviews['checked']}. "
         "This page is for developers who want to know what to fix.",
         "",
         "> [!IMPORTANT]",
@@ -103,7 +108,7 @@ def markdown(reviews: dict) -> str:
         "- **Not yet** means that at least one rule is not met.",
         "- **Quick check** means we stopped after finding a rule that is not met, so there may be more to fix than listed.",
         "",
-        "[What each rule asks for](POLISHED.md) · Alice, Ben and Cleo are made-up test members. Sizes are in CSS pixels; numbers like 4.5 are text contrast.",
+        f"[What each rule asks for]({RULES}) · Alice, Ben and Cleo are made-up test members. Sizes are in CSS pixels; numbers like 4.5 are text contrast.",
         "",
         "| Result | Apps |",
         "| --- | --- |",
@@ -142,7 +147,7 @@ def main() -> None:
     elif command == "check":
         errors = problems(reviews)
         if not DOC.exists() or DOC.read_text() != markdown(reviews):
-            errors.append("docs/APP-REVIEWS.md is out of date, run: python3 scripts/app_reviews.py docs")
+            errors.append("APP-REVIEWS.md is out of date, run: python3 scripts/app_reviews.py docs")
         if errors:
             sys.exit("\n".join(errors))
     else:

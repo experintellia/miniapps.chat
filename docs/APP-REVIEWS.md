@@ -1,7 +1,7 @@
-<!-- Generated from site/reviews.json by `python3 scripts/app_reviews.py docs`. Edit that file, not this one. -->
+<!-- Generated from reviews.json by `python3 scripts/app_reviews.py docs`. Edit that file, not this one. -->
 # Polished results for developers
 
-We checked the 160 apps in the store against the criteria of the [Polished badge](POLISHED.md) between 23 and 31 December 2026. This page is for developers who want to know what to fix.
+We checked the 160 apps in the store against the criteria of the [Polished badge](https://github.com/experintellia/miniapps.chat/blob/main/docs/POLISHED.md) between 23 and 31 December 2026. This page is for developers who want to know what to fix.
 
 > [!IMPORTANT]
 > **AI did these tests, in a simulator, and it can be wrong.** It did not use real phones, and nobody has checked every finding by hand.
@@ -13,7 +13,7 @@ The badge asks for a lot. An app without it is a normal app, and many of the app
 - **Not yet** means that at least one rule is not met.
 - **Quick check** means we stopped after finding a rule that is not met, so there may be more to fix than listed.
 
-[What each rule asks for](POLISHED.md) · Alice, Ben and Cleo are made-up test members. Sizes are in CSS pixels; numbers like 4.5 are text contrast.
+[What each rule asks for](https://github.com/experintellia/miniapps.chat/blob/main/docs/POLISHED.md) · Alice, Ben and Cleo are made-up test members. Sizes are in CSS pixels; numbers like 4.5 are text contrast.
 
 | Result | Apps |
 | --- | --- |

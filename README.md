@@ -99,6 +99,24 @@ licence can't be looked up, the pin doesn't move. `license` in `catalog.json` wi
 apps whose README names more than one licence. To read the licences of the pinned versions again, for example
 when a host couldn't be reached: `python3 scripts/pin_apps.py --licenses [app id ...]`.
 
+## App data in its own repository
+
+What the store lists can be in a repository of its own, so that a pull request for an app can never change
+the store's code. The data is `catalog.json`, `pins.json`, `reviews.json`, `catalog/`, `pinned/`, `licenses/`,
+`polished/` and `screenshots/`, plus a `store.json` with `{ "format": 1 }`. All scripts look for it in
+
+1. the folder named by the environment variable `STORE_DATA`,
+2. `data/` in this repository, for example `git clone <data repository> data` (ignored by git),
+3. this repository itself.
+
+To publish a store from a data repository, set the repository variable `DATA_REPO` to its `owner/name` and
+run the Pages workflow. `.github/workflows/catalog-check.yml` then looks once an hour whether the data changed and
+deploys the store if so. Without the variable, the store is built from the data in this repository.
+
+The build treats the data as untrusted: it stops at symbolic links, odd names and anything but pictures in
+`screenshots/`. `python3 scripts/check_data.py` checks that the data fits together (pins, licences, badges,
+review results).
+
 ## GitHub Pages
 
 In the repo settings, set *Pages → Build and deployment → Source* to **GitHub Actions**.
