@@ -41,7 +41,8 @@ Counterpoints raised there, worth keeping in mind:
 ## What we want
 
 ### For people picking an app
-- Highlighted / featured quality apps, and a quality badge.
+- Highlighted / featured quality apps, and a quality badge: **Polished**, with a public checklist
+  ([POLISHED.md](POLISHED.md)).
 - Ratings (stars) and comments, comments visible after moderation.
 - Tags, from three sources:
   - **detected**: from webxdc API usage in the source (`sendUpdate` / `setUpdateListener`
@@ -130,6 +131,9 @@ Counterpoints raised there, worth keeping in mind:
   accounts exist, signed-in authors edit their own profile (display name, bio, links,
   donation link); changes to links go through the moderation queue so a hijacked or swapped
   donation link can be caught.
+- **Review results for developers**: [how the apps did](https://github.com/experintellia/miniapps.chat-data/blob/main/APP-REVIEWS.md) is a public list for now, linked from the
+  store. Once submissions exist, it can become feedback inside the submission system, for apps that a developer
+  has claimed. Apps that were only imported have no contact, so they stay on the list.
 - **No profile pictures**, neither for developers nor for reviewers and commenters. Other app
   stores don't have them either, pictures are much harder to moderate than names, and they
   distract from the review content. Names only; the design works without any avatar.
@@ -159,8 +163,9 @@ Counterpoints raised there, worth keeping in mind:
     can tell it's you whenever Delta Chat loads it). Allow resetting the token.
 - **Privacy policy**: required as soon as login exists (what is stored, personal URLs, ratings
   and comments, download counts, retention, deletion of the account).
-- **Takedown requests**: a way to report copyright (DMCA) and abuse issues with an app, a review
-  or a comment, handled in the admin UI. See issue #7.
+- **Takedown requests**: reports about apps and listings go through the "Report a problem" page, by
+  email (done, see [REPORTS.md](REPORTS.md)). Once submissions and reviews exist, reports about them and
+  the reasons for removing something are handled in the admin UI. See issue #7.
 - **Federation**: import approved lists from allowlisted other store instances (like xdcget
   sources, but including moderation data). Fediverse integration as a later experiment,
   e.g. as a source of comments. Comments from any source, Fediverse included, go through

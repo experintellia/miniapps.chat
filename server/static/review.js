@@ -1,6 +1,6 @@
 // Review UI. Everything shown here comes from submitters (names, descriptions, code, AI text), so it is
 // only ever put into the page as text, never as HTML.
-"use strict";
+import { CATEGORIES, TOPICS, BEHAVIOURS, BEHAVIOUR_GROUPS, BEHAVIOUR_ICONS, LIMITS, validate } from "/static/schema.js";
 
 const $ = (s, r = document) => r.querySelector(s);
 const main = $("#main");
@@ -28,10 +28,31 @@ async function api(path, body) {
   return data;
 }
 
-function toast(text) {
-  const t = el("div", { class: "toast", role: "status" }, text);
+/** A short message at the bottom. Errors stay until they are dismissed. */
+function toast(text, { error = false } = {}) {
+  for (const old of document.querySelectorAll(".toast")) old.remove();
+  const t = el("div", { class: "toast" }, text, error ? el("button", { onclick: () => t.remove() }, "Dismiss") : null);
   document.body.append(t);
-  setTimeout(() => t.remove(), 4000);
+  if (!error) setTimeout(() => t.remove(), 4000);
+  say(text);
+}
+const failed = (e) => toast(e.message, { error: true });
+/** Tells screen readers about something that only changed visually. */
+function say(text) {
+  $("#status").textContent = "";
+  setTimeout(() => { $("#status").textContent = text; }, 50);
+}
+/** Arrow keys, Home and End move between the tabs of a tab list; only the open one is a Tab stop. */
+function tabKeys(bar) {
+  bar.addEventListener("keydown", (e) => {
+    const all = [...bar.querySelectorAll('[role="tab"]')], i = all.indexOf(e.target);
+    const to = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: all.length - 1 }[e.key];
+    if (i < 0 || to === undefined) return;
+    e.preventDefault();
+    const tab = all[(to + all.length) % all.length];
+    tab.focus();
+    tab.click();
+  });
 }
 
 function ask(title, text, { placeholder = "Note (optional)", required = false, ok = "OK" } = {}) {
@@ -40,13 +61,21 @@ function ask(title, text, { placeholder = "Note (optional)", required = false, o
   $("#dlg-text").textContent = text;
   $("#dlg-note").value = "";
   $("#dlg-note").placeholder = placeholder;
+  $("#dlg-note").setAttribute("aria-label", placeholder);
+  $("#dlg-error").textContent = "";
   $("#dlg-ok").textContent = ok;
+  $("#dlg-ok").onclick = (e) => {
+    if (!required || $("#dlg-note").value.trim()) return;
+    e.preventDefault(); // stays open
+    $("#dlg-error").textContent = "Please write a note.";
+    $("#dlg-note").focus();
+  };
+  d.returnValue = ""; // Escape keeps the last answer in some browsers, and that could be "ok"
   d.showModal();
   return new Promise((resolve) => {
     d.onclose = () => {
       const note = $("#dlg-note").value.trim();
       if (d.returnValue !== "ok") return resolve(null);
-      if (required && !note) { toast("Please write a note."); return resolve(null); }
       resolve(note);
     };
   });
@@ -84,51 +113,76 @@ async function showPr(n) {
     return;
   }
   const unreviewed = data.unreviewed || [];
-  const allOk = data.apps.length && data.apps.every((a) => a.report.ok) && !unreviewed.length;
+  const allOk = data.apps.length && data.apps.every((a) => a.report.ok) && !unreviewed.length && !pr.other_base;
   const picks = new Map(); // app id -> ordered list of approved screenshot files
+  const pages = new Map(); // app id -> the store page editor's state
   const approve = el("button", { class: "btn primary", disabled: !allOk || pr.state !== "open", onclick: async () => {
     const shots = Object.fromEntries([...picks].map(([id, list]) => [id, [...list]]));
     const count = Object.values(shots).flat().length;
-    const note = await ask("Approve and merge?", `This merges #${pr.number} into the store and adds ${count} screenshot(s). The store updates on its next build.`, { ok: "Approve and merge" });
+    const listing = {}, edited = [], open = [];
+    for (const [id, page] of pages) {
+      const changes = pageChanges(page);
+      if (changes) { listing[id] = changes; edited.push(id); }
+      const errs = pageErrors(page);
+      if (errs.length) return toast(`Fix the store page of ${id} first: ${errs[0]}`);
+      open.push(...pageTodo(page, picks).filter((t) => !t.done).map((t) => `${id}: ${t.text}`));
+    }
+    const text = `This merges #${pr.number} into the store and adds ${count} screenshot(s)${edited.length ? `, with your edits to the store page of ${edited.join(", ")}` : ""}. The store updates on its next build.`
+      + (open.length ? `\n\nNot done yet on the store page: ${open.join("; ")}.` : "");
+    const note = await ask(open.length ? "Approve with an unfinished store page?" : "Approve and merge?", text, { ok: open.length ? "Approve anyway" : "Approve and merge" });
     if (note === null) return;
     approve.disabled = true;
     try {
-      const r = await api(`/api/submissions/${n}/approve`, { head_sha: pr.head_sha, screenshots: shots, note });
+      const r = await api(`/api/submissions/${n}/approve`, { head_sha: pr.head_sha, bundle_id: data.bundle_id, screenshots: shots, listing, note });
       toast(r.problems.length ? `Merged, but: ${r.problems.join("; ")}` : "Approved and merged.");
-      showPr(n);
-    } catch (e) { toast(e.message); approve.disabled = false; }
+      await showPr(n);
+      focusTitle();
+    } catch (e) { failed(e); approve.disabled = false; }
   } }, "Approve and merge");
   const changes = el("button", { class: "btn danger", disabled: pr.state !== "open", onclick: async () => {
     const note = await ask("Request changes", "This posts your note as a comment on the pull request.", { placeholder: "What should change?", required: true, ok: "Post" });
     if (!note) return;
-    try { await api(`/api/submissions/${n}/request-changes`, { head_sha: pr.head_sha, note }); toast("Comment posted."); showPr(n); }
-    catch (e) { toast(e.message); }
+    try { await api(`/api/submissions/${n}/request-changes`, { head_sha: pr.head_sha, note }); toast("Comment posted."); await showPr(n); focusTitle(); }
+    catch (e) { failed(e); }
   } }, "Request changes");
   head.append(el("div", { class: "row" }, changes, approve));
 
-  const sections = data.apps.map((app) => appSection(n, app, picks));
+  const sections = data.apps.map((app) => appSection(n, app, picks, pages));
   const hist = data.decisions.length ? el("div", { class: "card" }, el("h3", {}, "History"),
     data.decisions.map((d) => el("div", {}, `${new Date(d.at * 1000).toLocaleString()}: ${d.by} ${d.decision === "approve" ? "approved" : "requested changes"} ${d.app_id} at ${d.head_sha.slice(0, 12)}${d.note ? `: ${d.note}` : ""}`))) : null;
   const notes = [];
+  if (pr.other_base) notes.push(el("p", { class: "card warn", id: "other-base" }, `This pull request goes to the branch ${pr.other_base}, not to the store's, so the changes shown here aren't everything it would bring along. It can't be approved; the developer has to change its base branch.`));
   if (unreviewed.length) notes.push(el("p", { class: "card warn", id: "unreviewed" }, `This pull request also changes, removes or renames files that are not part of the app${data.apps.length === 1 ? "" : "s"} below: ${unreviewed.join(", ")}. It can't be approved here; it needs a normal code review on the forge.`));
   if (!data.apps.every((a) => a.report.ok)) notes.push(el("p", { class: "card warn" }, "The automatic checks found problems, so this can't be approved yet. The developer can fix them by pushing to the pull request."));
   main.replaceChildren(head, ...notes, ...sections, hist || "");
 }
 
-function appSection(n, app, picks) {
+/** An xdcget import whose provenance the checks confirmed (an error on the "imported" marker means it came from any other pull request). */
+const isImport = (report) => (report.submission || {}).imported === "xdcget" && !(report.findings || []).some((f) => f.code === "imported" && f.level === "error");
+
+function appSection(n, app, picks, pages) {
   const r = app.report, sub = r.submission || {};
   const ch = app.changes && app.changes.from ? app.changes : null;
   const listing = r.listing_changes || [];
-  const tabs = [...(ch || listing.length ? [["changes", "Changes"]] : []), ["checks", "Checks"], ["ai", "AI report"], ["test", "Test"], ["shots", "Screenshots"], ["code", "Code"]];
-  const body = el("div");
-  const bar = el("div", { class: "tabs", role: "tablist" });
+  const imported = isImport(r);
+  const tabs = [...(ch || listing.length ? [["changes", "Changes"]] : []), ...(imported ? [["store", "Store page"]] : []), ["checks", "Checks"], ["ai", "AI report"],
+    ["test", "Test"], ["shots", "Screenshots"], ...(imported ? [] : [["store", "Store page"]]), ["code", "Code"]];
+  const body = el("div", { role: "tabpanel", id: `panel-${app.id}` });
+  const bar = el("div", { class: "tabs", role: "tablist", "aria-label": `Review of ${sub.name || app.id}` });
+  tabKeys(bar);
   const views = {};
   const open = (key) => {
-    for (const b of bar.children) b.setAttribute("aria-selected", String(b.dataset.key === key));
-    if (!views[key]) views[key] = render[key]();
+    for (const b of bar.children) {
+      b.setAttribute("aria-selected", String(b.dataset.key === key));
+      b.tabIndex = b.dataset.key === key ? 0 : -1;
+    }
+    body.setAttribute("aria-labelledby", `tab-${app.id}-${key}`);
+    if (key === "test") page.tested = true;
+    // the store page shows the current screenshot picks and checklist, so it is drawn fresh each time
+    if (!views[key] || key === "store") views[key] = render[key]();
     body.replaceChildren(views[key]);
   };
-  for (const [key, label] of tabs) bar.append(el("button", { role: "tab", "data-key": key, onclick: () => open(key) }, label));
+  for (const [key, label] of tabs) bar.append(el("button", { role: "tab", "data-key": key, id: `tab-${app.id}-${key}`, "aria-controls": `panel-${app.id}`, onclick: () => open(key) }, label));
   const render = {
     checks: () => checksView(r),
     ai: () => aiView(app.ai, sub),
@@ -136,18 +190,22 @@ function appSection(n, app, picks) {
     shots: () => shotsView(n, app, picks),
     code: () => codeView(n, app),
     changes: () => el("div", {}, listingView(listing), ch ? changesView(n, app, ch) : ""),
+    store: () => storeView(n, app, page, picks),
   };
   // build the screenshot picks right away so Approve sends the defaults even if the tab is never opened
   defaultPicks(app, picks);
+  if (!pages.has(app.id)) pages.set(app.id, newPage(app));
+  const page = pages.get(app.id);
   const s = el("section", { class: "card", style: "margin-bottom:16px" },
     el("div", { class: "row" },
       el("h2", { style: "margin:0" }, sub.name || r.manifest?.name || app.id),
       el("span", { class: `badge ${r.ok ? "ok" : "error"}` }, r.ok ? "checks passed" : "checks failed"),
       ch ? el("span", { class: "badge update" }, `update ${ch.from.version || ch.from.sha256.slice(0, 8)} → ${ch.to.version || ch.to.sha256.slice(0, 8)}`) : null,
       app.ai?.risk ? el("span", { class: `badge ${app.ai.risk}` }, `AI risk: ${app.ai.risk}`) : null,
+      imported ? el("span", { class: "badge import" }, "imported from xdcget") : null,
       el("span", { class: "muted mono" }, `catalog/${app.id}.json`)),
     bar, body);
-  open(ch || listing.length ? "changes" : "checks");
+  open(ch || listing.length ? "changes" : imported ? "store" : "checks");
   return s;
 }
 
@@ -167,10 +225,10 @@ function checksView(r) {
     el("div", {},
       el("h3", {}, "Submission"),
       el("table", { class: "kv" }, Object.entries({
-        Source: sub.repo ? `github.com/${sub.repo}${sub.asset ? ` (${sub.asset})` : ""}` : sub.xdc_url,
+        Source: sub.repo ? `${sub.forge || "github.com"}/${sub.repo}${sub.asset ? ` (${sub.asset})` : ""}` : sub.upload ? "uploaded file" : sub.xdc_url,
         "Source code": sub.source_code_url || r.manifest?.source_code_url,
         Version: r.version, Size: r.size ? `${(r.size / 1024).toFixed(0)} KB` : null,
-        Subtitle: sub.subtitle, Description: sub.description, Category: sub.category,
+        Subtitle: sub.subtitle, Description: sub.description, "Before you start": sub.before_you_start, Category: sub.category,
         Tags: (sub.tags || []).join(", "), Behaviour: (sub.behaviour || []).join(", "), License: sub.license,
         Donate: sub.donate, "Note to reviewers": sub.contact_note,
       }).filter(([, v]) => v).map(([k, v]) => el("tr", {}, el("td", {}, k), el("td", {}, String(v)))))));
@@ -196,13 +254,215 @@ function aiView(ai, sub) {
     el("p", { class: "muted" }, `${ai.provider} / ${ai.model}${ai.not_included?.length ? ` · not read (too big): ${ai.not_included.join(", ")}` : ""}`));
 }
 
+// ---------- store page: the reviewer rewrites the listing before approving ----------
+// Submitters write their own store page; apps from the xdcget import come with a one-line description,
+// so the reviewer writes it here (with the AI's draft at hand). Edits go with Approve and land in the
+// merged catalog file. Only these fields can be edited; the server checks them again.
+const LISTING = ["name", "subtitle", "description", "category", "tags", "behaviour", "license"];
+
+function newPage(app) {
+  const sub = app.report.submission || {};
+  const values = Object.fromEntries(LISTING.map((k) => [k, Array.isArray(sub[k]) ? [...sub[k]] : sub[k] ?? (k === "tags" || k === "behaviour" ? [] : "")]));
+  return { app, sub, values, ok: new Set(), tested: false, imported: isImport(app.report) };
+}
+
+const same = (a, b) => JSON.stringify(Array.isArray(a) ? [...a].sort() : a ?? "") === JSON.stringify(Array.isArray(b) ? [...b].sort() : b ?? "");
+
+/** The edited fields, or null when the page is as submitted. */
+function pageChanges(page) {
+  const out = {};
+  for (const k of LISTING) {
+    const v = page.values[k], before = page.sub[k] ?? (k === "tags" || k === "behaviour" ? [] : "");
+    if (!same(v, before)) out[k] = typeof v === "string" ? v.trim() : v;
+  }
+  return Object.keys(out).length ? out : null;
+}
+
+function pageErrors(page) {
+  const sub = { ...page.sub };
+  for (const k of LISTING) {
+    const v = page.values[k];
+    if (v === "" || (Array.isArray(v) && !v.length)) delete sub[k]; else sub[k] = typeof v === "string" ? v.trim() : v;
+  }
+  return validate(sub, page.app.id).filter((e) => LISTING.some((k) => e.includes(`"${k}"`)));
+}
+
+/** What an imported app's page still needs. A field counts as done once edited or marked as fine. */
+function pageTodo(page, picks) {
+  if (!page.imported) return [];
+  const done = (k) => page.ok.has(k) || !same(page.values[k], page.sub[k] ?? (k === "behaviour" ? [] : ""));
+  return [
+    { key: "subtitle", text: "subtitle written", done: done("subtitle") },
+    { key: "description", text: "description written", done: done("description") && page.values.description.trim().length >= 80 },
+    { key: "category", text: "category checked", done: done("category") },
+    { key: "behaviour", text: "chat behaviours picked", done: page.values.behaviour.length > 0 && done("behaviour") },
+    { key: "shots", text: "screenshots picked", done: (picks.get(page.app.id) || []).length > 0 },
+    { key: "license", text: "licence checked", done: done("license") && !!page.values.license.trim() },
+    { key: "test", text: "tried in the Test tab", done: page.tested },
+  ];
+}
+
+function storeView(n, app, page, picks) {
+  const v = page.values, ai = app.ai && !app.ai.skipped ? app.ai.suggested || {} : {};
+  const r = app.report;
+  const root = el("div", { class: "store-edit" });
+  const errBox = el("div", { class: "errs", role: "alert" });
+  const todoBox = el("ul", { class: "todo" });
+  const preview = el("div", { class: "preview", role: "region", "aria-label": "Store page preview" });
+  let shownErrs = "";
+  const refresh = () => {
+    const errs = pageErrors(page);
+    // only when the problems change, or screen readers would read them out at every key
+    if (errs.join("\n") !== shownErrs) {
+      shownErrs = errs.join("\n");
+      errBox.replaceChildren(...errs.map((e, i) => el("p", { class: "warn", id: `err-${app.id}-${i}` }, e)));
+      for (const k of LISTING) {
+        const input = $(`#f-${CSS.escape(app.id)}-${k}`, root);
+        const at = errs.findIndex((e) => e.includes(`"${k}"`));
+        if (at < 0) { input?.removeAttribute("aria-invalid"); input?.removeAttribute("aria-describedby"); }
+        else { input?.setAttribute("aria-invalid", "true"); input?.setAttribute("aria-describedby", `err-${app.id}-${at}`); }
+      }
+    }
+    todoBox.replaceChildren(...pageTodo(page, picks).map((t) => el("li", { class: t.done ? "done" : "" }, el("span", { class: "tick", "aria-hidden": "true" }, t.done ? "✓" : "○"), t.text, el("span", { class: "visually-hidden" }, t.done ? " (done)" : " (to do)"))));
+    preview.replaceChildren(...storePreview(n, app, page, picks));
+    for (const [k, b] of okButtons) b.setAttribute("aria-pressed", String(page.ok.has(k)));
+  };
+  const set = (k, value) => { v[k] = value; refresh(); };
+  const okButtons = new Map();
+  const okButton = (k, label) => {
+    if (!page.imported) return null;
+    const b = el("button", { class: "chip ok-toggle", type: "button", title: "Mark as reviewed without changing it", "aria-label": `Looks good: ${label}`,
+      onclick: () => { page.ok.has(k) ? page.ok.delete(k) : page.ok.add(k); refresh(); } }, "Looks good");
+    okButtons.set(k, b);
+    return b;
+  };
+  const counter = (k, max) => {
+    const c = el("small", { class: "muted count" });
+    const upd = () => { c.textContent = `${v[k].length} / ${max}`; c.classList.toggle("over", v[k].length > max); };
+    upd();
+    return [c, upd];
+  };
+  const suggestion = (k, label, show, apply) => {
+    const has = Array.isArray(ai[k]) ? ai[k].length : ai[k];
+    if (!has || same(ai[k], v[k])) return null;
+    return el("div", { class: "suggest" }, el("span", { class: "muted" }, `AI ${label}: `), el("span", { class: k === "description" ? "pre" : "" }, show(ai[k])),
+      el("button", { class: "link", type: "button", "aria-label": `Use this ${label}`, onclick: () => { apply(ai[k]); views(k); } }, "Use this"));
+  };
+  // redraw the form after "Use this" so inputs and suggestions show the new value
+  // and put the focus on the field that changed
+  const views = (k) => {
+    const fresh = storeView(n, app, page, picks);
+    root.replaceWith(fresh);
+    const f = $(`#f-${CSS.escape(app.id)}-${k}`, fresh);
+    (f.matches("input, select, textarea") ? f : $("input", f)).focus({ preventScroll: true });
+  };
+
+  const field = (k, label, input, extra = []) => {
+    const id = `f-${app.id}-${k}`, many = input.localName === "div"; // a group of checkboxes
+    if (many) for (const [a, x] of [["id", id], ["role", "group"], ["aria-labelledby", `${id}-label`]]) input.setAttribute(a, x);
+    return el("div", { class: "field" },
+      el("div", { class: "row between" }, el("label", many ? { id: `${id}-label` } : { for: id }, label), el("div", { class: "row" }, ...extra, okButton(k, label))), input);
+  };
+
+  const license = el("input", { id: `f-${app.id}-license`, value: v.license, placeholder: "SPDX id, for example MIT", spellcheck: "false",
+    oninput: (e) => set("license", e.target.value) });
+  const licenseFiles = (r.findings || []).filter((f) => f.code === "license-file").map((f) => el("p", { class: f.level === "error" ? "warn" : "muted" }, f.text));
+  const name = el("input", { id: `f-${app.id}-name`, value: v.name, maxlength: String(LIMITS.name + 20), oninput: (e) => set("name", e.target.value) });
+  const [subCount, subUpd] = counter("subtitle", LIMITS.subtitle);
+  const subtitle = el("input", { id: `f-${app.id}-subtitle`, value: v.subtitle, oninput: (e) => { set("subtitle", e.target.value); subUpd(); } });
+  const [descCount, descUpd] = counter("description", LIMITS.description);
+  const desc = el("textarea", { id: `f-${app.id}-description`, rows: "9", oninput: (e) => { set("description", e.target.value); descUpd(); } });
+  desc.value = v.description;
+  const cat = el("select", { id: `f-${app.id}-category`, onchange: (e) => { set("category", e.target.value); views("category"); } },
+    !CATEGORIES[v.category] ? el("option", { value: "", selected: true }, "Pick one") : null,
+    Object.entries(CATEGORIES).map(([id, label]) => el("option", { value: id, selected: id === v.category }, label)));
+
+  const toggle = (k, id, max) => (e) => {
+    const list = v[k];
+    if (e.target.checked) { if (list.length >= max) { e.target.checked = false; return toast(`At most ${max}.`); } list.push(id); }
+    else list.splice(list.indexOf(id), 1);
+    refresh();
+  };
+  const groups = BEHAVIOUR_GROUPS[v.category === "game" ? "game" : "app"];
+  const shown = new Set(groups.flatMap(([, ids]) => ids));
+  const extraB = v.behaviour.filter((b) => !shown.has(b)); // picked earlier under the other kind
+  const behaviour = el("div", { class: "behaviours" },
+    [...groups, ...(extraB.length ? [["Also picked", extraB]] : [])].map(([title, ids]) => el("fieldset", {}, el("legend", {}, title),
+      ids.map((id) => el("label", { class: "check", title: BEHAVIOURS[id][1] },
+        el("input", { type: "checkbox", checked: v.behaviour.includes(id), onchange: toggle("behaviour", id, 6) }),
+        el("span", {}, el("b", {}, BEHAVIOURS[id][0]), el("small", { class: "muted" }, BEHAVIOURS[id][1])))))));
+  const tagIds = [...TOPICS, ...Object.keys(CATEGORIES)].filter((t) => t !== v.category);
+  const tags = el("div", { class: "tags" }, tagIds.map((t) => el("label", { class: "check chip" },
+    el("input", { type: "checkbox", checked: v.tags.includes(t), onchange: toggle("tags", t, LIMITS.tags) }), CATEGORIES[t] || t)));
+
+  const detected = (r.detected || []).length ? el("p", { class: "muted" }, "Detected in the code: ", (r.detected || []).map((b) => BEHAVIOURS[b]?.[0] || b).join(", ")) : null;
+  const intro = page.imported
+    ? el("div", { class: "card import-note" },
+        el("b", {}, "Imported from the webxdc.org collection."),
+        el("p", { class: "muted" }, "The developer didn't write this page: it is xdcget's one-line description plus our earlier picks. Make it a page worth showing before approving."),
+        todoBox)
+    : el("p", { class: "muted" }, "The store page as the developer wrote it. Edits here go with the approval, in the merged file.");
+
+  root.append(intro,
+    el("div", { class: "store-grid" },
+      el("div", { class: "stack" },
+        field("name", "Name", name),
+        field("subtitle", "Subtitle", subtitle, [subCount]),
+        suggestion("subtitle", "subtitle", (x) => x, (x) => { v.subtitle = x.slice(0, LIMITS.subtitle); }),
+        field("description", "Description", desc, [descCount]),
+        suggestion("description", "description", (x) => x, (x) => { v.description = x.slice(0, LIMITS.description); }),
+        field("category", "Category", cat),
+        suggestion("category", "category", (x) => CATEGORIES[x] || x, (x) => { if (CATEGORIES[x]) v.category = x; }),
+        field("behaviour", "In the chat", behaviour),
+        detected,
+        suggestion("behaviour", "behaviours", (x) => x.map((b) => BEHAVIOURS[b]?.[0] || b).join(", "), (x) => { v.behaviour = x.filter((b) => b in BEHAVIOURS).slice(0, 6); }),
+        field("tags", "Tags", tags),
+        field("license", "Licence", license),
+        licenseFiles,
+        errBox),
+      el("div", {}, el("h3", {}, "Preview"), preview)));
+  refresh();
+  return root;
+}
+
+function behaviourChip(id) {
+  const [d, color] = BEHAVIOUR_ICONS[id] || [];
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  const p = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  p.setAttribute("d", d || "");
+  p.setAttribute("fill", color || "currentColor");
+  svg.append(p);
+  return el("span", { class: "bchip" }, svg, BEHAVIOURS[id]?.[0] || id);
+}
+
+function storePreview(n, app, page, picks) {
+  const v = page.values, sub = page.sub;
+  const icon = app.report.icon
+    ? el("img", { class: "app-icon", src: `/api/submissions/${n}/${app.id}/icon`, alt: "" })
+    : el("div", { class: "app-icon blank" }, (v.name || app.id).slice(0, 1).toUpperCase());
+  const shots = (picks.get(app.id) || []).map((f) => el("img", { src: `/api/submissions/${n}/${app.id}/shot/${encodeURIComponent(f)}`, alt: "", loading: "lazy" }));
+  return [
+    el("div", { class: "phone" },
+      el("div", { class: "row app-head" }, icon,
+        el("div", {}, el("div", { class: "app-name" }, v.name || app.report.manifest?.name || app.id),
+          el("div", { class: "muted" }, v.subtitle || "No subtitle"),
+          el("div", { class: "muted small" }, [sub.author, CATEGORIES[v.category]].filter(Boolean).join(" · ")))),
+      v.behaviour.length ? el("div", { class: "row bchips" }, v.behaviour.map(behaviourChip)) : null,
+      el("div", { class: "pshots", role: "group", tabindex: "0", "aria-label": "Screenshots" }, shots.length ? shots : el("p", { class: "muted small" }, "No screenshots picked.")),
+      el("div", { class: "pdesc" }, v.description.split(/\n\s*\n/).filter((p) => p.trim()).map((p) => el("p", {}, p.trim()))),
+      v.tags.length ? el("div", { class: "row" }, v.tags.map((t) => el("span", { class: "chip" }, CATEGORIES[t] || t))) : null),
+  ];
+}
+
 // ---------- emulator: several chat members side by side ----------
 function emulatorView(app) {
   const wrap = el("div", { class: "emu" });
-  const log = el("div", { class: "log", "aria-label": "Event log" });
+  const log = el("div", { class: "log", role: "log", tabindex: "0", "aria-label": "Event log" });
   let chat;
   const start = (members) => { chat?.stop(); chat = new Chat(app.sandbox, members, wrap, log); };
-  const count = el("select", { onchange: () => start(Number(count.value)) },
+  const count = el("select", { "aria-label": "Chat members", onchange: () => start(Number(count.value)) },
     [2, 3, 4].map((k) => el("option", { value: k }, `${k} members`)));
   const view = el("div", {},
     el("p", { class: "muted" }, "Each frame is one chat member running the app in a sandbox. Updates and realtime data go between them like in a chat. Storage is in memory and resets on Reset."),
@@ -227,7 +487,7 @@ class Chat {
     window.addEventListener("message", this.onmsg);
     log.replaceChildren();
     wrap.replaceChildren(...Array.from({ length: members }, (_, i) => {
-      const f = el("iframe", { sandbox: "allow-scripts allow-forms allow-modals allow-pointer-lock", src: `${base}/${i}/index.html`, title: `Member ${i + 1}` });
+      const f = el("iframe", { sandbox: "allow-scripts allow-forms allow-modals allow-pointer-lock", src: `${base}/${i}/index.html`, title: `${["Alice", "Bob", "Carol", "Dave"][i]} (member ${i + 1})` });
       this.frames.push(f);
       return el("div", { class: "peer" }, el("h4", {}, ["Alice", "Bob", "Carol", "Dave"][i]), f);
     }));
@@ -278,20 +538,27 @@ function defaultPicks(app, picks) {
 function shotsView(n, app, picks) {
   const shots = app.screenshots?.shots || [];
   const grid = el("div", { class: "shots" });
+  // redraws the pictures; the control that was used keeps the focus
+  const redraw = (file, kind, text) => {
+    draw();
+    const shot = [...grid.children].find((f) => f.dataset.file === file);
+    (shot.querySelector(kind) || shot.querySelector("input")).focus();
+    say(text);
+  };
   const draw = () => {
     const order = picks.get(app.id);
     const sorted = [...shots].sort((a, b) => (order.indexOf(a.file) + 1 || 99) - (order.indexOf(b.file) + 1 || 99));
     grid.replaceChildren(...sorted.map((s) => {
-      const pos = order.indexOf(s.file);
-      return el("figure", { class: `shot ${pos >= 0 ? "on" : ""}`, style: "margin:0" },
-        el("img", { src: `/api/submissions/${n}/${app.id}/shot/${encodeURIComponent(s.file)}`, alt: s.caption || s.file, loading: "lazy" }),
+      const pos = order.indexOf(s.file), what = s.caption || s.file;
+      return el("figure", { "data-file": s.file, class: `shot ${pos >= 0 ? "on" : ""}`, style: "margin:0" },
+        el("img", { src: `/api/submissions/${n}/${app.id}/shot/${encodeURIComponent(s.file)}`, alt: what, loading: "lazy" }),
         el("div", { class: "row" },
-          el("label", { class: "row", style: "font-weight:600" }, el("input", { type: "checkbox", style: "width:auto", checked: pos >= 0, onchange: (e) => {
+          el("label", { class: "row", style: "font-weight:600" }, el("input", { type: "checkbox", style: "width:auto", "aria-label": `${pos >= 0 ? `#${pos + 1}` : "use"}: ${what}`, checked: pos >= 0, onchange: (e) => {
             const list = picks.get(app.id);
             if (e.target.checked) list.push(s.file); else list.splice(list.indexOf(s.file), 1);
-            draw();
+            redraw(s.file, "input", `${list.length} picked`);
           } }), pos >= 0 ? `#${pos + 1}` : "use"),
-          pos > 0 ? el("button", { class: "link", title: "Move earlier", onclick: () => { const l = picks.get(app.id); l.splice(pos, 1); l.splice(pos - 1, 0, s.file); draw(); } }, "← earlier") : null),
+          pos > 0 ? el("button", { class: "link", title: "Move earlier", "aria-label": `← earlier: ${what}`, onclick: () => { const l = picks.get(app.id); l.splice(pos, 1); l.splice(pos - 1, 0, s.file); redraw(s.file, "button", `Now #${pos}`); } }, "← earlier") : null),
         el("figcaption", { class: "muted", style: "font-size:12px" }, `${{ ai: "AI, in use", auto: "automatic, first screen", author: "from the developer" }[s.by] || s.by}${s.caption ? `: ${s.caption}` : ""}`));
     }));
   };
@@ -325,11 +592,11 @@ const LANG = { js: "javascript", mjs: "javascript", html: "html", htm: "html", c
 
 function codeView(n, app) {
   const files = app.report.files || [];
-  const list = el("div", { class: "files", role: "listbox", "aria-label": "Files" });
+  const list = el("div", { class: "files", role: "group", "aria-label": "Files" });
   const pane = el("div", { class: "editor" });
   let editor = null;
   const show = async (f, btn) => {
-    for (const b of list.children) b.setAttribute("aria-selected", String(b === btn));
+    for (const b of list.children) b.setAttribute("aria-current", String(b === btn));
     const res = await fetch(`/api/submissions/${n}/${app.id}/file/${f.name.split("/").map(encodeURIComponent).join("/")}`);
     const text = await res.text();
     const lang = LANG[f.name.split(".").pop().toLowerCase()] || "plaintext";
@@ -337,6 +604,7 @@ function codeView(n, app) {
       const monaco = await loadMonaco();
       const dark = matchMedia("(prefers-color-scheme: dark)").matches;
       if (!editor) { pane.replaceChildren(); editor = monaco.editor.create(pane, { readOnly: true, domReadOnly: true, automaticLayout: true, minimap: { enabled: true }, theme: dark ? "vs-dark" : "vs", wordWrap: "on", scrollBeyondLastLine: false }); }
+      editor.updateOptions({ ariaLabel: f.name });
       const old = editor.getModel();
       editor.setModel(monaco.editor.createModel(text, lang));
       old?.dispose();
@@ -345,7 +613,7 @@ function codeView(n, app) {
     }
   };
   for (const f of files) {
-    const b = el("button", { role: "option", onclick: () => show(f, b) }, el("span", {}, f.name), el("small", {}, f.size > 1024 ? `${(f.size / 1024).toFixed(0)} KB` : `${f.size} B`));
+    const b = el("button", { onclick: () => show(f, b) }, el("span", {}, f.name), el("small", {}, f.size > 1024 ? `${(f.size / 1024).toFixed(0)} KB` : `${f.size} B`));
     list.append(b);
   }
   const first = files.find((f) => f.name === "index.html") || files[0];
@@ -386,11 +654,11 @@ function changesView(n, app, ch) {
     node.files.push({ ...f, base: parts.at(-1) });
   }
   const changes = (node) => node.files.filter((f) => f.kind !== "same").length + [...node.dirs.values()].reduce((n, d) => n + changes(d), 0);
-  const list = el("div", { class: "files tree", role: "tree", "aria-label": "Files" });
+  const list = el("div", { class: "files tree", role: "group", "aria-label": "Files" });
   const pane = el("div", { class: "editor" });
   let editor = null;
   const show = async (f, btn) => {
-    for (const b of list.querySelectorAll(".change")) b.setAttribute("aria-selected", String(b === btn));
+    for (const b of list.querySelectorAll(".change")) b.setAttribute("aria-current", String(b === btn));
     if (f.binary) { editor?.dispose(); editor = null; pane.replaceChildren(el("p", { class: "muted", style: "padding:16px" }, `Binary file, ${f.kind}.`)); return; }
     const get = async (where) => (await fetch(`/api/submissions/${n}/${app.id}/${where}/${enc(f.name)}`)).text();
     const [before, after] = await Promise.all([f.kind === "added" ? "" : get("previous"), f.kind === "removed" ? "" : get("file")]);
@@ -400,6 +668,8 @@ function changesView(n, app, ch) {
       const monaco = await loadMonaco();
       const dark = matchMedia("(prefers-color-scheme: dark)").matches;
       if (!editor) { pane.replaceChildren(); editor = monaco.editor.createDiffEditor(pane, { readOnly: true, originalEditable: false, automaticLayout: true, theme: dark ? "vs-dark" : "vs", renderSideBySide: pane.clientWidth > 700, scrollBeyondLastLine: false }); }
+      editor.getOriginalEditor().updateOptions({ ariaLabel: `${f.name}, approved version` });
+      editor.getModifiedEditor().updateOptions({ ariaLabel: `${f.name}, this pull request` });
       const old = editor.getModel();
       editor.setModel({ original: monaco.editor.createModel(before, lang), modified: monaco.editor.createModel(after, lang) });
       old?.original.dispose(); old?.modified.dispose();
@@ -416,8 +686,8 @@ function changesView(n, app, ch) {
     }
   };
   const fileButton = (f, depth) => {
-    const b = el("button", { role: "treeitem", class: `change ${f.kind}`, style: `padding-left:${8 + depth * 14}px`, onclick: () => show(f, b) },
-      el("span", {}, el("b", { class: `mark ${f.kind}` }, { changed: "M", added: "A", removed: "D", same: "" }[f.kind]), " ", f.base),
+    const b = el("button", { class: `change ${f.kind}`, style: `padding-left:${8 + depth * 14}px`, onclick: () => show(f, b) },
+      el("span", {}, el("b", { class: `mark ${f.kind}`, title: f.kind }, { changed: "M", added: "A", removed: "D", same: "" }[f.kind]), " ", f.base),
       el("small", {}, f.kind === "changed" ? `${size(f.before_size)} → ${size(f.size)}` : size(f.size), f.minified ? " · minified" : ""));
     return b;
   };
@@ -443,10 +713,17 @@ function changesView(n, app, ch) {
 }
 
 // ---------- routing ----------
+/** The page's title follows the screen, and the focus goes to its heading. */
+function focusTitle() {
+  const h = $("h1", main);
+  document.title = h ? `${h.textContent} · xdc store` : "Review submissions · xdc store";
+  if (h) { h.tabIndex = -1; h.focus({ preventScroll: true }); }
+}
 async function route() {
   const m = location.hash.match(/^#\/pr\/(\d+)/);
   try { await (m ? showPr(Number(m[1])) : showList()); }
   catch (e) { main.replaceChildren(el("p", { class: "card warn" }, `Could not load: ${e.message}`)); }
+  focusTitle();
 }
 addEventListener("hashchange", route);
 api("/api/me").then((me) => { $("#me").textContent = `${me.name} · ${me.role}`; route(); }).catch(() => {});

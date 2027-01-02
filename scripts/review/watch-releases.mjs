@@ -13,11 +13,11 @@ import fs from "node:fs";
 import path from "node:path";
 import { releasesOf, pickRelease } from "./check.mjs";
 import { plain } from "./ai-comment.mjs";
+import { DATA } from "../data.mjs";
 
-const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../..");
 
 /** The apps to check: pinned release-based submissions in catalog/. */
-export function watched(dir = path.join(ROOT, "catalog")) {
+export function watched(dir = path.join(DATA, "catalog")) {
   const out = [];
   for (const f of fs.readdirSync(dir).filter((n) => n.endsWith(".json")).sort()) {
     let sub;

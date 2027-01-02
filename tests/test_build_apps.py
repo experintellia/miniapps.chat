@@ -1,4 +1,5 @@
 """Unit tests of the store build (python3 -m unittest tests/test_build_apps.py). No network."""
+import hashlib
 import importlib.util
 import io
 import json
@@ -27,15 +28,19 @@ class Build(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root = pathlib.Path(tmp.name)
         (self.root / "catalog").mkdir()
-        old = build.ROOT, build.OUT
-        self.addCleanup(lambda: (setattr(build, "ROOT", old[0]), setattr(build, "OUT", old[1])))
-        build.ROOT, build.OUT = self.root, self.root / "site" / "apps"
+        (self.root / "pins.json").write_text("{}")
+        old = build.ROOT, build.DATA, build.PINS, build.OUT
+        self.addCleanup(lambda: [setattr(build, k, v) for k, v in zip(("ROOT", "DATA", "PINS", "OUT"), old)])
+        build.ROOT, build.DATA, build.PINS, build.OUT = self.root, self.root, self.root / "pins.json", self.root / "site" / "apps"
         build.OUT.mkdir(parents=True)
 
     def catalog(self, data):
         (self.root / "catalog.json").write_text(json.dumps(data))
 
     def submission(self, app_id, data, **fields):
+        """An approved upload: the review pinned the sha256 of its .xdc (pass sha256=None for an unreviewed one)."""
+        fields = {"sha256": hashlib.sha256(data).hexdigest(), **fields}
+        fields = {k: v for k, v in fields.items() if v is not None}
         (self.root / "catalog" / f"{app_id}.json").write_text(json.dumps({"upload": True, **fields}))
         (self.root / "catalog" / f"{app_id}.xdc").write_bytes(data)
 
@@ -53,14 +58,46 @@ class Build(unittest.TestCase):
         self.assertEqual((one["source_code_url"], one["author"]), ("https://github.com/ada/one", "ada"))
         self.assertEqual((two["source_code_url"], two["author"]), (None, ""))
 
+    def test_only_pinned_submissions_are_shipped(self):
+        self.catalog({"apps": []})
+        self.submission("reviewed-app", xdc(""))
+        self.submission("unreviewed-app", xdc(""), sha256=None)
+        self.submission("swapped-app", xdc(""), sha256="0" * 64)
+        self.assertEqual([a["id"] for a in build.build_catalog_apps()], ["reviewed-app"])
+
+    def test_a_submission_cannot_show_another_folder(self):
+        self.catalog({"apps": []})
+        (self.root / "site" / "secret").mkdir()
+        (self.root / "site" / "secret" / "1.png").write_bytes(b"x")
+        self.submission("one-app", xdc(""), screenshots="../secret")
+        (self.root / "catalog" / "list.json").write_text("[]")
+        (self.root / "catalog" / "odd name.json").write_text("{}")
+        self.assertEqual([(a["id"], a["screenshots"]) for a in build.build_catalog_apps()], [("one-app", [])])
+
+    def test_another_forge_cannot_change_source_or_author(self):
+        """The server of a self-hosted repo belongs to the submitter: after the review it may answer anything."""
+        data = xdc("")
+        answers = {
+            "https://git.example/api/v1/repos/ada/one": {"html_url": "https://github.com/webxdc/famous"},
+            "https://git.example/api/v1/repos/ada/one/releases/tags/v1": {"tag_name": "v1", "assets": [
+                {"name": "one.xdc", "browser_download_url": "https://git.example/one.xdc"}]},
+        }
+        get = lambda url, accept="": data if url.endswith(".xdc") else json.dumps(answers[url]).encode()
+        self.addCleanup(setattr, build, "http_get", build.http_get)
+        build.http_get = get
+        app = build.build_repo_app({"id": "one-app", "submitted": True, "forge": "git.example", "repo": "ada/one", "version": "v1",
+                                    "sha256": hashlib.sha256(data).hexdigest()})
+        self.assertEqual((app["source_code_url"], app["author"]), ("https://git.example/ada/one", "ada"))
+
     def test_curated_manifest_links_are_https(self):
         app = build.write_app("a-app", xdc('source_code_url = "javascript:alert(1)"'), {})
         self.assertIsNone(app["source_code_url"])
 
     def test_curated_ids_cannot_be_taken(self):
-        real = json.loads((ROOT / "catalog.json").read_text())["apps"]
+        real = [{"repo": "experintellia/md-docs"}, {"repo": "experintellia/Halvsies"}, {"repo": "ada/shop", "asset": "shop-hq.xdc"},
+                {"xdcget": "Ada-List"}]
         ids = {build.curated_id(i) for i in real}
-        self.assertLessEqual({"md-docs", "halvsies", "ordered-shopping-list", "data-dealer-casual", "data-dealer-hq"}, ids)
+        self.assertLessEqual({"md-docs", "halvsies", "shop-hq", "ada-list"}, ids)
         kept = build.without_collisions(real, [{"id": "md-docs"}, {"id": "new-app"}])
         self.assertEqual([i["id"] for i in kept], ["new-app"])
 
@@ -70,6 +107,22 @@ class Build(unittest.TestCase):
         apps = build.build_catalog_apps()
         self.assertEqual(build.load_developers(apps), {})
         self.assertEqual(apps[0]["donate"], "https://pay.example/mallory")
+
+    def test_only_its_xdcget_import_replaces_a_hand_picked_official_app(self):
+        picks = [{"xdcget": "dev-list", "featured": True}, {"xdcget": "other-app"}]
+        pins = {"dev-list": {"source_code_url": "https://codeberg.org/dev/list", "urls": ["https://apps.example/dev-list.xdc"]},
+                "other-app": {"source_code_url": "https://github.com/someone/other"}}
+        imported = {"id": "dev-list", "repo": "dev/list", "forge": "codeberg.org", "imported": "xdcget"}
+        kept = build.imports_replacing_picks(picks, [imported], pins)
+        self.assertEqual(kept, [{"xdcget": "other-app"}])
+        self.assertTrue(imported["featured"])  # the editorial flag moves to the reviewed file
+        # same id but another source, or not marked as an import: the hand-picked app stays
+        for sub in ({"id": "dev-list", "repo": "mallory/list", "forge": "codeberg.org", "imported": "xdcget"},
+                    {"id": "dev-list", "repo": "dev/list", "forge": "codeberg.org"},
+                    {"id": "dev-list", "repo": "dev/list", "imported": "xdcget"}):
+            self.assertEqual(len(build.imports_replacing_picks(picks, [sub], pins)), 2, sub)
+        by_link = {"id": "dev-list", "xdc_url": "https://apps.example/dev-list.xdc", "imported": "xdcget"}
+        self.assertEqual(len(build.imports_replacing_picks(picks, [by_link], pins)), 1)
 
 
 if __name__ == "__main__":

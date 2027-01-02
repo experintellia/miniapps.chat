@@ -1,7 +1,7 @@
 {
   "name": "xdc store",
   "short_name": "xdc store",
-  "description": "Hand-picked webxdc mini apps for Delta Chat (prototype).",
+  "description": "A community-run store for webxdc mini apps (prototype).",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

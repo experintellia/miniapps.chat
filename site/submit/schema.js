@@ -54,12 +54,15 @@ export const NEEDS_UPDATES = ["collaborative", "highscore", "game:turn-based"];
 export const NEEDS_REALTIME = ["realtime", "game:realtime", "live-only"];
 export const SHARES_NOTHING = ["solo", "this-device-only"];
 
-export const LIMITS = { subtitle: 60, description: 1500, tags: 5, screenshots: 5, name: 40 };
+export const LIMITS = { subtitle: 60, description: 1500, before_you_start: 160, tags: 5, screenshots: 5, name: 40 };
 export const ID_RE = /^[a-z0-9][a-z0-9-]{1,48}[a-z0-9]$/;
 const REPO_RE = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 const HOST_RE = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/;
 /** Forges whose releases the store reads (`forge` next to `repo`); any other Forgejo/Gitea host works too. */
 export const FORGES = { "github.com": "GitHub", "codeberg.org": "Codeberg" };
+
+/** An SPDX licence id or expression: MIT, GPL-3.0-or-later, "MIT OR Apache-2.0", "GPL-2.0-only WITH Classpath-exception-2.0". */
+export const LICENSE_RE = /^\(?[A-Za-z0-9][A-Za-z0-9.+-]*\)?( (AND|OR|WITH) \(?[A-Za-z0-9][A-Za-z0-9.+-]*\)?)*$/;
 
 const https = (u) => { try { return new URL(u).protocol === "https:"; } catch { return false; } };
 
@@ -98,7 +101,14 @@ export function validate(sub, id) {
   str("name", LIMITS.name, false);
   str("subtitle", LIMITS.subtitle, true);
   str("description", LIMITS.description, true);
-  str("license", 40, false);
+  str("before_you_start", LIMITS.before_you_start, false);
+  // A licence that lets the store pass the app on, and a promise that the developer may grant it.
+  if (sub.license === undefined) errs.push('"license" is required: the SPDX id of the app\'s licence, for example MIT or GPL-3.0-or-later. The app or its source must include that licence\'s file.');
+  else if (typeof sub.license !== "string" || sub.license.length > 60 || !LICENSE_RE.test(sub.license))
+    errs.push('"license" must be an SPDX licence id or expression, for example MIT, GPL-3.0-or-later or "MIT OR Apache-2.0".');
+  // an xdcget import wasn't sent by its developer, so nobody can confirm for them; the licence file still counts
+  if (sub.rights_confirmed !== true && sub.imported !== "xdcget")
+    errs.push('"rights_confirmed" must be true: you confirm that you may publish everything in the app (code, artwork, sounds, fonts, names) under its licence.');
   str("contact_note", 300, false);
 
   if (!CATEGORIES[sub.category]) errs.push(`"category" must be one of: ${Object.keys(CATEGORIES).join(", ")}.`);
@@ -113,6 +123,8 @@ export function validate(sub, id) {
   list("tags", (t) => TOPICS.includes(t) || (CATEGORIES[t] && t !== sub.category), LIMITS.tags);
   list("behaviour", (b) => b in BEHAVIOURS, 6);
   list("screenshot_urls", https, LIMITS.screenshots);
+  // set by the xdcget import (scripts/review/import-xdcget.mjs): the developer didn't write this store page
+  if (sub.imported !== undefined && sub.imported !== "xdcget") errs.push('"imported" can only be "xdcget".');
   if (sub.donate !== undefined && !https(sub.donate)) errs.push('"donate" must be an https link.');
   if (sub.author_url !== undefined && !https(sub.author_url)) errs.push('"author_url" (the developer\'s profile link) must be an https link.');
   const b = new Set(sub.behaviour || []);
@@ -123,7 +135,7 @@ export function validate(sub, id) {
 
 /** Field order for the file the submit page writes, so diffs stay readable. */
 export const FIELD_ORDER = ["repo", "forge", "asset", "xdc_url", "upload", "source_code_url", "version", "sha256", "name", "author", "author_url",
-  "subtitle", "description", "category", "tags", "behaviour", "license", "screenshot_urls", "donate", "contact_note"];
+  "subtitle", "description", "before_you_start", "category", "tags", "behaviour", "license", "rights_confirmed", "screenshot_urls", "donate", "contact_note", "imported"];
 
 export function toFile(sub) {
   const out = {};

@@ -7,6 +7,9 @@ import path from "node:path";
 import { readZip } from "./zip.mjs";
 import { validate, FIELD_ORDER, BEHAVIOURS, NEEDS_UPDATES, NEEDS_REALTIME, SHARES_NOTHING } from "../../site/submit/schema.js";
 
+/** Branch prefix of the xdcget import's pull requests (scripts/review/import-xdcget.mjs BRANCH). */
+export const IMPORT_BRANCH = "import/xdcget/";
+
 export const MAX_XDC = 50 * 1024 * 1024;
 const BIG_XDC = 10 * 1024 * 1024;
 
@@ -121,10 +124,12 @@ export function httpsUrl(u) {
 /**
  * Ids of the apps listed in catalog.json, lowercase like the names of submission files. They follow
  * the same rules as scripts/build_apps.py `curated_id`. Submissions can't use them: they would replace the app.
+ * Each id maps to whether the entry comes from the official xdcget collection: only that one can be imported.
  */
 export function curatedIds(catalog) {
-  return new Set((catalog.apps || []).map((a) =>
-    String(a.id || a.xdcget || (a.asset ? a.asset.replace(/\.xdc$/, "") : (a.repo || "").split("/")[1]) || "").toLowerCase()).filter(Boolean));
+  return new Map((catalog.apps || []).map((a) => [
+    String(a.id || a.xdcget || (a.asset ? a.asset.replace(/\.xdc$/, "") : (a.repo || "").split("/")[1]) || "").toLowerCase(),
+    Boolean(a.xdcget)]).filter(([id]) => id));
 }
 
 // webxdc API usage. Matched in the bundled code, so libraries that wrap the API are covered too.
@@ -152,6 +157,46 @@ const REPLACED = "webxdc.js";
 // Files that can't run or that are read as documents. Everything else that is text is searched like code,
 // whatever it is called: <script src="data.txt"> works too.
 const NOT_CODE = /\.(css|toml|md|markdown|json|map|csv|po|glsl|vert|frag|wgsl)$|(^|\/)(license|licence|copying|notice|readme|changelog)[^/]*$/i;
+/** Licence files, as forges and licence tools name them: LICENSE, LICENCE.md, COPYING, UNLICENSE, LICENSE-MIT … */
+export const LICENSE_FILE = /^(un)?licen[cs]e([-._][\w.-]*)?$|^copying([-._][\w.-]*)?$/i;
+/** The licence files at the top of the unpacked .xdc. */
+export const licenseFilesIn = (files) => files.map((f) => f.name).filter((n) => !n.includes("/") && LICENSE_FILE.test(n));
+
+/** The repository a submission's source lives in, as {forge, repo}, or null: `repo`, else a GitHub or Forgejo link in `source_code_url`. */
+export function sourceRepo(sub) {
+  if (sub.repo) return { forge: forgeOf(sub), repo: sub.repo };
+  try {
+    const u = new URL(sub.source_code_url);
+    const [owner, name] = u.pathname.split("/").filter(Boolean);
+    if (u.protocol === "https:" && owner && name) return { forge: u.hostname.toLowerCase(), repo: `${owner}/${name.replace(/\.git$/, "")}` };
+  } catch { /* no link */ }
+  return null;
+}
+
+/** The licence files at the top of the source repository's default branch (GitHub or Forgejo/Gitea). */
+export async function licenseFilesInRepo({ forge, repo }) {
+  const url = forge === "github.com" ? `https://api.github.com/repos/${repo}/contents/` : `https://${forge}/api/v1/repos/${repo}/contents`;
+  const list = await (await get(url, "application/json")).json();
+  if (!Array.isArray(list)) throw new Error(`${url}: not a directory listing`);
+  return list.filter((e) => e.type === "file" && LICENSE_FILE.test(e.name)).map((e) => e.name);
+}
+
+/** Error, warning or nothing about the licence file: it must be in the .xdc or at the top of the source repository. */
+async function checkLicenseFile(sub, files) {
+  const inXdc = licenseFilesIn(files);
+  if (inXdc.length) return { level: "info", code: "license-file", text: `Licence file in the .xdc: ${inXdc.join(", ")}. Check that it matches "${sub.license}".` };
+  const src = sourceRepo(sub);
+  if (src) {
+    try {
+      const inRepo = await licenseFilesInRepo(src);
+      if (inRepo.length) return { level: "info", code: "license-file", text: `Licence file in ${src.forge}/${src.repo}: ${inRepo.join(", ")}. Check that it matches "${sub.license}".` };
+    } catch (e) {
+      return { level: "warn", code: "license-file", text: `There is no licence file in the .xdc, and the source repository couldn't be read (${e.message}). Check by hand that it has one.` };
+    }
+  }
+  return { level: "error", code: "license-file", text: `There is no licence file (LICENSE, LICENCE or COPYING) in the .xdc${src ? ` or at the top of ${src.forge}/${src.repo}` : ", and no source repository to look in"}. Add the full text of the "${sub.license}" licence, with your copyright line.` };
+}
+
 const isText = (data) => !data.includes(0);
 
 /** Inspect unpacked files against the submission. Returns {findings, apis, detected, manifest, files}. */
@@ -178,7 +223,7 @@ export function inspect(files, sub, { size = 0, isUpdate = false } = {}) {
   if (manifest.source_code_url && sub.source_code_url && norm(manifest.source_code_url) !== norm(sub.source_code_url))
     add("info", "source-mismatch", `manifest.toml says the source is ${manifest.source_code_url}, the submission says ${sub.source_code_url}.`);
   if (sub.repo && manifest.source_code_url && !norm(manifest.source_code_url).includes(sub.repo.toLowerCase()))
-    add("info", "source-mismatch", `manifest.toml says the source is ${manifest.source_code_url}, not github.com/${sub.repo}.`);
+    add("info", "source-mismatch", `manifest.toml says the source is ${manifest.source_code_url}, not ${forgeOf(sub)}/${sub.repo}.`);
 
   const apis = Object.fromEntries(Object.keys(APIS).map((k) => [k, []]));
   const flagged = new Map();
@@ -302,18 +347,39 @@ async function compareWithApproved(dir, previous, files, report) {
 }
 
 /**
+ * Where a submission comes from. The "imported": "xdcget" marker (store page not written by the developer,
+ * replaces the hand-picked official listing on approval) is only trusted on the import's own pull requests:
+ * an import/xdcget/<id> branch of this repository, or an update of a file that was imported before.
+ * `pr` is {head_ref, same_repo} (null when checking local files), `curated` the ids
+ * from curatedIds(). An app in catalog.json that isn't from the collection can't be replaced by an import either.
+ */
+export function provenance(id, sub, { pr = null, curated = new Map(), previous = null } = {}) {
+  const findings = [];
+  const fromImport = Boolean(pr && pr.same_repo && pr.head_ref === IMPORT_BRANCH + id);
+  const wasImported = previous?.sub?.imported === "xdcget";
+  const imported = sub.imported === "xdcget";
+  if (imported && !fromImport && !wasImported)
+    findings.push(pr
+      ? { level: "error", code: "imported", text: `"imported": "xdcget" is set only by the xdcget import, on an ${IMPORT_BRANCH}${id} branch of this repository. Remove it.` }
+      : { level: "warn", code: "imported", text: `"imported": "xdcget" can't be verified outside a pull request from the xdcget import.` });
+  if (curated.has(id) && !(curated.get(id) && imported && (fromImport || wasImported)))
+    findings.push({ level: "error", code: "curated-id", text: `"${id}" is the id of an app listed in catalog.json. A submission would replace that app; pick another id. (Only the xdcget import can replace a listing from the official webxdc collection.)` });
+  return findings;
+}
+
+/**
  * Full check of one submission file into outDir/<id>/: submission.json, app.xdc, files/, report.json.
  * For an update, `previous` is the approved version ({sub, xdc?}) and the bundle also gets previous/ and
  * changes.json, so the reviewer sees what changed.
  */
-export async function checkSubmission(id, sub, outDir, { isUpdate = false, otherChanges = [], xdc = null, previous = null, curated = new Set() } = {}) {
+export async function checkSubmission(id, sub, outDir, { isUpdate = false, otherChanges = [], xdc = null, previous = null, pr = null, curated = new Map() } = {}) {
   const dir = path.join(outDir, id);
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, "submission.json"), JSON.stringify(sub, null, 2) + "\n");
   const report = { id, checked_at: new Date().toISOString(), ok: false, findings: [], submission: sub };
   const fail = (code, text) => { report.findings.push({ level: "error", code, text }); };
   for (const e of validate(sub, id)) fail("format", e);
-  if (curated.has(id)) fail("curated-id", `"${id}" is the id of an app listed in catalog.json. A submission would replace that app; pick another id.`);
+  report.findings.push(...provenance(id, sub, { pr, curated, previous }));
   if (previous?.sub) {
     report.listing_changes = listingChanges(previous.sub, sub);
     const who = report.listing_changes.filter((c) => IDENTITY.includes(c.field)).map((c) => c.field);
@@ -340,6 +406,7 @@ export async function checkSubmission(id, sub, outDir, { isUpdate = false, other
       }
       const r = inspect(files, sub, { size: got.data.length, isUpdate });
       report.findings.push(...r.findings);
+      if (sub.license) report.findings.push(await checkLicenseFile(sub, files));
       Object.assign(report, { apis: r.apis, detected: r.detected, claimed: r.claimed, manifest: r.manifest, icon: r.icon, files: r.files });
       if (previous) {
         const c = await compareWithApproved(dir, previous, files, report);

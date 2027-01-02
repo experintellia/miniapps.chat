@@ -42,13 +42,16 @@ pub const FIELD_ORDER: &[&str] = &[
     "author_url",
     "subtitle",
     "description",
+    "before_you_start",
     "category",
     "tags",
     "behaviour",
     "license",
+    "rights_confirmed",
     "screenshot_urls",
     "donate",
     "contact_note",
+    "imported",
 ];
 
 const CATEGORIES: &[&str] = &[
@@ -61,6 +64,48 @@ const CATEGORIES: &[&str] = &[
     "media",
     "retro",
     "dev",
+];
+
+/// Topic tags (schema.js TOPICS); a category id other than the app's own also works as a tag.
+const TOPICS: &[&str] = &[
+    "finance",
+    "education",
+    "wellbeing",
+    "reading",
+    "social",
+    "family",
+    "travel",
+    "game:puzzle",
+    "game:arcade",
+    "game:board",
+    "game:card",
+    "game:word",
+    "game:strategy",
+];
+
+/// Chat behaviours (schema.js BEHAVIOURS) and the ones that mean nothing is shared.
+const BEHAVIOURS: &[&str] = &[
+    "collaborative",
+    "realtime",
+    "multiplayer",
+    "game:turn-based",
+    "game:realtime",
+    "highscore",
+    "solo",
+    "this-device-only",
+    "live-only",
+];
+const SHARES_NOTHING: &[&str] = &["solo", "this-device-only"];
+
+/// The store page: the fields a reviewer may rewrite when approving (see review::pin).
+pub const LISTING: &[&str] = &[
+    "name",
+    "subtitle",
+    "description",
+    "category",
+    "tags",
+    "behaviour",
+    "license",
 ];
 
 /// A catalog file as text: fields in FIELD_ORDER (unknown ones after), two-space indent, newline.
@@ -122,7 +167,7 @@ pub fn validate(id: &str, sub: &Map<String, Value>) -> Vec<String> {
         }
     }
     for k in [
-        "repo", "forge", "asset", "xdc_url", "version", "sha256", "upload",
+        "repo", "forge", "asset", "xdc_url", "version", "sha256", "upload", "imported",
     ] {
         if sub.contains_key(k) {
             errs.push(format!("\"{k}\" is set by the service for uploads."));
@@ -138,7 +183,19 @@ pub fn validate(id: &str, sub: &Map<String, Value>) -> Vec<String> {
     text("author", 60, true, &mut errs);
     text("subtitle", 60, true, &mut errs);
     text("description", 1500, true, &mut errs);
-    text("license", 40, false, &mut errs);
+    text("before_you_start", 160, false, &mut errs);
+    match sub.get("license").and_then(Value::as_str) {
+        Some(l) if l.len() <= 60 && spdx_like(l) => {}
+        _ => errs.push(
+            "\"license\" must be the SPDX id of the app's licence, for example MIT or GPL-3.0-or-later.".into(),
+        ),
+    }
+    if sub.get("rights_confirmed") != Some(&Value::Bool(true)) {
+        errs.push(
+            "\"rights_confirmed\" must be true: you confirm that you may publish everything in the app under its licence."
+                .into(),
+        );
+    }
     text("contact_note", 300, false, &mut errs);
     if !sub
         .get("category")
@@ -167,6 +224,102 @@ pub fn validate(id: &str, sub: &Map<String, Value>) -> Vec<String> {
         }
     }
     errs
+}
+
+/// The store page fields of a whole catalog file, with the same rules as schema.js `validate`.
+pub fn validate_listing(sub: &Map<String, Value>) -> Vec<String> {
+    let mut errs = vec![];
+    for (k, max, required) in [
+        ("name", 40, false),
+        ("subtitle", 60, true),
+        ("description", 1500, true),
+    ] {
+        match sub.get(k) {
+            None if required => errs.push(format!("\"{k}\" is required.")),
+            None => {}
+            Some(Value::String(s)) if !s.trim().is_empty() && s.chars().count() <= max => {}
+            Some(_) => errs.push(format!("\"{k}\" must be a text of up to {max} characters.")),
+        }
+    }
+    if !sub
+        .get("license")
+        .and_then(Value::as_str)
+        .is_some_and(|l| l.len() <= 60 && spdx_like(l))
+    {
+        errs.push(
+            "\"license\" must be an SPDX licence id or expression, for example MIT or GPL-3.0-or-later."
+                .into(),
+        );
+    }
+    let category = sub.get("category").and_then(Value::as_str).unwrap_or("");
+    if !CATEGORIES.contains(&category) {
+        errs.push(format!(
+            "\"category\" must be one of: {}.",
+            CATEGORIES.join(", ")
+        ));
+    }
+    let list = |k: &str, max: usize, ok: &dyn Fn(&str) -> bool, errs: &mut Vec<String>| {
+        let Some(v) = sub.get(k) else { return vec![] };
+        let items: Option<Vec<&str>> = v
+            .as_array()
+            .and_then(|a| a.iter().map(Value::as_str).collect());
+        match items {
+            Some(items) if items.len() <= max => {
+                for x in &items {
+                    if !ok(x) {
+                        errs.push(format!("\"{k}\": \"{x}\" is not allowed."));
+                    }
+                }
+                let mut seen = items.clone();
+                seen.sort_unstable();
+                seen.dedup();
+                if seen.len() != items.len() {
+                    errs.push(format!("\"{k}\" lists something twice."));
+                }
+                items.iter().map(|s| s.to_string()).collect()
+            }
+            _ => {
+                errs.push(format!("\"{k}\" must be a list of up to {max} texts."));
+                vec![]
+            }
+        }
+    };
+    list(
+        "tags",
+        5,
+        &|t| TOPICS.contains(&t) || (CATEGORIES.contains(&t) && t != category),
+        &mut errs,
+    );
+    let behaviour = list("behaviour", 6, &|b| BEHAVIOURS.contains(&b), &mut errs);
+    if behaviour.iter().any(|b| b == "solo")
+        && behaviour
+            .iter()
+            .any(|b| !SHARES_NOTHING.contains(&b.as_str()))
+    {
+        errs.push(
+            "\"solo\" means nothing is shared, so it can't go with shared or live behaviours."
+                .into(),
+        );
+    }
+    errs
+}
+
+/// An SPDX licence id or expression such as `MIT` or `MIT OR Apache-2.0`; LICENSE_RE in schema.js.
+fn spdx_like(l: &str) -> bool {
+    let id = |w: &str| {
+        let w = w.trim_start_matches('(').trim_end_matches(')');
+        w.chars().next().is_some_and(|c| c.is_ascii_alphanumeric())
+            && w.chars()
+                .all(|c| c.is_ascii_alphanumeric() || ".+-".contains(c))
+    };
+    let words: Vec<&str> = l.split(' ').collect();
+    words.iter().enumerate().all(|(i, w)| {
+        if i % 2 == 1 {
+            matches!(*w, "AND" | "OR" | "WITH")
+        } else {
+            id(w)
+        }
+    }) && words.len() % 2 == 1
 }
 
 /// The .xdc must be a zip with index.html at the top.
@@ -391,7 +544,8 @@ mod tests {
     use super::*;
 
     fn sub() -> Map<String, Value> {
-        json!({ "name": "List", "author": "Ada", "subtitle": "A list", "description": "Shared list.", "category": "organisation" })
+        json!({ "name": "List", "author": "Ada", "subtitle": "A list", "description": "Shared list.", "category": "organisation",
+            "license": "MIT", "rights_confirmed": true })
             .as_object()
             .unwrap()
             .clone()
@@ -405,6 +559,30 @@ mod tests {
         s.insert("repo".into(), "a/b".into());
         s.insert("category".into(), "nope".into());
         assert_eq!(validate("my-list", &s).len(), 2);
+        let mut s = sub();
+        s.insert("before_you_start".into(), "Do this first.".into());
+        assert!(validate("my-list", &s).is_empty());
+        s.insert("before_you_start".into(), "x".repeat(161).into());
+        assert_eq!(validate("my-list", &s).len(), 1);
+    }
+
+    #[test]
+    fn needs_licence_and_permission() {
+        let mut s = sub();
+        s.remove("license");
+        s.insert("rights_confirmed".into(), false.into());
+        assert_eq!(validate("my-list", &s).len(), 2);
+        for ok in [
+            "MIT",
+            "GPL-3.0-or-later",
+            "MIT OR Apache-2.0",
+            "(MIT AND BSD-3-Clause)",
+        ] {
+            assert!(spdx_like(ok), "{ok}");
+        }
+        for bad in ["", "MIT OR", "my own licence", "MIT  OR Apache-2.0", "<b>"] {
+            assert!(!spdx_like(bad), "{bad}");
+        }
     }
 
     #[test]

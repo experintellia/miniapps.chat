@@ -100,6 +100,8 @@ impl Default for Limits {
 const REVIEW_HTML: &str = include_str!("../static/review.html");
 const REVIEW_JS: &str = include_str!("../static/review.js");
 const REVIEW_CSS: &str = include_str!("../static/review.css");
+/// The submission rules, shared with the submit page and CI: the store page editor validates with them.
+const SCHEMA_JS: &str = include_str!("../../site/submit/schema.js");
 const LOGIN_HTML: &str = include_str!("../static/login.html");
 const MODERATE_HTML: &str = include_str!("../static/moderate.html");
 const MODERATE_JS: &str = include_str!("../static/moderate.js");
@@ -137,6 +139,10 @@ pub fn router(state: Arc<AppState>) -> Router {
             "/static/review.css",
             get(|| async { asset("text/css; charset=utf-8", REVIEW_CSS) }),
         )
+        .route(
+            "/static/schema.js",
+            get(|| async { asset("text/javascript; charset=utf-8", SCHEMA_JS) }),
+        )
         .route("/vendor/monaco/{*path}", get(monaco))
         .merge(store_api(state.clone()))
         .route("/api/submissions", get(review::list))
@@ -147,6 +153,7 @@ pub fn router(state: Arc<AppState>) -> Router {
             get(review::previous_file),
         )
         .route("/api/submissions/{n}/{app}/shot/{name}", get(review::shot))
+        .route("/api/submissions/{n}/{app}/icon", get(review::icon))
         .route("/api/submissions/{n}/approve", post(review::approve))
         .route(
             "/api/submissions/{n}/request-changes",

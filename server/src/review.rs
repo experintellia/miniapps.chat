@@ -11,7 +11,7 @@ use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use rand::RngCore;
 use serde::Deserialize;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -44,7 +44,7 @@ pub async fn detail(
 ) -> ApiResult {
     let pr = st.forge.pull_request(n).await.map_err(internal)?;
     let decisions = st.db.decisions(n).map_err(internal)?;
-    let Some(dir) = bundles::ensure(st.forge.as_ref(), &st.cfg.data_dir, &pr)
+    let Some(dir) = bundles::ensure(st.forge.as_ref(), &st.cfg.data_dir, &pr, true)
         .await
         .map_err(internal)?
     else {
@@ -85,7 +85,7 @@ pub async fn detail(
         }));
     }
     Ok(
-        Json(json!({ "pr": pr, "bundle": index, "apps": apps, "decisions": decisions, "unreviewed": unreviewed }))
+        Json(json!({ "pr": pr, "bundle": index, "bundle_id": bundles::bundle_id(&dir), "apps": apps, "decisions": decisions, "unreviewed": unreviewed }))
             .into_response(),
     )
 }
@@ -101,7 +101,7 @@ async fn bundle_dir(
     n: u64,
 ) -> Result<(crate::forge::PullRequest, std::path::PathBuf), Response> {
     let pr = st.forge.pull_request(n).await.map_err(internal)?;
-    let dir = bundles::ensure(st.forge.as_ref(), &st.cfg.data_dir, &pr)
+    let dir = bundles::ensure(st.forge.as_ref(), &st.cfg.data_dir, &pr, false)
         .await
         .map_err(internal)?
         .ok_or_else(|| {
@@ -180,6 +180,35 @@ pub async fn shot(
         .into_response())
 }
 
+/// The app's icon (icon.png or icon.jpg at the top of the .xdc), for the store page preview.
+pub async fn icon(
+    State(st): State<Arc<AppState>>,
+    Reviewer(_): Reviewer,
+    Path((n, app)): Path<(u64, String)>,
+) -> ApiResult {
+    if !valid_app_id(&app) {
+        return Err(err(StatusCode::BAD_REQUEST, "bad app id"));
+    }
+    let (_, dir) = bundle_dir(&st, n).await?;
+    for name in ["icon.png", "icon.jpg"] {
+        if let Ok(data) = std::fs::read(dir.join(&app).join("files").join(name)) {
+            return Ok((
+                [
+                    (header::CONTENT_TYPE, image_type(name)),
+                    (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+                    (
+                        header::CONTENT_SECURITY_POLICY,
+                        "default-src 'none'; sandbox",
+                    ),
+                ],
+                data,
+            )
+                .into_response());
+        }
+    }
+    Err(err(StatusCode::NOT_FOUND, "no icon"))
+}
+
 fn image_type(name: &str) -> &'static str {
     match name.rsplit('.').next().unwrap_or_default() {
         "png" => "image/png",
@@ -193,9 +222,16 @@ fn image_type(name: &str) -> &'static str {
 pub struct Approve {
     /// The head commit the reviewer looked at; the merge is refused if the PR moved since.
     head_sha: String,
+    /// The `bundle_id` the reviewer was shown; refused if the checks ran again since.
+    #[serde(default)]
+    bundle_id: String,
     /// Approved screenshot files per app, in the order they should appear in the store.
     #[serde(default)]
     screenshots: BTreeMap<String, Vec<String>>,
+    /// The store page as the reviewer edited it, per app: only the listing fields (see
+    /// `submit::LISTING`). They replace the submitted ones in the merged catalog file.
+    #[serde(default)]
+    listing: BTreeMap<String, Map<String, Value>>,
     #[serde(default)]
     note: String,
 }
@@ -218,6 +254,22 @@ pub async fn approve(
         return Err(err(
             StatusCode::CONFLICT,
             "the pull request has new commits since you opened it; reload and review again",
+        ));
+    }
+    // before the list of changed files, which is relative to that branch: merging would bring along
+    // everything else that is on it, such as somebody's upload that nobody reviewed
+    if let Some(base) = &pr.other_base {
+        return Err(err(
+            StatusCode::CONFLICT,
+            format!(
+                "this pull request goes to the branch {base}, not to the store's; the developer has to change its base branch"
+            ),
+        ));
+    }
+    if bundles::bundle_id(&dir) != body.bundle_id {
+        return Err(err(
+            StatusCode::CONFLICT,
+            "the checks ran again since you opened this; reload and look at the new results",
         ));
     }
     // from the forge's list of changed files, not from the bundle: approving merges the whole pull
@@ -253,18 +305,37 @@ pub async fn approve(
     // catalog file pinned to the exact .xdc that was reviewed, and the approved screenshots.
     let mut files = vec![];
     let mut chosen = BTreeMap::new();
+    let mut edited: Vec<String> = vec![];
+    if let Some(id) = body
+        .listing
+        .keys()
+        .find(|id| !apps.iter().any(|a| a["id"] == id.as_str()))
+    {
+        return Err(err(
+            StatusCode::BAD_REQUEST,
+            format!("{id} is not part of this pull request"),
+        ));
+    }
     for a in &apps {
         let id = a["id"].as_str().unwrap_or_default();
         if !valid_app_id(id) {
             return Err(err(StatusCode::CONFLICT, format!("bad app id {id:?}")));
         }
         let report = read_json(&dir.join(id).join("report.json"));
-        let pinned = pin(&report).ok_or_else(|| {
-            err(
+        let edits = body.listing.get(id);
+        let (pinned, changed) = pin(&report, edits).map_err(|e| match e {
+            PinError::NoHash => err(
                 StatusCode::CONFLICT,
                 format!("the review bundle has no sha256 for {id}; re-run the checks"),
-            )
+            ),
+            PinError::Invalid(problems) => err(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                format!("{id}: {}", problems.join(" ")),
+            ),
         })?;
+        if !changed.is_empty() {
+            edited.push(format!("{id} ({})", changed.join(", ")));
+        }
         files.push((format!("catalog/{id}.json"), pinned));
         let known = read_json(&dir.join(id).join("screenshots.json"));
         let known: Vec<&str> = known["shots"]
@@ -284,14 +355,14 @@ pub async fn approve(
             let data = std::fs::read(dir.join(id).join("screenshots").join(name))
                 .map_err(|e| internal(e.into()))?;
             let ext = name.rsplit('.').next().unwrap_or("jpg");
-            // the store build picks up site/screenshots/<app id>/ by default
-            files.push((format!("site/screenshots/{id}/{}.{ext}", i + 1), data));
+            // the store build picks up screenshots/<app id>/ of the catalog repository
+            files.push((format!("screenshots/{id}/{}.{ext}", i + 1), data));
         }
         chosen.insert(id.to_string(), picked);
     }
 
     let what = ids.join(", ");
-    land(st.forge.as_ref(), &pr, files, &what)
+    land(st.forge.as_ref(), &pr, files, &what, !edited.is_empty())
         .await
         .map_err(internal)?;
     for (id, picked) in &chosen {
@@ -313,6 +384,12 @@ pub async fn approve(
         "Approved by {} in the store's review UI and merged, pinned to the reviewed .xdc. {shots} screenshot(s) added.",
         user.name
     );
+    if !edited.is_empty() {
+        comment.push_str(&format!(
+            " Store page edited in the review: {}.",
+            edited.join("; ")
+        ));
+    }
     if !body.note.trim().is_empty() {
         comment.push_str(&format!("\n\n> {}", body.note.trim().replace('\n', "\n> ")));
     }
@@ -320,6 +397,11 @@ pub async fn approve(
         problems.push(format!("the comment failed: {e:#}"));
     }
     Ok(Json(json!({ "merged": true, "problems": problems })).into_response())
+}
+
+pub enum PinError {
+    NoHash,
+    Invalid(Vec<String>),
 }
 
 fn some_of(files: &[String]) -> String {
@@ -346,12 +428,50 @@ fn outside_catalog_message(files: &[String]) -> String {
 
 /// The submission as it was reviewed, pinned to the .xdc the checks downloaded: its sha256 always,
 /// and for GitHub releases the tag. The store build only ships an .xdc with that hash, so an update
-/// needs a new pull request and a new review.
-fn pin(report: &Value) -> Option<Vec<u8>> {
+/// needs a new pull request and a new review. `edits` is the store page as the reviewer rewrote it:
+/// only listing fields, checked like a submission. Returns the file and the fields that changed.
+pub fn pin(
+    report: &Value,
+    edits: Option<&Map<String, Value>>,
+) -> Result<(Vec<u8>, Vec<String>), PinError> {
     let sha = report["sha256"]
         .as_str()
-        .filter(|s| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit()))?;
-    let mut sub = report["submission"].as_object()?.clone();
+        .filter(|s| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit()))
+        .ok_or(PinError::NoHash)?;
+    let mut sub = report["submission"]
+        .as_object()
+        .ok_or(PinError::NoHash)?
+        .clone();
+    let mut changed = vec![];
+    if let Some(edits) = edits {
+        let bad: Vec<String> = edits
+            .keys()
+            .filter(|k| !crate::submit::LISTING.contains(&k.as_str()))
+            .map(|k| format!("\"{k}\" can't be edited in the review."))
+            .collect();
+        if !bad.is_empty() {
+            return Err(PinError::Invalid(bad));
+        }
+        for k in crate::submit::LISTING {
+            let new = edits.get(*k).filter(|v| match v {
+                Value::Null => false,
+                Value::String(s) => !s.trim().is_empty(),
+                Value::Array(a) => !a.is_empty(),
+                _ => true,
+            });
+            if new != sub.get(*k) && (new.is_some() || edits.contains_key(*k)) {
+                changed.push((*k).to_string());
+                match new {
+                    Some(v) => sub.insert((*k).into(), v.clone()),
+                    None => sub.remove(*k),
+                };
+            }
+        }
+        let problems = crate::submit::validate_listing(&sub);
+        if !problems.is_empty() {
+            return Err(PinError::Invalid(problems));
+        }
+    }
     sub.insert("sha256".into(), sha.into());
     if sub.contains_key("repo")
         && let Some(v) = report["version"].as_str()
@@ -367,7 +487,7 @@ fn pin(report: &Value) -> Option<Vec<u8>> {
     {
         sub.insert("source_code_url".into(), u.into());
     }
-    Some(crate::submit::catalog_file(sub))
+    Ok((crate::submit::catalog_file(sub), changed))
 }
 
 /// Put `files` on top of the reviewed commit and merge. Same-repo pull requests get the commit on
@@ -379,9 +499,14 @@ async fn land(
     pr: &crate::forge::PullRequest,
     files: Vec<(String, Vec<u8>)>,
     what: &str,
+    edited: bool,
 ) -> anyhow::Result<()> {
     let n = pr.number;
-    let commit_msg = format!("Pin {what} to the reviewed release, add screenshots (#{n})");
+    let commit_msg = if edited {
+        format!("Pin {what} to the reviewed release, edit the store page, add screenshots (#{n})")
+    } else {
+        format!("Pin {what} to the reviewed release, add screenshots (#{n})")
+    };
     let merge_msg = format!("Add {what} (#{n})");
     if pr.same_repo {
         let sha = forge
@@ -473,5 +598,61 @@ pub async fn webhook(State(st): State<Arc<AppState>>, headers: HeaderMap, body: 
             tracing::warn!("webhook rejected: {e:#}");
             StatusCode::UNAUTHORIZED.into_response()
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn report() -> Value {
+        json!({
+            "sha256": "a".repeat(64),
+            "version": "v2.0",
+            "submission": {
+                "repo": "dev/app", "version": "v2.0", "name": "App", "subtitle": "Old one",
+                "description": "Short.", "category": "tool", "license": "MIT", "imported": "xdcget"
+            }
+        })
+    }
+
+    #[test]
+    fn pin_without_edits_keeps_the_submission() {
+        let (file, changed) = pin(&report(), None).ok().unwrap();
+        let v: Value = serde_json::from_slice(&file).unwrap();
+        assert!(changed.is_empty());
+        assert_eq!(v["subtitle"], "Old one");
+        assert_eq!(v["sha256"], "a".repeat(64));
+    }
+
+    #[test]
+    fn pin_applies_the_reviewers_store_page() {
+        let edits = json!({ "subtitle": "Pick something together", "description": "Longer text.",
+            "category": "poll", "behaviour": ["collaborative"], "tags": [] });
+        let (file, changed) = pin(&report(), edits.as_object()).ok().unwrap();
+        let v: Value = serde_json::from_slice(&file).unwrap();
+        assert_eq!(
+            changed,
+            ["subtitle", "description", "category", "behaviour"]
+        );
+        assert_eq!(v["category"], "poll");
+        assert_eq!(v["behaviour"], json!(["collaborative"]));
+        assert!(v.get("tags").is_none());
+        assert_eq!(v["repo"], "dev/app");
+        assert_eq!(v["imported"], "xdcget");
+    }
+
+    #[test]
+    fn pin_refuses_other_fields_and_bad_values() {
+        let sneaky = json!({ "repo": "evil/app" });
+        assert!(matches!(
+            pin(&report(), sneaky.as_object()),
+            Err(PinError::Invalid(_))
+        ));
+        let bad = json!({ "subtitle": "x".repeat(61), "behaviour": ["solo", "realtime"], "category": "nope" });
+        let Err(PinError::Invalid(problems)) = pin(&report(), bad.as_object()) else {
+            panic!("accepted")
+        };
+        assert_eq!(problems.len(), 3, "{problems:?}");
     }
 }

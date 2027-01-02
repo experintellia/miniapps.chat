@@ -19,6 +19,8 @@ async function fill(page) {
   await page.fill('input[name="subtitle"]', "A shared shopping list");
   await page.fill('textarea[name="description"]', "Add items together, everyone in the chat sees them.");
   await page.selectOption("#category", "organisation");
+  await page.fill('input[name="license"]', "MIT");
+  await page.check('input[name="rights_confirmed"]');
 }
 
 test("offers the pull request only once the file is valid", async ({ page }) => {
@@ -33,15 +35,25 @@ test("offers the pull request only once the file is valid", async ({ page }) => 
   await expect(link).toHaveAttribute("aria-disabled", "false");
 
   const url = new URL(await link.getAttribute("href"));
-  expect(url.origin + url.pathname).toBe("https://github.com/experintellia/potential-octo-parakeet/new/main");
+  expect(url.origin + url.pathname).toBe("https://github.com/experintellia/miniapps.chat-data/new/main");
   expect(url.searchParams.get("filename")).toBe("catalog/shared-list.json");
   const file = JSON.parse(url.searchParams.get("value"));
   expect(file).toEqual({
     repo: "someone/shared-list", author: "Ada", subtitle: "A shared shopping list",
     description: "Add items together, everyone in the chat sees them.", category: "organisation",
-    tags: ["finance"], behaviour: ["collaborative", "realtime"],
+    tags: ["finance"], behaviour: ["collaborative", "realtime"], license: "MIT", rights_confirmed: true,
   });
   expect(validate(file, "shared-list")).toEqual([]);
+});
+
+test("the Before you start note is optional, goes into the file and survives a reload", async ({ page }) => {
+  await fill(page);
+  await expect(page.locator("#preview")).not.toContainText("before_you_start");
+  await page.getByLabel("Before you start").fill("Send this app to your Saved Messages first.");
+  await expect(page.locator("#preview")).toContainText('"before_you_start": "Send this app to your Saved Messages first."');
+  await expect(page.locator("#problems li")).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByLabel("Before you start")).toHaveValue("Send this app to your Saved Messages first.");
 });
 
 test("asks for the developer profile once, before the first app", async ({ page }) => {
@@ -103,9 +115,41 @@ test("a direct .xdc link needs the source code link", async ({ page }) => {
   await page.check('input[name="source"][value="url"]');
   await expect(page.locator('input[name="repo"]')).toBeHidden();
   await page.fill('input[name="xdc_url"]', "https://codeberg.org/someone/app/releases/download/v1/app.xdc");
-  await expect(page.locator("#problems")).toContainText('"source_code_url"');
+  await expect(page.locator("#problems")).toContainText('"Source code"');
   await page.fill('input[name="source_code_url"]', "https://codeberg.org/someone/app");
   await expect(page.locator("#problems li")).toHaveCount(0);
+});
+
+test("leads to what is missing, for keyboard and screen reader too", async ({ page }) => {
+  await expect(page.locator("#form legend").first()).toBeFocused(); // after "Save and continue"
+  await fill(page);
+  await page.fill('input[name="repo"]', "nonsense");
+  await expect(page.locator("#problems")).toContainText('"GitHub repository" must look like');
+  await page.locator("#open-pr").press("Enter");
+  const repo = page.locator('input[name="repo"]');
+  await expect(repo).toBeFocused();
+  await expect(repo).toHaveAttribute("aria-invalid", "true");
+  await expect(repo).toHaveAccessibleName("GitHub repository");
+  await expect(repo).toHaveAccessibleDescription(/must look like/);
+  await expect(page.locator("#problems-count")).toHaveText("1 thing still to fix");
+  await repo.fill("someone/shared-list");
+  await expect(repo).not.toHaveAttribute("aria-invalid");
+});
+
+test("says why the profile can't be saved", async ({ page }) => {
+  await page.click("#dev-edit");
+  await expect(page.locator("#dev legend")).toBeFocused();
+  await page.fill('input[name="dev_name"]', "   ");
+  await page.click("#dev-save");
+  await expect(page.locator('input[name="dev_name"]')).toBeFocused();
+  expect(await page.$eval('input[name="dev_name"]', (e) => e.validationMessage)).toContain("Enter your name");
+  await page.fill('input[name="dev_name"]', "Ada");
+  await page.fill('input[name="dev_url"]', "http://example.org");
+  await page.click("#dev-save");
+  await expect(page.locator('input[name="dev_url"]')).toBeFocused();
+  await page.fill('input[name="dev_url"]', "https://example.org");
+  await page.click("#dev-save");
+  await expect(page.locator("#form")).toBeVisible();
 });
 
 test("keeps a draft when the page is reloaded", async ({ page }) => {
@@ -128,4 +172,19 @@ test("fits a small phone: no sideways scrolling, big enough buttons", async ({ p
     const box = await el.boundingBox();
     expect(box.height, await el.textContent()).toBeGreaterThanOrEqual(44);
   }
+});
+
+test("needs a licence and the promise that the developer may publish the app", async ({ page }) => {
+  await fill(page);
+  await page.locator(".behaviour", { hasText: "Shared with everyone" }).click();
+  await expect(page.locator("#problems li")).toHaveCount(0);
+  await page.uncheck('input[name="rights_confirmed"]');
+  await expect(page.locator("#problems")).toContainText('"Permission to publish"');
+  await page.check('input[name="rights_confirmed"]');
+  await page.fill('input[name="license"]', "my own licence");
+  await expect(page.locator("#problems")).toContainText("SPDX");
+  await page.fill('input[name="license"]', "GPL-3.0-or-later");
+  await expect(page.locator("#problems li")).toHaveCount(0);
+  const file = JSON.parse((await page.locator("#preview").textContent()).replace(/^[^\n]*\n\n/, ""));
+  expect(file).toMatchObject({ license: "GPL-3.0-or-later", rights_confirmed: true });
 });

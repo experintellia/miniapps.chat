@@ -11,10 +11,62 @@ developer ──▶ submit page ──▶ pull request ──▶ CI: checks, AI 
 store build ◀── pin + screenshots commit, merge ◀── reviewer approves in the review UI ◀┘
 ```
 
+## Rights and licence
+
+Every submission needs two things, on the submit page and in the file:
+
+- **Permission.** The developer confirms that they made the app, or have permission to publish everything in
+  it under the app's licence: code and libraries, artwork and icons, sounds and music, fonts, and names and
+  logos. Other people's game graphics, brands or sound samples are only allowed with their permission. On
+  the submit page that is a required checkbox; in the file it is `"rights_confirmed": true`.
+- **A licence and its file.** `license` is the app's licence as an [SPDX](https://spdx.org/licenses/) id or
+  expression (`MIT`, `GPL-3.0-or-later`, `MIT OR Apache-2.0`). The full licence text, with the copyright
+  line, has to be in a file named `LICENSE`, `LICENCE` or `COPYING` (any extension) at the top of the `.xdc`
+  or at the top of the source repository (`repo`, or a GitHub or Forgejo link in `source_code_url`).
+  Libraries and assets from others keep their own licence notices.
+
+The checks in CI look for that file, in the `.xdc` first and then in the repository; without it the
+pull request fails. The reviewer checks that the file matches `license` and that nothing in the app
+looks borrowed without permission.
+
+## Rules of this store
+
+The rules above apply to every store built from this code. Each store can add its own; someone who runs
+their own instance replaces this section with theirs. If you'd like other rules, you're welcome to fork the
+store and run your own. For the store at miniapps.chat:
+
+**What it's for.** This store's main purpose is to spread webxdc and the technology around it, and to show
+what's possible with it. The rules below come on top of the store's terms of use.
+
+- **No apps for adults only.** The store has no age checks yet, so it only accepts apps that wouldn't need
+  an 18+ age rating: no explicit sexual content, no graphic violence, no gambling. Reviewers turn down a
+  submission that would. This may change once the store can handle age ratings.
+- **No political apps.** This store stays out of politics: it doesn't take apps whose purpose is political
+  campaigning or activism. The one exception is advocacy for free and open source software and for the
+  right to repair, which is close to what this store is about. That isn't a judgement on anyone's views;
+  such apps can still be shared in chats or through other sources.
+- **No extremist content.**
+- **Personal opinions.** Apps may contain their authors' personal opinions. Those are the authors' own, not
+  the store's, and we treat them the same whichever side they take, as long as they don't call for violence
+  or hatred. We may choose not to feature apps that show off-topic opinions, for example in the editor's
+  picks.
+- **AI-made apps are welcome.** Code, artwork or text made with AI is fine, as long as you, the author,
+  take full responsibility for it: you guarantee that it doesn't copy anyone else's work without permission
+  and that it follows these rules. That's easier than it sounds: your AI agent can help you look for
+  borrowed code, art or sounds and go through these rules with you. The responsibility stays with you.
+- Not every app has to be in this store. Reviewers may turn down an app that doesn't fit, and say why.
+
+**Code of conduct.** Be kind and respectful to each other, in submissions, reviews, pull requests and
+reports, whatever someone's background or views. Discuss the app, not the person. Insults, harassment
+and pile-ons aren't welcome; reviewers may hide such comments or reviews.
+
 ## 1. Submit page (`site/submit/`)
 
-A static page in the store. Profile → Submit an app says "Soon" and doesn't link to it until the app data has
-its own repository. Before the first app it asks for the **developer
+The published store only has this page when the repository variable `SUBMISSIONS_OPEN` is `true`
+(`.github/workflows/pages.yml` leaves it out otherwise).
+
+A static page in the store. Profile → Submit an app says "Soon" and doesn't link to it until submissions
+are open. Before the first app it asks for the **developer
 profile** (name required; profile and donation links optional), kept in the browser until store accounts
 exist and then part of the account. Release sources (GitHub, Codeberg) are the recommended ones. Guided fields with explanations, live validation
 with the same rules CI uses (`site/submit/schema.js`), and the chat behaviours with the exact labels and icons the
@@ -31,10 +83,14 @@ store shows on app pages, grouped, with different options for apps and games. Tw
 Self-hosted stores point the page at their repository with the `xdcstore-repo` and `xdcstore-branch`
 meta tags in `site/submit/index.html`, and at their service with `xdcstore-service`.
 
-## 2. Checks in CI (`.github/workflows/submission.yml`, `scripts/review/`)
+## 2. Checks in CI (`submission.yml`, `scripts/review/`)
+
+The app data, and the pull requests that change it, are in the [data repository](../README.md#app-data). So are the
+workflows `submission.yml`, `release-watch.yml` and `xdcget-import.yml`; they run the scripts of this repository at
+the commit named in the data repository's `.github/code-commit`. Repository variables and secrets for them belong there too.
 
 Runs for every pull request that touches `catalog/`, with `pull_request_target`. It **never checks out or
-runs the pull request's code**: it runs our own scripts from the base branch and reads the submission
+runs the pull request's code**: it runs our own scripts at that commit and reads the submission
 files through the API as data. The submitted app only runs in headless Chromium, cut off from the network:
 its page's only proxy is the app's own file server, which answers for nothing else (so no other hosts and
 no other ports on the runner, also not over WebSocket or from workers), WebRTC may only use that proxy and
@@ -44,7 +100,7 @@ that for local runs). Two jobs:
 
 - **check** (no secrets, every pull request): `run.mjs`, everything below except the AI steps. It checks
   the commit the event was about; if the pull request has moved on since, it stops instead.
-- **ai** (needs `AI_API_KEY`): `ai-run.mjs`, the AI report and AI screenshots. It runs only for trusted
+- **ai** (needs `AI_API_KEY`, or Anthropic's keyless sign-in, see [AI sign-in](#ai-sign-in)): `ai-run.mjs`, the AI report and AI screenshots. It runs only for trusted
   pull requests: by an owner, member or collaborator, from a branch of the repository itself (but not the
   service's anonymous uploads, `submission/*`), or once a maintainer adds the **`ai-review`** label (look
   at the pull request first; the run covers the commit it was labelled at). Even then the key stays out of
@@ -57,12 +113,14 @@ that for local runs). Two jobs:
 
 `node scripts/review/run.mjs` does, per app:
 
-- **validate** the file (`schema.js`);
+- **validate** the file (`schema.js`), including `license` and `rights_confirmed` (see
+  [Rights and licence](#rights-and-licence));
 - **fetch** the `.xdc` (the GitHub release named by `version`, else the newest; or the `xdc_url`; or the
   uploaded `catalog/<id>.xdc`), at most 50 MB, and record its sha256. A `sha256` in the file that doesn't
   match is an error;
 - **unpack** it with a strict zip reader (`zip.mjs`: no `..` or absolute paths, size and file count limits);
-- **check** it (`check.mjs`): `index.html`, `manifest.toml`, icon, size; which webxdc APIs the code calls;
+- **check** it (`check.mjs`): the licence file (in the `.xdc`, else at the top of the source repository;
+  missing is an error); `index.html`, `manifest.toml`, icon, size; which webxdc APIs the code calls;
   claimed behaviours vs. the code (claims "Live" but never joins a realtime channel, and so on);
   review-only flags: network attempts, `eval`, obfuscation, external URLs, `sendToChat`, `importFiles`,
   notifications;
@@ -95,10 +153,48 @@ Nothing is tied to one provider. Repository settings → Secrets and variables �
 
 `scripts/review/ai.mjs` is the one place that talks to providers; another API is one more function there.
 
+### AI sign-in
+
+Two ways, pick one:
+
+- **A key**: the `AI_API_KEY` secret. Works with every provider. Give it its own workspace with a spending
+  limit, so a leaked key can't cost much.
+- **Without a key, for Anthropic**: [Workload Identity Federation](https://platform.claude.com/docs/en/manage-claude/wif-providers/github-actions).
+  The ai job asks GitHub for a short-lived identity token (it has `id-token: write` for this) and the SDK
+  trades it for an Anthropic access token that lasts minutes. Nothing long-lived is stored, so nothing
+  can leak. Leave `AI_API_KEY` empty (a key wins if both are set) and set these repository **variables**
+  (IDs, not secrets):
+
+  | variable | meaning |
+  |---|---|
+  | `ANTHROPIC_FEDERATION_RULE_ID` | the rule, `fdrl_…` |
+  | `ANTHROPIC_ORGANIZATION_ID` | the organization's UUID (Console → Organization) |
+  | `ANTHROPIC_SERVICE_ACCOUNT_ID` | the rule's service account, `svac_…` |
+  | `ANTHROPIC_WORKSPACE_ID` | only if the rule covers several workspaces, `wrkspc_…` |
+
+  In the Claude Console (Workload identity → Connect workload, issuer GitHub Actions), make a rule that
+  matches **only this job**, with `<owner>/<repo>` being the data repository, where this workflow runs:
+
+  - subject: `repo:<owner>/<repo>:pull_request` (what a `pull_request_target` run's token carries; a
+    manual run carries `repo:<owner>/<repo>:ref:refs/heads/main`, so it needs a second rule or a
+    `repo:<owner>/<repo>:` prefix plus the claims below)
+  - claims: `ref` = `refs/heads/main` (the default branch, whose workflow `pull_request_target` runs),
+    `event_name` = `pull_request_target`, `repository_owner` = `<owner>`, and if the Console offers it,
+    `job_workflow_ref` = `<owner>/<repo>/.github/workflows/submission.yml@refs/heads/main`
+  - audience: `https://api.anthropic.com`
+
+  The Console's Test step shows which claims a real run carries; check them there before saving the rule.
+
+  **Never let the rule match the plain `pull_request` event** or any ref but the default branch: those
+  runs can use a fork's own workflow file, which could ask for a token. `pull_request_target` always runs
+  the workflow file from the default branch, and the job's trust check above decides who gets a run.
+  The token stays in the job's main process, like the key: the app's driver starts without it.
+
 ### Locally
 
 ```sh
 npm ci
+git clone https://github.com/experintellia/miniapps.chat-data data   # the apps whose ids are taken
 node scripts/review/run.mjs --out review-out catalog/my-app.json            # downloads the .xdc
 node scripts/review/run.mjs --out review-out --xdc my-app.xdc catalog/my-app.json   # uses a local file
 ```
@@ -118,14 +214,16 @@ Part of the one small service (see [SERVER.md](SERVER.md)). A reviewer opens a p
 
 **Approve and merge** first commits, on top of the reviewed commit, the catalog file **pinned** to the
 reviewed `.xdc` (its `sha256`, and the release tag as `version`) and the approved screenshots
-(`site/screenshots/<app id>/`), then merges, and comments on the pull request. Everything is pinned to the
+(`screenshots/<app id>/`), then merges, and comments on the pull request. Everything is pinned to the
 reviewed commit, so a later push can't slip through. For pull requests from the repository itself the
 commit goes on their branch; forks can't be pushed to, so their reviewed commit is copied to a
 `review/pr-<n>` branch, gets the commit there and is merged from it (GitHub then shows the pull request as
 merged) and the branch is deleted. A pull request that also changes files outside `catalog/` (checked
 against the forge's list of changed files, not the bundle) can't be approved here; it needs a normal code
 review. The same goes for one that changes, removes or renames files of an app that isn't part of the
-submission: only `catalog/<id>.json` and `catalog/<id>.xdc` of the apps under review may be touched. **Request changes** posts the reviewer's note as a comment. The store's next build picks up the app.
+submission: only `catalog/<id>.json` and `catalog/<id>.xdc` of the apps under review may be touched. A pull request has to go
+to the store's own branch; towards any other one the forge's list of changes would leave out what else is on
+that branch. And when the checks ran again after the reviewer opened it, they have to look again first. **Request changes** posts the reviewer's note as a comment. The store's next build picks up the app.
 
 ### Updates
 
@@ -139,13 +237,59 @@ still says a lot. Above the files, a table shows the old and new value of every 
 and a warning appears when the source, author or donation link did. The store's screenshots stay unless the reviewer picks new ones.
 
 Apps from **GitHub or Codeberg releases** update by themselves: the **release watcher**
-(`.github/workflows/release-watch.yml`, `scripts/review/watch-releases.mjs`; started by
+(`release-watch.yml`, `scripts/review/watch-releases.mjs`; started by
 hand for now, daily later) looks for a newer
 release of every pinned app and opens an update pull request that moves `version` to the new tag, then
 starts the checks on it. One update per app at a time; newer releases wait until it is merged or closed.
 (It needs Settings → Actions → General → "Allow GitHub Actions to create and approve pull requests".)
 Apps from a direct link or an upload are updated by hand: a pull request with the new link or file. The
 old `sha256` may stay in the file; approving re-pins it.
+
+### Store page
+
+Every review has a **Store page** tab: the listing (name, subtitle, description, category, tags, chat
+behaviours) as editable fields next to a preview of the app page, with the AI's draft (subtitle,
+description, category, behaviours) one click away. Edits go with **Approve and merge** and land in the
+merged catalog file; the service accepts only these fields and checks them with the submission rules.
+The approval comment says which fields the reviewer changed.
+
+### Apps from the official collection (xdcget import)
+
+The apps of the official webxdc collection ([webxdc.org/apps](https://webxdc.org/apps/), built with xdcget)
+are not taken over as they are: each one comes in as its own pull request and is reviewed like a submission.
+`xdcget-import.yml` runs `scripts/review/import-xdcget.mjs`, which reads
+`xdcget-lock.json` and, newest first, opens a pull request per app that the store doesn't have yet, branch
+`import/xdcget/<app id>`, label `xdcget-import`. The file is prefilled from what xdcget knows (name, its
+one-line description, the release on GitHub or Codeberg, the developer from the repo owner, screenshots from
+the README) and from our earlier hand-picked entry in `catalog.json`, and marked `"imported": "xdcget"`.
+The pull request lists what still needs a human.
+
+- Only a few are open at a time (input `max_open`, or the variable `XDCGET_MAX_OPEN`, default 2). The
+  workflow is only started by hand for now. Once submissions are open, a daily run and every merged
+  or closed import open the next ones by themselves.
+- In the review UI an imported app opens on the **Store page** tab with a checklist: subtitle, description,
+  category, behaviours, screenshots, licence, tried in the Test tab. A field counts once edited or marked *Looks good*.
+  Approving with open items asks first.
+- **Licences.** An import has no `rights_confirmed` (the developer didn't send it), but it needs a licence like
+  any submission. Apps without a licence file at the top of their source repository, or whose licence the forge
+  doesn't recognise, are not imported; the `apps` input imports one anyway. They are a to-do list for asking
+  their developers, but this repository and its logs are public, so a run only counts them:
+  `node scripts/review/import-xdcget.mjs --licence-todo licence-todo.md` writes the list on your own computer.
+  Hand-picked apps already in the store stay listed meanwhile. A licence checked when an app was pinned
+  (`pins.json` + `licenses/<id>.txt`) counts without asking the forge.
+- Apps the editors left out are never imported, not even with `apps`: their ids go into the repository variable
+  `XDCGET_SKIP` (Settings → Secrets and variables → Actions → Variables), comma-separated. The licence id comes from the forge (or our pin) and is on the Store page, to check
+  against the licence file.
+- **Close without merging** to leave an app out; the import then skips it. Run the workflow with
+  `apps: <id>` to import it again.
+- Once merged, the reviewed `catalog/<id>.json` replaces the app's `xdcget` entry in `catalog.json`
+  (which keeps only `featured` and `edition`), but only if it has `"imported": "xdcget"` and the same source
+  repo (or direct link) as the app's pin in `pins.json`, and from then on the pin for it is no longer used; otherwise the build keeps the hand-picked listing and
+  skips the file.
+- The checks trust `"imported": "xdcget"` only on an `import/xdcget/<id>` branch of this repository (or in an
+  update of a file that was imported before) and report it as an error anywhere else. A submission whose id
+  is taken by any app in `catalog.json` is an error too, unless that app is from the official collection and
+  this is its import.
 
 ### Not every commit costs an AI run
 
@@ -156,5 +300,6 @@ screenshot links, or the commit the review UI adds when approving, doesn't rerun
 `fresh` redoes them.
 
 Updates of an app: the store build only ships the pinned file
-(`scripts/build_apps.py` skips an app whose `.xdc` no longer matches `sha256`), so a new release reaches the
+(`scripts/build_apps.py` skips an app whose `.xdc` no longer matches `sha256`, and one with no pin yet), the
+same way the hand-picked apps in `catalog.json` are pinned in `pins.json`. So a new release reaches the
 store only through a pull request that changes `version`/`sha256`.
