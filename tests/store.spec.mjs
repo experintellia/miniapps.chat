@@ -741,6 +741,17 @@ test.describe("Problem reports and terms", () => {
     await expect(page.locator("#detail .report-app")).toBeHidden();
   });
 
+  test("the terms have rules for accounts and reviews only in a store with sign-in", async ({ page }) => {
+    const terms = page.locator("#terms");
+    await open(page, "#terms");
+    await expect(terms).toContainText("What we don't list", { useInnerText: true });
+    await expect(terms).not.toContainText("Ratings and reviews", { useInnerText: true });
+    await withMeta(page, { "xdcstore-service": "https://api.store.example" });
+    await page.reload();
+    await expect(terms).toContainText("Ratings and reviews", { useInnerText: true });
+    await expect(terms).toContainText("you don't need an account to get apps", { useInnerText: true });
+  });
+
   test("a report becomes an email with everything filled in", async ({ page }) => {
     await operator(page, { report_email: "report@store.example", dmca_email: "copyright@store.example" });
     await open(page);
