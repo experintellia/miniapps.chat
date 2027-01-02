@@ -5,6 +5,7 @@ use anyhow::Result;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
 use serde_json::{Map, Value};
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::Mutex;
 
@@ -1587,6 +1588,45 @@ pub struct QueuedReview {
     pub public_at: Option<i64>,
     /// The moderator's own review.
     pub own: bool,
+    /// For moderators only, never in the store or shown to the author.
+    pub signals: Signals,
+}
+
+/// Signs of spam that only show across several reviews. Hints for moderators: nothing is decided by them,
+/// and they never leave the moderation queue.
+#[derive(Serialize, Default, Clone, Debug, PartialEq, Eq)]
+pub struct Signals {
+    /// Other reviews with the same text by the same person.
+    pub same_text_own: usize,
+    /// Other people who sent the same text.
+    pub same_text_people: usize,
+    /// How many young accounts from the author's Fediverse server wrote reviews lately, when that is many.
+    pub server_new_accounts: usize,
+}
+
+const DAY: i64 = 86400;
+/// How far back reviews are compared for `Signals`.
+const SIGNAL_DAYS: i64 = 30;
+/// Texts shorter than this (in letters) are only compared within one account: many people write "Great app".
+const SAME_TEXT_MIN: usize = 20;
+/// From how many young accounts on one server it is worth a mark.
+const SERVER_NEW_ACCOUNTS: usize = 3;
+/// How many waiting reviews of one person the queue lists at once; the rest come with `Db::waiting_of`.
+pub const WAITING_PER_PERSON: i64 = 5;
+
+/// What is compared to find the same text again: only the letters, in lower case, so other spacing,
+/// punctuation or a counter at the end make no difference. A text without letters is compared as it is.
+fn same_text_key(body: &str) -> String {
+    let key: String = body
+        .chars()
+        .filter(|c| c.is_alphabetic())
+        .flat_map(char::to_lowercase)
+        .collect();
+    if key.is_empty() {
+        body.trim().into()
+    } else {
+        key
+    }
 }
 
 #[derive(Serialize)]
@@ -1608,6 +1648,8 @@ pub struct Author {
     pub rejected: i64,
     /// "Helpful" votes they gave on others' reviews (a sign of a real, reading person).
     pub helpful_given: i64,
+    /// How many of their reviews wait, also those this answer leaves out.
+    pub waiting: i64,
 }
 
 /// What became of a moderator's decision.
@@ -1646,6 +1688,216 @@ pub fn clean_text(s: &str, max: usize) -> String {
         out.push('\n');
     }
     out.trim_end().chars().take(max).collect()
+}
+
+/// `Db::moderate` inside a transaction. It changes nothing unless it returns Done.
+#[allow(clippy::too_many_arguments)]
+fn moderate_in(
+    tx: &Connection,
+    id: i64,
+    moderator: i64,
+    seen: i64,
+    approve: bool,
+    public: bool,
+    (reviewer, alone): (bool, bool),
+    reason: Option<&str>,
+    note: Option<&str>,
+) -> Result<Moderated> {
+    let Some((author, updated_at, status, pub_at, reports)) = tx
+        .query_row(
+            "SELECT user_id, updated_at, status, pub_at,
+               (SELECT COUNT(*) FROM reports p WHERE p.review_id = reviews.id AND p.resolved_at IS NULL)
+             FROM reviews WHERE id = ?1",
+            [id],
+            |r| {
+                Ok((
+                    r.get::<_, i64>(0)?,
+                    r.get::<_, i64>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, Option<i64>>(3)?,
+                    r.get::<_, i64>(4)?,
+                ))
+            },
+        )
+        .optional()?
+    else {
+        return Ok(Moderated::NotFound);
+    };
+    let on_public = public && status != "approved";
+    if author == moderator && !alone && (!reviewer || on_public || reports > 0) {
+        return Ok(Moderated::Own);
+    }
+    let current = if on_public { pub_at } else { Some(updated_at) };
+    if current != Some(seen) {
+        return Ok(Moderated::Changed);
+    }
+    let t = now();
+    // what Undo puts back
+    tx.execute(
+        "UPDATE reviews SET undo_status = status, undo_body = pub_body, undo_name = pub_name, undo_at = pub_at,
+           undo_reason = reason, undo_note = note, moderated_by = ?2, moderated_at = ?3 WHERE id = ?1",
+        params![id, moderator, t],
+    )?;
+    let (done, close_reports) = match (on_public, approve) {
+        (true, true) => ("kept", true),
+        (true, false) => {
+            tx.execute(
+                "UPDATE reviews SET pub_body = NULL, pub_name = NULL, pub_at = NULL, down_reason = ?2, down_note = ?3
+                 WHERE id = ?1",
+                params![id, reason, note],
+            )?;
+            ("taken-down", true)
+        }
+        (false, true) => {
+            tx.execute(
+                "UPDATE reviews SET status = 'approved', reason = NULL, note = ?2, down_reason = NULL, down_note = NULL,
+                   pub_body = body, pub_name = author_name, pub_at = updated_at WHERE id = ?1",
+                params![id, note],
+            )?;
+            ("approved", true)
+        }
+        (false, false) => {
+            let was_public = status == "approved";
+            tx.execute(
+                "UPDATE reviews SET status = 'rejected', reason = ?2, note = ?3 WHERE id = ?1",
+                params![id, reason, note],
+            )?;
+            if was_public {
+                tx.execute(
+                    "UPDATE reviews SET pub_body = NULL, pub_name = NULL, pub_at = NULL WHERE id = ?1",
+                    [id],
+                )?;
+            }
+            // an edit turned down: the version the store shows stays, and so do reports about it
+            ("rejected", was_public || pub_at.is_none())
+        }
+    };
+    if close_reports {
+        tx.execute(
+            "UPDATE reports SET resolved_at = ?2 WHERE review_id = ?1 AND resolved_at IS NULL",
+            params![id, t],
+        )?;
+    }
+    Ok(Moderated::Done(done))
+}
+
+/// `Db::reopen` inside a transaction. It changes nothing unless it returns Done.
+fn reopen_in(
+    tx: &Connection,
+    id: i64,
+    moderator: i64,
+    seen: i64,
+    (reviewer, alone): (bool, bool),
+) -> Result<Moderated> {
+    let Some((author, updated_at, by, at, undo, undo_at)) = tx
+        .query_row(
+            "SELECT user_id, updated_at, moderated_by, moderated_at, undo_status, undo_at FROM reviews WHERE id = ?1",
+            [id],
+            |r| {
+                Ok((
+                    r.get::<_, i64>(0)?,
+                    r.get::<_, i64>(1)?,
+                    r.get::<_, Option<i64>>(2)?,
+                    r.get::<_, Option<i64>>(3)?,
+                    r.get::<_, Option<String>>(4)?,
+                    r.get::<_, Option<i64>>(5)?,
+                ))
+            },
+        )
+        .optional()?
+    else {
+        return Ok(Moderated::NotFound);
+    };
+    if author == moderator && !alone && !reviewer {
+        return Ok(Moderated::Own);
+    }
+    let same = updated_at == seen || undo_at == Some(seen);
+    let (Some(at), true) = (at, same && by == Some(moderator)) else {
+        return Ok(Moderated::Changed);
+    };
+    let reopened = tx.execute(
+        "UPDATE reports SET resolved_at = NULL WHERE review_id = ?1 AND resolved_at = ?2",
+        params![id, at],
+    )?;
+    let status = match undo {
+        Some(s) => {
+            tx.execute(
+                "UPDATE reviews SET status = undo_status, pub_body = undo_body, pub_name = undo_name,
+                   pub_at = undo_at, reason = undo_reason, note = undo_note, down_reason = NULL, down_note = NULL
+                 WHERE id = ?1",
+                [id],
+            )?;
+            s
+        }
+        // decided before undo_status existed: published with the reports, else waiting
+        None if reopened > 0 => {
+            tx.execute(
+                "UPDATE reviews SET status = 'approved', reason = NULL, note = NULL,
+                   pub_body = body, pub_name = author_name, pub_at = updated_at WHERE id = ?1",
+                [id],
+            )?;
+            "approved".into()
+        }
+        None => {
+            tx.execute(
+                "UPDATE reviews SET status = 'pending', reason = NULL, note = NULL,
+                   pub_body = NULL, pub_name = NULL, pub_at = NULL WHERE id = ?1",
+                [id],
+            )?;
+            "pending".into()
+        }
+    };
+    // nothing left to undo: a second Undo finds no decision of this moderator
+    tx.execute(
+        "UPDATE reviews SET moderated_by = NULL, moderated_at = NULL, undo_status = NULL, undo_body = NULL,
+           undo_name = NULL, undo_at = NULL, undo_reason = NULL, undo_note = NULL WHERE id = ?1",
+        [id],
+    )?;
+    Ok(Moderated::Done(match status.as_str() {
+        "approved" => "approved",
+        "rejected" => "rejected",
+        _ => "pending",
+    }))
+}
+
+/// Fill in `signals` by comparing with everything written in the last SIGNAL_DAYS.
+fn add_signals(c: &Connection, list: &mut [QueuedReview]) -> Result<()> {
+    let since = now() - SIGNAL_DAYS * DAY;
+    let mut texts: HashMap<String, HashMap<i64, usize>> = HashMap::new(); // text -> author -> how often
+    let mut young: HashMap<String, HashSet<i64>> = HashMap::new(); // server -> its young accounts
+    // a server that doesn't tell an account's age: since when it is known here
+    let mut st = c.prepare(
+        "SELECT v.user_id, v.body, u.instance, COALESCE(u.account_created_at, u.created_at) > ?1
+         FROM reviews v JOIN users u ON u.id = v.user_id WHERE v.updated_at > ?1 OR v.status = 'pending'",
+    )?;
+    let mut rows = st.query([since])?;
+    while let Some(r) = rows.next()? {
+        let user: i64 = r.get(0)?;
+        *texts
+            .entry(same_text_key(&r.get::<_, String>(1)?))
+            .or_default()
+            .entry(user)
+            .or_default() += 1;
+        let instance: String = r.get(2)?;
+        if r.get(3)? && !instance.is_empty() && instance != "deltachat" {
+            young.entry(instance).or_default().insert(user);
+        }
+    }
+    for q in list {
+        let key = same_text_key(&q.body);
+        if let Some(by) = texts.get(&key) {
+            q.signals.same_text_own = by.get(&q.author.id).map_or(0, |n| n - 1);
+            if key.chars().count() >= SAME_TEXT_MIN {
+                q.signals.same_text_people = by.keys().filter(|id| **id != q.author.id).count();
+            }
+        }
+        // only on the young accounts themselves, not on everybody from that server
+        q.signals.server_new_accounts = young
+            .get(&q.author.instance)
+            .filter(|ids| ids.contains(&q.author.id) && ids.len() >= SERVER_NEW_ACCOUNTS)
+            .map_or(0, HashSet::len);
+    }
+    Ok(())
 }
 
 impl Db {
@@ -1767,11 +2019,32 @@ impl Db {
         Ok(out)
     }
 
-    /// Reviews to moderate: waiting (oldest first), published with open reports, or decided (newest first).
+    /// Reviews to moderate: waiting (by person, who waits longest first), published with open reports, or decided
+    /// (newest first). Of each person at most WAITING_PER_PERSON waiting reviews, so nobody can fill the list.
     pub fn queue(&self, which: Queue, limit: i64, me: i64) -> Result<Vec<QueuedReview>> {
+        self.queued(which, None, limit, me)
+    }
+
+    /// All waiting reviews of one person, oldest first.
+    pub fn waiting_of(&self, user_id: i64, limit: i64, me: i64) -> Result<Vec<QueuedReview>> {
+        self.queued(Queue::Waiting, Some(user_id), limit, me)
+    }
+
+    fn queued(
+        &self,
+        which: Queue,
+        of: Option<i64>,
+        limit: i64,
+        me: i64,
+    ) -> Result<Vec<QueuedReview>> {
         let c = self.0.lock().unwrap();
         let filter = match which {
-            Queue::Waiting => "v.status = 'pending' ORDER BY v.updated_at ASC",
+            Queue::Waiting if of.is_some() => {
+                "v.status = 'pending' ORDER BY v.updated_at, v.id"
+            }
+            Queue::Waiting => {
+                "v.status = 'pending' AND w.nth <= ?4 ORDER BY w.first, v.user_id, w.nth"
+            }
             Queue::Reported => {
                 "v.pub_body IS NOT NULL AND EXISTS (SELECT 1 FROM reports p WHERE p.review_id = v.id AND p.resolved_at IS NULL)
                  ORDER BY v.updated_at ASC"
@@ -1788,14 +2061,19 @@ impl Db {
                (SELECT COUNT(*) FROM helpful h WHERE h.user_id = u.id),
                (SELECT COUNT(*) FROM helpful h WHERE h.review_id = v.id), u.name,
                CASE WHEN v.status != 'approved' THEN v.pub_body END, u.id = ?2,
-               CASE WHEN v.status != 'approved' THEN v.pub_at END
-             FROM reviews v JOIN users u ON u.id = v.user_id
+               CASE WHEN v.status != 'approved' THEN v.pub_at END,
+               (SELECT COUNT(*) FROM reviews x WHERE x.user_id = u.id AND x.status = 'pending')
+             FROM reviews v
+             LEFT JOIN (SELECT id, ROW_NUMBER() OVER (PARTITION BY user_id ORDER BY updated_at, id) AS nth,
+                          MIN(updated_at) OVER (PARTITION BY user_id) AS first
+                        FROM reviews WHERE status = 'pending') w ON w.id = v.id
+             JOIN users u ON u.id = v.user_id
              LEFT JOIN users m ON m.id = v.moderated_by
              LEFT JOIN ratings r ON r.user_id = v.user_id AND r.app_id = v.app_id
-             WHERE {filter} LIMIT ?1"
+             WHERE (?3 IS NULL OR v.user_id = ?3) AND ?4 > 0 AND {filter} LIMIT ?1"
         ))?;
         let mut list = st
-            .query_map([limit, me], |r| {
+            .query_map(params![limit, me, of, WAITING_PER_PERSON], |r| {
                 Ok(QueuedReview {
                     id: r.get(0)?,
                     app_id: r.get(1)?,
@@ -1820,12 +2098,14 @@ impl Db {
                         approved: r.get(17)?,
                         rejected: r.get(18)?,
                         helpful_given: r.get(19)?,
+                        waiting: r.get(25)?,
                     },
                     helpful: r.get(20)?,
                     reports: vec![],
                     public_body: r.get(22)?,
                     own: r.get(23)?,
                     public_at: r.get(24)?,
+                    signals: Signals::default(),
                 })
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -1836,6 +2116,9 @@ impl Db {
             q.reports = rep
                 .query_map([q.id], |r| Ok((r.get(0)?, r.get(1)?)))?
                 .collect::<rusqlite::Result<_>>()?;
+        }
+        if which != Queue::Decided && !list.is_empty() {
+            add_signals(&c, &mut list)?;
         }
         Ok(list)
     }
@@ -1874,83 +2157,92 @@ impl Db {
     ) -> Result<Moderated> {
         let mut c = self.0.lock().unwrap();
         let tx = c.transaction()?;
-        let Some((author, updated_at, status, pub_at, reports)) = tx
-            .query_row(
-                "SELECT user_id, updated_at, status, pub_at,
-                   (SELECT COUNT(*) FROM reports p WHERE p.review_id = reviews.id AND p.resolved_at IS NULL)
-                 FROM reviews WHERE id = ?1",
-                [id],
-                |r| {
-                    Ok((
-                        r.get::<_, i64>(0)?,
-                        r.get::<_, i64>(1)?,
-                        r.get::<_, String>(2)?,
-                        r.get::<_, Option<i64>>(3)?,
-                        r.get::<_, i64>(4)?,
-                    ))
-                },
-            )
-            .optional()?
-        else {
-            return Ok(Moderated::NotFound);
-        };
-        let on_public = public && status != "approved";
-        if author == moderator && !alone && (!reviewer || on_public || reports > 0) {
-            return Ok(Moderated::Own);
-        }
-        let current = if on_public { pub_at } else { Some(updated_at) };
-        if current != Some(seen) {
-            return Ok(Moderated::Changed);
-        }
-        let t = now();
-        // what Undo puts back
-        tx.execute(
-            "UPDATE reviews SET undo_status = status, undo_body = pub_body, undo_name = pub_name, undo_at = pub_at,
-               undo_reason = reason, undo_note = note, moderated_by = ?2, moderated_at = ?3 WHERE id = ?1",
-            params![id, moderator, t],
+        let done = moderate_in(
+            &tx,
+            id,
+            moderator,
+            seen,
+            approve,
+            public,
+            (reviewer, alone),
+            reason,
+            note,
         )?;
-        let (done, close_reports) = match (on_public, approve) {
-            (true, true) => ("kept", true),
-            (true, false) => {
-                tx.execute(
-                    "UPDATE reviews SET pub_body = NULL, pub_name = NULL, pub_at = NULL, down_reason = ?2, down_note = ?3
-                     WHERE id = ?1",
-                    params![id, reason, note],
-                )?;
-                ("taken-down", true)
+        tx.commit()?;
+        Ok(done)
+    }
+
+    /// Turn down several waiting reviews of one person at once: all of `seen` (number and updated_at) that still
+    /// wait with the text the moderator saw. Those edited, deleted or decided meanwhile are left alone.
+    /// The numbers of the ones turned down; versions the store shows stay, as with a single decision.
+    pub fn reject_waiting(
+        &self,
+        author: i64,
+        seen: &[(i64, i64)],
+        moderator: i64,
+        own: (bool, bool),
+        reason: &str,
+        note: Option<&str>,
+    ) -> Result<Vec<i64>> {
+        let mut c = self.0.lock().unwrap();
+        let tx = c.transaction()?;
+        let mut done = vec![];
+        for &(id, at) in seen {
+            // another moderator may have published it since, which doesn't change updated_at
+            let waits = tx
+                .query_row(
+                    "SELECT 1 FROM reviews WHERE id = ?1 AND user_id = ?2 AND status = 'pending'",
+                    [id, author],
+                    |_| Ok(()),
+                )
+                .optional()?
+                .is_some();
+            if waits
+                && let Moderated::Done(_) = moderate_in(
+                    &tx,
+                    id,
+                    moderator,
+                    at,
+                    false,
+                    false,
+                    own,
+                    Some(reason),
+                    note,
+                )?
+            {
+                done.push(id);
             }
-            (false, true) => {
-                tx.execute(
-                    "UPDATE reviews SET status = 'approved', reason = NULL, note = ?2, down_reason = NULL, down_note = NULL,
-                       pub_body = body, pub_name = author_name, pub_at = updated_at WHERE id = ?1",
-                    params![id, note],
-                )?;
-                ("approved", true)
-            }
-            (false, false) => {
-                let was_public = status == "approved";
-                tx.execute(
-                    "UPDATE reviews SET status = 'rejected', reason = ?2, note = ?3 WHERE id = ?1",
-                    params![id, reason, note],
-                )?;
-                if was_public {
-                    tx.execute(
-                        "UPDATE reviews SET pub_body = NULL, pub_name = NULL, pub_at = NULL WHERE id = ?1",
-                        [id],
-                    )?;
-                }
-                // an edit turned down: the version the store shows stays, and so do reports about it
-                ("rejected", was_public || pub_at.is_none())
-            }
-        };
-        if close_reports {
-            tx.execute(
-                "UPDATE reports SET resolved_at = ?2 WHERE review_id = ?1 AND resolved_at IS NULL",
-                params![id, t],
-            )?;
         }
         tx.commit()?;
-        Ok(Moderated::Done(done))
+        Ok(done)
+    }
+
+    /// Undo for `reject_waiting`: what `reopen` does, for each of them. The numbers of those that wait again.
+    pub fn reopen_rejected(
+        &self,
+        author: i64,
+        seen: &[(i64, i64)],
+        moderator: i64,
+        own: (bool, bool),
+    ) -> Result<Vec<i64>> {
+        let mut c = self.0.lock().unwrap();
+        let tx = c.transaction()?;
+        let mut done = vec![];
+        for &(id, at) in seen {
+            let rejected = tx
+                .query_row(
+                    "SELECT 1 FROM reviews WHERE id = ?1 AND user_id = ?2 AND status = 'rejected' AND undo_status = 'pending'",
+                    [id, author],
+                    |_| Ok(()),
+                )
+                .optional()?
+                .is_some();
+            if rejected && let Moderated::Done(_) = reopen_in(&tx, id, moderator, at, own)? {
+                done.push(id);
+            }
+        }
+        tx.commit()?;
+        Ok(done)
     }
 
     /// Undo this moderator's last decision on a review: its status, reason and the version the store showed come
@@ -1965,76 +2257,9 @@ impl Db {
     ) -> Result<Moderated> {
         let mut c = self.0.lock().unwrap();
         let tx = c.transaction()?;
-        let Some((author, updated_at, by, at, undo, undo_at)) = tx
-            .query_row(
-                "SELECT user_id, updated_at, moderated_by, moderated_at, undo_status, undo_at FROM reviews WHERE id = ?1",
-                [id],
-                |r| {
-                    Ok((
-                        r.get::<_, i64>(0)?,
-                        r.get::<_, i64>(1)?,
-                        r.get::<_, Option<i64>>(2)?,
-                        r.get::<_, Option<i64>>(3)?,
-                        r.get::<_, Option<String>>(4)?,
-                        r.get::<_, Option<i64>>(5)?,
-                    ))
-                },
-            )
-            .optional()?
-        else {
-            return Ok(Moderated::NotFound);
-        };
-        if author == moderator && !alone && !reviewer {
-            return Ok(Moderated::Own);
-        }
-        let same = updated_at == seen || undo_at == Some(seen);
-        let (Some(at), true) = (at, same && by == Some(moderator)) else {
-            return Ok(Moderated::Changed);
-        };
-        let reopened = tx.execute(
-            "UPDATE reports SET resolved_at = NULL WHERE review_id = ?1 AND resolved_at = ?2",
-            params![id, at],
-        )?;
-        let status = match undo {
-            Some(s) => {
-                tx.execute(
-                    "UPDATE reviews SET status = undo_status, pub_body = undo_body, pub_name = undo_name,
-                       pub_at = undo_at, reason = undo_reason, note = undo_note, down_reason = NULL, down_note = NULL
-                     WHERE id = ?1",
-                    [id],
-                )?;
-                s
-            }
-            // decided before undo_status existed: published with the reports, else waiting
-            None if reopened > 0 => {
-                tx.execute(
-                    "UPDATE reviews SET status = 'approved', reason = NULL, note = NULL,
-                       pub_body = body, pub_name = author_name, pub_at = updated_at WHERE id = ?1",
-                    [id],
-                )?;
-                "approved".into()
-            }
-            None => {
-                tx.execute(
-                    "UPDATE reviews SET status = 'pending', reason = NULL, note = NULL,
-                       pub_body = NULL, pub_name = NULL, pub_at = NULL WHERE id = ?1",
-                    [id],
-                )?;
-                "pending".into()
-            }
-        };
-        // nothing left to undo: a second Undo finds no decision of this moderator
-        tx.execute(
-            "UPDATE reviews SET moderated_by = NULL, moderated_at = NULL, undo_status = NULL, undo_body = NULL,
-               undo_name = NULL, undo_at = NULL, undo_reason = NULL, undo_note = NULL WHERE id = ?1",
-            [id],
-        )?;
+        let done = reopen_in(&tx, id, moderator, seen, (reviewer, alone))?;
         tx.commit()?;
-        Ok(Moderated::Done(match status.as_str() {
-            "approved" => "approved",
-            "rejected" => "rejected",
-            _ => "pending",
-        }))
+        Ok(done)
     }
 
     /// How many other accounts may moderate (reviewers and moderators).
@@ -3141,6 +3366,148 @@ mod tests {
     }
 
     #[test]
+    fn nobody_can_fill_the_queue_and_all_of_one_person_can_be_rejected() {
+        let db = Db::memory().unwrap();
+        let user = |n: &str, role| {
+            db.upsert_user(&format!("fedi:@{n}@fediverse.example"), n, role)
+                .unwrap()
+        };
+        let (s, a, m, m2) = (
+            user("s", Role::User),
+            user("a", Role::User),
+            user("m", Role::Moderator),
+            user("n", Role::Moderator),
+        );
+        for i in 0..250 {
+            db.save_review(s.id, &format!("app-{i}"), &format!("Buy it {i}"))
+                .unwrap();
+        }
+        db.save_review(a.id, "md-docs", "Good for lists").unwrap();
+        // a is still listed, and the list says how many there are
+        let list = db.queue(Queue::Waiting, 200, m.id).unwrap();
+        assert_eq!(list.len() as i64, WAITING_PER_PERSON + 1);
+        assert_eq!(list[0].author.waiting, 250);
+        assert_eq!(list.last().unwrap().author.id, a.id);
+        let all = db.waiting_of(s.id, 1000, m.id).unwrap();
+        assert_eq!(all.len(), 250);
+        assert!(all.iter().all(|r| r.author.id == s.id));
+        let mut seen: Vec<_> = all.iter().map(|r| (r.id, r.updated_at)).collect();
+        // meanwhile: one edited, one published by somebody else (its updated_at stays), and a's slipped in
+        db.save_review(s.id, "app-0", "A new text").unwrap();
+        db.moderate(
+            seen[1].0,
+            m2.id,
+            seen[1].1,
+            true,
+            false,
+            (false, false),
+            None,
+            None,
+        )
+        .unwrap();
+        let other = list.last().unwrap();
+        seen.push((other.id, other.updated_at));
+        let done = db
+            .reject_waiting(s.id, &seen, m.id, (false, false), "spam", Some("No ads"))
+            .unwrap();
+        assert_eq!(done.len(), 248);
+        assert_eq!(db.queue_counts().unwrap(), (2, 0)); // the edited one and a's
+        assert_eq!(db.public_reviews().unwrap().len(), 1);
+        let mine = db.my_reviews(s.id).unwrap();
+        let r = mine.iter().find(|r| r.app_id == "app-7").unwrap();
+        assert_eq!(
+            (r.status.as_str(), r.reason.as_deref(), r.note.as_deref()),
+            ("rejected", Some("spam"), Some("No ads"))
+        );
+        // undo: only by who did it, and not those edited since
+        assert!(
+            db.reopen_rejected(s.id, &seen, m2.id, (false, false))
+                .unwrap()
+                .is_empty()
+        );
+        db.save_review(s.id, "app-7", "Once more").unwrap();
+        assert_eq!(
+            db.reopen_rejected(s.id, &seen, m.id, (false, false))
+                .unwrap()
+                .len(),
+            247
+        );
+        assert_eq!(db.queue_counts().unwrap(), (250, 0));
+        assert_eq!(db.public_reviews().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn rejecting_all_keeps_published_versions_and_own_reviews() {
+        let db = Db::memory().unwrap();
+        let m = db
+            .upsert_user("fedi:@m@social.example", "M", Role::Moderator)
+            .unwrap();
+        let a = db
+            .upsert_user("fedi:@a@social.example", "A", Role::User)
+            .unwrap();
+        let id = db.save_review(a.id, "md-docs", "Good").unwrap();
+        let at = db.my_reviews(a.id).unwrap()[0].updated_at;
+        db.moderate(id, m.id, at, true, false, (false, false), None, None)
+            .unwrap();
+        db.save_review(a.id, "md-docs", "Buy it").unwrap();
+        db.save_review(m.id, "md-docs", "Mine").unwrap();
+        let reject = |who: i64| {
+            let seen: Vec<_> = db
+                .waiting_of(who, 1000, m.id)
+                .unwrap()
+                .iter()
+                .map(|r| (r.id, r.updated_at))
+                .collect();
+            db.reject_waiting(who, &seen, m.id, (false, false), "spam", None)
+                .unwrap()
+                .len()
+        };
+        assert_eq!(reject(a.id), 1);
+        assert_eq!(db.public_reviews().unwrap()[0].1[0].body, "Good");
+        assert_eq!(reject(m.id), 0);
+    }
+
+    #[test]
+    fn signals_mark_repeated_texts_and_many_new_accounts() {
+        let db = Db::memory().unwrap();
+        let login = |n: &str, server: &str, age_days: i64| {
+            db.login_user(
+                &Profile {
+                    identity: &format!("fedi:@{n}@{server}"),
+                    name: n,
+                    instance: server,
+                    account_created_at: Some(now() - age_days * DAY),
+                    post_count: Some(1),
+                },
+                Role::User,
+            )
+            .unwrap()
+            .id
+        };
+        let write = |u, app: &str, text: &str| db.save_review(u, app, text).unwrap();
+        let old = login("old", "fediverse.example", 900);
+        let (x, y, z) = (
+            login("x", "fediverse.example", 2),
+            login("y", "fediverse.example", 2),
+            login("z", "social.example", 2),
+        );
+        write(old, "md-docs", "Great app!");
+        write(x, "md-docs", "Visit my page for the best offers (1)");
+        write(x, "halvsies", "visit my page for  the best offers, 2");
+        write(y, "md-docs", "Visit my page for the best offers!!!");
+        write(z, "md-docs", "great app");
+        let of = |u: i64| db.waiting_of(u, 10, 0).unwrap()[0].signals.clone();
+        assert_eq!(of(old), Signals::default(), "short texts repeat by chance");
+        assert_eq!(of(z), Signals::default());
+        assert_eq!((of(x).same_text_own, of(x).same_text_people), (1, 1));
+        assert_eq!((of(y).same_text_own, of(y).same_text_people), (0, 1));
+        assert_eq!(of(x).server_new_accounts, 0, "two are not many");
+        write(login("w", "fediverse.example", 2), "md-docs", "Hm, no");
+        assert_eq!(of(x).server_new_accounts, 3);
+        assert_eq!(of(old).server_new_accounts, 0);
+    }
+
+    #[test]
     fn text_is_cleaned() {
         assert_eq!(clean_text("  a\r\n\n\n\nb\u{7}c  ", 100), "a\n\nbc");
         assert_eq!(clean_text("abcdef", 3), "abc");
@@ -3288,5 +3655,51 @@ mod tests {
             .execute("UPDATE claim_codes SET expires_at = ?1", [now()])
             .unwrap();
         assert_eq!(db.claim_code(a, 60, "two").unwrap().0, "two");
+    }
+
+    #[test]
+    fn what_waits_is_replaced_and_emptied_and_spam_has_its_own_places() {
+        let db = Db::open(Path::new(":memory:")).unwrap();
+        let (ada, eve) = (account(&db, "ada"), account(&db, "eve"));
+        let w = |user_id, app: &str, file: &str| Waiting {
+            user_id,
+            app_id: app.into(),
+            name: app.into(),
+            sub: serde_json::from_str(r#"{"description":"secret"}"#).unwrap(),
+            file: file.into(),
+            size: 10,
+            rev: file.into(),
+            ..Default::default()
+        };
+        let (id, old) = db.keep_waiting(&w(eve, "owl", "a")).unwrap().unwrap();
+        assert_eq!(old, "");
+        let again = db.keep_waiting(&w(eve, "owl", "b")).unwrap().unwrap();
+        assert_eq!(
+            again,
+            (id, "a".into()),
+            "the same place, and the file before"
+        );
+        assert!(db.keep_waiting(&w(99, "owl", "c")).unwrap().is_none());
+
+        // what new accounts send doesn't count for known ones
+        db.add_owner(ada, "owl", "profile", "x").unwrap();
+        assert!(db.let_through_before(ada).unwrap());
+        assert!(!db.let_through_before(eve).unwrap());
+        assert_eq!(db.waiting_load(false, ada, "x").unwrap(), (1, 10));
+        assert_eq!(db.waiting_load(false, eve, "owl").unwrap(), (0, 0));
+        assert_eq!(db.waiting_load(true, ada, "x").unwrap(), (0, 0));
+
+        db.turn_down(id, "no").unwrap();
+        let left = db.waiting(id).unwrap().unwrap();
+        assert_eq!(
+            (left.state.as_str(), left.note.as_str()),
+            ("rejected", "no")
+        );
+        assert!(left.sub.is_empty() && left.before.is_empty() && left.file.is_empty());
+        assert_eq!(db.waiting_load(false, ada, "x").unwrap(), (0, 0));
+        db.forget_answers(now() - 60).unwrap();
+        assert!(db.waiting(id).unwrap().is_some());
+        db.forget_answers(now() + 60).unwrap();
+        assert!(db.waiting(id).unwrap().is_none());
     }
 }

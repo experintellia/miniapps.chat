@@ -159,9 +159,10 @@ function chart(first, days) {
   return [readout, plot, table];
 }
 function versions(a) {
-  const own = a.waiting?.find((w) => w.mine);
+  const first = a.first_look, own = first || a.waiting?.find((w) => w.mine);
   return el("section", { class: "card" }, el("h2", {}, "Versions"), el("ul", { class: "vers", role: "list" },
     a.waiting ? null : el("li", { class: "ver" }, el("p", { class: "sm" }, "We can't see right now whether a change is waiting for a review. Please look again in a minute.")),
+    first ? el("li", { class: "ver" }, el("div", {}, el("b", {}, "Your change"), el("p", { class: "sm" }, "Not public yet · ", el("a", { href: `/developer/waiting/${first.id}` }, "See how it goes"))), badge("first")) : null,
     (a.waiting || []).map((w) => el("li", { class: "ver" }, el("div", {}, el("b", {}, w.version && w.version !== a.version ? w.version.replace(/^v/, "") : "A change"),
       el("p", { class: "sm" }, w.mine ? "Sent by you" : "Not sent from this account", " · ",
         w.mine ? el("a", { href: `/developer/submission/${w.pr}` }, "See how it goes") : https(w.url) ? el("a", { href: w.url, target: "_blank", rel: "noopener" }, "See it on GitHub") : `#${w.pr}`)), badge(w.status))),
@@ -368,7 +369,7 @@ async function waiting(id) {
         step("3", "", "Automatic checks and review", el("p", { class: "sm" }, "From here on it is public."))]),
       no ? null : el("div", { class: "row" }, el("a", { class: "btn", href: `/developer/submit?waiting=${id}` }, "Change it"))),
     no ? action("Remove from the list", "btn", gone) : action("Take it back", "btn danger", async () => {
-      if (await sure("Take it back?", "We delete the texts and files you sent. Nobody else has seen them, except our reviewers.", "Take it back")) await gone();
+      if (await sure("Take it back?", "We delete the texts and files you sent. Only our reviewers could see them.", "Take it back")) await gone();
     }));
 }
 

@@ -161,6 +161,9 @@ that for local runs). Two jobs:
   for a few steps (types sample text, adds items, starts a game) and picks screens that show it in use.
   Without an AI token: the first screen.
 
+With the data on a Forgejo server, [`docs/forgejo/submission.yml`](forgejo/submission.yml) does the same there; its top says what
+differs, and [SELF-HOSTING.md](SELF-HOSTING.md#data-on-forgejo) how to set it up.
+
 The output is a **review bundle** (`index.json`, then per app `report.json`, `ai-report.json`,
 `screenshots.json`, `polished.json`, `screenshots/`, `files/`, `app.xdc`), uploaded as the artifact
 `review-pr-<number>-<head commit>`; the ai job adds the AI parts and uploads `review-pr-<…>-ai`, which the
@@ -252,7 +255,7 @@ reviewed `.xdc` (its `sha256`, and the release tag as `version`) and the approve
 (`screenshots/<app id>/`), plus the Polished checklist if the reviewer filled it in, then merges, and comments on the pull request. Everything is pinned to the
 reviewed commit, so a later push can't slip through. For pull requests from the repository itself the
 commit goes on their branch; forks can't be pushed to, so their reviewed commit is copied to a
-`review/pr-<n>` branch, gets the commit there and is merged from it (GitHub then shows the pull request as
+`review/pr-<n>` branch, gets the commit there and is merged from it (the forge then shows the pull request as
 merged) and the branch is deleted. A pull request that also changes files outside `catalog/` (checked
 against the forge's list of changed files, not the bundle) can't be approved here; it needs a normal code
 review. The same goes for one that changes, removes or renames files of an app that isn't part of the

@@ -238,7 +238,14 @@ test.describe("developer pages", () => {
     await page.check('input[name="accept_public"]');
     await fits(page);
     await page.click("#upload");
-    await expect(page).toHaveURL(/\/developer\/submission\/1$/);
+    // also someone with a proven claim waits for a first look
+    await expect(page).toHaveURL(/\/developer\/waiting\/1$/);
+    await expect(page.locator(".steps")).toContainText("only our reviewers can see it");
+    expect(w.actions(), "nothing reaches the forge").toEqual([]);
+    await page.goto("/developer/app/plant-diary");
+    await expect(page.locator("text=Change the store page")).toHaveCount(0);
+    expect(await letThrough(page)).toEqual([1]);
+    await page.goto("/developer/submission/1");
     await expect(page.locator(".steps")).toContainText("They take a few minutes");
     const { branch, data } = w.file(1, "catalog/plant-diary.json");
     expect(branch).toMatch(/^submission\/claim\/plant-diary-[0-9a-f]{8}$/);
@@ -265,6 +272,7 @@ test.describe("developer pages", () => {
     expect((await page.request.post("/api/dev/submissions", form("tile-tangle", sent, { update: "1", xdc: file }))).status(), "no file instead of the repository").toBe(422);
     const res = await page.request.post("/api/dev/submissions", form("tile-tangle", change({ repo: "eve/other" }), { update: "1" }));
     expect(res.status()).toBe(201);
+    expect(await letThrough(page)).toEqual([2]);
     expect(JSON.parse(w.file(2, "catalog/tile-tangle.json").data)).toMatchObject({ repo: "example/tile-tangle", version: "2.0.1", claimed: true });
 
     // a reviewer takes the app away: no more changes, and the same code doesn't bring it back
@@ -333,7 +341,20 @@ test.describe("developer pages", () => {
     await signInMastodon(other, w, { username: "sam", display_name: "Sam" }, "/developer");
     await other.close();
     await page.click("#upload");
-    await expect(page).toHaveURL(/\/developer\/submission\/3$/);
+    await expect(page).toHaveURL(/\/developer\/waiting\/\d+$/);
+
+    // changing it while it waits
+    await page.getByRole("link", { name: "Change it" }).click();
+    await expect(page.locator("#title")).toHaveText("Change your submission");
+    await expect(page.locator('input[name="app_name"]')).toHaveValue("Soup Poll");
+    await page.fill('input[name="subtitle"]', "Which soup today?");
+    await page.check('input[name="accept_public"]');
+    await page.click("#upload");
+    await expect(page).toHaveURL(/\/developer\/waiting\/\d+$/);
+    expect(w.actions().filter((a) => JSON.stringify(a).includes("soup-poll"))).toEqual([]);
+    expect(await letThrough(page)).toEqual([3]);
+    expect(JSON.parse(w.file(3, "catalog/soup-poll.json").data)).toMatchObject({ subtitle: "Which soup today?" });
+    await page.goto("/developer/submission/3");
     expect(w.opened(3).branch).toMatch(/^submission\/soup-poll-[0-9a-f]{8}$/);
 
     // the checks found something; a new release and another look
@@ -366,6 +387,13 @@ test.describe("developer pages", () => {
     await page.fill('textarea[name="description"]', "Vote for a soup. No vote gets lost.");
     await page.check('input[name="accept_public"]');
     await page.click("#upload");
+    await expect(page).toHaveURL(/\/developer\/waiting\/\d+$/);
+    await page.goto("/developer/submission/3");
+    await expect(page.locator("#first-look")).toContainText("waits for a first look");
+    expect(JSON.parse(w.file(3, "catalog/soup-poll.json").data).description).toBe("Vote for a soup.");
+    expect(await letThrough(page)).toEqual([3]);
+    await page.reload();
+    await expect(page.locator("#first-look")).toHaveCount(0);
     await expect(page.locator(".steps")).toContainText("Waiting for the next look");
     expect(JSON.parse(w.file(3, "catalog/soup-poll.json").data)).toMatchObject({ repo: "example/soup-poll", description: "Vote for a soup. No vote gets lost." });
 
@@ -389,7 +417,8 @@ test.describe("developer pages", () => {
     expect((await post("bell-tower", sub, { xdc: file, accept_public: "0" })).status()).toBe(422);
     expect((await post("bell-tower", { ...SUB, upload: true }, { xdc: file })).status(), "two sources").toBe(422);
     expect((await post("far-away", sub, { xdc: file })).status(), "taken").toBe(409);
-    const { number } = await (await post("bell-tower", sub, { xdc: file })).json();
+    expect((await post("bell-tower", sub, { xdc: file })).status()).toBe(201);
+    const [number] = await letThrough(page);
     expect(w.file(number, "catalog/bell-tower.xdc").data.equals(XDC)).toBe(true);
     const first = JSON.parse(w.file(number, "catalog/bell-tower.json").data);
     expect(first).toMatchObject({ upload: true });
@@ -397,10 +426,12 @@ test.describe("developer pages", () => {
 
     // another text keeps the file, another file brings its own checksum
     const change = (s, over) => page.request.post(`/api/dev/submissions/${number}`, form("bell-tower", s, over));
-    expect((await change({ ...sub, subtitle: "New words" })).status()).toBe(204);
+    expect((await change({ ...sub, subtitle: "New words" })).status()).toBe(201);
+    expect(await letThrough(page)).toEqual([number]);
     expect(JSON.parse(w.file(number, "catalog/bell-tower.json").data)).toMatchObject({ sha256: first.sha256, subtitle: "New words" });
     expect((await change(SUB)).status(), "stays a file").toBe(422);
-    expect((await change(sub, { xdc: { ...file, buffer: fs.readFileSync("tests/fixtures/shared-list-v2.xdc") } })).status()).toBe(204);
+    expect((await change(sub, { xdc: { ...file, buffer: fs.readFileSync("tests/fixtures/shared-list-v2.xdc") } })).status()).toBe(201);
+    expect(await letThrough(page)).toEqual([number]);
     expect(JSON.parse(w.file(number, "catalog/bell-tower.json").data).sha256).not.toBe(first.sha256);
 
     expect(w.uploads(), "no file stays behind").toEqual([]);
@@ -427,6 +458,72 @@ test.describe("developer pages", () => {
     expect(w.actions().slice(-2).map((a) => a.action)).toEqual(["close", "delete-branch"]);
   });
 
+  test("nobody but reviewers sees what waits, and turning it down deletes it", async ({ page }) => {
+    const UMA = { username: "uma", display_name: "Uma" };
+    await signInMastodon(page, w, UMA, "/developer");
+    const { repo, ...sub } = { ...SUB, upload: true, description: "A secret nobody should read." };
+    const send = async (s = sub, over = { xdc: file }) => (await (await page.request.post("/api/dev/submissions", form("night-owl", s, over))).json()).waiting;
+    const before = w.actions().length, id = await send();
+    expect(id).toBeGreaterThan(0);
+    expect(w.actions().length, "nothing reaches the forge").toBe(before);
+    expect(w.waiting().length).toBe(1);
+    expect((await page.request.get("/api/waiting")).status()).toBe(403);
+    expect((await page.request.get(`/api/waiting/${id}/file/index.html`)).status()).toBe(403);
+    await signInMastodon(page, w, EVE, "/developer");
+    expect((await page.request.get(`/api/dev/waiting/${id}`)).status()).toBe(404);
+    expect((await page.request.delete(`/api/dev/waiting/${id}`, { headers: H })).status()).toBe(404);
+
+    // a decision counts only for what the reviewer saw
+    await signInMastodon(page, w, RITA, `/review#/waiting/${id}`);
+    await page.goto(`/review#/waiting/${id}`);
+    await expect(page.locator(".looks")).toContainText("A secret nobody should read.");
+    await expect(page.locator("#look-for")).toContainText("Nothing from this account was let through before");
+    await expect(page.locator(".files button").first()).toBeVisible();
+    await fits(page);
+    const other = await page.context().browser().newContext({ baseURL: BASE, extraHTTPHeaders: { "x-forwarded-for": "192.0.2.201" } });
+    const uma = await other.newPage();
+    await signInMastodon(uma, w, UMA, "/developer");
+    const again = await uma.request.post("/api/dev/submissions", form("night-owl", { ...sub, description: "Something else." }, {}));
+    expect([again.status(), (await again.json()).waiting]).toEqual([201, id]);
+    expect(w.waiting().length, "the same file").toBe(1);
+    await page.click("text=Let it through");
+    await page.click("text=Make it public");
+    await expect(page.locator("body")).toContainText("The sender changed it since you opened it");
+    expect(w.actions().length).toBe(before);
+
+    await page.reload();
+    await expect(page.locator(".looks")).toContainText("Something else.");
+    await page.getByRole("button", { name: "Turn it down" }).click();
+    await page.fill("#dlg-note", "This isn't a mini app.");
+    await page.click("text=Turn down and delete");
+    await expect(page).toHaveURL(/#\/$/);
+    await expect(page.locator("#first-looks")).toHaveCount(0);
+    expect(w.waiting(), "the file is gone").toEqual([]);
+    expect(w.actions().length).toBe(before);
+    expect((await page.request.get(`/api/waiting/${id}`)).status()).toBe(404);
+
+    await uma.goto("/developer");
+    await uma.click("text=Soup Poll");
+    await expect(uma.locator(".say")).toHaveText("This isn't a mini app.");
+    expect(JSON.stringify(await (await uma.request.get(`/api/dev/waiting/${id}`)).json())).not.toContain("Something else");
+    await uma.click("text=Remove from the list");
+    await expect(uma.locator("main")).not.toContainText("Soup Poll");
+
+    // taking it back, and deleting the account
+    const post = async () => (await (await uma.request.post("/api/dev/submissions", form("night-owl", sub, { xdc: file }))).json()).waiting;
+    await uma.goto(`/developer/waiting/${await post()}`);
+    await uma.getByRole("button", { name: "Take it back" }).click();
+    await uma.click('dialog button[value="yes"]');
+    await expect(uma.locator("h1")).toHaveText("Your apps");
+    expect(w.waiting()).toEqual([]);
+    await post();
+    expect(w.waiting().length).toBe(1);
+    expect((await uma.request.delete("/api/me", { headers: H })).status()).toBe(204);
+    expect(w.waiting()).toEqual([]);
+    expect((await (await page.request.get("/api/waiting")).json()).waiting).toEqual([]);
+    await other.close();
+  });
+
   test("a token of the store opens nothing here, and answers aren't kept in caches", async ({ page, request }) => {
     await signInMastodon(page, w, { username: "tom", display_name: "Tom" }, "/developer");
     const mine = await page.request.get("/api/dev/apps");
@@ -449,8 +546,13 @@ test.describe("developer pages", () => {
 
   test("an app that can't be opened in time still lands in the list", async ({ page }) => {
     await signInMastodon(page, w, { username: "tom", display_name: "Tom" }, "/developer");
+    expect((await page.request.post("/api/dev/submissions", form("slow-app", { ...SUB, repo: "example/slow-app" }))).status()).toBe(201);
+    await signInMastodon(page, w, RITA, "/review");
+    const { waiting: [{ id }] } = await (await page.request.get("/api/waiting")).json();
+    const { rev } = await (await page.request.get(`/api/waiting/${id}`)).json();
     w.slow(1200);
-    await page.request.post("/api/dev/submissions", { ...form("slow-app", { ...SUB, repo: "example/slow-app" }), timeout: 1800 }).catch(() => null); // gone before the answer
+    await page.request.post(`/api/waiting/${id}`, { headers: H, data: { rev, ok: true }, timeout: 1800 }).catch(() => null); // gone before the answer
+    await signInMastodon(page, w, { username: "tom", display_name: "Tom" }, "/developer");
     await expect(async () => {
       const { submissions } = await (await page.request.get("/api/dev/apps")).json();
       expect(submissions.map((s) => s.app_id)).toEqual(["slow-app"]);

@@ -536,7 +536,7 @@ pub async fn app(
         // nobody has shown yet that the source is theirs, and they could
         "unproven": proof == "submission" && crate::claims::Source::of(a).is_some(),
         "store": st.cfg.store_origins.first().map(|o| format!("{o}/#app/{id}")),
-        "waiting": waiting,
+        "waiting": waiting, "first_look": waits(&st, u.id, &id)?,
         "downloads": { "first_day": day - 29, "days": per_day, "total": total },
         "counting": st.cfg.apps_source.is_some(),
         "rating": st.db.summaries().map_err(api)?.into_iter().find(|(a, _)| *a == id).map(|(_, s)| s),
@@ -595,10 +595,15 @@ pub async fn one(
     Ok(Json(out))
 }
 
+/// What this account sent for an app and waits for a first look.
+fn waits(st: &AppState, user: i64, app: &str) -> Result<Option<crate::db::Waiting>, Failure> {
+    let w = st.db.waiting_for(user, app).map_err(api)?;
+    Ok(w.filter(|w| w.state == "waiting"))
+}
+
 /// A change of this submission that waits for a first look.
 fn first_look(st: &AppState, s: &Submission) -> Result<Option<crate::db::Waiting>, Failure> {
-    let w = st.db.waiting_for(s.user_id, &s.app_id).map_err(api)?;
-    Ok(w.filter(|w| w.pr == Some(s.pr) && w.state == "waiting"))
+    Ok(waits(st, s.user_id, &s.app_id)?.filter(|w| w.pr == Some(s.pr)))
 }
 
 /// DELETE /api/dev/submissions/{n}: take it back. The pull request is closed; it stays public.
@@ -619,8 +624,8 @@ pub async fn withdraw(
     }
     st.forge.close_pull_request(n).await.map_err(forge)?;
     st.db.settle_submission(n, "withdrawn").map_err(api)?;
+    let _turn = st.deciding.lock().await;
     if let Some(w) = first_look(&st, &s)? {
-        let _turn = st.deciding.lock().await;
         crate::waiting::forget(&st, &w)?;
     }
     st.recent.forget_open();

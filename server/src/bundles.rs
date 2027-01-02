@@ -210,6 +210,7 @@ mod tests {
         assert!(!base.join("escaped.txt").exists());
         unzip(&zip("app/index.html"), &to).unwrap();
         assert_eq!(std::fs::read(to.join("app/index.html")).unwrap(), b"hi");
+        assert!(unzip_up_to(&zip("big.txt"), &to, 1).is_err(), "two bytes");
         std::fs::remove_dir_all(&base).unwrap();
     }
 

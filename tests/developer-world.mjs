@@ -94,8 +94,9 @@ export async function startWorld({ port, side, mockPorts, env = {} }) {
     foreign: (n, index) => { fs.mkdirSync(pr(n, "."), { recursive: true }); fs.writeFileSync(pr(n, "index.json"), JSON.stringify(index)); },
     index: (n) => JSON.parse(fs.readFileSync(pr(n, "index.json"), "utf8")),
     uploads: () => { try { return fs.readdirSync(path.join(dir, "data", "uploads")); } catch { return []; } },
+    waiting: () => { try { return fs.readdirSync(path.join(dir, "data", "waiting")).filter((f) => !f.endsWith(".files")); } catch { return []; } },
     did: (action) => fs.appendFileSync(path.join(dir, "forge", "actions.jsonl"), `${JSON.stringify(action)}\n`),
-    actions: () => fs.readFileSync(path.join(dir, "forge", "actions.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l)),
+    actions: () => (fs.existsSync(path.join(dir, "forge", "actions.jsonl")) ? fs.readFileSync(path.join(dir, "forge", "actions.jsonl"), "utf8") : "").split("\n").filter(Boolean).map((l) => JSON.parse(l)),
     stop: async () => { await svc.stop(); server.close(); fs.rmSync(dir, { recursive: true, force: true }); },
   };
 }

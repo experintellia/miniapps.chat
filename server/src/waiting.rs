@@ -50,6 +50,8 @@ fn delete(st: &AppState, name: &str) {
 
 /// Keeps what an account sent, in place of what it sent for the same app before.
 pub async fn keep(st: &AppState, mut w: Waiting, sent: Option<PathBuf>) -> Result<i64, Failure> {
+    // not while a reviewer's decision about it is being carried out
+    let _turn = st.deciding.lock().await;
     let before = st.db.waiting_for(w.user_id, &w.app_id).map_err(api)?;
     let before = before.filter(|b| b.state == "waiting");
     if let Some(b) = before.as_ref().filter(|_| sent.is_none() && w.size == 0)
