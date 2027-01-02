@@ -46,6 +46,8 @@ pub struct AppState {
     pub forge: Arc<dyn forge::Forge>,
     /// Sandbox capabilities: random token -> unpacked app folder and when it was made (see sandbox.rs).
     pub caps: Mutex<HashMap<String, (PathBuf, std::time::Instant)>>,
+    /// The review bundle of each submission as a reviewer last opened it: pull request -> folder (see review.rs).
+    pub opened: Mutex<HashMap<u64, PathBuf>>,
     pub limits: Limits,
     /// The store's app ids (see catalog.rs).
     pub catalog: catalog::Catalog,
@@ -76,6 +78,7 @@ impl AppState {
             db,
             forge,
             caps: Default::default(),
+            opened: Default::default(),
             limits: Default::default(),
             logins: Default::default(),
             handoffs: Default::default(),
