@@ -165,7 +165,7 @@ fn keys(rows: &[PasskeyRow]) -> Vec<Passkey> {
 fn may_add(s: &Session, team: bool, rows: &[PasskeyRow], extra: i64) -> Result<(), Response> {
     let none = !rows.iter().any(|r| r.team || !team);
     if none || !team {
-        return if s.just_signed_in(extra) || (!team && !none && s.any_passkey_recent()) {
+        return if s.just_signed_in(extra) || (!team && !none && s.any_passkey_recent(extra)) {
             Ok(())
         } else if !none {
             Err(needs_passkey("confirm"))
@@ -625,7 +625,7 @@ pub async fn remove(
     };
     let counts = rows.iter().any(|r| r.id == id && r.team);
     // one from before the role goes like one of somebody without a role
-    let easy = s.just_signed_in(0) || (!team && s.any_passkey_recent());
+    let easy = s.just_signed_in(0) || (!team && s.any_passkey_recent(0));
     let strict = team && !s.passkey_recent();
     if !(s.passkey_recent() || (easy && !(team && counts))) {
         return needs_passkey("confirm");
@@ -814,7 +814,7 @@ mod tests {
         assert!(db.session("was").unwrap().is_none());
         let s = db.session("s").unwrap().unwrap();
         // not a full sign-in, and a passkey from before the role opens nothing
-        assert!(!s.just_signed_in(0) && !s.passkey_ok() && s.any_passkey_recent());
+        assert!(!s.just_signed_in(0) && !s.passkey_ok() && s.any_passkey_recent(0));
         assert!(db.passkeys_since().unwrap().is_empty());
         // used where it may count from now on
         let used = |count, new| db.passkey_confirmed((u, k, "{}"), count, "s", new).unwrap();

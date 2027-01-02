@@ -51,14 +51,15 @@ const passkeys = (() => {
   }
   /** Makes a passkey. Resolves to { backup_code }, or to null if the person cancels our own dialog */
   async function add() {
+    const ask = async () => (await post("/api/passkeys/add")).publicKey;
     let q;
-    try { q = (await post("/api/passkeys/add")).publicKey; } catch (e) {
+    try { q = await ask(); } catch (e) {
       if (e.data?.passkey !== "confirm") throw e;
       // the last time was too long ago: first the one they have, then the new one. Some browsers only ask again after
       // another tap, so there is a button for that
       if (!(await dialog("Changing your passkeys needs one you already have."))) return null;
-      q = (await post("/api/passkeys/add")).publicKey;
-      return step("Now the new passkey", "Your browser asks where to save it.", "Add passkey", () => create(q));
+      // a new question for each tap: one can't be used twice, and it gets too old after a few minutes
+      return step("Now the new passkey", "Your browser asks where to save it.", "Add passkey", async () => create(await ask()));
     }
     return create(q);
   }

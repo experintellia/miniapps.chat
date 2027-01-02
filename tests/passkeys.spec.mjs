@@ -269,7 +269,15 @@ test.describe("one sign-in and passkeys", () => {
     await fine(page);
     await first.off(); // the new one goes on another device
     await device(page);
-    await page.getByRole("dialog").getByRole("button", { name: "Add passkey" }).click();
+    const now = page.getByRole("dialog").getByRole("button", { name: "Add passkey" });
+    // somebody closes the browser's window first, then tries again
+    await page.evaluate(() => {
+      const real = navigator.credentials.create;
+      navigator.credentials.create = async () => { navigator.credentials.create = real; throw new DOMException("no", "NotAllowedError"); };
+    });
+    await now.click();
+    await expect(page.getByRole("dialog").locator(".err")).toBeVisible();
+    await now.click();
     await expect(page.getByRole("dialog")).toHaveCount(0);
     await expect(page.locator(".keys li")).toHaveCount(2);
   });

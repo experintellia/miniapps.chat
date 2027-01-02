@@ -156,8 +156,8 @@ impl Session {
         self.passkey_team && within(self.passkey_at, RECENT + extra)
     }
     /// The same with any passkey of the account, also one from before its role.
-    pub fn any_passkey_recent(&self) -> bool {
-        within(self.passkey_at, RECENT)
+    pub fn any_passkey_recent(&self, extra: i64) -> bool {
+        within(self.passkey_at, RECENT + extra)
     }
     pub fn passkey_ok(&self) -> bool {
         self.passkey_team && within(self.passkey_at, PASSKEY_TTL)
