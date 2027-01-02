@@ -65,38 +65,35 @@ jobs:
           CI: "1"
           XDCSTORE_BIN: ${{ github.workspace }}/server/target/debug/xdcstore
 
-  # TEMPORARY (remove before merging): look for the login test that hangs now and then on GitHub's machines.
-  # Both hangs so far came in the first run of a fresh "server" job, so this copies that job six times.
+  # TEMPORARY (remove before merging): look for the login test that hangs now and then on GitHub's machines
   hang-hunt:
     strategy:
       fail-fast: false
       matrix:
-        copy: [1, 2, 3, 4, 5, 6]
+        specs:
+          - tests/login.spec.mjs
+          - tests/review-ui.spec.mjs tests/login.spec.mjs tests/ratings.spec.mjs tests/reviews.spec.mjs tests/favourites.spec.mjs tests/downloads-service.spec.mjs tests/review-edits.spec.mjs tests/signout.spec.mjs
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: clippy, rustfmt
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: server
-      - name: Format, lint, unit tests
+      - run: cargo build
         working-directory: server
-        run: |
-          cargo fmt --check
-          cargo clippy --all-targets -- -D warnings
-          cargo test
-          cargo build
       - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - run: |
           npm ci --no-audit --no-fund
           npx playwright install --with-deps chromium
       - name: Run until the first failure
-        timeout-minutes: 20
+        timeout-minutes: 40
         run: |
-          for i in 1 2 3; do
-            npx playwright test tests/review-ui.spec.mjs tests/login.spec.mjs tests/ratings.spec.mjs tests/reviews.spec.mjs tests/favourites.spec.mjs tests/downloads-service.spec.mjs tests/review-edits.spec.mjs tests/signout.spec.mjs || { echo "failed in run $i"; exit 1; }
+          n=$([ "${{ matrix.specs }}" = tests/login.spec.mjs ] && echo 20 || echo 10)
+          for i in $(seq 1 $n); do
+            echo "::group::run $i of $n"
+            npx playwright test ${{ matrix.specs }} --trace off --reporter=line || { echo "::endgroup::"; echo "failed in run $i"; exit 1; }
+            echo "::endgroup::"
           done
         env:
           CI: "1"
