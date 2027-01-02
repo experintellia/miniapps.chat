@@ -568,13 +568,16 @@ function emulatorView(app) {
   const wrap = el("div", { class: "emu" });
   const log = el("div", { class: "log", role: "log", tabindex: "0", "aria-label": "Event log" });
   let chat;
-  const start = (members) => { chat?.stop(); chat = new Chat(app.sandbox, members, wrap, log); };
+  const start = (members) => { chat?.stop(); chat = new Chat(app, members, wrap, log); };
   const count = el("select", { "aria-label": "Chat members", onchange: () => start(Number(count.value)) },
     [2, 3, 4].map((k) => el("option", { value: k }, `${k} members`)));
   const view = el("div", {},
-    el("p", { class: "muted" }, "Each frame is one chat member running the app in a sandbox. Updates and realtime data go between them like in a chat. Storage is in memory and resets on Reset."),
+    el("p", { class: "muted" }, `Each frame is one chat member running the app in a sandbox. Updates and realtime data go between them like in a chat. ${app.sandbox_origin
+      ? "Each member has its own storage, which stays when you reopen the app and is cleared on Reset."
+      : "Storage is in memory: it resets when you reopen the app or press Reset, and IndexedDB isn't available."}`),
     el("div", { class: "row", style: "margin-bottom:10px" }, count,
       el("button", { class: "btn", onclick: () => start(Number(count.value)) }, "Reset"),
+      el("button", { class: "btn", onclick: () => chat.reopen() }, "Reopen app"),
       el("button", { class: "btn", onclick: (e) => {
         chat.offline = !chat.offline;
         if (!chat.offline) chat.flush();
@@ -587,26 +590,36 @@ function emulatorView(app) {
 }
 
 class Chat {
-  constructor(base, members, wrap, log) {
+  constructor(app, members, wrap, log) {
     this.updates = []; this.serial = 0; this.log = log; this.offline = false; this.queue = [];
     this.frames = []; this.listening = new Set(); this.realtime = new Set();
+    // with a sandbox domain every member gets its own origin; a new random label per chat clears storage
+    const label = Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => b.toString(36).padStart(2, "0")).join("");
+    this.origins = Array.from({ length: members }, (_, i) => app.sandbox_origin ? app.sandbox_origin.replace("{label}", `${label}-${i}`) : null);
     this.onmsg = (e) => this.handle(e);
     window.addEventListener("message", this.onmsg);
     log.replaceChildren();
     wrap.replaceChildren(...Array.from({ length: members }, (_, i) => {
-      const f = el("iframe", { sandbox: "allow-scripts allow-forms allow-modals allow-pointer-lock", src: `${base}/${i}/index.html`, title: `${["Alice", "Bob", "Carol", "Dave"][i]} (member ${i + 1})` });
+      const f = el("iframe", { sandbox: `allow-scripts allow-forms allow-modals allow-pointer-lock${this.origins[i] ? " allow-same-origin" : ""}`,
+        src: `${this.origins[i] || ""}${app.sandbox}/${i}/index.html`, title: `${["Alice", "Bob", "Carol", "Dave"][i]} (member ${i + 1})` });
       this.frames.push(f);
       return el("div", { class: "peer" }, el("h4", {}, ["Alice", "Bob", "Carol", "Dave"][i]), f);
     }));
   }
+  /** Close and open the app in every member, like leaving the chat and coming back; the updates stay. */
+  reopen() {
+    this.listening.clear(); this.realtime.clear();
+    for (const f of this.frames) f.src = f.src;
+    this.write("app reopened in every member");
+  }
   stop() { window.removeEventListener("message", this.onmsg); }
   write(text) { this.log.prepend(el("div", {}, `${new Date().toLocaleTimeString()} ${text}`)); }
-  send(i, msg) { this.frames[i].contentWindow?.postMessage({ __xdcemu: 1, ...msg }, "*"); }
+  send(i, msg) { this.frames[i].contentWindow?.postMessage({ __xdcemu: 1, ...msg }, this.origins[i] || "*"); }
   flush() { for (const q of this.queue.splice(0)) this.deliver(q); }
   deliver(u) { for (const i of this.listening) this.send(i, { type: "update", update: u }); }
   handle(e) {
     const i = this.frames.findIndex((f) => f.contentWindow === e.source);
-    if (i < 0 || !e.data?.__xdcemu) return;
+    if (i < 0 || (this.origins[i] && e.origin !== this.origins[i]) || !e.data?.__xdcemu) return;
     const d = e.data, who = ["Alice", "Bob", "Carol", "Dave"][i];
     if (d.type === "listen") {
       this.listening.add(i);

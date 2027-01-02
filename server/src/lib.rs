@@ -72,6 +72,40 @@ style-src 'self' 'unsafe-inline'; font-src 'self' data:; \
 img-src 'self' data: blob:; frame-src 'self'; worker-src 'self' blob: data:; connect-src 'self'; \
 frame-ancestors 'none'; form-action 'self'; base-uri 'none'";
 
+/// The staff pages' CSP; with a sandbox domain, the emulator's frames come from its subdomains.
+fn page_csp(cfg: &config::Config) -> String {
+    match &cfg.sandbox_domain {
+        Some(d) => PAGE_CSP.replace("frame-src 'self'", &format!("frame-src {}", d.csp_source())),
+        None => PAGE_CSP.to_string(),
+    }
+}
+
+/// On the sandbox domain only the emulator's files are served: apps under review never get the review
+/// UI, the API or the login on their origin.
+async fn sandbox_host_guard(
+    State(st): State<Arc<AppState>>,
+    req: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> Response {
+    if let Some(d) = &st.cfg.sandbox_domain {
+        let host = req
+            .headers()
+            .get(header::HOST)
+            .and_then(|h| h.to_str().ok())
+            .unwrap_or_default();
+        // and the other way round: an app's files never come from the service's own host, where they would
+        // run with the reviewer's session (a frame can navigate itself there)
+        if d.owns(host) != req.uri().path().starts_with("/sandbox/") {
+            return StatusCode::NOT_FOUND.into_response();
+        }
+        // a service worker could answer with pages that have no CSP and so reach the network
+        if req.headers().contains_key("service-worker") {
+            return StatusCode::NOT_FOUND.into_response();
+        }
+    }
+    next.run(req).await
+}
+
 pub fn router(state: Arc<AppState>) -> Router {
     Router::new()
         .route("/", get(|| async { Redirect::to("/review") }))
@@ -125,6 +159,10 @@ pub fn router(state: Arc<AppState>) -> Router {
             }),
         )
         .route("/sandbox/{cap}/{peer}/{*path}", get(sandbox::serve))
+        .layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            sandbox_host_guard,
+        ))
         .with_state(state)
 }
 
@@ -139,20 +177,20 @@ fn asset(ct: &'static str, body: &'static str) -> Response {
         .into_response()
 }
 
-fn page(html: String) -> Response {
+fn page(st: &AppState, html: String) -> Response {
     (
         [
-            (header::CONTENT_SECURITY_POLICY, PAGE_CSP),
-            (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
-            (header::REFERRER_POLICY, "same-origin"),
+            (header::CONTENT_SECURITY_POLICY, page_csp(&st.cfg)),
+            (header::X_CONTENT_TYPE_OPTIONS, "nosniff".into()),
+            (header::REFERRER_POLICY, "same-origin".into()),
         ],
         Html(html),
     )
         .into_response()
 }
 
-async fn review_page() -> Response {
-    page(REVIEW_HTML.replace("__MONACO__", "/vendor/monaco/vs"))
+async fn review_page(State(st): State<Arc<AppState>>) -> Response {
+    page(&st, REVIEW_HTML.replace("__MONACO__", "/vendor/monaco/vs"))
 }
 
 async fn login_page(
@@ -166,7 +204,7 @@ async fn login_page(
     } else {
         ""
     };
-    page(LOGIN_HTML.replace("__NOTE__", note))
+    page(&st, LOGIN_HTML.replace("__NOTE__", note))
 }
 
 /// A file of the pinned Monaco version, from the copy in `cache` or else from `cdn`. Its sha256 must be the known

@@ -3,10 +3,11 @@
 // passes realtime data between members that joined the channel.
 (() => {
   if (window.webxdc && window.webxdc.__emulator) return;
-  const SELF_ADDR = "__SELF_ADDR__", SELF_NAME = "__SELF_NAME__";
+  const SELF_ADDR = "__SELF_ADDR__", SELF_NAME = "__SELF_NAME__", PARENT = "__PARENT_ORIGIN__";
 
-  // The frame has an opaque origin, where localStorage and sessionStorage throw. Messengers give apps
-  // working storage, so stand in with an in-memory one (it resets on reload; IndexedDB stays unavailable).
+  // Without a sandbox domain the frame has an opaque origin, where localStorage and sessionStorage throw.
+  // Messengers give apps working storage, so stand in with an in-memory one (it resets on reload;
+  // IndexedDB stays unavailable). On a sandbox domain the real ones work and this does nothing.
   for (const name of ["localStorage", "sessionStorage"]) {
     try { window[name].getItem("x"); continue; } catch { /* replace it */ }
     const m = new Map();
@@ -21,7 +22,7 @@
     try { Object.defineProperty(window, name, { value: store, configurable: true }); } catch { /* leave it */ }
   }
 
-  const post = (msg) => parent.postMessage({ __xdcemu: 1, ...msg }, "*");
+  const post = (msg) => parent.postMessage({ __xdcemu: 1, ...msg }, PARENT);
   let listener = null, lastSerial = 0, replayed = null;
   const channel = {
     listener: null, joined: false,
@@ -36,7 +37,7 @@
   };
 
   window.addEventListener("message", (e) => {
-    if (e.source !== parent || !e.data || !e.data.__xdcemu) return;
+    if (e.source !== parent || (PARENT !== "*" && e.origin !== PARENT) || !e.data || !e.data.__xdcemu) return;
     const d = e.data;
     if (d.type === "update" && listener && d.update.serial > lastSerial) {
       lastSerial = d.update.serial;
