@@ -323,7 +323,7 @@ export function listingChanges(before, after) {
     return ["repo", "forge"].filter((k) => before[k] !== after[k]).map((field) => ({ field, before: before[field] ?? null, after: after[field] ?? null }));
   const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
   return [...new Set([...FIELD_ORDER, ...Object.keys(before), ...Object.keys(after)])]
-    .filter((k) => !["sha256", "version", "claimed", "rights_confirmed"].includes(k) && !same(before[k], after[k]))
+    .filter((k) => !["sha256", "version", "released_at", "claimed", "rights_confirmed"].includes(k) && !same(before[k], after[k]))
     // the release watcher moves it on with the version
     .filter((k) => !(k === "asset" && after.claimed === true && before.asset && after.asset && shapeOf(before.asset) === shapeOf(after.asset)))
     .map((field) => ({ field, before: before[field] ?? null, after: after[field] ?? null }));

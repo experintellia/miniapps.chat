@@ -255,11 +255,11 @@ Part of the one small service (see [SERVER.md](SERVER.md)). A reviewer opens a p
   from a CDN once, checks each file against `server/static/monaco-files.json` and serves it itself.
 
 **Approve and merge** first commits, on top of the reviewed commit, the catalog file **pinned** to the
-reviewed `.xdc` (its `sha256`, and the release tag as `version`) and the approved screenshots
+reviewed `.xdc` (its `sha256`, and for releases the tag as `version` and its date as `released_at`) and the approved screenshots
 (`screenshots/<app id>/`), plus the Polished checklist if the reviewer filled it in, then merges, and comments on the pull request. Everything is pinned to the
 reviewed commit, so a later push can't slip through. For pull requests from the repository itself the
 commit goes on their branch; forks can't be pushed to, so their reviewed commit is copied to a
-`review/pr-<n>` branch, gets the commit there and is merged from it (the forge then shows the pull request as
+`review/pr-<n>` branch, gets the commit there and is merged from it with a short-lived pull request (the forge then shows the pull request as
 merged) and the branch is deleted. A pull request that also changes files outside `catalog/` (checked
 against the forge's list of changed files, not the bundle) can't be approved here; it needs a normal code
 review. The same goes for one that changes, removes or renames files of an app that isn't part of the

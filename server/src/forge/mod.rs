@@ -20,6 +20,12 @@ use axum::http::HeaderMap;
 use serde::Serialize;
 use std::path::PathBuf;
 
+/// Branches the service makes to merge a fork's pull request (review.rs).
+pub const REVIEW_BRANCH: &str = "review/pr-";
+/// Seconds to wait before each try: a forge checks a new pull request for conflicts first, and refuses to merge
+/// until that is done.
+const MERGE_WAITS: [u64; 5] = [0, 1, 2, 4, 8];
+
 /// An open (or just merged) pull request, as far as the store cares.
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct PullRequest {
@@ -50,6 +56,8 @@ pub struct PullRequest {
     /// Every path the pull request touches, from the same list: added, changed and removed files, and
     /// both paths of a renamed one. Approving is refused when one doesn't belong to a reviewed app.
     pub touched: Vec<String>,
+    /// The ones of them that it only deletes.
+    pub deleted: Vec<String>,
 }
 
 /// What CI produced for a pull request (scripts/review/run.mjs): either a zip to unpack or a

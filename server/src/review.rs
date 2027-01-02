@@ -351,7 +351,10 @@ pub async fn approve(
         let edits = body.listing.get(id);
         // the checks look at this file only when the submission says that it is the app
         let beside = format!("catalog/{id}.xdc");
-        if report["submission"]["upload"] != true && pr.touched.contains(&beside) {
+        if report["submission"]["upload"] != true
+            && pr.touched.contains(&beside)
+            && !pr.deleted.contains(&beside)
+        {
             return Err(err(
                 StatusCode::CONFLICT,
                 format!("this pull request also changes {beside}, which the app doesn't use"),
@@ -572,6 +575,14 @@ pub fn pin(
     {
         sub.insert("version".into(), v.into());
     }
+    // When the release came out, as the forge said it then. Claims compare accounts with it (claims.rs), so it has
+    // to come from the review and not from whoever has the repository later.
+    sub.remove("released_at");
+    if sub.contains_key("repo")
+        && let Some(t) = report["released_at"].as_str()
+    {
+        sub.insert("released_at".into(), t.into());
+    }
     // Without a link of its own, the reviewer saw the one from the .xdc's manifest. Write that one down: the
     // store build doesn't read it from the .xdc, where another parser might find something else.
     if !sub.contains_key("source_code_url")
@@ -613,7 +624,7 @@ async fn land(
         }
         return Err(last.unwrap());
     }
-    let branch = format!("review/pr-{n}");
+    let branch = format!("{}{n}", crate::forge::REVIEW_BRANCH);
     forge.create_branch(&branch, &pr.head_sha).await?;
     let res = async {
         forge
@@ -752,6 +763,19 @@ mod tests {
         assert!(changed.is_empty());
         assert_eq!(v["subtitle"], "Old one");
         assert_eq!(v["sha256"], "a".repeat(64));
+    }
+
+    #[test]
+    fn pin_writes_down_when_the_release_came_out() {
+        let date = |r: &Value| {
+            let (file, _) = pin(r, None).ok().unwrap();
+            serde_json::from_slice::<Value>(&file).unwrap()["released_at"].clone()
+        };
+        let mut r = report();
+        r["submission"]["released_at"] = json!("2001-01-01T00:00:00Z");
+        assert_eq!(date(&r), Value::Null, "not what the submission says");
+        r["released_at"] = json!("2026-12-20T10:00:00Z");
+        assert_eq!(date(&r), "2026-12-20T10:00:00Z");
     }
 
     #[test]

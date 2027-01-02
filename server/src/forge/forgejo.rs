@@ -13,7 +13,9 @@
 //!
 //! Review bundles come from Forgejo Actions through the artifacts API, which Forgejo 15 doesn't have yet.
 
-use super::{Bundle, Forge, NewPullRequest, PullRequest, WebhookEvent, github};
+use super::{
+    Bundle, Forge, MERGE_WAITS, NewPullRequest, PullRequest, REVIEW_BRANCH, WebhookEvent, github,
+};
 use anyhow::{Context, Result, anyhow, bail};
 use async_trait::async_trait;
 use axum::http::HeaderMap;
@@ -26,10 +28,6 @@ use std::time::Duration;
 /// until a page is empty, not until one is short.
 const PAGE: &str = "50";
 const MAX_PAGES: u32 = 200;
-/// Forgejo checks a pull request for conflicts in the background and refuses to merge until that is done.
-const MERGE_WAITS: [u64; 5] = [0, 1, 2, 4, 8];
-/// Branches the service makes to merge a fork's pull request (review.rs).
-const REVIEW_BRANCH: &str = "review/pr-";
 
 pub struct Forgejo {
     /// .../api/v1/repos/<owner>/<name>

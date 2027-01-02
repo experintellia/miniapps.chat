@@ -12,7 +12,8 @@
 //! For local development a personal token in GITHUB_TOKEN works instead of the app.
 
 use super::{
-    Bundle, Forge, NewPullRequest, PullRequest, WebhookEvent, is_catalog_file, is_in_catalog,
+    Bundle, Forge, MERGE_WAITS, NewPullRequest, PullRequest, REVIEW_BRANCH, WebhookEvent,
+    is_catalog_file, is_in_catalog,
 };
 use anyhow::{Context, Result, anyhow, bail};
 use async_trait::async_trait;
@@ -338,7 +339,9 @@ impl Forge for GitHub {
             }
             let pr = parse_pr(&v, &files, &self.repo, &self.branch);
             seen.insert(key, files);
-            if !pr.catalog_files.is_empty() {
+            // merge_branch's own pull requests are not submissions
+            let ours = pr.same_repo && pr.head_ref.starts_with(REVIEW_BRANCH);
+            if !pr.catalog_files.is_empty() && !ours {
                 out.push(pr);
             }
         }
@@ -494,14 +497,40 @@ impl Forge for GitHub {
         Ok(())
     }
 
-    async fn merge_branch(&self, _pr: &PullRequest, branch: &str, message: &str) -> Result<()> {
-        self.call(
-            reqwest::Method::POST,
-            "merges",
-            Some(json!({ "base": self.branch, "head": branch, "commit_message": message })),
-        )
-        .await?;
-        Ok(())
+    /// With a pull request of its own, because a protected default branch takes nothing else. A merge commit keeps
+    /// the fork's commit as it is, so GitHub shows the developer's pull request as merged too.
+    async fn merge_branch(&self, pr: &PullRequest, branch: &str, message: &str) -> Result<()> {
+        let sha = self.branch_head(branch).await?;
+        let helper = self
+            .call(
+                reqwest::Method::POST,
+                "pulls",
+                Some(json!({ "title": message, "head": branch, "base": self.branch,
+                    "body": format!("The reviewed commit of #{} with what the review added, opened by the store to merge it.", pr.number) })),
+            )
+            .await?;
+        let number = helper["number"]
+            .as_u64()
+            .ok_or_else(|| anyhow!("pull request without number"))?;
+        let mut last = None;
+        for wait in MERGE_WAITS {
+            tokio::time::sleep(Duration::from_secs(wait)).await;
+            last = self
+                .call(
+                    reqwest::Method::PUT,
+                    &format!("pulls/{number}/merge"),
+                    Some(json!({ "sha": sha, "merge_method": "merge", "commit_title": message })),
+                )
+                .await
+                .err();
+            if last.is_none() {
+                return Ok(());
+            }
+        }
+        if let Err(e) = self.close_pull_request(number).await {
+            tracing::warn!("could not close #{number}: {e:#}");
+        }
+        Err(last.unwrap_or_else(|| anyhow!("not merged")))
     }
 
     async fn read_file(&self, path: &str) -> Result<Option<Vec<u8>>> {
@@ -586,6 +615,12 @@ pub(super) fn parse_pr(v: &Value, files: &[Value], repo: &str, branch: &str) -> 
             total - files.len() as u64
         ));
     }
+    let deleted = files
+        .iter()
+        .filter(|f| matches!(f["status"].as_str(), Some("removed" | "deleted")))
+        .filter_map(|f| f["filename"].as_str())
+        .map(String::from)
+        .collect();
     PullRequest {
         number: v["number"].as_u64().unwrap_or_default(),
         title: v["title"].as_str().unwrap_or_default().into(),
@@ -603,6 +638,7 @@ pub(super) fn parse_pr(v: &Value, files: &[Value], repo: &str, branch: &str) -> 
             .collect(),
         outside_catalog: outside,
         touched,
+        deleted,
         head_ref: v["head"]["ref"].as_str().unwrap_or_default().into(),
         // unknown counts as another branch
         other_base: Some(v["base"]["ref"].as_str().unwrap_or("?"))
@@ -814,6 +850,62 @@ mod tests {
             .route("/zip/{which}", get(|P(w): P<String>| async move { w }));
         tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
         base
+    }
+
+    /// The default branch may only change through pull requests, also for what comes from a fork.
+    #[tokio::test]
+    async fn a_fork_is_merged_with_a_pull_request_of_our_own() {
+        use axum::{Json, Router, routing::get, routing::put};
+        let asked = std::sync::Arc::new(std::sync::Mutex::new(Vec::<Value>::new()));
+        let (made, merged) = (asked.clone(), asked.clone());
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let api = format!("http://{}", listener.local_addr().unwrap());
+        let app = Router::new()
+            .route(
+                "/repos/store/catalog/git/ref/heads/review/pr-7",
+                get(|| async { Json(json!({ "object": { "sha": "c0ffee" } })) }),
+            )
+            .route(
+                "/repos/store/catalog/pulls",
+                get(|| async {
+                    Json(json!([{ "number": 8, "base": { "ref": "main" },
+                        "head": { "sha": "c0ffee", "ref": "review/pr-7", "repo": { "full_name": "store/catalog" } } }]))
+                })
+                .post(move |Json(v): Json<Value>| async move {
+                    made.lock().unwrap().push(v);
+                    Json(json!({ "number": 8 }))
+                }),
+            )
+            .route(
+                "/repos/store/catalog/pulls/8/files",
+                get(|| async { Json(json!([{ "filename": "catalog/my-list.json" }])) }),
+            )
+            .route(
+                "/repos/store/catalog/pulls/8/merge",
+                put(move |Json(v): Json<Value>| async move {
+                    let mut l = merged.lock().unwrap();
+                    l.push(v);
+                    // not ready the first time
+                    match l.len() {
+                        2 => (axum::http::StatusCode::METHOD_NOT_ALLOWED, Json(json!({}))),
+                        _ => (axum::http::StatusCode::OK, Json(json!({ "merged": true }))),
+                    }
+                }),
+            );
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let auth = Auth::Token("t".into());
+        let mut gh = GitHub::new("store/catalog".into(), "main".into(), auth, None).unwrap();
+        gh.api = api;
+        gh.merge_branch(&pr7(), "review/pr-7", "Add my-list (#7)")
+            .await
+            .unwrap();
+        let asked = asked.lock().unwrap().clone();
+        assert_eq!(asked.len(), 3);
+        assert_eq!(asked[0]["head"], "review/pr-7");
+        assert_eq!(asked[0]["base"], "main");
+        assert_eq!(asked[2]["sha"], "c0ffee");
+        assert_eq!(asked[2]["merge_method"], "merge");
+        assert!(gh.open_submissions().await.unwrap().is_empty());
     }
 
     fn pr7() -> PullRequest {

@@ -416,7 +416,8 @@ def build_repo_app(item: dict) -> dict:
         "source_code_url": repo_info["html_url"] if forge == "github.com" else f"https://{forge}/{repo}",
         "version": release["tag_name"],
         "released": (release.get("published_at") or "")[:10] or None,
-        "released_at": release.get("published_at"),
+        # claims compare accounts with this one (server/src/claims.rs), so it is the date the review saw, not today's answer
+        "released_at": item.get("released_at"),
     })
 
 
