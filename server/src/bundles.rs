@@ -87,7 +87,7 @@ pub fn unzip(bytes: &[u8], to: &Path) -> Result<()> {
         let mut f = z.by_index(i)?;
         let rel = f
             .enclosed_name()
-            .ok_or_else(|| anyhow!("unsafe path in bundle: {}", f.name()))?;
+            .ok_or_else(|| anyhow!("unsafe path in bundle: {:?}", f.name_raw()))?;
         total += f.size();
         if total > 500 * 1024 * 1024 {
             bail!("bundle too large");
@@ -130,6 +130,26 @@ pub fn valid_app_id(id: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_bundle_cannot_write_outside_its_folder() {
+        use std::io::Write;
+        let zip = |name: &str| {
+            let mut z = zip::ZipWriter::new(std::io::Cursor::new(vec![]));
+            z.start_file(name, zip::write::SimpleFileOptions::default())
+                .unwrap();
+            z.write_all(b"hi").unwrap();
+            z.finish().unwrap().into_inner()
+        };
+        let base = std::env::temp_dir().join(format!("xdcstore-unzip-{}", std::process::id()));
+        let to = base.join("bundle");
+        std::fs::create_dir_all(&to).unwrap();
+        assert!(unzip(&zip("../escaped.txt"), &to).is_err());
+        assert!(!base.join("escaped.txt").exists());
+        unzip(&zip("app/index.html"), &to).unwrap();
+        assert_eq!(std::fs::read(to.join("app/index.html")).unwrap(), b"hi");
+        std::fs::remove_dir_all(&base).unwrap();
+    }
 
     #[tokio::test]
     async fn a_commit_with_the_same_prefix_gets_its_own_bundle() {
