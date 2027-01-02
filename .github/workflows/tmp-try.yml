@@ -1,0 +1,25 @@
+name: Temporary try of the release watcher
+on:
+  push:
+    branches: [claude/project-thread-69wq9q]
+permissions:
+  contents: read
+jobs:
+  try:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      STORE_DATA: ${{ github.workspace }}/data
+      GITHUB_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+        with: {persist-credentials: false}
+      - uses: actions/checkout@v7
+        with: {repository: experintellia/miniapps.chat-data, path: data, persist-credentials: false}
+      - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - run: npm ci --no-audit --no-fund && npx playwright install --with-deps chromium
+      - name: dry run as it is
+        run: time node scripts/review/watch-releases.mjs --repo experintellia/miniapps.chat-data --dry-run
+      - name: try
+        if: always()
+        run: node tmp-try/try.mjs alr86-bakht bespinas-conviu
