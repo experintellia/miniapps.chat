@@ -666,6 +666,12 @@ pub async fn request_changes(
 
 /// A pull request is over: what that means for who sent it, and its review results can go.
 async fn settle(st: &AppState, n: u64, state: &str) {
+    // it was merged just now, so the store can't show it yet
+    if let Ok(Some(app)) = st.db.open_submission(n)
+        && let Err(e) = (st.db).set_entry(n, &crate::developer::entry(st, &app).await)
+    {
+        tracing::error!("submission #{n}: {e:#}");
+    }
     if let Err(e) = st.db.settle_submission(n, state) {
         tracing::error!("submission #{n} is {state}: {e:#}");
     }

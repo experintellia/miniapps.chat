@@ -17,6 +17,7 @@ use axum::extract::{FromRequestParts, Path, State};
 use axum::http::{StatusCode, header, request::Parts};
 use axum::response::{IntoResponse, Response};
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -86,6 +87,12 @@ pub async fn listed(st: &AppState) -> Result<Apps, Failure> {
             "The store's app list can't be read right now. Please try again in a minute.",
         )
     })
+}
+
+/// The address of an app's page in the store.
+fn store_page(st: &AppState, id: &str) -> Option<String> {
+    let origin = st.cfg.store_origins.first()?;
+    Some(format!("{origin}/#app/{id}"))
 }
 
 /// The address of an app's icon on the store.
@@ -298,6 +305,7 @@ async fn ask_open(st: Arc<AppState>, changes: u64, tell: tokio::sync::watch::Sen
 /// - waiting: for a reviewer
 /// - approved: the store shows it with its next build
 /// - listed: it is in the store
+/// - gone: it was, and the app isn't there anymore
 /// - closed: turned down
 /// - withdrawn
 async fn progress(
@@ -354,10 +362,54 @@ async fn progress(
     Ok(out)
 }
 
+/// How the store's list shows an app, as a checksum. "" when it isn't there.
+pub async fn entry(st: &AppState, app: &str) -> String {
+    let apps = st.catalog.apps().await;
+    apps.and_then(|a| a.get(app).map(sum_of))
+        .unwrap_or_default()
+}
+
+fn sum_of(app: &App) -> String {
+    hex::encode(Sha256::digest(app.data.to_string()))
+}
+
+/// The store builds itself anew within about an hour. A change that the list doesn't show by then isn't visible there.
+const BUILT_BY_THEN: i64 = 2 * 3600;
+
+/// Since when an accepted submission is in the store; 0: nobody knows since when. None: it isn't there yet.
+fn live_since(s: &Submission, apps: &Apps, now: i64) -> Option<i64> {
+    let app = apps.get(&s.app_id)?;
+    if !s.is_update || sum_of(app) != s.entry {
+        return Some(now);
+    }
+    (now - s.settled_at > BUILT_BY_THEN).then_some(0)
+}
+
+/// Notes when accepted submissions get into the store, so that their senders see the right date whenever they look.
+pub async fn watch_store(st: Arc<AppState>) {
+    loop {
+        tokio::time::sleep(std::time::Duration::from_secs(600)).await;
+        let waiting = st.db.not_live_yet().unwrap_or_default();
+        if waiting.is_empty() {
+            continue;
+        }
+        let Some(apps) = st.catalog.apps().await else {
+            continue;
+        };
+        for s in waiting {
+            if let Some(at) = live_since(&s, &apps, crate::db::now())
+                && let Err(e) = st.db.set_live(s.pr, at)
+            {
+                tracing::error!("submission #{}: {e:#}", s.pr);
+            }
+        }
+    }
+}
+
 /// One submission with where it is now. Notes when it was merged or closed meanwhile.
 async fn submission(st: &Arc<AppState>, s: &Submission, apps: &Apps) -> Result<Value, Failure> {
     let mut out = json!(s);
-    let mut state = s.state.clone();
+    let (mut state, mut live) = (s.state.clone(), s.live_at);
     match progress(st, s.user_id, s.pr, &s.app_id, &state).await {
         Ok(p) => {
             let now = p["status"].as_str().unwrap_or_default();
@@ -376,7 +428,28 @@ async fn submission(st: &Arc<AppState>, s: &Submission, apps: &Apps) -> Result<V
     }
     let app = apps.get(&s.app_id);
     if state == "merged" {
-        out["status"] = if app.is_some() { "listed" } else { "approved" }.into();
+        if live.is_none() {
+            // merged long ago perhaps, when nobody told us
+            let late = s.state == "open";
+            let s = Submission {
+                settled_at: if late { crate::db::now() } else { s.settled_at },
+                ..s.clone()
+            };
+            live = live_since(&s, apps, crate::db::now()).map(|at| if late { 0 } else { at });
+            if let Some(at) = live {
+                st.db.set_live(s.pr, at).map_err(api)?;
+            }
+        }
+        out["live_at"] = json!(live);
+        out["status"] = match (live, app) {
+            (Some(_), Some(_)) => "listed",
+            (Some(_), None) => "gone",
+            (None, _) => "approved",
+        }
+        .into();
+        if app.is_some() {
+            out["store"] = json!(store_page(st, &s.app_id));
+        }
     }
     out["icon"] = json!(app.and_then(|a| icon(st, a)));
     out["forge"] = st.forge.name().into();
@@ -535,7 +608,7 @@ pub async fn app(
         "source": a.data["source_code_url"],
         // nobody has shown yet that the source is theirs, and they could
         "unproven": proof == "submission" && crate::claims::Source::of(a).is_some(),
-        "store": st.cfg.store_origins.first().map(|o| format!("{o}/#app/{id}")),
+        "store": store_page(&st, &id),
         "waiting": waiting, "first_look": waits(&st, u.id, &id)?,
         "downloads": { "first_day": day - 29, "days": per_day, "total": total },
         "counting": st.cfg.apps_source.is_some(),
@@ -648,5 +721,38 @@ mod tests {
             json!({ "title": "Dark mode", "text": "The list stays white.", "details": null })
         );
         assert_eq!(m["small"][0]["title"], "made-up");
+    }
+
+    #[test]
+    fn a_change_is_live_when_the_list_shows_it() {
+        let list = |subtitle: &str| -> Apps {
+            let body = json!({ "apps": [{ "id": "list", "name": "List", "subtitle": subtitle }] });
+            Arc::new(crate::catalog::parse(body.to_string().as_bytes()).unwrap())
+        };
+        let (old, new) = (list("Old"), list("New"));
+        let mut s = Submission {
+            pr: 1,
+            user_id: 1,
+            app_id: "list".into(),
+            name: "List".into(),
+            is_update: true,
+            state: "merged".into(),
+            created_at: 0,
+            url: String::new(),
+            entry: sum_of(&old["list"]),
+            settled_at: 10_000,
+            live_at: None,
+        };
+        assert_eq!(live_since(&s, &old, 10_600), None);
+        assert_eq!(live_since(&s, &new, 10_600), Some(10_600));
+        assert_eq!(
+            live_since(&s, &old, 10_000 + BUILT_BY_THEN + 1),
+            Some(0),
+            "nothing to see in the list: live, but nobody knows since when"
+        );
+        s.is_update = false;
+        assert_eq!(live_since(&s, &old, 10_600), Some(10_600));
+        s.app_id = "other".into();
+        assert_eq!(live_since(&s, &old, 99_999), None);
     }
 }

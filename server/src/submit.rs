@@ -1147,6 +1147,9 @@ pub async fn publish(st: &Arc<AppState>, reviewer: &User, w: &Waiting) -> Result
             state: "open".into(),
             created_at: w.created_at,
             url: pr.url.clone(),
+            entry: crate::developer::entry(st, id).await,
+            settled_at: 0,
+            live_at: None,
         })
         .map_err(api)?;
     Ok(pr.number)

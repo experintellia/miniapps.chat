@@ -29,6 +29,7 @@ async fn main() -> Result<()> {
     tokio::spawn(xdcstore::export::run(state.clone()));
     tokio::spawn(xdcstore::auth::delete_unused_accounts(state.clone()));
     tokio::spawn(xdcstore::waiting::tidy_daily(state.clone()));
+    tokio::spawn(xdcstore::developer::watch_store(state.clone()));
     tokio::spawn(downloads::forget_clients(state.clone()));
     let listener = tokio::net::TcpListener::bind(&listen).await?;
     tracing::info!("listening on http://{listen}");

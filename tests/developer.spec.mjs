@@ -245,6 +245,7 @@ test.describe("developer pages", () => {
     // also someone with a proven claim waits for a first look
     await expect(page).toHaveURL(/\/developer\/waiting\/1$/);
     await expect(page.locator(".steps")).toContainText("only our reviewers can see it");
+    await expect(page.locator(".steps li").last()).toHaveText("4Change is live in the storeUsually within an hour after the approval");
     expect(w.actions(), "nothing reaches the forge").toEqual([]);
     await page.goto("/developer/app/plant-diary");
     await expect(page.locator("text=Change the store page")).toHaveCount(0);
@@ -412,6 +413,8 @@ test.describe("developer pages", () => {
       await page.goto("/developer");
       await expect(page.locator(".badge.ok")).toHaveText("Approved", { timeout: 500 });
     }).toPass({ timeout: 15_000 }); // the forge is asked again after ten seconds
+    await page.goto("/developer/submission/3");
+    await expect(page.locator(".steps li").last()).toHaveText("4In the storeUsually within an hour");
     expect((await (await page.request.get("/api/dev/apps")).json()).apps.map((a) => a.id)).toEqual(["soup-poll"]);
     await signInMastodon(page, w, RITA, "/claims");
     await expect(page.locator(".person", { hasText: "soup-poll" })).toContainText("Not proven");
@@ -494,6 +497,10 @@ test.describe("developer pages", () => {
     await page.click("text=Uncover this picture");
     await expect(page.locator(".looking img")).toBeVisible();
     await page.click("text=Cover it again");
+    await expect(page.locator(".looking img")).toHaveCount(0);
+    await page.click("#show-all");
+    await expect(page.locator(".looking img")).toBeVisible();
+    await page.click("#show-all");
     await expect(page.locator(".looking img")).toHaveCount(0);
     await fits(page);
     const other = await page.context().browser().newContext({ baseURL: BASE, extraHTTPHeaders: { "x-forwarded-for": "192.0.2.201" } });
@@ -585,6 +592,39 @@ test.describe("developer pages", () => {
     expect(file()).toMatchObject({ version: "v2", sha256: sum(v2) });
     expect((await again()).waiting, "seen already").toBe(null);
     expect(file()).toMatchObject({ version: "v2", sha256: sum(v2) });
+
+    // once an app of theirs was accepted, pictures aren't covered anymore
+    w.did({ action: "merge", pr: n });
+    await signInMastodon(page, w, VIC, "/developer");
+    await expect(async () => {
+      expect((await (await page.request.get("/api/dev/apps")).json()).apps.map((a) => a.id)).toEqual(["fox-hunt"]);
+    }).toPass({ timeout: 15_000 });
+    expect((await page.request.post("/api/dev/submissions", form("fox-den", sub))).status()).toBe(201);
+    await signInMastodon(page, w, RITA, "/review");
+    await page.click("#first-looks a");
+    await expect(page.locator("#look-for")).toContainText("has an accepted app");
+    await expect(page.locator("#shots img")).toBeVisible();
+    await page.click('[data-file="icon.png"]');
+    await expect(page.locator(".looking img")).toBeVisible();
+    await page.click("text=Cover all pictures");
+    await expect(page.locator("main img")).toHaveCount(0);
+    expect((await letThrough(page)).length).toBe(1);
+
+    // in the store: since when, and where
+    await signInMastodon(page, w, VIC, "/developer");
+    let more = { status: "listed", live_at: 1798884000, store: `${w.store}/#app/fox-hunt` };
+    await page.route(`**/api/dev/submissions/${n}`, async (r) => { const a = await r.fetch(); await r.fulfill({ response: a, json: { ...await a.json(), ...more } }); });
+    await page.goto(`/developer/submission/${n}`);
+    const last = page.locator(".steps li").last();
+    await expect(last).toContainText("In the storeSince 2 January");
+    await expect(last.getByRole("link", { name: "See it in the store" })).toHaveAttribute("href", more.store);
+    more = { ...more, is_update: true, live_at: 0 };
+    await page.reload();
+    await expect(last).toHaveText("✓Change is live in the storeSee it in the store");
+    more = { ...more, status: "gone" };
+    await page.reload();
+    await expect(last).toContainText("isn't in the store anymore");
+    await page.unroute(`**/api/dev/submissions/${n}`);
   });
 
   test("a token of the store opens nothing here, and answers aren't kept in caches", async ({ page, request }) => {

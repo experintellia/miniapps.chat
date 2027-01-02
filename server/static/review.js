@@ -144,13 +144,23 @@ async function showWaiting(id) {
   const test = el("button", { class: "btn", onclick: async () => {
     if (await ask("Start the app?", "It can show its pictures and play its sounds right away. Look through its files first.", { ok: "Start it", note: false }) !== null) test.replaceWith(emulatorView(w));
   } }, "Start the app");
+  look = { open: w.accepted, boxes: new Set() };
+  const all = el("button", { class: "btn", id: "show-all", onclick: () => {
+    look.open = !look.open;
+    label();
+    for (const b of look.boxes) { if (b.box.isConnected) (look.open ? b.show : b.cover)(); else look.boxes.delete(b); }
+  } });
+  const label = () => { all.textContent = look.open ? "Cover all pictures" : "Show all pictures"; };
+  label();
   const sum = [[count("picture") + count("svg"), "picture"], [count("video"), "video"], [count("audio"), "sound"]].filter(([n]) => n).map(([n, t]) => `${n} ${t}${n === 1 ? "" : "s"}`);
   main.replaceChildren(...[
     el("a", { class: "backlink", href: "#/" }, "‹ Submissions"),
     el("h1", {}, w.name),
     el("p", { class: "muted" }, `${kindOfWaiting(w)} · ${w.app_id} · sent by ${w.who || "Unnamed account"}${w.handle ? ` (${w.handle})` : ""}, ${new Date(w.created_at * 1000).toLocaleString()}`),
-    el("p", { class: "card", id: "look-for" }, el("b", {}, "Only reviewers can see this. "), "Look for spam, illegal content and personal information, in the texts and in the files. Pictures and videos stay covered until you uncover them one by one. You can turn it down without opening anything.",
-      w.known ? "" : " Nothing from this account was let through before."),
+    el("p", { class: "card", id: "look-for" }, el("b", {}, "Only reviewers can see this. "), "Look for spam, illegal content and personal information, in the texts and in the files. ",
+      w.accepted ? "This developer has an accepted app, so pictures aren't covered." : "Pictures, videos and sounds are covered, because this developer has no accepted app yet. You can turn it down without opening anything.",
+      w.known ? "" : " Nothing from this account was let through before.",
+      w.shots.length || files.some((f) => f.inside || ["picture", "svg", "video", "audio"].includes(f.kind)) ? el("span", { class: "row", style: "margin-top:12px" }, all) : ""),
     el("section", { class: "card look" }, el("h2", {}, change ? "What changes" : "Texts"), changed.length ? rows(changed) : el("p", {}, "No text changes."),
       rest.length ? el("details", {}, el("summary", {}, "What stays the same"), rows(rest)) : null),
     w.broken ? el("p", { class: "card warn" }, w.broken) : null,
@@ -170,28 +180,36 @@ const releaseOf = (sub, tag) => `https://${sub.forge || "github.com"}/${sub.repo
 const kb = (b) => (b >= 1048576 ? `${(b / 1048576).toFixed(1)} MB` : b >= 1024 ? `${(b / 1024).toFixed(0)} KB` : `${b} B`);
 const KINDS = { picture: "picture", svg: "drawing", video: "video", audio: "sound", other: "can't be shown", text: "" };
 
-/** A picture, video or sound that isn't even loaded before the reviewer uncovers it. Nothing plays by itself. */
+/** Whether the first look on the page shows pictures right away, and the ones it has. */
+let look = { open: false, boxes: new Set() };
+/** A picture, video or sound. While it is covered it isn't even loaded. Nothing plays by itself. */
 function covered(f, src) {
   const box = el("div", { class: "covered" });
   const what = KINDS[f.kind] || "picture";
-  let url = null;
+  const name = () => el("p", {}, el("b", {}, f.name), ` · ${what}${f.size ? `, ${kb(f.size)}` : ""}`);
+  let url = null, wanted = false;
   const cover = () => {
+    wanted = false;
     if (url) URL.revokeObjectURL(url);
     url = null;
-    box.replaceChildren(el("p", {}, el("b", {}, f.name), ` · ${what}${f.size ? `, ${kb(f.size)}` : ""}`), el("button", { class: "btn", onclick: show }, `Uncover this ${what}`));
+    box.replaceChildren(name(), el("button", { class: "btn", onclick: async () => { await show(); box.querySelector("button").focus(); } }, `Uncover this ${what}`));
   };
   const show = async () => {
+    if (wanted) return;
+    wanted = true;
     try {
-      const blob = typeof src === "string" ? await load(src) : src();
+      const blob = typeof src === "string" ? await load(src) : await src();
+      if (!wanted) return; // covered again meanwhile
       url = URL.createObjectURL(blob);
       const media = f.kind === "video" ? el("video", { controls: true, preload: "metadata", src: url }) : f.kind === "audio" ? el("audio", { controls: true, src: url }) : el("img", { src: url, alt: f.name });
       media.addEventListener("error", () => media.replaceWith(el("p", { class: "muted" }, `The browser can't show this ${what}.`)));
       const hide = el("button", { class: "btn", onclick: () => { cover(); box.querySelector("button").focus(); } }, "Cover it again");
-      box.replaceChildren(hide, media);
-      hide.focus();
-    } catch (e) { failed(e); }
+      box.replaceChildren(name(), hide, media);
+    } catch (e) { wanted = false; failed(e); }
   };
   cover();
+  look.boxes.add({ box, show, cover });
+  if (look.open) show();
   return box;
 }
 async function load(src) {
@@ -208,6 +226,7 @@ function hex(bytes) {
   }
   return out.join("\n");
 }
+const drawing = (text) => new Blob([text], { type: "image/svg+xml" });
 /** Every file of a waiting app. Nothing is opened until someone picks it. */
 function fileView(at, files) {
   const pane = el("div", { class: "editor looking", tabindex: "-1" }, el("p", { class: "muted" }, "Pick a file to look into it."));
@@ -221,7 +240,7 @@ function fileView(at, files) {
       const text = await blob.text();
       const inside = [...text.matchAll(/data:(image|video|audio)\/[\w.+-]+(?:;[\w=-]+)*,[A-Za-z0-9+/=%._~!*'()-]*/g)].map((m) => m[0]);
       pane.replaceChildren(...[
-        f.kind === "svg" ? covered(f, () => new Blob([text], { type: "image/svg+xml" })) : null,
+        f.kind === "svg" ? covered(f, () => drawing(text)) : null,
         f.inside ? el("p", { class: "warn note-box" }, `${f.inside} picture${f.inside === 1 ? " or sound is" : "s or sounds are"} written into this file.${inside.length < f.inside ? " Some of them can't be shown here." : ""}`) : null,
         ...inside.slice(0, 200).map((d, i) => covered({ name: `Number ${i + 1}`, kind: { image: "picture", video: "video", audio: "audio" }[d.slice(5, 10)], size: d.length }, () => fromData(d))),
         el("pre", { tabindex: "0", role: "region", "aria-label": f.name }, text)].filter(Boolean));
@@ -232,6 +251,14 @@ function fileView(at, files) {
       el("small", {}, [f.inside ? `${f.inside} inside` : "", KINDS[f.kind], kb(f.size)].filter(Boolean).join(" · ")));
     return b;
   }));
+  const pictures = files.filter((f) => f.kind === "picture" || f.kind === "svg");
+  if (pictures.length > 1) {
+    const b = el("button", { id: "all-pictures", onclick: () => {
+      for (const o of list.querySelectorAll("button")) o.setAttribute("aria-current", String(o === b));
+      pane.replaceChildren(...pictures.map((f) => covered(f, f.kind === "svg" ? async () => drawing(await (await load(at(f.name))).text()) : at(f.name))));
+    } }, el("span", {}, "All pictures"), el("small", {}, String(pictures.length)));
+    list.prepend(b);
+  }
   return el("div", { class: "code" }, list, pane);
 }
 function fromData(d) {

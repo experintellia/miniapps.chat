@@ -243,6 +243,7 @@ fn summary(st: &AppState, w: &Waiting) -> Result<Value, Failure> {
     out["who"] = json!(who.as_ref().map(|u| &u.name));
     out["handle"] = json!(who.map(|u| crate::auth::handle(&u.identity)));
     out["known"] = st.db.let_through_before(w.user_id).map_err(api)?.into();
+    out["accepted"] = st.db.has_accepted_app(w.user_id).map_err(api)?.into();
     Ok(out)
 }
 

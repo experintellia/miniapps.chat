@@ -258,7 +258,10 @@ CREATE TABLE IF NOT EXISTS submissions (
   is_update INTEGER NOT NULL,
   state TEXT NOT NULL DEFAULT 'open' CHECK (state IN ('open', 'merged', 'closed', 'withdrawn')),
   created_at INTEGER NOT NULL,
-  url TEXT NOT NULL DEFAULT ''
+  url TEXT NOT NULL DEFAULT '',
+  entry TEXT NOT NULL DEFAULT '',
+  settled_at INTEGER NOT NULL DEFAULT 0,
+  live_at INTEGER
 );
 CREATE INDEX IF NOT EXISTS submissions_user ON submissions(user_id);
 -- What developers sent and no reviewer has looked at yet (waiting.rs). Nothing of it is public.
@@ -347,6 +350,9 @@ const ADDED_COLUMNS: &[(&str, &str, &str)] = &[
     ("reviews", "down_note", "TEXT"),
     ("claim_requests", "again", "INTEGER NOT NULL DEFAULT 0"),
     ("submissions", "url", "TEXT NOT NULL DEFAULT ''"),
+    ("submissions", "entry", "TEXT NOT NULL DEFAULT ''"),
+    ("submissions", "settled_at", "INTEGER NOT NULL DEFAULT 0"),
+    ("submissions", "live_at", "INTEGER"),
 ];
 
 /// What the developer pages keep about an account.
@@ -765,6 +771,14 @@ pub struct Submission {
     pub created_at: i64,
     /// Its public page.
     pub url: String,
+    /// For a change: how the store's list showed the app before (developer::entry).
+    #[serde(skip)]
+    pub entry: String,
+    /// When we noticed that it was merged, closed or withdrawn.
+    #[serde(skip)]
+    pub settled_at: i64,
+    /// Since when it is in the store; 0: nobody knows since when.
+    pub live_at: Option<i64>,
 }
 
 fn submission_row(r: &rusqlite::Row) -> rusqlite::Result<Submission> {
@@ -777,9 +791,13 @@ fn submission_row(r: &rusqlite::Row) -> rusqlite::Result<Submission> {
         state: r.get(5)?,
         created_at: r.get(6)?,
         url: r.get(7)?,
+        entry: r.get(8)?,
+        settled_at: r.get(9)?,
+        live_at: r.get(10)?,
     })
 }
-const SUBMISSION_COLS: &str = "pr, user_id, app_id, name, is_update, state, created_at, url";
+const SUBMISSION_COLS: &str =
+    "pr, user_id, app_id, name, is_update, state, created_at, url, entry, settled_at, live_at";
 
 /// Something a developer sent that waits for a first look (waiting.rs).
 #[derive(Clone, Debug, Default, Serialize)]
@@ -1082,6 +1100,16 @@ impl Db {
         Ok(c.query_row(&format!("SELECT {known}"), [user_id], |r| r.get(0))?)
     }
 
+    /// Does this account have an app that was accepted here, or did it show that one in the store is its own?
+    pub fn has_accepted_app(&self, user_id: i64) -> Result<bool> {
+        Ok(self.0.lock().unwrap().query_row(
+            "SELECT EXISTS (SELECT 1 FROM submissions WHERE user_id = ?1 AND state = 'merged')
+                 OR EXISTS (SELECT 1 FROM app_owners WHERE user_id = ?1)",
+            [user_id],
+            |r| r.get(0),
+        )?)
+    }
+
     /// How many submissions of known (or of other) accounts wait, and the size of their files, without this one.
     pub fn waiting_load(&self, known: bool, user_id: i64, app: &str) -> Result<(i64, i64)> {
         let c = self.0.lock().unwrap();
@@ -1168,10 +1196,10 @@ impl Db {
     pub fn add_submission(&self, s: &Submission) -> Result<()> {
         self.0.lock().unwrap().execute(
             &format!(
-                "INSERT OR REPLACE INTO submissions (user_id, pr, app_id, name, is_update, state, created_at, url)
-                 SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8 {ACCOUNT_EXISTS}"
+                "INSERT OR REPLACE INTO submissions (user_id, pr, app_id, name, is_update, state, created_at, url, entry)
+                 SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9 {ACCOUNT_EXISTS}"
             ),
-            params![s.user_id, s.pr as i64, s.app_id, s.name, s.is_update, s.state, s.created_at, s.url],
+            params![s.user_id, s.pr as i64, s.app_id, s.name, s.is_update, s.state, s.created_at, s.url, s.entry],
         )?;
         Ok(())
     }
@@ -1184,8 +1212,8 @@ impl Db {
         let tx = c.transaction()?;
         let found: Option<(i64, String, bool, i64)> = tx
             .query_row(
-                "UPDATE submissions SET state = ?2 WHERE pr = ?1 AND state = 'open' RETURNING user_id, app_id, is_update, created_at",
-                params![pr as i64, state],
+                "UPDATE submissions SET state = ?2, settled_at = ?3 WHERE pr = ?1 AND state = 'open' RETURNING user_id, app_id, is_update, created_at",
+                params![pr as i64, state, now()],
                 |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
             )
             .optional()?;
@@ -1211,6 +1239,45 @@ impl Db {
             }
         }
         tx.commit()?;
+        Ok(())
+    }
+
+    /// The app of an open submission.
+    pub fn open_submission(&self, pr: u64) -> Result<Option<String>> {
+        let c = self.0.lock().unwrap();
+        let app = c.query_row(
+            "SELECT app_id FROM submissions WHERE pr = ?1 AND state = 'open'",
+            [pr as i64],
+            |r| r.get(0),
+        );
+        Ok(app.optional()?)
+    }
+
+    /// How the store's list shows the app of an open change now, to tell later whether the change got there.
+    pub fn set_entry(&self, pr: u64, entry: &str) -> Result<()> {
+        self.0.lock().unwrap().execute(
+            "UPDATE submissions SET entry = ?2 WHERE pr = ?1 AND state = 'open'",
+            params![pr as i64, entry],
+        )?;
+        Ok(())
+    }
+
+    /// Accepted, and not seen in the store yet.
+    pub fn not_live_yet(&self) -> Result<Vec<Submission>> {
+        let c = self.0.lock().unwrap();
+        let mut q = c.prepare(&format!(
+            "SELECT {SUBMISSION_COLS} FROM submissions WHERE state = 'merged' AND live_at IS NULL"
+        ))?;
+        let all = q.query_map([], submission_row)?;
+        Ok(all.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// It is in the store since `at`; 0: nobody knows since when.
+    pub fn set_live(&self, pr: u64, at: i64) -> Result<()> {
+        self.0.lock().unwrap().execute(
+            "UPDATE submissions SET live_at = ?2 WHERE pr = ?1 AND live_at IS NULL",
+            params![pr as i64, at],
+        )?;
         Ok(())
     }
 
@@ -3598,6 +3665,9 @@ mod tests {
             state: "open".into(),
             created_at: now(),
             url: String::new(),
+            entry: String::new(),
+            settled_at: 0,
+            live_at: None,
         }
     }
 
@@ -3639,7 +3709,9 @@ mod tests {
         let db = Db::memory().unwrap();
         let (a, b) = (account(&db, "a"), account(&db, "b"));
         db.add_submission(&sent(1, a, "list", false)).unwrap();
+        assert!(db.let_through_before(a).unwrap() && !db.has_accepted_app(a).unwrap());
         db.settle_submission(1, "merged").unwrap();
+        assert!(db.has_accepted_app(a).unwrap());
         assert_eq!(db.owned_apps(a).unwrap(), ["list"]);
         // it left the store, and somebody else used the id
         db.add_submission(&sent(2, b, "list", false)).unwrap();
@@ -3724,8 +3796,10 @@ mod tests {
         assert!(db.keep_waiting(&w(99, "owl", "c")).unwrap().is_none());
 
         // what new accounts send doesn't count for known ones
+        assert!(!db.has_accepted_app(ada).unwrap());
         db.add_owner(ada, "owl", "profile", "x").unwrap();
         assert!(db.let_through_before(ada).unwrap());
+        assert!(db.has_accepted_app(ada).unwrap());
         assert!(!db.let_through_before(eve).unwrap());
         assert_eq!(db.waiting_load(false, ada, "x").unwrap(), (1, 10));
         assert_eq!(db.waiting_load(false, eve, "owl").unwrap(), (0, 0));
