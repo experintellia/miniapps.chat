@@ -26,6 +26,8 @@ pub struct Catalog {
     state: Mutex<Loaded>,
     /// The store's `reviews.json`, and when it was last asked for.
     reviews: Mutex<(Option<Instant>, Value)>,
+    /// The store's list for Delta Chat Desktop.
+    desktop: Mutex<Kept>,
 }
 
 /// What the team pages show of an app instead of its id.
@@ -41,6 +43,9 @@ pub struct App {
     #[serde(skip)]
     pub data: Value,
 }
+
+/// When a file was last asked for, and what it was.
+type Kept = (Option<Instant>, Option<Arc<Vec<Value>>>);
 
 pub type Apps = Arc<HashMap<String, App>>;
 
@@ -68,6 +73,7 @@ impl Catalog {
             source,
             state: Mutex::default(),
             reviews: Mutex::default(),
+            desktop: Mutex::default(),
         }
     }
 
@@ -112,6 +118,24 @@ impl Catalog {
         let dir = std::path::Path::new(source).parent().context("no folder")?;
         let file = crate::bundles::safe_join(dir, path).context("not in the store's folder")?;
         Ok(tokio::fs::read(file).await?)
+    }
+
+    /// The store's `xdcget-lock.json`, which Delta Chat Desktop reads. None: it couldn't be loaded yet.
+    pub async fn desktop(&self) -> Option<Arc<Vec<Value>>> {
+        let mut st = self.desktop.lock().await;
+        let wait = if st.1.is_some() { FRESH } else { RETRY };
+        if st.0.is_none_or(|t| t.elapsed() >= wait) {
+            st.0 = Some(Instant::now());
+            match self
+                .file("xdcget-lock.json")
+                .await
+                .and_then(|b| Ok(serde_json::from_slice(&b)?))
+            {
+                Ok(list) => st.1 = Some(Arc::new(list)),
+                Err(e) => tracing::warn!("list for Delta Chat Desktop: {e:#}"),
+            }
+        }
+        st.1.clone()
     }
 
     /// The Forgejo servers that the store takes apps from, besides GitHub: "forgejo_servers" in its data's store.json,

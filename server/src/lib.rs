@@ -4,6 +4,7 @@
 //! need a server: login (Fediverse, Delta Chat), star ratings, written reviews with their moderation,
 //! and the review UI for app submissions (see issue #24). If it is down, browsing the store still works.
 
+pub mod address;
 pub mod auth;
 pub mod bundles;
 pub mod catalog;
@@ -108,6 +109,8 @@ pub struct Limits {
     /// Rating changes: 200 per person (by user id, no addresses) per hour.
     pub ratings: limits::Limiter<i64>,
     pub favourites: limits::Limiter<i64>,
+    /// New personal store addresses: 20 per person per day.
+    pub addresses: limits::Limiter<i64>,
     /// Written reviews: 20 per person per day. Reports: 50 per person per day.
     pub reviews: limits::Limiter<i64>,
     pub reports: limits::Limiter<i64>,
@@ -148,6 +151,7 @@ impl Default for Limits {
             fedi_app_domains: limits::Limiter::new(3, usize::MAX, Duration::from_secs(3600)),
             ratings: limits::Limiter::new(200, usize::MAX, Duration::from_secs(3600)),
             favourites: limits::Limiter::new(300, usize::MAX, Duration::from_secs(3600)),
+            addresses: limits::Limiter::new(20, usize::MAX, DAY),
             reviews: limits::Limiter::new(20, usize::MAX, Duration::from_secs(24 * 3600)),
             reports: limits::Limiter::new(50, usize::MAX, Duration::from_secs(24 * 3600)),
             submits: limits::Limiter::new(5, usize::MAX, HOUR),
@@ -344,13 +348,17 @@ pub fn router(state: Arc<AppState>) -> Router {
 }
 
 /// With `RUST_LOG=xdcstore::requests=debug`: each request's method and path (never the query, which can hold
-/// codes) when it arrives, and its status and time when it is answered. Off by default; the tests use it to see
+/// codes, nor the key of a personal store address) when it arrives, and its status and time when it is answered. Off by default; the tests use it to see
 /// whether a request reached the service.
 async fn log_request(req: axum::extract::Request, next: axum::middleware::Next) -> Response {
     if !tracing::enabled!(target: "xdcstore::requests", tracing::Level::DEBUG) {
         return next.run(req).await;
     }
-    let (method, path) = (req.method().clone(), req.uri().path().to_string());
+    let method = req.method().clone();
+    let path = match req.uri().path() {
+        p if p.starts_with("/my/") => "/my/…".to_string(),
+        p => p.to_string(),
+    };
     tracing::debug!(target: "xdcstore::requests", "{method} {path}");
     let started = std::time::Instant::now();
     let res = next.run(req).await;
@@ -624,6 +632,15 @@ fn store_api(state: Arc<AppState>) -> Router<Arc<AppState>> {
                 .put(favourites::setting)
                 .options(|| async {}),
         )
+        .route(
+            "/api/address",
+            get(address::get)
+                .post(address::make)
+                .delete(address::stop)
+                .options(|| async {}),
+        )
+        .route("/my/{key}/favourites.json", get(address::list))
+        .route("/my/{key}/xdcget-lock.json", get(address::desktop))
         .route("/api/live", get(live::connect).options(|| async {}))
         .route("/api/reviews/mine", get(reviews::mine).options(|| async {}))
         .route(

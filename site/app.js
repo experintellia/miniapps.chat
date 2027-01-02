@@ -403,6 +403,8 @@ function renderHome() {
   $("#new-row").replaceChildren(el("section", { class: "block" },
     el("div", { class: "block-head" }, el("h2", {}, "New"), el("span", { class: "sub" }, "Latest releases")), newTrack));
 
+  renderMyRow();
+
   const byCat = new Map();
   for (const a of allApps) byCat.set(a.category, [...(byCat.get(a.category) || []), a]);
   // biggest categories first; tiny ones only appear in the Categories tab
@@ -761,21 +763,44 @@ function setFavs(ids) {
   try { localStorage.setItem(FAV_KEY, JSON.stringify(ids)); } catch {}
   renderProfile();
 }
+// Opened with a personal store address (#my=…, made in "Your account"): the favourites of that account can be read and
+// not changed. They are never mixed into the device's own list, so a link from somebody else can't put theirs there or
+// send them to an account. Signed in here, the account's own list counts. The key goes out of the address right away,
+// so that it isn't in anything that is shared.
+const MY_KEY = "xs_my"; // { key, apps }: shown until the service has answered, and when it doesn't
+let my = null;
+(function takeAddress() {
+  const key = location.hash.match(/^#my=([0-9a-f]{64})$/)?.[1];
+  try {
+    if (key) sessionStorage.setItem(MY_KEY, key);
+    const mine = key || sessionStorage.getItem(MY_KEY); // after a reload
+    if (!mine) return;
+    const last = JSON.parse(localStorage.getItem(MY_KEY));
+    my = { key: mine, apps: last?.key === mine ? last.apps : [], state: "loading" };
+  } catch { if (key) my = { key, apps: [], state: "loading" }; }
+  if (key) history.replaceState(null, "", location.pathname + location.search);
+})();
+const myFavs = () => (my && !storeToken() ? my.apps : []);
+const shownFavs = () => [...new Set([...getFavs(), ...myFavs()])];
 const HEART = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.5s-7.5-4.6-9.2-9.1C1.6 8 3.6 4.5 7.1 4.5c2 0 3.5 1.1 4.9 2.8 1.4-1.7 2.9-2.8 4.9-2.8 3.5 0 5.5 3.5 4.3 6.9-1.7 4.5-9.2 9.1-9.2 9.1Z"/></svg>';
 function favButton(app) {
   const b = el("button", { class: "fav-btn", "data-fav": app.id, "aria-label": `Favourite ${app.name}` });
   b.innerHTML = HEART;
   b.addEventListener("click", () => {
+    if (myFavs().includes(app.id)) {
+      $("#my-fixed").showModal();
+      return;
+    }
     const favs = getFavs(), on = !favs.includes(app.id);
     setFavs(on ? [...favs, app.id] : favs.filter((id) => id !== app.id));
     drawHearts();
     favChanged(app.id, on);
   });
-  b.setAttribute("aria-pressed", String(getFavs().includes(app.id)));
+  b.setAttribute("aria-pressed", String(shownFavs().includes(app.id)));
   return b;
 }
 function drawHearts() {
-  const favs = getFavs();
+  const favs = shownFavs();
   for (const b of document.querySelectorAll("[data-fav]")) b.setAttribute("aria-pressed", String(favs.includes(b.dataset.fav)));
 }
 // another tab changed them (also when it signed out)
@@ -868,12 +893,13 @@ function renderMyRatings() {
 $("#p-ratings-more").addEventListener("click", () => { ratedOpen = true; renderMyRatings(); });
 // synced favourites can arrive at any time: the keyboard focus stays where it is
 function renderProfile() { keepFocus($("#view-profile"), drawProfile); }
+// favourites saved before an app got editions point at an edition id
+const appsOf = (ids) => [...new Set(ids.map((id) => allApps.find((a) => a.id === id || (a.editions && a.editions.some((e) => e.id === id)))))].filter(Boolean);
 function drawProfile() {
   renderMyRatings();
-  // favourites saved before an app got editions point at an edition id
-  const found = [...new Set(getFavs().map((id) => allApps.find((a) => a.id === id || (a.editions && a.editions.some((e) => e.id === id)))))].filter(Boolean);
+  const found = appsOf(shownFavs());
   // while the catalog loads, empty tiles keep the place of the favourites, so nothing below them moves later
-  const favs = appsPending ? getFavs().map(() => null) : found;
+  const favs = appsPending ? shownFavs().map(() => null) : found;
   const draw = (a) => a ? tile(a) : waitingTile();
   favs.reverse(); // the newest first: with many of them, that one would be the one not shown here
   const empty = () => el("li", { class: "empty-card" }, useIcon("i-heart"),
@@ -913,7 +939,7 @@ for (const sh of document.querySelectorAll(".sheet")) {
   sh.append(scroll);
 }
 const scrollBox = (id) => $(`#${id} .sheet-scroll`);
-const SHEET_HASH = { setup: "#setup", test: "#test", allapps: "#all", webxdc: "#webxdc", about: "#about", imprint: "#imprint", problem: "#report", terms: "#terms", privacy: "#privacy", polished: "#polished", polishedapps: "#polished-apps", signin: "#signin", write: "#write", myratings: "#my-ratings", favourites: "#favourites", account: "#account", name: "#name" };
+const SHEET_HASH = { setup: "#setup", test: "#test", allapps: "#all", webxdc: "#webxdc", about: "#about", imprint: "#imprint", problem: "#report", terms: "#terms", privacy: "#privacy", polished: "#polished", polishedapps: "#polished-apps", signin: "#signin", write: "#write", myratings: "#my-ratings", favourites: "#favourites", account: "#account", name: "#name", address: "#address" };
 let nav = { tab: "discover", cat: null, sheet: null, d: 0 };
 let openSheet = null;
 function hashOf(s) {
@@ -1326,6 +1352,18 @@ function getFile(name) {
 let appsPending = true; // the catalog is still on its way
 let shownEarly = false;
 // the first screen comes from the address (deep links like #app/md-docs or #category/game)
+// The favourites of the personal store address come first: they are what the address is for
+function renderMyRow() {
+  const apps = appsOf(myFavs()).reverse();
+  const track = el("ul", { class: "row-track", role: "list" }, ...apps.map((a) => tile(a)));
+  track.style.setProperty("--rows", Math.min(3, apps.length));
+  const broken = my?.state === "gone" && !storeToken();
+  $("#my-row").hidden = !apps.length && !broken;
+  $("#my-row").replaceChildren(...(broken ? [el("div", { class: "load-error" }, el("b", {}, "Your store address doesn't work anymore"),
+    el("span", { class: "muted" }, "It was replaced or stopped. Copy the new one in the store in your browser, under “Your account”."))]
+    : [el("section", { class: "block" }, el("div", { class: "block-head" }, el("h2", {}, "Your favourites")), track)]));
+}
+
 function firstScreen() { return history.state && history.state.tab ? history.state : { ...stateFromHash(), d: 0 }; }
 // The profile hardly needs the catalog, so it shows right away and not Discover first
 function showProfileEarly() {
@@ -1968,6 +2006,7 @@ async function signOut() {
   await saveFavsBeforeSignOut();
   try { await svc("/api/logout", { method: "POST" }); } catch {}
   setStoreToken(null);
+  forgetMy();
   takeFavsOffDevice();
 }
 // An error below what it is about, until the next try. Text fields are marked as wrong and point to it.
@@ -2004,7 +2043,7 @@ function renderAccount() {
   $("#p-signin-dc").disabled = !on;
   $("#p-signin-fedi").disabled = !on;
   for (const s of ["#p-signin-soon", "#p-soon-ratings", "#p-soon-reviews"]) $(s).hidden = on;
-  for (const s of ["#signin-card", "#account", "#name"]) $(s).classList.toggle("signed-in", !!me);
+  for (const s of ["#signin-card", "#account", "#name", "#address"]) $(s).classList.toggle("signed-in", !!me);
   $("#p-signin").hidden = !!me;
   $("#p-account").hidden = !me;
   const submissions = on && SUBMIT_SHOWN;
@@ -2142,6 +2181,7 @@ $("#p-delete-yes").addEventListener("click", async () => {
   drafts.clear();
   forgetFavSync(); // the service deleted its copy; the one on this device stays
   setStoreToken(null);
+  forgetMy();
   showDeleteConfirm(false, false);
   refreshRatings();
   leaveAccount();
@@ -2173,6 +2213,7 @@ window.addEventListener("storage", (e) => {
   forgetSeen();
   me = meToken = favSync = null;
   favError = false;
+  if (!e.newValue) forgetMy();
   drawFavNote();
   updateLive();
   meLoading = loadMe();
@@ -2369,6 +2410,7 @@ function drawFavNote() {
   if (SERVICE && !storeToken()) {
     // not inside Delta Chat on Android, where signing in can't work (docs/delta-chat-xdc-handling.md)
     if (!env.androidWebView) action = favAccount() ? "Sign in again" : "Sign in";
+    if (my?.apps.length) { text = "From your account"; action = null; }
   } else if (favError) text = "Not synced right now";
   else if (me && favSyncSeen()) text = "Synced";
   const settings = !!me && favSyncSeen() !== null;
@@ -2383,6 +2425,7 @@ function drawFavNote() {
   row.querySelector("input").checked = favSyncSeen() === true;
   row.querySelector(".muted").textContent = !favSyncSeen() ? "Your favourites are only saved on this device. Turn this on to save them with your account and have them on your other devices too."
     : `${favError ? "Not synced right now. Your changes are saved on this device and sent as soon as that works again." : "Saved with your account. Only you can see them in the store."} Turning this off deletes them from our server. They stay on this device.`;
+  $("#p-address").parentElement.hidden = !settings;
   // what signing out does to them
   $("#p-signout-sum").textContent = `Your ratings and reviews stay. ${favAccount() ? "Synced favourites go off this device." : "Your favourites stay on this device."}`;
 }
@@ -2410,6 +2453,91 @@ $("#fav-sync input").addEventListener("change", (e) => {
   }).catch((err) => { drawFavNote(); if (me) showError(row, `Not changed: ${err.message}`); }).finally(updateLive);
 });
 accountHooks.push(() => queueFavSync());
+
+// ---------- the personal store address, for where signing in doesn't work (server/src/address.rs) ----------
+// Opened with one: get the favourites behind it
+async function loadMy() {
+  if (!my || !SERVICE || storeToken()) return;
+  const key = my.key;
+  try {
+    // Delta Chat on Android keeps an answer for an hour, and a changed address makes it ask again
+    const res = await fetch(`${SERVICE}/my/${key}/favourites.json?${Math.floor(Date.now() / 60_000)}`, { cache: "no-store", referrerPolicy: "no-referrer" });
+    if (res.status === 404) Object.assign(my, { apps: [], state: "gone" });
+    else {
+      // on Android every answer looks like a good one, and what went wrong is plain text
+      const text = await res.text();
+      const gone = env.androidWebView && /response code: 404/.test(text);
+      const { apps } = gone ? { apps: [] } : JSON.parse(text);
+      if (!Array.isArray(apps)) throw new Error(`HTTP ${res.status}`);
+      Object.assign(my, { apps, state: gone ? "gone" : "ok" });
+    }
+    try { my.state === "ok" ? localStorage.setItem(MY_KEY, JSON.stringify({ key, apps: my.apps })) : localStorage.removeItem(MY_KEY); } catch {}
+  } catch (e) { note(`store address: ${e.message}`); return; } // what it showed last time stays
+  renderMyRow();
+  renderProfile();
+  drawHearts();
+  drawFavNote();
+}
+loadMy();
+// Signing out: the next person here must not find the favourites again through an address
+function forgetMy() {
+  my = address = null;
+  try { sessionStorage.removeItem(MY_KEY); localStorage.removeItem(MY_KEY); } catch {}
+  drawAddress();
+  renderMyRow();
+  renderProfile();
+  drawHearts();
+}
+$("#my-fixed-close").addEventListener("click", () => $("#my-fixed").close());
+
+// Making, showing and stopping it
+let address = null; // { key, for: the sign-in it belongs to }
+async function openAddress() {
+  showSheet("address");
+  drawAddress();
+  await askAddress("GET");
+}
+async function askAddress(method) {
+  const token = storeToken();
+  showError($("#ad-actions"), "");
+  try {
+    const { key } = await svc("/api/address", { method });
+    if (storeToken() === token) address = { key, for: token };
+  } catch (e) { showError($("#ad-actions"), method === "GET" ? `Can't be shown right now: ${e.message}` : `Not changed: ${e.message}`); return false; }
+  finally { drawAddress(); }
+  return true;
+}
+function drawAddress() {
+  const known = address && address.for === storeToken(), key = known ? address.key : null;
+  $("#ad-have").hidden = !key;
+  $("#ad-make").hidden = !known || !!key;
+  $("#ad-change").hidden = $("#ad-stop").hidden = !key;
+  $("#ad-phone").textContent = key ? `${location.origin}${location.pathname}#my=${key}` : "";
+  $("#ad-desktop").textContent = key ? `${SERVICE}/my/${key}` : "";
+  $("#ad-confirm").hidden = true;
+}
+$("#p-address").addEventListener("click", openAddress);
+$("#ad-make").addEventListener("click", async () => { if (await askAddress("POST")) { focusOn($("#ad-copy-phone")); say("Your address is ready."); } });
+for (const w of ["phone", "desktop"]) $(`#ad-copy-${w}`).addEventListener("click", (e) => copy($(`#ad-${w}`).textContent, e.target, $(`#ad-${w}`)));
+let adMethod = "POST";
+function confirmAddress(method) {
+  adMethod = method;
+  $("#ad-confirm-text").textContent = method === "POST" ? "Delta Chat then needs the new address on every device. The old one stops working at once."
+    : "The address stops working at once. Delta Chat needs the normal store address again on every device.";
+  $("#ad-yes").textContent = method === "POST" ? "Make a new one" : "Stop it";
+  $("#ad-confirm").hidden = false;
+  $("#ad-confirm").scrollIntoView({ block: "nearest", behavior: scrollBehavior() });
+  $("#ad-no").focus({ preventScroll: true });
+}
+$("#ad-change").addEventListener("click", () => confirmAddress("POST"));
+$("#ad-stop").addEventListener("click", () => confirmAddress("DELETE"));
+$("#ad-no").addEventListener("click", () => { $("#ad-confirm").hidden = true; focusOn($(adMethod === "POST" ? "#ad-change" : "#ad-stop")); });
+$("#ad-yes").addEventListener("click", async () => {
+  if (!(await askAddress(adMethod))) return;
+  focusOn($(adMethod === "POST" ? "#ad-copy-phone" : "#ad-make"));
+  say(adMethod === "POST" ? "New address. The old one doesn't work anymore." : "The address doesn't work anymore.");
+});
+if (location.hash === "#address") askAddress("GET"); // reloaded there
 liveLists.favourites = {
   wanted: () => favSync === true,
   check: refreshFavs,

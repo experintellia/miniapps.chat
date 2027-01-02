@@ -326,8 +326,8 @@ changes (including removals) per person per hour.
 ## Favourites
 
 Without an account, favourites are only in the browser. For someone who is signed in, the service keeps them too, so they
-are the same on every device. Only their owner can read them: they are in no export and on no staff page. They are
-plain app ids per account (table `favourites`), so a later feature, such as a personal store address, can use them.
+are the same on every device. Only their owner can read them, and whoever has the owner's [store address](#personal-store-address):
+they are in no export and on no staff page. They are plain app ids per account (table `favourites`).
 
 API for the store (bearer token); every call answers `{"sync": true, "version": 12, "apps": ["md-docs", …]}`:
 - `GET /api/favourites`
@@ -344,6 +344,28 @@ API for the store (bearer token); every call answers `{"sync": true, "version": 
   account is deleted.
 - **Another account on the same device:** the earlier account's favourites go off it and aren't added to the new one, also if the earlier
   sign-in had ended. Only changes that were never sent go to the new account, because they are saved nowhere else.
+
+## Personal store address
+
+For Delta Chat on Android and desktop, where [signing in doesn't work](delta-chat-xdc-handling.md#signing-in-there): an address that people make
+in "Your account" and put into Delta Chat as the App Picker URL. It holds a random key (256 bits, `users.address_key`) that can only read the
+account's favourites. It says nothing about whose they are, and it is no sign-in.
+
+| For | Address | What happens |
+|---|---|---|
+| Phones | `<store>/#my=<key>` | the store takes the key out of its address, and asks for `GET /my/<key>/favourites.json` |
+| Desktop | `<service>/my/<key>` | Desktop adds `/xdcget-lock.json` and gets the store's list with the favourites on top, marked with a ♥ |
+
+API for the store (bearer token), each answers `{"key": "…"}` or `{"key": null}`: `GET /api/address`, `POST /api/address` for a new key, which ends
+the old one, and `DELETE /api/address`. 20 changes per person per day. Deleting the account ends the address too.
+
+- **Anyone with the address** can see the favourites until it is replaced. The page says so.
+- **Logs:** Delta Chat Desktop can't send a header, so the key is in the path. The service leaves it out of its own log. Keep addresses out of the
+  access logs in front of it, or turn them off (see [Download counts](#download-counts)).
+- **In the store** these favourites are never mixed into the device's own list or sent to an account, so nobody can change somebody's list with a link.
+- **Made-up dates:** Desktop always sorts by release date, so favourites get one a year ahead. It only uses the date for that and shows it as
+  "Published"; the description has the real one.
+- **Delays:** Delta Chat keeps an answer for an hour, and then shows it once more while it asks again. The store on a phone gets around that, Desktop can't.
 
 ## Live connection
 

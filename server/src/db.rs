@@ -131,7 +131,9 @@ CREATE TABLE IF NOT EXISTS users (
   -- save this person's favourites here, so they are the same on every device; off also deletes them
   favourites_sync INTEGER NOT NULL DEFAULT 1,
   -- grows with every change of the favourites or that setting (see live.rs)
-  favourites_version INTEGER NOT NULL DEFAULT 1
+  favourites_version INTEGER NOT NULL DEFAULT 1,
+  -- the key of the personal store address (see address.rs), NULL: there is none
+  address_key TEXT
 );
 CREATE TABLE IF NOT EXISTS sessions (
   token_hash TEXT PRIMARY KEY,
@@ -377,6 +379,7 @@ const ADDED_COLUMNS: &[(&str, &str, &str)] = &[
     ("users", "nickname", "TEXT"),
     ("users", "favourites_sync", "INTEGER NOT NULL DEFAULT 1"),
     ("users", "favourites_version", "INTEGER NOT NULL DEFAULT 1"),
+    ("users", "address_key", "TEXT"),
     ("reports", "resolved_at", "INTEGER"),
     // the name an app was registered under; '' (from before this column) means "register again"
     ("fedi_apps", "client_name", "TEXT NOT NULL DEFAULT ''"),
@@ -446,6 +449,10 @@ fn migrate(c: &Connection) -> Result<()> {
             new_pub |= (*table, *col) == ("reviews", "pub_body");
         }
     }
+    // here and not in SCHEMA: an older database gets the column only above
+    c.execute_batch(
+        "CREATE UNIQUE INDEX IF NOT EXISTS users_address ON users(address_key) WHERE address_key IS NOT NULL",
+    )?;
     // reviews published before pub_body: their text is the published one
     if new_pub {
         c.execute(
@@ -1900,6 +1907,36 @@ impl Db {
             .optional()?)
     }
 
+    /// The key of this person's store address.
+    pub fn address_key(&self, user_id: i64) -> Result<Option<String>> {
+        let c = self.0.lock().unwrap();
+        let sql = "SELECT address_key FROM users WHERE id = ?1";
+        Ok(c.query_row(sql, [user_id], |r| r.get(0))?)
+    }
+
+    pub fn set_address_key(&self, user_id: i64, key: Option<&str>) -> Result<()> {
+        let n = self.0.lock().unwrap().execute(
+            "UPDATE users SET address_key = ?2 WHERE id = ?1 AND identity NOT LIKE 'deleted:%'",
+            params![user_id, key],
+        )?;
+        anyhow::ensure!(n == 1, "no such account");
+        Ok(())
+    }
+
+    /// The favourites a store address shows, oldest first. None: no account has this key.
+    pub fn address_favourites(&self, key: &str) -> Result<Option<Vec<String>>> {
+        let c = self.0.lock().unwrap();
+        let sql = "SELECT id FROM users WHERE address_key = ?1";
+        let user: Option<i64> = c.query_row(sql, [key], |r| r.get(0)).optional()?;
+        let Some(user) = user else { return Ok(None) };
+        let mut st =
+            c.prepare("SELECT app_id FROM favourites WHERE user_id = ?1 ORDER BY rowid")?;
+        let apps = st
+            .query_map([user], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(Some(apps))
+    }
+
     /// Add and remove favourites. Does nothing while syncing is off. False, with nothing changed, if there
     /// would be more than `max`.
     pub fn change_favourites(
@@ -2909,7 +2946,7 @@ impl Db {
         tx.execute(
                 "UPDATE users SET identity = 'deleted:' || id, name = 'Deleted account', role = 'user',
                    instance = '', account_created_at = NULL, post_count = NULL, last_login_at = NULL,
-                   role_from_config = 0, show_handle = 0, nickname = NULL, favourites_sync = 1,
+                   role_from_config = 0, show_handle = 0, nickname = NULL, favourites_sync = 1, address_key = NULL,
                    passkey_handle = NULL, backup_hash = NULL WHERE id = ?1",
                 [user_id],
             )?;
@@ -3048,7 +3085,9 @@ mod tests {
             .unwrap()
             .execute("UPDATE reviews SET pub_body = body, pub_name = 'Bo'", [])
             .unwrap();
+        db.set_address_key(ann.id, Some("old")).unwrap();
         db.delete_account(ann.id).unwrap();
+        assert!(db.address_favourites("old").unwrap().is_none());
         // requests that were let in just before
         assert!(db.rate(&ann, "md-docs", 5).is_err());
         assert!(db.save_review(ann.id, "md-docs", "Late").is_err());
@@ -3056,6 +3095,7 @@ mod tests {
         let _ = db.report(id, ann.id, "spam");
         let _ = db.change_favourites(ann.id, &["md-docs".to_string()], &[], 9);
         let _ = db.set_nickname(ann.id, "Ann");
+        assert!(db.set_address_key(ann.id, Some("key")).is_err());
         db.create_session("hash", ann.id, SessionKind::Store, 60)
             .unwrap();
         assert!(
@@ -3141,6 +3181,29 @@ mod tests {
                 .unwrap()
                 .is_some()
         );
+    }
+
+    #[test]
+    fn store_address() {
+        let db = Db::memory().unwrap();
+        let [ann, bo] = ["ann", "bo"].map(|n| {
+            let id = format!("fedi:@{n}@social.example");
+            db.upsert_user(&id, n, Role::User).unwrap()
+        });
+        db.change_favourites(ann.id, &["z".into(), "a".into()], &[], 9)
+            .unwrap();
+        assert!(db.address_favourites("").unwrap().is_none());
+        assert_eq!(db.address_key(ann.id).unwrap(), None);
+        db.set_address_key(ann.id, Some("one")).unwrap();
+        db.set_address_key(bo.id, Some("other")).unwrap();
+        assert_eq!(db.address_favourites("one").unwrap().unwrap(), ["z", "a"]);
+        assert!(db.address_favourites("other").unwrap().unwrap().is_empty());
+        db.set_address_key(ann.id, Some("two")).unwrap();
+        assert!(db.address_favourites("one").unwrap().is_none());
+        db.set_favourites_sync(ann.id, false).unwrap();
+        assert!(db.address_favourites("two").unwrap().unwrap().is_empty());
+        db.set_address_key(ann.id, None).unwrap();
+        assert!(db.address_favourites("two").unwrap().is_none());
     }
 
     #[test]
