@@ -434,8 +434,7 @@ async fn moderate_page(State(st): State<Arc<AppState>>) -> Response {
 fn team_page(cfg: &config::Config, html: &str) -> String {
     let link = cfg.store_origins.first().map(|o| {
         format!(
-            // ?beta=1: while the store runs its beta, only testers see their profile there
-            "<a class=\"to-store\" href=\"{}/?beta=1#profile\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M14.71 6.71a.996.996 0 0 0-1.41 0L8.71 11.3a.996.996 0 0 0 0 1.41l4.59 4.59a.996.996 0 1 0 1.41-1.41L10.83 12l3.88-3.88c.39-.39.38-1.03 0-1.41z\"/></svg>Store</a>",
+            "<a class=\"to-store\" href=\"{}/#profile\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M14.71 6.71a.996.996 0 0 0-1.41 0L8.71 11.3a.996.996 0 0 0 0 1.41l4.59 4.59a.996.996 0 1 0 1.41-1.41L10.83 12l3.88-3.88c.39-.39.38-1.03 0-1.41z\"/></svg>Store</a>",
             esc(o)
         )
     });
@@ -446,8 +445,7 @@ fn team_page(cfg: &config::Config, html: &str) -> String {
 fn privacy_link(cfg: &config::Config) -> String {
     match cfg.store_origins.first() {
         Some(o) => format!(
-            // ?beta=1: while the store runs its beta, only testers see the policy's part about accounts
-            " More in the <a href=\"{}/?beta=1#privacy\">privacy policy</a>.",
+            " More in the <a href=\"{}/#privacy\">privacy policy</a>.",
             esc(o)
         ),
         None => String::new(),
