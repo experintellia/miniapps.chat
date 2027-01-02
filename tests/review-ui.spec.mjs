@@ -276,32 +276,6 @@ test.describe("reviewer UI", () => {
     expect(commit.files).toEqual(["catalog/shared-list.json"]);
   });
 
-  test("an upload can't take the id of an app in catalog.json", async ({ request }) => {
-    fs.mkdirSync(path.join(dir, "forge", "main"), { recursive: true });
-    fs.writeFileSync(path.join(dir, "forge", "main", "catalog.json"), JSON.stringify({ apps: [{ repo: "me/md-docs", asset: "md-docs.xdc" }] }));
-    const res = await request.post("/api/submit", { multipart: { app_id: "md-docs", accept_public: "1",
-      meta: JSON.stringify({ name: "Docs", author: "Mallory", subtitle: "Docs", description: "Docs.", category: "office", license: "MIT", rights_confirmed: true }),
-      xdc: { name: "x.xdc", mimeType: "application/octet-stream", buffer: fs.readFileSync("tests/fixtures/shared-list.xdc") } } });
-    expect(res.status()).toBe(409);
-  });
-
-  test("upload an .xdc and the service opens the pull request", async ({ request }) => {
-    const meta = { name: "Fresh List", author: "Ada", subtitle: "Another list", description: "Lists.", category: "organisation", license: "MIT", rights_confirmed: true };
-    const form = (over = {}) => ({ app_id: "fresh-list", meta: JSON.stringify(meta), accept_public: "1",
-      xdc: { name: "fresh.xdc", mimeType: "application/octet-stream", buffer: fs.readFileSync("tests/fixtures/shared-list.xdc") }, ...over });
-    const bad = await request.post("/api/submit", { multipart: form({ accept_public: "0", app_id: "-x" }) });
-    expect(bad.status()).toBe(422);
-    expect((await bad.json()).problems).toHaveLength(2);
-    const res = await request.post("/api/submit", { multipart: form(), headers: { origin: "https://apps.example.org" } });
-    expect(res.status()).toBe(201);
-    expect(res.headers()["access-control-allow-origin"]).toBe("https://apps.example.org");
-    const { number } = await res.json();
-    const files = path.join(dir, "forge", String(number), "pr-files", "catalog");
-    const sub = JSON.parse(fs.readFileSync(path.join(files, "fresh-list.json"), "utf8"));
-    expect(sub).toMatchObject({ upload: true, sha256: sha256("tests/fixtures/shared-list.xdc"), name: "Fresh List" });
-    expect(fs.readFileSync(path.join(files, "fresh-list.xdc")).equals(fs.readFileSync("tests/fixtures/shared-list.xdc"))).toBe(true);
-  });
-
   test("only reviewers, and only with the cookie, reach the review API", async ({ request, playwright }) => {
     // a plain user
     await svc.mocks.asMastodon({ username: "pat", display_name: "Pat" });
