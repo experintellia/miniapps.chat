@@ -28,11 +28,11 @@ jobs:
           echo "::error::Set the repository variable DATA_REPO to the owner/name of the app data repository (see README.md)"
           exit 1
       - name: Get the app data from its own repository
-        uses: actions/checkout@v7
-        with:
-          repository: ${{ vars.DATA_REPO }}
-          path: data
-          persist-credentials: false
+        # public, so it needs no sign-in; DATA_SERVER_URL names the server when it is on Forgejo
+        env:
+          DATA_REPO: ${{ vars.DATA_REPO }}
+          DATA_SERVER_URL: ${{ vars.DATA_SERVER_URL || 'https://github.com' }}
+        run: git clone --quiet --depth 1 "${DATA_SERVER_URL%/}/$DATA_REPO.git" data
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
@@ -51,8 +51,11 @@ jobs:
         run: python3 scripts/set_store_name.py
         env:
           DATA_REPO: ${{ vars.DATA_REPO }}
+          DATA_SERVER_URL: ${{ vars.DATA_SERVER_URL }}
           STORE_BASE_URL: ${{ steps.pages.outputs.base_url }}
           STORE_NAME: ${{ vars.STORE_NAME }}
+      - name: Store icon (icon.png in the app data, if there is one)
+        run: python3 scripts/store_icon.py
       - name: Imprint details (from repository variables, never from the repo)
         run: python3 scripts/write_operator.py
         env:
@@ -89,8 +92,8 @@ jobs:
           grep -q '<meta name="xdcstore-submissions" content="open">' site/index.html
       # Sign-in, ratings and reviews (server/). Set the repository variable STORE_SERVICE_URL to the service's
       # address (https://..., no path) and run this workflow again. Forks stay unconnected until they set their own.
-      # While site/index.html keeps <meta name="xdcstore-beta" content="on">, only browsers that opened the store
-      # with ?beta=1 show those parts or contact the service. Read docs/PRIVACY.md "Before you open sign-in" first.
+      # They show for everyone; while site/index.html keeps <meta name="xdcstore-beta" content="on">, only the way to
+      # submit an app is limited to browsers that opened the store with ?beta=1. Read docs/PRIVACY.md first.
       - name: Point the store at its service
         if: vars.STORE_SERVICE_URL != ''
         env:

@@ -4,7 +4,7 @@
 It fills <meta name="xdcstore-service"> in site/index.html, and in site/submit/index.html while that page is
 deployed. The address must be https:// with a host and nothing after it. STORE_SERVICE_HOST must be set too,
 because the privacy policy's part about accounts names the company that hosts the service.
-The beta meta is left as it is: with xdcstore-beta "on", only ?beta=1 browsers use the service.
+The beta meta is left as it is: with xdcstore-beta "on", only ?beta=1 browsers show the way to submit an app.
 """
 import os
 import pathlib

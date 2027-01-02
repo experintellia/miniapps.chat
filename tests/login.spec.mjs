@@ -2,7 +2,7 @@
 // Fediverse servers and a mock deltachat-loginbot (tests/mock-providers.mjs). Needs XDCSTORE_BIN.
 import http from "node:http";
 import { test, expect, request as newRequest } from "@playwright/test";
-import { BIN, startService, startStore, startHere } from "./service.mjs";
+import { BIN, signInMastodon, startService, startStore, startHere } from "./service.mjs";
 
 const PORT = 8201, STORE = 4181, BETA_STORE = 4184;
 let svc, store;
@@ -38,30 +38,26 @@ test.describe("login", () => {
     expect(me.identity).toBe("dc:8A1D2C3B4E5F60718293A4B5C6D7E8F901234567");
   });
 
-  test("in a beta, a tester's sign-in comes back to a store that still shows it", async ({ page }) => {
+  test("in a beta, everyone can sign in, and leaving the beta keeps the sign-in", async ({ page }) => {
     const beta = await startStore({ port: BETA_STORE, service: svc.base, beta: "on" });
     try {
-      await page.goto(`${beta.base}/?beta=1#profile`);
+      await page.goto(`${beta.base}/#profile`);
       await page.click(".tabbar [data-tab=profile]");
       await page.click("#p-signin-dc");
       await page.click("#si-dc");
-      // the service sends the browser back without ?beta=1; the store remembers it
       await expect(page.locator("#signin-card")).toHaveClass(/signed-in/);
-      await page.reload();
+      await page.goto(`${beta.base}/?beta=1#profile`);
+      await page.goto(`${beta.base}/?beta=0#profile`);
       await page.click(".tabbar [data-tab=profile]");
       await expect(page.locator("#signin-card .signin-text")).toContainText("Simon");
-      // leaving the beta signs out, here and on the service
-      const token = await page.evaluate(() => localStorage.getItem("xs_token"));
-      await page.goto(`${beta.base}/?beta=0#profile`);
-      expect(await page.evaluate(() => localStorage.getItem("xs_token"))).toBeNull();
-      await expect.poll(async () => (await page.request.get(`${svc.base}/api/me`, { headers: { authorization: `Bearer ${token}` } })).status()).toBe(401);
-      // a visitor who never opened ?beta=1 sees none of it
-      const other = await page.context().browser().newPage();
-      await other.goto(`${beta.base}/#profile`);
-      await other.click(".tabbar [data-tab=profile]");
-      await expect(other.locator("#p-signin-soon")).toBeVisible();
-      await other.close();
     } finally { beta.stop(); }
+  });
+
+  test("the service's pages show the store's icon", async ({ page, request }) => {
+    const res = await page.goto(`${svc.base}/login`);
+    await expect(page.locator('link[rel="icon"]')).toHaveAttribute("href", `${store.base}/icons/favicon.png`);
+    expect(res.headers()["content-security-policy"]).toContain(`img-src 'self' ${store.base} `);
+    expect((await request.get(`${store.base}/icons/favicon.png`)).status()).toBe(200);
   });
 
   test("a second relay on the same Delta Chat key is the same person", async ({ request }) => {
@@ -96,6 +92,34 @@ test.describe("login", () => {
     expect(await page.evaluate(() => localStorage.getItem("xs_token"))).toBeNull();
   });
 
+  test("the service's pages and the sign-in at a server show the store's own name", async ({ browser }) => {
+    expect(svc.mocks.state.clientName).toBe("127.0.0.1"); // without XDCSTORE_NAME: the domain of the store
+    const named = await startService({ port: 8205, mockPorts: { mastodon: 8206, misskey: 8207, loginbot: 8208 },
+      env: { XDCSTORE_NAME: "Tom & <Jo>", XDCSTORE_REVIEWERS: "fedi:@rey@127.0.0.1:8206" } });
+    try {
+      const page = await (await browser.newContext()).newPage();
+      await page.goto(`${named.base}/login`);
+      await expect(page).toHaveTitle("Sign in · Tom & <Jo>");
+      await page.fill('input[name="instance"]', named.mocks.misskey);
+      const miauth = page.waitForRequest((r) => r.url().includes("/miauth/"));
+      await page.click("text=Continue");
+      expect(new URL((await miauth).url()).searchParams.get("name")).toBe("Tom & <Jo>");
+      await signInMastodon(page, named, { username: "rey", display_name: "Rey" }, "/moderate");
+      expect(named.mocks.state.clientName).toBe("Tom & <Jo>");
+      await expect(page).toHaveTitle("Waiting · Moderation · Tom & <Jo>");
+      for (const [url, title] of [["/moderate", "Waiting · Moderation"], ["/downloads", "Downloads"], ["/review", "Submissions"], ["/claims", "Claims"]]) {
+        await page.goto(`${named.base}${url}`);
+        await expect(page).toHaveTitle(`${title} · Tom & <Jo>`);
+        await expect(page.locator(".brand")).toHaveText("Tom & <Jo> team");
+      }
+      await page.goto(`${named.base}/developer`);
+      await expect(page).toHaveTitle("Your apps · Tom & <Jo>");
+      await expect(page.locator(".brand")).toHaveText("Tom & <Jo> developers");
+      await page.goto(`${named.base}/developer/submit`);
+      await expect(page).toHaveTitle("Submit an app · Tom & <Jo>");
+    } finally { await named.stop(); }
+  });
+
   test("the app is registered once per server", async ({ request }) => {
     const before = svc.mocks.state.apps;
     await request.get(`${svc.base}/auth/fediverse?start=${await startHere(request, svc.base)}&instance=${svc.mocks.mastodon}&next=/account`);
@@ -105,7 +129,7 @@ test.describe("login", () => {
 
   test("Misskey and forks sign in with MiAuth", async ({ page }) => {
     await page.goto(`${svc.base}/login`);
-    await expect(page.getByRole("link", { name: "privacy policy" })).toHaveAttribute("href", `http://127.0.0.1:${STORE}/?beta=1#privacy`);
+    await expect(page.getByRole("link", { name: "privacy policy" })).toHaveAttribute("href", `http://127.0.0.1:${STORE}/#privacy`);
     await page.fill('input[name="instance"]', `@kai@${svc.mocks.misskey}`);
     await page.click("text=Continue");
     // no staff role: back to the store, signed in there too
@@ -123,15 +147,14 @@ test.describe("login", () => {
         await page.goto(`${svc.base}/login`);
         await page.fill('input[name="instance"]', svc.mocks.mastodon);
         await page.click("text=Continue");
-        // to the first store origin with ?beta=1, which the store keeps, then a token for this session
+        // to the first store origin, then a token for this session
         await expect(page).toHaveURL(`${store.base}/#profile`);
         await expect(page.locator("#signin-card")).toHaveClass(/signed-in/);
         await expect(page.locator("#signin-card .signin-text")).toContainText("Ren");
-        expect(await page.evaluate(() => localStorage.getItem("xs_beta"))).toBe("1");
         // the service's own session ended with that: signing out in the store is enough
         expect((await page.request.get(`${svc.base}/api/me`)).status()).toBe(401);
         // so a later #xs_continue asks to sign in again
-        await page.goto(`${beta.base}/?beta=1#xs_continue`);
+        await page.goto(`${beta.base}/#xs_continue`);
         await expect(page.locator("#signin")).toBeVisible();
         await expect(page.locator("#signin-error")).toContainText("signed out");
         await expect(page.locator("#signin-card")).not.toHaveClass(/signed-in/);
@@ -170,8 +193,7 @@ test.describe("login", () => {
     await two.fill('input[name="instance"]', svc.mocks.mastodon);
     await two.click("text=Continue");
     await expect(two).toHaveURL(`${store.base}/#profile`);
-    await one.close(); await two.close();
-    // nor with a made-up start value
+    // nor with a made-up start value (both tabs stay open, because closing them here sometimes hung in CI)
       // its own timeout, well inside the test's: if it hangs, the error shows how far the request got
       const forged = await page.request.get(`${svc.base}/auth/deltachat?next=/&start=${"a".repeat(64)}`, { maxRedirects: 0, timeout: 5_000 });
       expect(forged.headers().location).toBe("/login?next=%2F");
@@ -183,7 +205,7 @@ test.describe("login", () => {
       await expect(page).toHaveURL(`${svc.base}/account`);
       await expect(page.locator("main")).toContainText("your account doesn't have a role");
       await expect(page.locator("main .identity")).toHaveText("dc:8A1D2C3B4E5F60718293A4B5C6D7E8F901234567");
-      await expect(page.getByRole("link", { name: "Back to the store" })).toHaveAttribute("href", `${store.base}/?beta=1#xs_continue`);
+      await expect(page.getByRole("link", { name: "Back to the store" })).toHaveAttribute("href", `${store.base}/#xs_continue`);
       await page.getByRole("link", { name: "Back to the store" }).click();
       await expect(page).toHaveURL(`${store.base}/#profile`);
       await expect(page.locator("#signin-card")).toHaveClass(/signed-in/);

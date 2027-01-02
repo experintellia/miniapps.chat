@@ -47,13 +47,17 @@ def problems() -> list[str]:
             out.append(f"catalog/{stem}.json: a new version (\"listed\") of an app that isn't in catalog.json")
         elif app in pins:
             try:
-                store_data.listed_pin(pins[app], sub)
+                store_data.listed_pin(pins[app], sub, data)
             except ValueError as e:
                 out.append(f"catalog/{stem}.json: {e}")
+    hosts = ["github.com", *store_data.forgejo_servers(data)]
     for f in (data / "catalog").glob("*.json"):
         try:
-            if not isinstance(json.loads(f.read_text(encoding="utf-8")), dict):
+            sub = json.loads(f.read_text(encoding="utf-8"))
+            if not isinstance(sub, dict):
                 out.append(f"catalog/{f.name}: not an object")
+            elif sub.get("repo") and str(sub.get("forge") or "github.com").lower() not in hosts:
+                out.append(f'catalog/{f.name}: {sub["forge"]} is not in "forgejo_servers" in store.json, so the app gets no updates')
         except ValueError as e:
             out.append(f"catalog/{f.name}: {e}")
     criteria = polished.load_criteria()

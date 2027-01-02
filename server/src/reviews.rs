@@ -203,9 +203,11 @@ pub struct QueueQuery {
     status: String,
     /// How many reviews (at most 200). 0 for just the counts.
     limit: Option<i64>,
+    /// Everything that waits from this account. Without it, the waiting list has only the first few of each person.
+    user: Option<i64>,
 }
 
-/// GET /api/moderation/queue?status=waiting|reported|decided[&limit=n]
+/// GET /api/moderation/queue?status=waiting|reported|decided[&limit=n], or ?user=id
 pub async fn queue(
     State(st): State<Arc<AppState>>,
     Moderator(m): Moderator,
@@ -218,8 +220,19 @@ pub async fn queue(
     };
     let list = match q.limit.unwrap_or(200).clamp(0, 200) {
         0 => Ok(vec![]),
+        _ if q.user.is_some() => st
+            .db
+            .waiting_of(q.user.unwrap_or_default(), MAX_AT_ONCE, m.id),
         n => st.db.queue(which, n, m.id),
     };
+    let list = list.map(|mut l| {
+        // the store's own name looks official too
+        let store = st.cfg.store_name.to_lowercase();
+        for r in &mut l {
+            r.author.name_warning |= r.author.name.to_lowercase().contains(&store);
+        }
+        l
+    });
     let counts = st.db.queue_counts();
     match (list, counts) {
         (Ok(l), Ok((waiting, reported))) => Json(json!({
@@ -253,11 +266,14 @@ pub async fn apps(State(st): State<Arc<AppState>>, Moderator(_): Moderator) -> R
 }
 
 /// `path` on the store at `origin`, or None if it leads somewhere else.
-fn store_url(origin: &str, path: &str) -> Option<String> {
+pub fn store_url(origin: &str, path: &str) -> Option<String> {
     let base = reqwest::Url::parse(origin).ok()?;
     let url = base.join(path).ok()?;
     (url.origin() == base.origin()).then(|| url.into())
 }
+
+/// How many reviews of one person are listed and decided at once.
+const MAX_AT_ONCE: i64 = 1000;
 
 #[derive(Deserialize)]
 pub struct Decide {
@@ -324,6 +340,69 @@ pub async fn decide(
         note.as_deref(),
     );
     decided(&st, id, &d.action, m.id, done)
+}
+
+#[derive(Deserialize)]
+pub struct DecideAll {
+    /// "reject", or "reopen" (undo it)
+    action: String,
+    /// The reviews the moderator saw, each with its updated_at.
+    reviews: Vec<Seen>,
+    reason: Option<String>,
+    note: Option<String>,
+}
+
+#[derive(Deserialize)]
+pub struct Seen {
+    id: i64,
+    updated_at: i64,
+}
+
+/// POST /api/moderation/users/{id}/reviews {"action", "reviews": [{"id", "updated_at"}], "reason"?, "note"?}:
+/// turn down what one person has waiting, or undo that. Answers with the numbers it was `done` for; the others
+/// changed since the moderator loaded them and stay as they are.
+pub async fn decide_all(
+    State(st): State<Arc<AppState>>,
+    Moderator(m): Moderator,
+    Path(author): Path<i64>,
+    Json(d): Json<DecideAll>,
+) -> Response {
+    if d.reviews.len() as i64 > MAX_AT_ONCE {
+        return err(StatusCode::UNPROCESSABLE_ENTITY, "too many at once");
+    }
+    let own = match st.db.other_staff(m.id) {
+        Ok(n) => (m.role == Role::Reviewer, n == 0),
+        Err(e) => return err(StatusCode::INTERNAL_SERVER_ERROR, e),
+    };
+    let seen: Vec<_> = d.reviews.iter().map(|r| (r.id, r.updated_at)).collect();
+    let done = match (d.action.as_str(), d.reason.as_deref()) {
+        ("reopen", _) => st.db.reopen_rejected(author, &seen, m.id, own),
+        ("reject", Some(r)) if REJECT_REASONS.contains(&r) => {
+            let note = d.note.as_deref().map(|n| clean_text(n, 500));
+            let note = note.as_deref().filter(|n| !n.is_empty());
+            st.db.reject_waiting(author, &seen, m.id, own, r, note)
+        }
+        ("reject", _) => return err(StatusCode::UNPROCESSABLE_ENTITY, "pick a reason"),
+        _ => {
+            return err(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "action must be reject or reopen",
+            );
+        }
+    };
+    match done {
+        Ok(done) => {
+            st.export.dirty();
+            tracing::info!(
+                "{} reviews of account {author} {} by account {}",
+                done.len(),
+                d.action,
+                m.id
+            );
+            Json(json!({ "done": done })).into_response()
+        }
+        Err(e) => err(StatusCode::INTERNAL_SERVER_ERROR, e),
+    }
 }
 
 fn decided(

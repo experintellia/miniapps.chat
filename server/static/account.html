@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Signed in · xdc store</title>
+<title>Signed in · __STORE_NAME__</title>
 <link rel="stylesheet" href="/static/review.css">
 </head>
 <body class="auth">
@@ -11,11 +11,11 @@
   <h1>You're signed in</h1>
   <p class="muted"><b>__NAME__</b> __HANDLE__</p>
   <section class="auth-card">
-    <p>Rate and review apps in the store. The pages here are for reviewers and moderators, and your account doesn't have a role.</p>
+    <p>Rate and review apps in the store. Did you make one of them? See how it does under <a href="/developer">Your apps</a>.</p>
     <div class="auth-acts">__STORE__<form method="post" action="/logout"><button class="btn">Sign out</button></form></div>
   </section>
   <section class="auth-card">
-    <p class="fine">To give this account a role, the server's admin adds this to <code>XDCSTORE_REVIEWERS</code> or <code>XDCSTORE_MODERATORS</code>:</p>
+    <p class="fine">The other pages here are for reviewers and moderators, and your account doesn't have a role. To give it one, the server's admin adds this to <code>XDCSTORE_REVIEWERS</code> or <code>XDCSTORE_MODERATORS</code>:</p>
     <p><code class="identity">__IDENTITY__</code></p>
   </section>
 </main>

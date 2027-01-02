@@ -74,10 +74,13 @@ test.describe("reviews and moderation", () => {
     expect(await published("md-docs")).toEqual([]);
     await page.click("#detail-back");
     await page.click(".tabbar [data-tab=profile]");
-    await expect(page.locator("#p-reviews-sum")).toHaveText("1 review · 1 waiting");
-    await page.click("#p-reviews-row");
-    await expect(page).toHaveURL(/#my-reviews$/);
+    // ratings and reviews are one row and one page; a reviewed app is only listed with its review
+    await expect(page.locator("#p-ratings-sum")).toHaveText("1 app rated · 1 review · 1 waiting");
+    await page.click("#p-ratings-row");
+    await expect(page).toHaveURL(/#my-ratings$/);
+    await expect(page.locator("#mine-rated")).toBeHidden();
     await expect(page.locator("#p-reviews-list .st")).toHaveText("Waiting for a moderator");
+    await expect(page.locator("#p-reviews-list .my-stars")).toHaveAttribute("aria-label", "You gave 5 stars");
     await page.click("#p-reviews-list button");
     await expect(page.locator("#detail")).toBeVisible();
     // deleting asks first, and "Keep it" changes nothing
@@ -91,7 +94,10 @@ test.describe("reviews and moderation", () => {
     await expect(page.locator("#detail")).toBeVisible();
     await expect(page.locator("#ratings .my-review")).toBeVisible();
     await page.click("#detail-back");
-    await expect(page.locator("#myreviews")).toBeVisible();
+    await expect(page.locator("#myratings")).toBeVisible();
+    // the old address of the reviews page opens the same page
+    await page.goto(`${store.base}/#my-reviews`);
+    await expect(page.locator("#myratings")).toBeVisible();
   });
 
   test("a long review can be opened, and deleting takes a second tap", async ({ page }) => {
@@ -160,7 +166,7 @@ test.describe("reviews and moderation", () => {
   test("every team page leads back to the store, also on a phone", async ({ browser }) => {
     const mod = await (await browser.newContext({ viewport: { width: 320, height: 640 } })).newPage();
     await modSignIn(mod);
-    for (const path of ["/moderate", "/review", "/downloads"]) {
+    for (const path of ["/moderate", "/review", "/claims", "/downloads"]) {
       await mod.goto(`${svc.base}${path}`);
       await expect(mod.locator("#me")).toContainText("reviewer");
       await expect(mod.getByRole("link", { name: "Store", exact: true })).toBeVisible();

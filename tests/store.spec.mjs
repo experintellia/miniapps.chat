@@ -140,15 +140,17 @@ test.describe("About pages", () => {
 test.describe("Store name", () => {
   // runs the deploy step on a copy of the page
   function deploy(dir, name, base = "") {
-    for (const f of ["index.html", "manifest.webmanifest"]) fs.copyFileSync(path.join("site", f), path.join(dir, f));
+    fs.mkdirSync(path.join(dir, "submit"), { recursive: true });
+    for (const f of ["index.html", "submit/index.html", "manifest.webmanifest"]) fs.copyFileSync(path.join("site", f), path.join(dir, f));
     execFileSync("python3", ["scripts/set_store_name.py", dir], { env: { ...process.env, STORE_NAME: name, STORE_BASE_URL: base } });
-    return { html: fs.readFileSync(path.join(dir, "index.html"), "utf8"),
+    return { html: fs.readFileSync(path.join(dir, "index.html"), "utf8"), submit: fs.readFileSync(path.join(dir, "submit", "index.html"), "utf8"),
       manifest: JSON.parse(fs.readFileSync(path.join(dir, "manifest.webmanifest"), "utf8")) };
   }
 
   test("STORE_NAME names the page, the installed app and the about page", async ({ page }, info) => {
     fs.mkdirSync(info.outputDir, { recursive: true });
-    const { html, manifest } = deploy(info.outputDir, 'Tom & "Jo" <apps>');
+    const { html, submit, manifest } = deploy(info.outputDir, 'Tom & "Jo" <apps>');
+    expect(submit).toContain("<title>Submit an app · Tom &amp; &quot;Jo&quot; &lt;apps&gt;</title>");
     expect(manifest).toMatchObject({ name: 'Tom & "Jo" <apps>', short_name: 'Tom & "Jo" <apps>', display: "standalone" });
     await page.route("http://127.0.0.1:4173/", (r) => r.fulfill({ contentType: "text/html", body: html }));
     await open(page, "#about");
@@ -174,6 +176,36 @@ test.describe("Store name", () => {
     await open(page, "#polished");
     await expect(page.locator("#polished-results")).toHaveAttribute("href", "https://github.com/ada/my-apps/blob/main/APP-REVIEWS.md");
     expect(await page.evaluate(() => DATA_REPO)).toBe("https://github.com/ada/my-apps");
+  });
+
+  test("links to the app data on a Forgejo server", async ({ page }, info) => {
+    fs.mkdirSync(path.join(info.outputDir, "submit"), { recursive: true });
+    for (const f of ["index.html", "submit/index.html", "manifest.webmanifest"]) fs.copyFileSync(`site/${f}`, path.join(info.outputDir, f));
+    const run = (DATA_SERVER_URL) => execFileSync("python3", ["scripts/set_store_name.py", info.outputDir], { env: { ...process.env, DATA_REPO: "ada/my-apps", DATA_SERVER_URL }, stdio: "pipe" });
+    expect(() => run('https://x"><script>')).toThrow(/DATA_SERVER_URL/);
+    expect(() => run("http://forge.example")).toThrow(/DATA_SERVER_URL/);
+    run("https://forge.example/");
+    const read = (f) => fs.readFileSync(path.join(info.outputDir, f), "utf8");
+    for (const f of ["index.html", "submit/index.html"]) expect(read(f)).not.toMatch(/github\.com\/(ada|https)|miniapps\.chat-data/);
+    await page.route("http://127.0.0.1:4173/", (r) => r.fulfill({ contentType: "text/html", body: read("index.html") }));
+    await open(page, "#polished");
+    await expect(page.locator("#polished-results")).toHaveAttribute("href", "https://forge.example/ada/my-apps/src/branch/main/APP-REVIEWS.md");
+    expect(await page.evaluate(() => [DATA_REPO, DATA_FILES])).toEqual(["https://forge.example/ada/my-apps", "https://forge.example/ada/my-apps/src/branch/main"]);
+    // the "new file" page that takes the finished submission is GitHub's
+    await page.route("http://127.0.0.1:4173/submit/", (r) => r.fulfill({ contentType: "text/html", body: read("submit/index.html") }));
+    await page.goto("/submit/");
+    await expect(page.locator("#copy")).toHaveCount(1);
+    await expect(page.locator("#open-pr")).toBeHidden();
+    await expect(page.locator("#ask-server")).toHaveAttribute("href", /^https:\/\/forge\.example\/ada\/my-apps\/issues\/new\?/);
+  });
+
+  test("the submit page lists the Forgejo servers of the store's data", async ({}, info) => {
+    const data = path.join(info.outputDir, "data"), page = path.join(info.outputDir, "submit", "index.html");
+    for (const d of [data, path.dirname(page)]) fs.mkdirSync(d, { recursive: true });
+    for (const f of ["index.html", "manifest.webmanifest", "submit/index.html"]) fs.copyFileSync(path.join("site", f), path.join(info.outputDir, f));
+    fs.writeFileSync(path.join(data, "store.json"), '{ "format": 1, "forgejo_servers": ["codeberg.org", "forge.example"] }');
+    execFileSync("python3", ["scripts/set_store_name.py", info.outputDir], { env: { ...process.env, STORE_DATA: data } });
+    expect(fs.readFileSync(page, "utf8")).toContain('<meta name="xdcstore-forgejo-servers" content="codeberg.org forge.example">');
   });
 
   test("links to the store preview with its name, address and picture", async ({}, info) => {
@@ -387,7 +419,7 @@ test.describe("Features", () => {
   const profileOrder = (page) => page.$$eval("main.profile > *:not([hidden])", (l) => l.map((e) => e.id === "signin-card" ? "Account" : e.id === "p-setup-end" ? "Set up" : e.querySelector("h2").textContent));
   for (const beta of ["off", "on"]) test(`Profile: order of the sections, sign-in ${beta}`, async ({ page }) => {
     if (beta === "on") await withMeta(page, { "xdcstore-service": "https://api.store.example", "xdcstore-beta": "" });
-    const rest = ["Coming soon", "About", "Set up", "More"];
+    const rest = [...(beta === "on" ? ["For developers"] : []), "Coming soon", "About", "Set up", "More"];
     await open(page, "#profile");
     // signing in comes first only when there is nothing else to show and it works
     expect(await profileOrder(page)).toEqual(beta === "on" ? ["Account", "Favourites", ...rest] : ["Favourites", "Account", ...rest]);
@@ -899,48 +931,49 @@ test.describe("Privacy policy", () => {
     await expect(policy(page)).not.toContainText("No accounts, no cookies", { useInnerText: true });
   });
 
-  test("in a beta, only testers who opened ?beta=1 see sign-in and its policy part, until ?beta=0", async ({ page }) => {
-    await withMeta(page, { "xdcstore-service": "https://api.store.example", "xdcstore-beta": "on" });
-    const signIn = page.locator("#p-signin-dc");
-    // everyone else: the store as it was
-    await page.goto("/#profile");
-    await page.click("[data-tab=profile]");
-    await expect(page.locator("#p-signin-soon")).toBeVisible();
-    await expect(signIn).toBeDisabled();
-    await page.goto("/#privacy");
-    await expect(policy(page)).toContainText("No accounts, no cookies", { useInnerText: true });
-    await expect(policy(page)).not.toContainText("Delete my account", { useInnerText: true });
-    await expect(policy(page)).toContainText("Last updated 23 December 2026.", { useInnerText: true });
-    // a tester: the parameter goes from the address, and the beta stays on after reloading
-    await page.goto("/?beta=1#privacy");
-    await expect(page).toHaveURL(/\/#privacy$/);
-    await expect(policy(page)).toContainText("Delete my account", { useInnerText: true });
-    await expect(policy(page)).toContainText("Last updated 2 January 2027.", { useInnerText: true });
+  test("in a beta, sign-in and its policy part show for everyone; only the way to submit waits for ?beta=1", async ({ page }) => {
+    await withMeta(page, { "xdcstore-service": "https://api.store.example", "xdcstore-beta": "on", "xdcstore-submissions": "open" });
     await page.goto("/#profile");
     await page.click("[data-tab=profile]");
     await expect(page.locator("#p-signin-soon")).toBeHidden();
-    await expect(signIn).toBeEnabled();
-    // and off again
-    await page.goto("/?beta=0#profile");
-    await page.click("[data-tab=profile]");
-    await expect(page.locator("#p-signin-soon")).toBeVisible();
+    await expect(page.locator("#p-signin-dc")).toBeEnabled();
+    expect(await page.evaluate(() => SUBMIT_SHOWN)).toBe(false);
+    await expect(page.locator("#p-dev")).toBeHidden();
+    await expect(page.locator("#p-soon-submit")).toBeVisible();
+    await page.goto("/#privacy");
+    await expect(policy(page)).toContainText("Delete my account", { useInnerText: true });
+    // every visitor's browser asks our server for the ratings, signed in or not
+    await expect(policy(page)).toContainText("so it receives your IP address too, also if you never sign in", { useInnerText: true });
+    // the submit page can be reached without ?beta=1, so its part of the policy is there for everyone
+    await expect(policy(page)).toContainText("stay public", { useInnerText: true });
+    // a tester: the parameter goes from the address, and the beta stays on after reloading
+    await page.goto("/?beta=1#privacy");
+    await expect(page).toHaveURL(/\/#privacy$/);
+    await page.reload();
+    expect(await page.evaluate(() => SUBMIT_SHOWN)).toBe(true);
     await page.goto("/#profile");
     await page.click("[data-tab=profile]");
-    await expect(signIn).toBeDisabled();
+    await expect(page.locator("#p-dev-link")).toHaveAttribute("href", "https://api.store.example/developer");
+    await expect(page.locator("#p-dev-text")).toContainText("Submit new ones");
+    await expect(page.locator("#p-soon-submit")).toBeHidden();
+    // and off again, without signing out
+    await page.evaluate(() => localStorage.setItem("xs_token", "t"));
+    await page.goto("/?beta=0#profile");
+    expect(await page.evaluate(() => [SUBMIT_SHOWN, localStorage.getItem("xs_token")])).toEqual([false, "t"]);
   });
 
-  test("in a beta, visitors without ?beta=1 never contact the service", async ({ page }) => {
+  test("a first visit asks the service only for the public ratings, and the store works while it is down", async ({ page }) => {
     await withMeta(page, { "xdcstore-service": "https://api.store.example", "xdcstore-beta": "on" });
     const asked = [];
-    await page.route("https://api.store.example/**", (r) => { asked.push(r.request().url()); return r.fulfill({ status: 404, body: "" }); });
+    await page.route("https://api.store.example/**", (r) => { asked.push(new URL(r.request().url()).pathname); return r.abort("connectionrefused"); });
     for (const hash of ["", "#profile", "#privacy", "#app/md-docs"]) {
       await page.goto(`/${hash}`);
       await page.waitForLoadState("networkidle");
     }
-    expect(asked).toEqual([]);
-    // a tester's browser does (the app page's ratings and reviews)
-    await page.goto("/?beta=1#app/md-docs");
-    await expect.poll(() => asked.length).toBeGreaterThan(0);
+    expect([...new Set(asked)]).toEqual(["/public/ratings.json"]);
+    // the app page still shows, with its stars to tap
+    await expect(page.locator("#d-name")).toBeVisible();
+    await expect(page.locator("#ratings .r-stars button")).toHaveCount(5);
   });
 });
 

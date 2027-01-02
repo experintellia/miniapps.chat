@@ -1,13 +1,15 @@
 # The service (`server/`)
 
-> Status: first version. It runs login (Delta Chat, Fediverse), star ratings, written reviews with moderation, the review UI and download counts (issue #24).
+It does sign-in (Delta Chat, Fediverse), star ratings, written reviews and their moderation, synced favourites, the review
+of apps, and download counts.
 
 One binary (Rust) with an SQLite file. Everything people *read* in the store stays static, so if the
 service is down, browsing still works. Nothing in the code
 assumes a domain. The examples here use `store.example` for the store and `review.store.example` for this service;
 put in your own.
 
-Setting up a whole store, from the fork to this service: [SELF-HOSTING.md](SELF-HOSTING.md).
+Setting up a whole store, from the fork to this service: [SELF-HOSTING.md](SELF-HOSTING.md). Using the team pages:
+[RUNNING.md](RUNNING.md).
 
 ## Run it
 
@@ -16,7 +18,7 @@ cd server
 cargo build --release
 XDCSTORE_PUBLIC_URL=https://review.store.example XDCSTORE_STORE_ORIGINS=https://store.example \
 XDCSTORE_REVIEWERS=fedi:@you@your.server \
-GITHUB_REPO=owner/catalog-repo GITHUB_APP_ID=123456 GITHUB_APP_PRIVATE_KEY_FILE=/etc/xdcstore/app.pem \
+GITHUB_REPO=owner/data-repo GITHUB_APP_ID=123456 GITHUB_APP_PRIVATE_KEY_FILE=/etc/xdcstore/app.pem \
 GITHUB_WEBHOOK_SECRET=... XDCSTORE_DATA=/var/lib/xdcstore \
 ./target/release/xdcstore
 ```
@@ -25,6 +27,7 @@ GITHUB_WEBHOOK_SECRET=... XDCSTORE_DATA=/var/lib/xdcstore \
 |---|---|---|
 | `XDCSTORE_LISTEN` | `127.0.0.1:8080` | put a reverse proxy with TLS in front (Caddy, nginx) |
 | `XDCSTORE_PUBLIC_URL` | | e.g. `https://review.store.example`; with https, cookies are `Secure` |
+| `XDCSTORE_NAME` | host of the first store origin | the store's name on this service's pages and on the permission screen people see on their Fediverse server; set it to the same as the site's `STORE_NAME` if that isn't the store's domain. After a change, the service registers under the new name at the next sign-in from each server |
 | `XDCSTORE_DATA` | `data` | SQLite database and cached review bundles |
 | `XDCSTORE_STORE_ORIGINS` | | comma-separated origins of the store; a login started there returns there with a store token |
 | `XDCSTORE_REVIEWERS` | | comma-separated login identities that get the reviewer role: `dc:<key fingerprint>` for Delta Chat (with a bot that confirms the sign-in, see below) or `fedi:@simon@fediverse.example` for an account on a Mastodon-type server |
@@ -37,17 +40,20 @@ GITHUB_WEBHOOK_SECRET=... XDCSTORE_DATA=/var/lib/xdcstore \
 | `XDCSTORE_DELETE_UNUSED_DAYS` | `730` | accounts nobody signed in to for this many days are deleted, once a day, as if their owner had deleted them; `0` keeps them |
 | `XDCSTORE_APPS` | `<first store origin>/apps.json` | the store's `apps.json` (URL or file path); only apps listed there can be rated, and it turns on [download counts](#download-counts). Unset with no store origin: any app id can be rated, no downloads are counted |
 | `XDCSTORE_INSECURE_FEDIVERSE` | | tests only: Fediverse login over plain http to local mock servers |
-| `XDCSTORE_FORGE` | `github` | which forge adapter: `github` or `local` |
+| `XDCSTORE_FORGE` | `github` | which forge adapter: `github`, `forgejo` or `local` |
 | `XDCSTORE_MONACO_DIR` | | serve the code editor from here (`monaco-editor/min`) instead of the copy the service fetches from jsDelivr once and checks against known hashes |
 | `XDCSTORE_LOCAL_DIR` | | for `local`: folder of review bundles, one per pull request number |
-| `XDCSTORE_SUBMIT` | | `1` turns on `POST /api/submit` (uploads; the service opens the pull request) |
-| `XDCSTORE_SUBMIT_ORIGINS` | store origins | comma-separated origins of store pages that may call it, e.g. `https://store.example` |
+| `XDCSTORE_SUBMIT` | | who can send new apps and changes of their apps from `/developer` (the service opens the pull request): `reviewers`, or `1` for everyone who can sign in. Empty: nobody |
 | `XDCSTORE_SANDBOX_DOMAIN` | | optional, e.g. `sandbox.example.net`: run each emulator member on its own subdomain of this **separate** domain, so apps get real storage (see [The emulator's sandbox domain](#the-emulators-sandbox-domain)) |
 | `XDCSTORE_TRUST_PROXY` | | `1` behind a reverse proxy: take the client address for rate limits from `X-Forwarded-For` |
 | `GITHUB_REPO`, `GITHUB_BRANCH` | `main` | the repository with the app data |
 | `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY` or `_FILE` | | the GitHub App |
 | `GITHUB_WEBHOOK_SECRET` | | the app's webhook secret |
 | `GITHUB_TOKEN` | | development only, instead of an app |
+| `FORGEJO_URL` | | for `forgejo`: address of the server, e.g. `https://forge.example` |
+| `FORGEJO_REPO`, `FORGEJO_BRANCH` | `main` | the repository with the app data there, `owner/name` |
+| `FORGEJO_TOKEN` | | access token of the store's bot account, see [Forgejo](#forgejo) |
+| `FORGEJO_WEBHOOK_SECRET` | | the webhook's secret |
 
 On a VPS (a small Hetzner one is plenty): a system user, the binary, a systemd unit with these variables
 in an `EnvironmentFile`, and Caddy for TLS (`review.store.example { reverse_proxy 127.0.0.1:8080 }`).
@@ -66,7 +72,7 @@ commit SHA and `latest`. Make the package public once after the first build (the
 GitHub → Change visibility), so the server can pull it.
 
 Once the variable `DEPLOY_HOST` is set, it runs by itself after every merge to `main` that changes what goes
-into the image: `server/`, `site/submit/schema.js`, `site/polished.json` or `.dockerignore`. It runs the
+into the image: `server/`, `site/submit/`, `site/polished.json` or `.dockerignore`. It runs the
 tests for that commit first, then builds and deploys. If the tests fail, nothing is published or deployed and
 the service keeps running as it was; after a test that failed by chance, use **Re-run failed jobs** on that
 run. Without `DEPLOY_HOST`, as in a new fork, a merge builds and deploys nothing.
@@ -154,14 +160,23 @@ Set up:
    only talk to, and may only be framed by, the review page's origin). Keep `Host` as it is in the proxy
    (Caddy does); the service tells the sandbox domain from its own by it.
 
-Try it without GitHub: make a bundle with `node scripts/review/run.mjs --out /tmp/forge/1 --xdc app.xdc
+## Try it without GitHub
+
+Make a bundle with `node scripts/review/run.mjs --out /tmp/forge/1 --xdc app.xdc
 catalog/app.json`, then run with `XDCSTORE_FORGE=local XDCSTORE_LOCAL_DIR=/tmp/forge`. Merges, comments
 and commits are written to `/tmp/forge/actions.jsonl` instead, committed files to `branches/`, merged
 ones to `main/`.
 
-Rate limits (in memory only, nothing is stored): starting a sign-in, 20 per client and 2000 overall per
+## Rate limits
+
+In memory only, nothing is stored: starting a sign-in, 20 per client and 2000 overall per
 15 minutes; registering the app on a Fediverse server we haven't seen, 5 per client, 3 per domain and 500
-overall per hour; uploads, 5 per client per hour and 50 overall per day.
+overall per hour; submissions, 5 per account per hour, 10 per client and 50 overall per day, with at most
+5 open ones per account; sending the form at all, 40 per account and 60 per client per hour, and 2 files at the same time per account and per
+client (10 overall; one that sends nothing for 20 seconds is dropped); changes to an open submission, 30 per
+account and 100 overall per hour; claims, 20 per account, 40 per client and 300 overall per hour; questions to reviewers about an app,
+10 per account and 20 per client per day; questions to the forge for the developer pages, 120 per account and 600 overall per hour;
+the developer pages' API, 600 requests per client per hour.
 
 ## Login and roles
 
@@ -177,9 +192,9 @@ Nobody has a password here. People sign in with:
   (`dc:<fingerprint>`, from the bot's `info.id`), not an email address, so a profile with several relays
   is one person. Each code the bot hands out is taken once here.
   Delta Chat accounts can be reviewers and moderators when the bot also confirms the sign-in in the
-  browser: this repository's bot has the person type a code from the chat into the sign-in page and then
-  answers with `info.confirmed: true`. With a bot that doesn't (the original deltachat-loginbot), Delta Chat
-  logins can rate and review but never open the staff tools; list a Fediverse account for staff then.
+  browser: this repository's bot asks for a code from the chat and then
+  answers with `info.confirmed: true`. With a bot that doesn't, such as the original one, Delta Chat
+  logins can rate and review but never open the staff tools.
 - **a Fediverse account**. The service asks the server what it runs (NodeInfo), then:
   - Mastodon, Pleroma/Akkoma, GoToSocial, Pixelfed and other Mastodon-API servers: OAuth. The app is
     registered on that server the first time someone from there signs in (`POST /api/v1/apps`, scope
@@ -208,20 +223,21 @@ but never review submissions or moderate.
 
 Roles: **user** (everyone), **moderator** (written reviews), **reviewer** (app submissions, and
 everything a moderator can do). Give them with `XDCSTORE_REVIEWERS` / `XDCSTORE_MODERATORS`; a role from
-configuration is applied at each login and at startup, so taking someone off those lists (and restarting)
+configuration is applied at each login. Taking someone off those lists and restarting
 takes the role away again, open sessions included. A role given by hand (`set_role`) stays until changed
 by hand; configuration wins for anyone it lists. Entries are compared the way logins write them
 (fingerprints in capitals without spaces, Fediverse handles in lower case), so `dc:8a1d 2c3b …` or
 `fedi:@Simon@Fediverse.Example` work too; an entry that is neither is skipped with a warning in the log.
 
-Someone without a role who signs in on the service's own `/login` goes back to the store (the first of
-`XDCSTORE_STORE_ORIGINS`, with `?beta=1`), and the store tab gets a token of that session from `GET /auth/session`,
-only for a store origin, next to the tab's own random value, and only for the service's cookie (never a store
-token). For someone without a role the service's session ends there, so signing out in the store is enough. Logins
-that end on the service's own pages only start from its `/login` (a value in its forms and in a `SameSite=Strict`
-cookie); any other link to `/auth/…` without `return_to` leads to `/login`. Sent to `/login` from a staff page, they land on
-`/account` instead, which says that the account has no role and shows the identity to put into `XDCSTORE_REVIEWERS`
-or `XDCSTORE_MODERATORS`. A sign-in from a store whose address isn't listed warns in the log with that address.
+Someone without a role who signs in on the service's own `/login` ends up in the store (the first of `XDCSTORE_STORE_ORIGINS`), signed
+in there: the store's tab gets its token from `GET /auth/session`, and the service's own session ends. If a staff page sent
+them to `/login`, they land on `/account` instead, which says that they have no role and shows the identity to put into
+`XDCSTORE_REVIEWERS` or `XDCSTORE_MODERATORS`. A sign-in from a store whose address isn't listed leaves a warning with that address in
+the log.
+
+Against links that sign somebody in without their wish, `/auth/session` only answers a listed store, next to the tab's own random value and only for
+the service's cookie. Logins that end on the service's own pages only start from its `/login` (a value in its forms and in a `SameSite=Strict`
+cookie); any other link to `/auth/…` without `return_to` leads to `/login`.
 
 Signing out on the service's pages (`POST /logout`) or in the store (`POST /api/logout`) signs that browser out of
 both, and no other device: every session notes a random value of the browser it started in (the `xs_browser` cookie,
@@ -234,13 +250,11 @@ afterwards (`next`) must be a plain path on this service. Answers from Fediverse
 
 The store shows sign-in when its `<meta name="xdcstore-service">` names this service. The Pages deploy fills it
 from the repository variable `STORE_SERVICE_URL` (with `STORE_SERVICE_HOST`; see `scripts/set_service.py`), so the
-repository itself, and every fork, stays unconnected. While
-`<meta name="xdcstore-beta" content="on">` (the default), sign-in, ratings and reviews only show in a browser that
-opened the store with `?beta=1`; it stays on there (also through sign-in and reloads) until `?beta=0`, which also
-signs that browser out. The service's `/login` links to the policy with `?beta=1`, so people who sign in there read
-the part about accounts. Empty the meta
-tag to show them to everyone. The beta only hides the buttons: anyone who knows the parameter can join, and what
-testers publish (approved reviews, rating averages in the export) is as public as later.
+repository itself, and every fork, stays unconnected. Sign-in, ratings and reviews then show for everyone. While
+`<meta name="xdcstore-beta" content="on">` (the default), only the way to submit an app is a beta: it only shows in a
+browser that opened the store with `?beta=1`, and stays on there until `?beta=0`. Empty the meta tag to show it to
+everyone. The beta only hides the buttons, and anyone who knows the parameter can join. Who can really send apps is up to
+`XDCSTORE_SUBMIT`: set it to `reviewers` to try it first.
 
 ## Ratings and the static export
 
@@ -261,7 +275,7 @@ writes `ratings.json` into the export folder (`generated_at` only changes when t
 Put that folder on the CDN (with `XDCSTORE_EXPORT_HOOK`), or let the CDN fetch it from `/public/` on the
 service (served with `Access-Control-Allow-Origin: *`). The store reads it from
 `<meta name="xdcstore-public">`, or from `<service>/public` when that meta tag is empty. If the service
-is down, the store still shows the last averages; only rating stops working.
+is down, the store shows the last averages only if that meta tag names a copy elsewhere.
 
 API for the store (bearer token): `GET /api/ratings/mine`, `PUT /api/ratings/{app}` with
 `{"stars": 1..5}` (404 for an app that isn't in the store), `DELETE /api/ratings/{app}`. 200 rating
@@ -280,12 +294,14 @@ API for the store (bearer token); every call answers `{"sync": true, "apps": ["m
 - `PUT /api/favourites` with `{"sync": bool}`, the switch "Sync favourites" in the store's "Your account", on by default. Off deletes the
   saved favourites, and nothing is saved until it is on again.
 
-300 changes per person per hour. On its first sync after signing in, a device adds its favourites to the account; after that the
-account's list counts. Changes made without a connection wait on the device (`xs_fav_pending` in local storage). Signing
-out takes synced favourites off the device. They stay there when a sign-in runs out, when syncing is turned off, when
-the account is deleted and when someone leaves the beta.
-When another account signs in on a device, the earlier account's favourites go off it and aren't added to the new one, also if the
-earlier sign-in had ended. Only changes that were never sent go to the new account, because they are saved nowhere else.
+300 changes per person per hour.
+
+- **First sync after signing in:** the device adds its favourites to the account. After that the account's list counts.
+- **Without a connection:** changes wait on the device (`xs_fav_pending` in local storage).
+- **Signing out** takes synced favourites off the device. They stay there when a sign-in runs out, when syncing is turned off, and when the
+  account is deleted.
+- **Another account on the same device:** the earlier account's favourites go off it and aren't added to the new one, also if the earlier
+  sign-in had ended. Only changes that were never sent go to the new account, because they are saved nowhere else.
 
 ## Written reviews and moderation
 
@@ -322,16 +338,12 @@ Replies from developers are an idea for later and not built.
 
 People can delete their account in the store's profile ("Delete my account…", then a second tap;
 `DELETE /api/me`). That removes their favourites, ratings, reviews (with the helpful votes and reports on them),
-the helpful votes and reports they gave, their "link my profile" choice, their chosen name and all their sessions. The
+the helpful votes and reports they gave, which apps they manage, their claims and which submissions they sent, their "link my profile" choice, their chosen name and all their sessions. The
 public files are written again in the next export round, so the store and CDN copies lose them within
 `XDCSTORE_EXPORT_SECS` plus the CDN's cache time. Reviews they moderated stay, without their name. The
 account row itself stays as "Deleted account" with nothing that identifies the person, so its number is
 never given to someone else (the log and the record of who approved an app name accounts by number).
 Review numbers are never reused either. Signing in again later starts a new account.
-
-A published review shows the name its author had when they wrote or last edited it. Names come from the
-Fediverse server or Delta Chat at every sign-in, so a new name only reaches the store with a new version of
-the review, which waits for a moderator again.
 
 The service's log names accounts by their number only (sign-ins, moderation decisions, role changes), never
 by name, handle or key fingerprint. How long the log is kept is up to the host: with Docker or Dokku, set the
@@ -341,6 +353,14 @@ The moderation page is `/moderate` (moderators and reviewers, cookie sign-in):
 - **Waiting**: new and edited reviews, oldest first. Each shows the stars, the app, the text and the
   author: server, account age, post count and their earlier reviews here, with young accounts, few posts
   and earlier rejections highlighted. Publish, or don't publish with a reason and an optional note.
+  Someone with several waiting reviews gets one row that opens, and the list holds only the first few of each
+  person (`?user=<id>` has them all), so nobody can bury the others. "Reject all" turns down what that person
+  has waiting, with one reason and one Undo (`POST /api/moderation/users/{id}/reviews` with `{"action":
+  "reject"|"reopen", "reviews": [{"id", "updated_at"}], "reason"?, "note"?}`); it answers with the numbers it
+  was `done` for and leaves alone what was edited or decided since the page loaded it.
+  Marks also point out links, the same text sent again, and many young accounts from one Fediverse server
+  (`signals` in the queue, `add_signals` in db.rs). They are hints for moderators: nothing is decided by them,
+  and neither the store, the public files nor the author's own list has them.
 - **Reported**: shown reviews with open reports. Keep published (closes the reports) or take down. While an
   edit of it waits, the card is about the shown version (`"public": true`, with its `public_at` as
   `updated_at`), and the edit stays in Waiting; an edit shows what changed from the shown version.
@@ -355,6 +375,48 @@ The moderation page is `/moderate` (moderators and reviewers, cookie sign-in):
 - **People** (reviewers only): give and take the moderator and reviewer roles. Nobody can change their
   own role. A role from `XDCSTORE_REVIEWERS` / `XDCSTORE_MODERATORS` comes back at the next sign-in; the
   answer then has `configured_role` and the page says so.
+
+## Developer pages
+
+`/developer` is for everyone who can sign in, apart from the staff pages (cookie sign-in, so a store token doesn't
+open it). The store's profile links to it as "Your apps", while `xdcstore-beta` is `on` only in a browser that opened the store with `?beta=1`. A developer finds there:
+
+- **Their apps**: the version in the store, updates and changes waiting for review, downloads (30 days and in total), the rating,
+  the published reviews, and what is missing for the [Polished badge](POLISHED.md), with why and how from `site/polished.json`.
+- **Claim an app** (`/developer/claim`), for apps that are in the store already, see below.
+- **Submissions**: each with its steps (sent, checked, reviewed, in the store), the problems the checks found, the reviewer's
+  answer, and buttons to change it, check it again or withdraw it. This comes from the pull request and its review bundle.
+- **Submit an app** or change a store page, for those whom `XDCSTORE_SUBMIT` lets in: the form of `site/submit/`.
+
+What the pages show comes from `XDCSTORE_APPS` and the files next to it. Download numbers are only shown to the app's
+developer and to reviewers.
+
+### Claiming an app
+
+Each account gets a code such as `xdc-claim-…`, valid for a week and only for that account. There are two ways to prove an app:
+
+- **Account description**: put the code into the description (bio) of the GitHub or Codeberg account that the source code link
+  of the app belongs to, also an organisation's. This proves all apps of that account.
+- **A file**: put `xdc-claim.txt`, with the text the page shows, at the top of the repository's default branch. This proves the
+  apps from that repository. The file says what it allows, so nobody merges it without knowing.
+
+The claim counts at once, and the code can be removed afterwards. Names of deleted accounts can be taken by others, so the
+service also checks that the repository is older than the version in the store, and that the release of that version still has the
+store's file: uploaded when the version came out, with the same checksum (or the same size, where the host tells no checksum). For the account
+description, the account has to be older too, and the repository has to belong to it today (it may have been renamed or given
+away). Every app that the claim covers is checked like this; the ones that fail are left out, and the page names them. If the chosen one
+fails, or the source is somewhere else, the developer can **ask a reviewer** with a note.
+
+Reviewers see requests and all claims at `/claims`, and can confirm, decline and end them. After a reviewer took an app away, nobody
+can claim it with a code anymore, only through a reviewer, and its former developer can't change what they sent for it. Several accounts can manage one app.
+Whoever sent a new app from `/developer` manages it once it is in the store. Nobody proved that the source is theirs then, so `/claims`
+marks these as *Not proven*.
+The service calls `api.github.com` and `codeberg.org` for this. With a GitHub App set up, it uses the App's token on GitHub, because
+without one an address may only ask 60 times an hour.
+
+What a claim allows: seeing the numbers, and proposing a new store page. It never changes the store by itself. A change is a pull
+request that a reviewer approves, see [SUBMISSIONS.md](SUBMISSIONS.md#changes-by-an-apps-developer).
+
 ## Download counts
 
 When someone taps **Get**, the store calls `GET /api/downloads/<app>/count`, and the service adds one to that
@@ -403,33 +465,47 @@ matches what the store does. Set the date under "Last updated" in `site/index.ht
 All forge access goes through the `Forge` trait (`server/src/forge/mod.rs`): list submissions, read a pull
 request and its review bundle, open/update/comment on/merge a pull request, commit to a branch, create,
 merge and delete branches, read a file, verify webhooks.
-It is an interface on purpose, so people can write an adapter for their forge or extend it. Only GitHub
-(and `local` for development) exist today; Forgejo/Gitea with a bot token and GitLab are planned.
+It is an interface on purpose, so people can write an adapter for their forge or extend it. There are adapters
+for GitHub, for Forgejo and, for development, `local`.
+
+### Another forge
+
+An adapter is one file that implements the trait, plus a branch in `forge_from_env` (`config.rs`). `forgejo.rs`
+is the one to start from. What it has to get right, because approving relies on it:
+
+- **The list of changed files** is complete, with both names of a renamed file, or says that something is missing.
+- **`same_repo`** is only true for a branch that needed write access. Checks and server trust those more.
+- **Commits and merges are tied to the reviewed commit**: if somebody pushed since, they fail.
+- **Review bundles** only count when they come from the submission workflow as the default branch has it. Anything a
+  pull request can change, such as its own workflow files, could upload a bundle with the right name.
+- **`merge_branch`** leaves the fork's pull request merged or closed, not open.
+
+The checks (`scripts/review/`) read the pull request too, through `scripts/review/forge.mjs`, and need a workflow
+for that forge's CI.
 
 ## GitHub App
 
 A GitHub App instead of a bot account: tokens last an hour and only reach the repositories the app is
-installed on. Each store instance registers its own app. [SELF-HOSTING.md](SELF-HOSTING.md#the-github-app) has the steps with a prefilled
-form. Another way is GitHub's
-[app manifest flow](https://docs.github.com/en/apps/sharing-github-apps/registering-a-github-app-from-a-manifest)
-with this manifest (change the URLs):
-
-```json
-{
-  "name": "my-xdc-store",
-  "url": "https://store.example",
-  "hook_attributes": { "url": "https://review.store.example/webhook" },
-  "redirect_url": "https://review.store.example/",
-  "public": false,
-  "default_permissions": { "contents": "write", "pull_requests": "write", "actions": "read", "metadata": "read" },
-  "default_events": ["pull_request", "workflow_run"]
-}
-```
-
-Or by hand: Settings → Developer settings → GitHub Apps → New, with the same permissions and events.
-Then install it on the repository with the app data and no other, generate a private key, and set `GITHUB_APP_ID`,
-`GITHUB_APP_PRIVATE_KEY_FILE` and `GITHUB_WEBHOOK_SECRET`.
+installed on. Each store registers its own app and installs it on the repository with the app data, and no other.
+[SELF-HOSTING.md](SELF-HOSTING.md#the-github-app) has the steps, with a prefilled form. GitHub's
+[app manifest flow](https://docs.github.com/en/apps/sharing-github-apps/registering-a-github-app-from-a-manifest) works too, with the
+same permissions and events.
 
 Permissions are used for: reading pull requests and CI artifacts (the review bundles); contents write for
 opening upload pull requests, committing the pinned file and screenshots to the pull request's branch,
 `review/pr-<n>` branches for forks, and merging; commenting.
+
+## Forgejo
+
+[SELF-HOSTING.md](SELF-HOSTING.md#data-on-forgejo) has the setup. How it differs from GitHub:
+
+- **A bot account** instead of an app. Its token (`write:repository`, `write:issue`) doesn't expire and reaches every
+  repository the bot can write to, so the bot is a collaborator of the data repository only. It could change workflows,
+  which the GitHub App can't; the protected default branch prevents that.
+- **Forks**: Forgejo merges only pull requests, so for `review/pr-<n>` the service opens one of its own, merges it at once
+  and marks the developer's as "manually merged". If the repository doesn't allow that, it is closed instead. The
+  approval comment says what happened.
+- **Pull requests without a branch** (pushed to `refs/for/main`) count as a fork's, although Forgejo says that they come
+  from the repository itself.
+- **Commits**: the API can't be told which commit to build on. The service compares the parent afterwards, and doesn't merge
+  if somebody pushed in between.
