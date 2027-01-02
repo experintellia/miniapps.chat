@@ -1,11 +1,9 @@
 """Where the store's app data is, and a check of it before the build uses it.
 
-The data (catalog.json, pins.json, catalog/, pinned/, licenses/, polished/, screenshots/, reviews.json) can be
-in its own repository, so that a pull request for an app can never change the store's code. This code looks for it in:
-
-  1. the folder named by the environment variable STORE_DATA
-  2. data/ in this repository (a checkout of the data repository, ignored by git)
-  3. this repository itself
+The data (catalog.json, pins.json, catalog/, pinned/, licenses/, polished/, screenshots/, reviews.json) is in its
+own repository, so that a pull request for an app can never change the store's code. This code looks for it in the
+folder named by the environment variable STORE_DATA, or else in data/ here: a checkout of the data repository,
+ignored by git.
 
 scripts/data.mjs does the same for the Node scripts. The data is reviewed less strictly than code, so it is
 treated as untrusted here: no links to other files, no odd names, pictures only where pictures belong.
@@ -24,9 +22,7 @@ PARTS = ("store.json", "catalog.json", "pins.json", "reviews.json", "catalog", "
 
 
 def find(root: pathlib.Path = ROOT) -> pathlib.Path:
-    if os.environ.get("STORE_DATA"):
-        return pathlib.Path(os.environ["STORE_DATA"]).resolve()
-    return root / "data" if (root / "data" / "store.json").is_file() else root
+    return pathlib.Path(os.environ.get("STORE_DATA") or root / "data").resolve()
 
 
 def is_image(blob: bytes) -> bool:
@@ -34,22 +30,20 @@ def is_image(blob: bytes) -> bool:
     return blob.startswith((b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff", b"GIF8")) or (blob[:4] == b"RIFF" and blob[8:12] == b"WEBP")
 
 
-def problems(data: pathlib.Path, root: pathlib.Path = ROOT) -> list[str]:
+def problems(data: pathlib.Path) -> list[str]:
     """Why the build must not use this data at all. Mistakes in single apps are not in here (check_data.py has them)."""
     out = []
-    marker = data / "store.json"
     links = [p for part in PARTS for p in ((data / part, *(data / part).rglob("*")) if not (data / part).is_symlink() else (data / part,)) if p.is_symlink()]
     if links:  # first, because everything below would follow them
         return [f"{p.relative_to(data)} is a symbolic link" for p in links]
-    if marker.is_file():
-        try:
-            found = json.loads(marker.read_text(encoding="utf-8")).get("format")
-        except (ValueError, AttributeError) as e:
-            found = str(e)
-        if found != FORMAT:
-            out.append(f"store.json has format {found!r}, this code reads format {FORMAT}")
-    elif data != root:
-        out.append(f"{data} has no store.json, so it is not the store's data")
+    if not (data / "store.json").is_file():
+        return [f"{data} has no store.json, so it is not the store's data. Clone the data repository there or name its folder in STORE_DATA (see README.md)"]
+    try:
+        found = json.loads((data / "store.json").read_text(encoding="utf-8")).get("format")
+    except (ValueError, AttributeError) as e:
+        found = str(e)
+    if found != FORMAT:
+        out.append(f"store.json has format {found!r}, this code reads format {FORMAT}")
     try:
         apps = json.loads((data / "catalog.json").read_text(encoding="utf-8"))["apps"]
         for item in apps:

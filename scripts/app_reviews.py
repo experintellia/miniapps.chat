@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """How each app did in the Polished review: writes the public list APP-REVIEWS.md.
 
-The results are in reviews.json: at the top of the data repository with the list beside it, or in site/
-and docs/ when the app data is in this repository (store_data.py). The store shows them on the app pages too, for people who switch
+The results are in reviews.json: in the app data (store_data.py), with the list beside it. The store shows them on the app pages too, for people who switch
 that on at the end of the Polished page. "big" (rules not met) and "small" (not fully met) say for each rule
 what we found, in one short line. "details" adds the steps or cause for the few that need it; only the public list has them.
 docs/REVIEWING.md says how to write that. Don't put security problems or anything about a person in there,
@@ -12,7 +11,6 @@ the file is public.
   python3 scripts/app_reviews.py check    check that it is up to date and that the results are valid
 """
 import json
-import pathlib
 import re
 import sys
 import urllib.parse
@@ -20,11 +18,8 @@ import urllib.parse
 import polished
 import store_data
 
-ROOT = pathlib.Path(__file__).resolve().parent.parent
 DATA = store_data.find()
-# in a data repository both are at the top; the build copies the results into the store
-REVIEWS, DOC = ((DATA / "reviews.json", DATA / "APP-REVIEWS.md") if (DATA / "reviews.json").exists()
-                else (ROOT / "site" / "reviews.json", ROOT / "docs" / "APP-REVIEWS.md"))
+REVIEWS, DOC = DATA / "reviews.json", DATA / "APP-REVIEWS.md"  # the build copies the results into the store
 REPO = "https://github.com/experintellia/miniapps.chat"
 RULES = f"{REPO}/blob/main/docs/POLISHED.md"
 # words from the reviewer's own notes: the audit tool, screenshot files and test runs

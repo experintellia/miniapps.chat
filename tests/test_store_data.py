@@ -32,13 +32,11 @@ class StoreData(unittest.TestCase):
         f.write_bytes(content if isinstance(content, bytes) else json.dumps(content).encode())
 
     def problems(self):
-        return store_data.problems(self.data, self.root)
+        return store_data.problems(self.data)
 
     def test_where_the_data_is(self):
         with mock.patch.dict("os.environ", {"STORE_DATA": ""}):
             self.assertEqual(store_data.find(self.root), self.data)
-            (self.data / "store.json").unlink()
-            self.assertEqual(store_data.find(self.root), self.root)
         with mock.patch.dict("os.environ", {"STORE_DATA": str(self.root / "other")}):
             self.assertEqual(store_data.find(self.root), self.root / "other")
 
@@ -109,7 +107,7 @@ class StoreData(unittest.TestCase):
         self.assertIn("something else", self.check({"one": {**pin, "license": "MIT"}}, one="Be nice.")[0])
         self.assertIn("not an app", self.check({"one": pin}, gone="Be nice.")[-1])
 
-    @unittest.skipUnless((build.DATA / "catalog.json").exists(), "the app data is not here")
+    @unittest.skipUnless((build.DATA / "store.json").exists(), "the app data is not here")
     def test_the_data_here(self):
         self.assertEqual(check_data.problems(), [])
 

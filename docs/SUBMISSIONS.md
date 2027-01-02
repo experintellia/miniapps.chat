@@ -65,8 +65,8 @@ and pile-ons aren't welcome; reviewers may hide such comments or reviews.
 The published store only has this page when the repository variable `SUBMISSIONS_OPEN` is `true`
 (`.github/workflows/pages.yml` leaves it out otherwise).
 
-A static page in the store. Profile → Submit an app says "Soon" and doesn't link to it until the app data has
-its own repository. Before the first app it asks for the **developer
+A static page in the store. Profile → Submit an app says "Soon" and doesn't link to it until submissions
+are open. Before the first app it asks for the **developer
 profile** (name required; profile and donation links optional), kept in the browser until store accounts
 exist and then part of the account. Release sources (GitHub, Codeberg) are the recommended ones. Guided fields with explanations, live validation
 with the same rules CI uses (`site/submit/schema.js`), and the chat behaviours with the exact labels and icons the
@@ -83,10 +83,14 @@ store shows on app pages, grouped, with different options for apps and games. Tw
 Self-hosted stores point the page at their repository with the `xdcstore-repo` and `xdcstore-branch`
 meta tags in `site/submit/index.html`, and at their service with `xdcstore-service`.
 
-## 2. Checks in CI (`.github/workflows/submission.yml`, `scripts/review/`)
+## 2. Checks in CI (`submission.yml`, `scripts/review/`)
+
+The app data, and the pull requests that change it, are in the [data repository](../README.md#app-data). So are the
+workflows `submission.yml`, `release-watch.yml` and `xdcget-import.yml`; they run the scripts of this repository at
+the commit named in the data repository's `.github/code-commit`. Repository variables and secrets for them belong there too.
 
 Runs for every pull request that touches `catalog/`, with `pull_request_target`. It **never checks out or
-runs the pull request's code**: it runs our own scripts from the base branch and reads the submission
+runs the pull request's code**: it runs our own scripts at that commit and reads the submission
 files through the API as data. The submitted app only runs in headless Chromium, cut off from the network:
 its page's only proxy is the app's own file server, which answers for nothing else (so no other hosts and
 no other ports on the runner, also not over WebSocket or from workers), WebRTC may only use that proxy and
@@ -169,8 +173,7 @@ Two ways, pick one:
   | `ANTHROPIC_WORKSPACE_ID` | only if the rule covers several workspaces, `wrkspc_…` |
 
   In the Claude Console (Workload identity → Connect workload, issuer GitHub Actions), make a rule that
-  matches **only this job**, with `<owner>/<repo>` being the repository this workflow runs in (after the
-  split into a separate catalog repository, that one):
+  matches **only this job**, with `<owner>/<repo>` being the data repository, where this workflow runs:
 
   - subject: `repo:<owner>/<repo>:pull_request` (what a `pull_request_target` run's token carries; a
     manual run carries `repo:<owner>/<repo>:ref:refs/heads/main`, so it needs a second rule or a
@@ -191,6 +194,7 @@ Two ways, pick one:
 
 ```sh
 npm ci
+git clone https://github.com/experintellia/miniapps.chat-data data   # the apps whose ids are taken
 node scripts/review/run.mjs --out review-out catalog/my-app.json            # downloads the .xdc
 node scripts/review/run.mjs --out review-out --xdc my-app.xdc catalog/my-app.json   # uses a local file
 ```
@@ -233,7 +237,7 @@ still says a lot. Above the files, a table shows the old and new value of every 
 and a warning appears when the source, author or donation link did. The store's screenshots stay unless the reviewer picks new ones.
 
 Apps from **GitHub or Codeberg releases** update by themselves: the **release watcher**
-(`.github/workflows/release-watch.yml`, `scripts/review/watch-releases.mjs`; started by
+(`release-watch.yml`, `scripts/review/watch-releases.mjs`; started by
 hand for now, daily later) looks for a newer
 release of every pinned app and opens an update pull request that moves `version` to the new tag, then
 starts the checks on it. One update per app at a time; newer releases wait until it is merged or closed.
@@ -253,7 +257,7 @@ The approval comment says which fields the reviewer changed.
 
 The apps of the official webxdc collection ([webxdc.org/apps](https://webxdc.org/apps/), built with xdcget)
 are not taken over as they are: each one comes in as its own pull request and is reviewed like a submission.
-`.github/workflows/xdcget-import.yml` runs `scripts/review/import-xdcget.mjs`, which reads
+`xdcget-import.yml` runs `scripts/review/import-xdcget.mjs`, which reads
 `xdcget-lock.json` and, newest first, opens a pull request per app that the store doesn't have yet, branch
 `import/xdcget/<app id>`, label `xdcget-import`. The file is prefilled from what xdcget knows (name, its
 one-line description, the release on GitHub or Codeberg, the developer from the repo owner, screenshots from
@@ -261,7 +265,7 @@ the README) and from our earlier hand-picked entry in `catalog.json`, and marked
 The pull request lists what still needs a human.
 
 - Only a few are open at a time (input `max_open`, or the variable `XDCGET_MAX_OPEN`, default 2). The
-  workflow is only started by hand for now. Once the app data has its own repository, a daily run and every merged
+  workflow is only started by hand for now. Once submissions are open, a daily run and every merged
   or closed import open the next ones by themselves.
 - In the review UI an imported app opens on the **Store page** tab with a checklist: subtitle, description,
   category, behaviours, screenshots, licence, tried in the Test tab. A field counts once edited or marked *Looks good*.

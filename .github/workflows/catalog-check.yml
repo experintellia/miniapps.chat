@@ -1,6 +1,6 @@
 name: Catalog check
 
-# When the app data is in its own repository (variable DATA_REPO), a merge there doesn't deploy the store by
+# The app data is in its own repository (variable DATA_REPO), and a merge there doesn't deploy the store by
 # itself. This looks once an hour whether the published store has the newest data, and if not starts the
 # Pages workflow. To see a change sooner, start "Deploy store to GitHub Pages" by hand.
 # A build that fails is tried again the next hour.

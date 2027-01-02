@@ -1,8 +1,8 @@
 # Testing an app for the Polished badge
 
 For whoever tests an app, a person or an AI. The rules are in [POLISHED.md](POLISHED.md), the results in
-`site/reviews.json`. The store shows them on the app pages, and `python3 scripts/app_reviews.py docs` writes
-[APP-REVIEWS.md](APP-REVIEWS.md) from them.
+`reviews.json` of the data repository. The store shows them on the app pages, and `python3 scripts/app_reviews.py docs` writes
+[APP-REVIEWS.md](https://github.com/experintellia/miniapps.chat-data/blob/main/APP-REVIEWS.md) from them.
 
 ## Testing
 
