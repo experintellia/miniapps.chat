@@ -1,6 +1,6 @@
 # The service (`server/`)
 
-> Status: first version. Today it runs the review UI; login, ratings and reviews come next (issue #24).
+> Status: first version. Today it runs the review UI and counts downloads; login, ratings and reviews come next (issue #24).
 
 One binary (Rust) with an SQLite file. Everything people *read* in the store stays static, so if the
 service is down, browsing still works. Nothing in the code
@@ -32,6 +32,7 @@ GITHUB_WEBHOOK_SECRET=... XDCSTORE_DATA=/var/lib/xdcstore \
 | `XDCSTORE_SUBMIT` | | `1` turns on `POST /api/submit` (uploads; the service opens the pull request) |
 | `XDCSTORE_SUBMIT_ORIGINS` | | comma-separated origins of store pages that may call it, e.g. `https://store.example` |
 | `XDCSTORE_SANDBOX_DOMAIN` | | optional, e.g. `sandbox.example.net`: run each emulator member on its own subdomain of this **separate** domain, so apps get real storage (see [The emulator's sandbox domain](#the-emulators-sandbox-domain)) |
+| `XDCSTORE_APPS` | | the store's `apps.json` (address or file), e.g. `https://store.example/apps.json`; turns on [download counts](#download-counts) |
 | `XDCSTORE_TRUST_PROXY` | | `1` behind a reverse proxy: take the client address for rate limits from `X-Forwarded-For` |
 | `GITHUB_REPO`, `GITHUB_BRANCH` | `main` | the repository with the app data |
 | `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY` or `_FILE` | | the GitHub App |
@@ -141,6 +142,29 @@ ones to `main/`.
 Rate limits (in memory only, nothing is stored): failed sign-ins, 10 per client per 15 minutes (no
 overall cap, so nobody can lock the reviewers out; use a long random token, the server warns about a short
 one); uploads, 5 per client per hour and 50 overall per day.
+
+## Download counts
+
+When someone taps **Get**, the store calls `GET /api/downloads/<app>/count`, and the service adds one to that
+app's number for the day. Reviewers see the list at `/downloads`: the last 30 days and in total, per app
+(each edition is an app of its own). It is meant as a rough signal of which apps people are interested in.
+
+To turn it on, in this order:
+
+1. Set `XDCSTORE_APPS` on the server. Only apps in that list are counted; without it, none are.
+2. Set the repository variable `STORE_DOWNLOADS_URL` of the store to the address of this service, and
+   `STORE_SERVICE_HOST` to the company that hosts it and its country. Run the deploy workflow.
+
+Step 2 also switches the privacy policy to the text that says downloads are counted, so the page always
+matches what the store does. Set the date under "Last updated" in `site/index.html` to that day.
+
+- **Saved:** the app, the day and a number. No addresses, cookies or accounts. To count a client once per app
+  and hour, the service holds the address in memory for up to an hour (an IPv6 address as its /64 network).
+  If the proxy in front writes access logs, those have addresses too: turn them off or say so in the policy.
+- **Not counted:** Delta Chat Desktop's own app list, which loads the files directly, and apps shared in a chat.
+- **Rough:** it counts taps, not installs. People who share one address count once per hour, and someone with many
+  addresses can push a number up.
+- If the service is down, Get works as always and the tap isn't counted.
 
 ## Forges are adapters
 

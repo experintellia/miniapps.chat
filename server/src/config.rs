@@ -17,6 +17,9 @@ pub struct Config {
     /// Temporary reviewer login until Fediverse and Delta Chat login exist: whoever knows this token
     /// can sign in as reviewer. Unset = nobody can sign in.
     pub reviewer_token: Option<String>,
+    /// The store's apps.json (URL or file), so only real apps are counted; see catalog.rs. Unset =
+    /// downloads are not counted.
+    pub apps_source: Option<String>,
     /// Serve the Monaco editor from this local directory (the package's min/vs folder) instead of the
     /// jsDelivr CDN, for instances that don't want a third-party CDN.
     pub monaco_dir: Option<PathBuf>,
@@ -142,6 +145,7 @@ impl Config {
                 .map(PathBuf::from)
                 .unwrap_or_else(|| "data".into()),
             reviewer_token: var("XDCSTORE_REVIEWER_TOKEN"),
+            apps_source: var("XDCSTORE_APPS"),
             monaco_dir: var("XDCSTORE_MONACO_DIR").map(PathBuf::from),
             submit_enabled: var("XDCSTORE_SUBMIT").is_some_and(|v| v == "1"),
             submit_origins: var("XDCSTORE_SUBMIT_ORIGINS")

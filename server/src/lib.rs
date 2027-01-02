@@ -1,13 +1,15 @@
 //! xdcstore: the one small service of the xdc store.
 //!
 //! Everything people *read* in the store stays static (JSON on a CDN). This service does the parts that
-//! need a server: today the review UI for app submissions; next login (Fediverse, Delta Chat), star
+//! need a server: today the review UI for app submissions and download counts; next login (Fediverse, Delta Chat), star
 //! ratings and moderated text reviews (see issue #24). If it is down, browsing the store still works.
 
 pub mod auth;
 pub mod bundles;
+pub mod catalog;
 pub mod config;
 pub mod db;
+pub mod downloads;
 pub mod forge;
 pub mod limits;
 pub mod polished;
@@ -32,6 +34,10 @@ pub struct AppState {
     /// Sandbox capabilities: random token -> unpacked app folder and when it was made (see sandbox.rs).
     pub caps: Mutex<HashMap<String, (PathBuf, std::time::Instant)>>,
     pub limits: Limits,
+    /// The store's app ids (see catalog.rs).
+    pub catalog: catalog::Catalog,
+    /// Who was counted for which app in the last hour, in memory only (see downloads.rs).
+    pub counted: downloads::Counted,
 }
 
 /// Rate limits, in memory only (see limits.rs).
@@ -61,6 +67,8 @@ const REVIEW_JS: &str = include_str!("../static/review.js");
 const REVIEW_CSS: &str = include_str!("../static/review.css");
 /// The submission rules, shared with the submit page and CI: the store page editor validates with them.
 const SCHEMA_JS: &str = include_str!("../../site/submit/schema.js");
+const DOWNLOADS_HTML: &str = include_str!("../static/downloads.html");
+const DOWNLOADS_JS: &str = include_str!("../static/downloads.js");
 const LOGIN_HTML: &str = include_str!("../static/login.html");
 const MONACO_CDN: &str = "https://cdn.jsdelivr.net/npm/monaco-editor@0.52.2/min/vs";
 
@@ -145,6 +153,13 @@ pub fn router(state: Arc<AppState>) -> Router {
             "/api/submissions/{n}/request-changes",
             post(review::request_changes),
         )
+        .route("/downloads", get(downloads_page))
+        .route(
+            "/static/downloads.js",
+            get(|| async { asset("text/javascript; charset=utf-8", DOWNLOADS_JS) }),
+        )
+        .route("/api/downloads", get(downloads::list))
+        .route("/api/downloads/{app}/count", get(downloads::count))
         .route("/webhook", post(review::webhook))
         .route(
             "/api/submit",
@@ -191,6 +206,10 @@ fn page(st: &AppState, html: String) -> Response {
 
 async fn review_page(State(st): State<Arc<AppState>>) -> Response {
     page(&st, REVIEW_HTML.replace("__MONACO__", "/vendor/monaco/vs"))
+}
+
+async fn downloads_page(State(st): State<Arc<AppState>>) -> Response {
+    page(&st, DOWNLOADS_HTML.into())
 }
 
 async fn login_page(

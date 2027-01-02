@@ -465,12 +465,14 @@
     <div class="sheet-bar"><button class="back" data-close aria-label="Back">‹ Back</button></div>
     <div class="sheet-body pad policy">
       <h2 id="privacy-title" class="big">Privacy policy</h2>
-      <p class="muted small">Last updated 23 December 2026.</p>
+      <p class="muted small">Last updated <span data-downloads="off">23 December 2026</span><span data-downloads="counted" hidden>2 January 2027</span>.</p>
 
       <div class="notice">
         <b>In short</b>
         <ul>
-          <li>No accounts, no cookies, no analytics, no ads, no trackers.</li>
+          <li data-downloads="off">No accounts, no cookies, no analytics, no ads, no trackers.</li>
+          <li data-downloads="counted" hidden>No accounts, no cookies, no ads, no trackers.</li>
+          <li data-downloads="counted" hidden>We count how often each app is downloaded, but don't save who downloaded it.</li>
           <li>Your favourites stay on your device.</li>
           <li>The store is hosted on GitHub Pages, so GitHub (in the US) processes your IP address when you open it.</li>
         </ul>
@@ -492,6 +494,18 @@
         standard contractual clauses for such transfers. Details, including how long GitHub keeps logs, are in
         <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">GitHub's privacy statement</a>.</p>
 
+      <section data-downloads="counted" hidden>
+        <h3>Counting downloads</h3>
+        <p>When you tap “Get”, the store tells our own server which app it was, and the server adds one to that app's number for the day.
+          That number is all we save. We use the numbers to see which apps people are interested in and are worth working on, and may show
+          roughly how popular an app is.</p>
+        <p>Like any web server, ours receives your IP address and technical details such as the time and your browser type with the
+          request. It keeps the address in memory for up to an hour, together with the app, so that tapping twice counts once, and then
+          forgets it. We don't save it with the numbers, so they can't be traced back to you.<span id="downloads-host"></span></p>
+        <p>The legal basis is our legitimate interest in knowing which apps are used (Art. 6(1)(f) GDPR). Sharing or opening an app in a
+          chat is not counted.</p>
+      </section>
+
       <h3>Nothing from other servers</h3>
       <p>The store loads no fonts, scripts, trackers or images from other servers. Links to other websites only open when you
         tap them; those sites have their own privacy policies.</p>
@@ -504,7 +518,8 @@
 
       <h3>Delta Chat's app picker</h3>
       <p>If you put the store address into Delta Chat, Delta Chat loads the same pages and files from GitHub Pages, as above.
-        The address is the same for everyone, so it doesn't identify you. Downloads are not counted.</p>
+        The address is the same for everyone, so it doesn't identify you. <span data-downloads="off">Downloads are not counted.</span><span data-downloads="counted" hidden>Tapping “Get” there
+        is counted as described above. Delta Chat Desktop has its own app list, and downloads from it are not counted.</span></p>
 
       <h3>Developers shown in the store</h3>
       <p>App listings show the developer's name, links to the app's source code and, where set, a donation link. They come

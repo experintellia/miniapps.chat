@@ -15,6 +15,9 @@ never from the repository, so a fork shows no one's name until its owner sets th
   STORE_CONTACT_LANGUAGES languages people can write in, e.g. "English or German"
   STORE_DMCA_URL          link to a copyright / DMCA policy elsewhere (https only)
   STORE_DMCA_EMAIL        address for copyright (DMCA) notices, used if STORE_REPORT_EMAIL is empty
+  STORE_DOWNLOADS_URL     address of the store's service (server/), https only. With it, the store tells the
+                          service when someone taps "Get", and the privacy policy says so
+  STORE_SERVICE_HOST      company that hosts that service, with its country, for the privacy policy
   GITHUB_REPOSITORY       set by GitHub Actions: owner/name of the repository
 
 Empty values are left out. With STORE_IMPRINT_URL the store links there; otherwise it shows the
@@ -29,7 +32,9 @@ FIELDS = [("imprint_url", "STORE_IMPRINT_URL"), ("name", "STORE_OPERATOR_NAME"),
           ("address", "STORE_OPERATOR_ADDRESS"), ("email", "STORE_OPERATOR_EMAIL"),
           ("phone", "STORE_OPERATOR_PHONE"), ("dmca_url", "STORE_DMCA_URL"),
           ("dmca_email", "STORE_DMCA_EMAIL"), ("report_email", "STORE_REPORT_EMAIL"),
-          ("languages", "STORE_CONTACT_LANGUAGES"), ("repository", "GITHUB_REPOSITORY")]
+          ("languages", "STORE_CONTACT_LANGUAGES"),
+          ("downloads_url", "STORE_DOWNLOADS_URL"), ("service_host", "STORE_SERVICE_HOST"),
+          ("repository", "GITHUB_REPOSITORY")]
 
 out = {}
 for key, env in FIELDS:
@@ -37,7 +42,7 @@ for key, env in FIELDS:
     if value:
         out[key] = value
 
-for key, env in [("imprint_url", "STORE_IMPRINT_URL"), ("dmca_url", "STORE_DMCA_URL")]:
+for key, env in [("imprint_url", "STORE_IMPRINT_URL"), ("dmca_url", "STORE_DMCA_URL"), ("downloads_url", "STORE_DOWNLOADS_URL")]:
     if key in out and not out[key].startswith("https://"):
         sys.exit(f"{env} must start with https://")
 
