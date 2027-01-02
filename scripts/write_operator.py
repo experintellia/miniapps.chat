@@ -17,7 +17,8 @@ never from the repository, so a fork shows no one's name until its owner sets th
   STORE_DMCA_EMAIL        address for copyright (DMCA) notices, used if STORE_REPORT_EMAIL is empty
   STORE_DOWNLOADS_URL     address of the store's service (server/), https only. With it, the store tells the
                           service when someone taps "Get", and the privacy policy says so
-  STORE_SERVICE_HOST      company that hosts that service, with its country, for the privacy policy
+  STORE_SERVICE_HOST      company that hosts that service, with its country, for the privacy policy;
+                          required with STORE_DOWNLOADS_URL
   GITHUB_REPOSITORY       set by GitHub Actions: owner/name of the repository
 
 Empty values are left out. With STORE_IMPRINT_URL the store links there; otherwise it shows the
@@ -45,6 +46,9 @@ for key, env in FIELDS:
 for key, env in [("imprint_url", "STORE_IMPRINT_URL"), ("dmca_url", "STORE_DMCA_URL"), ("downloads_url", "STORE_DOWNLOADS_URL")]:
     if key in out and not out[key].startswith("https://"):
         sys.exit(f"{env} must start with https://")
+
+if "downloads_url" in out and "service_host" not in out:
+    sys.exit("STORE_DOWNLOADS_URL also needs STORE_SERVICE_HOST: the privacy policy has to name the company that hosts the service")
 
 path = pathlib.Path(__file__).resolve().parent.parent / "site" / "operator.json"
 path.write_text(json.dumps(out, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")

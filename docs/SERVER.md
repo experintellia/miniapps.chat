@@ -152,18 +152,23 @@ app's number for the day. Reviewers see the list at `/downloads`: the last 30 da
 To turn it on, in this order:
 
 1. Set `XDCSTORE_APPS` on the server. Only apps in that list are counted; without it, none are.
-2. Set the repository variable `STORE_DOWNLOADS_URL` of the store to the address of this service, and
-   `STORE_SERVICE_HOST` to the company that hosts it and its country. Run the deploy workflow.
+2. Check that nothing in front of the service writes access logs, because they contain addresses and the privacy
+   policy says addresses are forgotten after an hour. Dokku's nginx writes them by default: turn them off with
+   `dokku nginx:set <app> access-log-path off` and `dokku proxy:build-config <app>`, then tap around and see
+   that no log grows. Check Caddy or any other proxy too, and delete the old logs.
+3. Set the repository variable `STORE_DOWNLOADS_URL` of the store to the address of this service, and
+   `STORE_SERVICE_HOST` to the company that hosts it and its country (the deploy stops without it). Run the deploy workflow.
 
-Step 2 also switches the privacy policy to the text that says downloads are counted, so the page always
+Step 3 also switches the privacy policy to the text that says downloads are counted, so the page always
 matches what the store does. Set the date under "Last updated" in `site/index.html` to that day.
 
 - **Saved:** the app, the day and a number. No addresses, cookies or accounts. To count a client once per app
   and hour, the service holds the address in memory for up to an hour (an IPv6 address as its /64 network).
-  If the proxy in front writes access logs, those have addresses too: turn them off or say so in the policy.
 - **Not counted:** Delta Chat Desktop's own app list, which loads the files directly, and apps shared in a chat.
 - **Rough:** it counts taps, not installs. People who share one address count once per hour, and someone with many
-  addresses can push a number up.
+  addresses can push a number up. To take out an app's numbers for a bad day, make a backup and then run this on the
+  server, with the database from the `/data` volume:
+  `sqlite3 xdcstore.sqlite "DELETE FROM downloads WHERE app_id = 'some-app' AND day = unixepoch('2027-01-31') / 86400"`
 - If the service is down, Get works as always and the tap isn't counted.
 
 ## Forges are adapters
