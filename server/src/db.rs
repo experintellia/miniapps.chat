@@ -222,6 +222,8 @@ CREATE TABLE IF NOT EXISTS reviews (
   UNIQUE (user_id, app_id)
 );
 CREATE INDEX IF NOT EXISTS reviews_status ON reviews(status, updated_at);
+-- the newest decisions, for moderators
+CREATE INDEX IF NOT EXISTS reviews_decided ON reviews(moderated_at);
 -- Helpful votes on published reviews, one per reader. Also a trust signal: real people interact.
 CREATE TABLE IF NOT EXISTS helpful (
   review_id INTEGER NOT NULL REFERENCES reviews(id) ON DELETE CASCADE,
@@ -229,6 +231,7 @@ CREATE TABLE IF NOT EXISTS helpful (
   created_at INTEGER NOT NULL,
   PRIMARY KEY (review_id, user_id)
 );
+CREATE INDEX IF NOT EXISTS helpful_user ON helpful(user_id);
 -- Reports of published reviews by readers. Open (resolved_at NULL) until a moderator decided on the
 -- review again; resolved_at is then that decision's moderated_at, so Undo can reopen them. Editing the
 -- review deletes its reports: they were about the old text.
@@ -2666,7 +2669,7 @@ impl Db {
                 "v.status = 'pending' AND w.nth <= ?4 ORDER BY w.first, v.user_id, w.nth"
             }
             Queue::Reported => {
-                "v.pub_body IS NOT NULL AND EXISTS (SELECT 1 FROM reports p WHERE p.review_id = v.id AND p.resolved_at IS NULL)
+                "v.pub_body IS NOT NULL AND v.id IN (SELECT review_id FROM reports WHERE resolved_at IS NULL)
                  ORDER BY v.updated_at ASC"
             }
             Queue::Decided => "v.status != 'pending' ORDER BY v.moderated_at DESC",
@@ -2682,12 +2685,13 @@ impl Db {
                u.id, {name}, u.identity, u.instance, u.account_created_at, u.post_count,
                (SELECT COUNT(*) FROM reviews x WHERE x.user_id = u.id),
                (SELECT COUNT(*) FROM reviews x WHERE x.user_id = u.id AND x.pub_body IS NOT NULL),
-               (SELECT COUNT(*) FROM reviews x WHERE x.user_id = u.id AND x.status = 'rejected'),
+               -- the +: look through the author's few reviews, not through all with that status
+               (SELECT COUNT(*) FROM reviews x WHERE x.user_id = u.id AND +x.status = 'rejected'),
                (SELECT COUNT(*) FROM helpful h WHERE h.user_id = u.id),
                (SELECT COUNT(*) FROM helpful h WHERE h.review_id = v.id), u.name,
                CASE WHEN v.status != 'approved' THEN v.pub_body END, u.id = ?2,
                CASE WHEN v.status != 'approved' THEN v.pub_at END,
-               (SELECT COUNT(*) FROM reviews x WHERE x.user_id = u.id AND x.status = 'pending')
+               (SELECT COUNT(*) FROM reviews x WHERE x.user_id = u.id AND +x.status = 'pending')
              FROM reviews v
              LEFT JOIN (SELECT id, ROW_NUMBER() OVER (PARTITION BY user_id ORDER BY updated_at, id) AS nth,
                           MIN(updated_at) OVER (PARTITION BY user_id) AS first
@@ -3722,7 +3726,7 @@ mod tests {
             "CREATE TABLE users (id INTEGER PRIMARY KEY, identity TEXT NOT NULL UNIQUE, name TEXT NOT NULL);
              CREATE TABLE reviews (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, app_id TEXT NOT NULL,
                body TEXT NOT NULL, status TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
-               author_name TEXT NOT NULL DEFAULT '');
+               author_name TEXT NOT NULL DEFAULT '', moderated_at INTEGER);
              INSERT INTO users VALUES (1, 'dc:8A1D2C3B4E5F60718293A4B5C6D7E8F901234567', 'Delta Chat 8A1D2C3B');
              INSERT INTO reviews (user_id, app_id, body, status, created_at, updated_at, author_name)
                VALUES (1, 'md-docs', 'Nice', 'approved', 1, 1, 'Delta Chat 8A1D2C3B');",
