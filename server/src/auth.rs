@@ -149,7 +149,11 @@ fn within(at: Option<i64>, secs: i64) -> bool {
 impl Session {
     /// A passkey for the team pages was used in this session in the last few minutes.
     pub fn passkey_recent(&self) -> bool {
-        self.passkey_team && self.any_passkey_recent()
+        self.passkey_recent_plus(0)
+    }
+    /// With `extra` seconds on top, for the answer to a question asked in time.
+    pub fn passkey_recent_plus(&self, extra: i64) -> bool {
+        self.passkey_team && within(self.passkey_at, RECENT + extra)
     }
     /// The same with any passkey of the account, also one from before its role.
     pub fn any_passkey_recent(&self) -> bool {

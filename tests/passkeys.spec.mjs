@@ -251,6 +251,29 @@ test.describe("one sign-in and passkeys", () => {
     expect(await queue(page)).toBe(200);
   });
 
+  test("adding another passkey long after the last check asks for one first, then adds it", async ({ page }) => {
+    reset("fedi:@rey@127.0.0.1:8352");
+    const first = await device(page);
+    await signInHere(page, REY, "/passkey");
+    await firstPasskey(page);
+    const sql = (q) => execFileSync("python3", ["-c", "import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute(sys.argv[2]); c.commit()", path.join(svc.dir, "data", "xdcstore.sqlite"), q]);
+    sql("UPDATE sessions SET passkey_at = passkey_at - 700, created_at = created_at - 700");
+    const add = page.getByRole("button", { name: "Add another passkey" });
+    await add.click();
+    await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await add.click();
+    await expect(page.getByRole("dialog")).toContainText("Changing your passkeys needs one you already have");
+    await page.getByRole("button", { name: "Use passkey" }).click();
+    await expect(page.getByRole("dialog")).toContainText("Now the new passkey");
+    await fine(page);
+    await first.off(); // the new one goes on another device
+    await device(page);
+    await page.getByRole("dialog").getByRole("button", { name: "Add passkey" }).click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(page.locator(".keys li")).toHaveCount(2);
+  });
+
   test("roles need a passkey from just now, asked for in place", async ({ page }) => {
     reset("fedi:@rey@127.0.0.1:8352");
     const d = await device(page);

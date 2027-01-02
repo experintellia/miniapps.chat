@@ -49,9 +49,20 @@ const passkeys = (() => {
     q.challenge = bytes(q.challenge);
     return (await post("/api/passkeys/signin/finish", { next, credential: await get(q) })).url;
   }
-  /** Makes a passkey. Resolves to { backup_code } */
+  /** Makes a passkey. Resolves to { backup_code }, or to null if the person cancels our own dialog */
   async function add() {
-    const { publicKey: q } = await post("/api/passkeys/add");
+    let q;
+    try { q = (await post("/api/passkeys/add")).publicKey; } catch (e) {
+      if (e.data?.passkey !== "confirm") throw e;
+      // the last time was too long ago: first the one they have, then the new one. Some browsers only ask again after
+      // another tap, so there is a button for that
+      if (!(await dialog("Changing your passkeys needs one you already have."))) return null;
+      q = (await post("/api/passkeys/add")).publicKey;
+      return step("Now the new passkey", "Your browser asks where to save it.", "Add passkey", () => create(q));
+    }
+    return create(q);
+  }
+  async function create(q) {
     q.challenge = bytes(q.challenge);
     q.user.id = bytes(q.user.id);
     for (const c of q.excludeCredentials || []) c.id = bytes(c.id);
@@ -68,33 +79,40 @@ const passkeys = (() => {
     return `Made on ${os ? os[1] : "an unknown device"}`;
   }
 
-  let open = null; // one dialog, also when several requests need it at once
-  /** Resolves to true once a passkey was used, to false if the person cancels. */
-  function dialog() {
-    open ??= new Promise((done) => {
+  /** A dialog with one thing to do. Resolves to what `act` resolves to, or to null if the person cancels. */
+  function step(title, body, label, act) {
+    return new Promise((done) => {
       const d = document.createElement("dialog");
       d.setAttribute("aria-labelledby", "pk-title");
       d.setAttribute("aria-describedby", "pk-text");
-      d.innerHTML = `<h2 id="pk-title">Confirm it's you</h2><p id="pk-text">This needs your passkey. What you typed stays here.</p>
-        <p class="err" role="alert" hidden></p><div class="mactions"><button type="button" class="btn">Cancel</button><button type="button" class="btn primary">Use passkey</button></div>`;
+      d.innerHTML = `<h2 id="pk-title"></h2><p id="pk-text"></p>
+        <p class="err" role="alert" hidden></p><div class="mactions"><button type="button" class="btn">Cancel</button><button type="button" class="btn primary"></button></div>`;
+      d.querySelector("h2").textContent = title;
+      d.querySelector("p").textContent = body;
       const [cancel, use] = d.querySelectorAll("button"), err = d.querySelector(".err");
-      let ok = false;
+      use.textContent = label;
+      let result = null;
       cancel.onclick = () => d.close();
       use.onclick = async () => {
         use.disabled = true;
         err.hidden = true;
-        try { await confirm(); ok = true; d.close(); } catch (e) {
+        try { result = await act(); d.close(); } catch (e) {
           if (e.status === 401) { location.reload(); return; }
           err.textContent = e.message;
           err.hidden = false;
         }
         use.disabled = false;
       };
-      d.onclose = () => { d.remove(); open = null; done(ok); };
+      d.onclose = () => { d.remove(); done(result); };
       document.body.append(d);
       d.showModal();
       use.focus();
     });
+  }
+  let open = null; // one dialog, also when several requests need it at once
+  /** Resolves to true once a passkey was used, to false if the person cancels. */
+  function dialog(why = "This needs your passkey. What you typed stays here.") {
+    open ??= step("Confirm it's you", why, "Use passkey", confirm).then((r) => { open = null; return !!r; });
     return open;
   }
   window.fetch = async (what, init) => {

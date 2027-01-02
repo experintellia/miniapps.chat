@@ -29,7 +29,7 @@ async function api(path, method = "GET", body) {
     .catch(() => { throw new Error("Couldn't reach the store. Are you online?"); });
   if (res.status === 401) { signInAgain(); return new Promise(() => {}); }
   const data = res.status === 204 ? {} : await res.json().catch(() => ({}));
-  if (!res.ok) throw Object.assign(new Error(data.error || "That didn't work. Please try again."), { status: res.status });
+  if (!res.ok) throw Object.assign(new Error(data.error || "That didn't work. Please try again."), { status: res.status, data });
   return data;
 }
 /** A full sign-in, then back here. `lost`: to go on with the backup code. */
@@ -43,7 +43,12 @@ function button(label, cls, fn) {
   const b = el("button", { type: "button", class: `btn ${cls}`, onclick: async () => {
     b.disabled = true;
     err.hidden = true;
-    try { await fn(); } catch (e) { err.textContent = e.message; err.hidden = false; }
+    try { await fn(); } catch (e) {
+      // the sign-in got too old while this page was open: show what to do now
+      if (e.data?.sign_in || e.data?.passkey === "add") return load();
+      err.textContent = e.message;
+      err.hidden = false;
+    }
     b.disabled = false;
   } }, label);
   return [b, err];
@@ -98,7 +103,9 @@ function offer() {
   show("Add a passkey", "Sign in with one tap next time.", el("section", { class: "auth-card" }, why, button("Add passkey", "primary big", add)));
 }
 async function add() {
-  const { backup_code: code } = await passkeys.add();
+  const added = await passkeys.add();
+  if (!added) return; // cancelled
+  const { backup_code: code } = added;
   if (code) return backup(code);
   await load();
   say("Passkey added.");

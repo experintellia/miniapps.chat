@@ -175,7 +175,7 @@ fn may_add(s: &Session, team: bool, rows: &[PasskeyRow], extra: i64) -> Result<(
             Err((StatusCode::FORBIDDEN, body).into_response())
         };
     }
-    if s.passkey_recent() || s.backup_recent(extra) {
+    if s.passkey_recent_plus(extra) || s.backup_recent(extra) {
         return Ok(());
     }
     Err(needs_passkey("confirm"))
