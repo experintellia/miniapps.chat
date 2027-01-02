@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Release watcher: apps that come from GitHub or Codeberg releases update by themselves. For every app in
+// Release watcher: apps that come from releases on GitHub or one of the store's Forgejo servers update by themselves. For every app in
 // the store that is pinned to a release, look for a newer one with an .xdc. For each, open a pull request that
 // moves the app to the new tag and start the submission checks on it, so it reaches the store through the usual
 // (quick) update review.
@@ -16,8 +16,8 @@
 // gets noticed, but only after everything else is done. Needs GITHUB_TOKEN with contents, pull-requests and actions write.
 import fs from "node:fs";
 import path from "node:path";
-import { releasesOf, pickRelease, UPDATE_BRANCH } from "./check.mjs";
-import { listedApps } from "./listed.mjs";
+import { releasesOf, pickRelease, shapeOf, UPDATE_BRANCH } from "./check.mjs";
+import { appIdOf, listedApps } from "./listed.mjs";
 import { LISTED_FIELDS } from "../../site/submit/schema.js";
 import { plain } from "./ai-comment.mjs";
 import { DATA } from "../data.mjs";
@@ -25,11 +25,14 @@ import { DATA } from "../data.mjs";
 /** The approved submissions to check: release-based ones in catalog/. */
 export function watched(dir = path.join(DATA, "catalog")) {
   const out = [];
+  let picks = [];
+  try { picks = JSON.parse(fs.readFileSync(path.join(dir, "../catalog.json"), "utf8")).apps || []; } catch { /* none */ }
+  const byName = new Set(picks.filter((i) => i.asset).map((i) => appIdOf(i).toLowerCase()));
   for (const f of fs.readdirSync(dir).filter((n) => n.endsWith(".json")).sort()) {
     let sub;
     try { sub = JSON.parse(fs.readFileSync(path.join(dir, f), "utf8")); } catch { continue; }
     if (sub?.listed === true) continue; // the version of an app in catalog.json, see watchedListed
-    if (typeof sub?.repo === "string" && typeof sub.version === "string") out.push({ id: f.slice(0, -5), name: sub.name, sub });
+    if (typeof sub?.repo === "string" && typeof sub.version === "string") out.push({ id: f.slice(0, -5), name: sub.name, sub, exact: byName.has(f.slice(0, -5)) });
   }
   return out;
 }
@@ -48,8 +51,7 @@ export function assetLike(rel, current, exact = false) {
   const same = xdcs.find((a) => a.name === current);
   if (same || exact) return same || null;
   if (xdcs.length === 1) return xdcs[0];
-  const shape = (n) => n.replace(/\d+/g, "0").toLowerCase();
-  const alike = xdcs.filter((a) => shape(a.name) === shape(current));
+  const alike = xdcs.filter((a) => shapeOf(a.name) === shapeOf(current));
   return alike.length === 1 ? alike[0] : null;
 }
 
@@ -66,7 +68,7 @@ export function newerRelease({ sub, exact }, releases) {
   for (const rel of usable) {
     if (rel.tag === sub.version) return null; // nothing usable is newer
     if (since && time(rel.published_at) <= since) return null;
-    const asset = sub.listed ? assetLike(rel, sub.asset, exact) : pickRelease({ asset: sub.asset }, [rel])?.asset;
+    const asset = sub.listed || (sub.claimed && sub.asset) ? assetLike(rel, sub.asset, exact) : pickRelease({ asset: sub.asset }, [rel])?.asset;
     if (asset) return { rel, asset };
     if (rel.assets.some((a) => a.name.endsWith(".xdc"))) console.warn(`${sub.repo}: none of the .xdc files of ${rel.tag} looks like ${sub.asset}; update this app by hand`);
   }
@@ -95,7 +97,7 @@ export async function findUpdates(apps, releases = releasesOf) {
 
 /** The catalog file with the new tag. The old sha256 stays until the review approves the new file. */
 export function bumped({ sub, tag, asset, released_at }) {
-  if (!sub.listed) return JSON.stringify({ ...sub, version: tag }, null, 2) + "\n";
+  if (!sub.listed) return JSON.stringify({ ...sub, version: tag, ...(sub.claimed && sub.asset ? { asset } : {}) }, null, 2) + "\n";
   const next = { ...sub, version: tag, asset, released_at };
   return JSON.stringify(Object.fromEntries(LISTED_FIELDS.filter((k) => next[k]).map((k) => [k, next[k]])), null, 2) + "\n";
 }

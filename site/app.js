@@ -381,8 +381,9 @@ $("#hero-prev").addEventListener("click", () => moveHero(-1));
 $("#hero-next").addEventListener("click", () => moveHero(1));
 window.addEventListener("resize", updateHero);
 // a card that is half off the screen comes into view when it gets the keyboard focus
+let keepingFocus = false; // a redraw gives the focus back, which isn't a move (keepFocus)
 document.addEventListener("focusin", (e) => {
-  if (e.target.matches(":focus-visible")) e.target.closest(".hero-card, .row-track .tile")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  if (!keepingFocus && e.target.matches(":focus-visible")) e.target.closest(".hero-card, .row-track .tile")?.scrollIntoView({ block: "nearest", inline: "nearest" });
 });
 const scrollBehavior = () => (matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth");
 
@@ -496,7 +497,9 @@ function renderCriteria() {
 // reviews.json (also the source of APP-REVIEWS.md in the data repository) and load only once this is switched on.
 const REVIEW_KEY = "review-notes";
 // the repository with the app data; the deploy fills in the one this store is built from
-const DATA_REPO = `https://github.com/${document.querySelector('meta[name="xdcstore-repo"]').content}`;
+// owner/name on GitHub, or the full address on a Forgejo server (scripts/set_store_name.py)
+const DATA_REPO = new URL(document.querySelector('meta[name="xdcstore-repo"]').content, "https://github.com/").href;
+const DATA_FILES = `${DATA_REPO}/${DATA_REPO.startsWith("https://github.com/") ? "blob" : "src/branch"}/main`;
 const REVIEW_RESULT = { badge: "Has the Polished badge", ready: "Looks ready for the badge", almost: "Almost there", "not-yet": "Not ready for the badge yet" };
 let reviews = null; // the running or finished request
 let reviewNotesOn = false; // follows the switch, also when it can't be saved
@@ -536,7 +539,7 @@ function reviewNotes(id, review) {
     el("p", {}, el("b", {}, REVIEW_RESULT[review.result])),
     found.length ? el("ul", {}, ...found.map((f) => el("li", {}, f))) : null,
     el("p", { class: "fineprint" }, `AI tested ${review.version} in a simulator and can be wrong.${review.quick ? " Quick check, there may be more." : ""}`),
-    el("p", { class: "review-links" }, el("a", { href: `${DATA_REPO}/blob/main/APP-REVIEWS.md#${id}` }, "Full findings"),
+    el("p", { class: "review-links" }, el("a", { href: `${DATA_FILES}/APP-REVIEWS.md#${id}` }, "Full findings"),
       el("a", { href: ask }, "Ask for another look")))];
 }
 function setupReviewSwitch() {
@@ -812,7 +815,9 @@ function renderMyRatings() {
     return t;
   }));
 }
-function renderProfile() {
+// synced favourites can arrive at any time: the keyboard focus stays where it is
+function renderProfile() { keepFocus($("#view-profile"), drawProfile); }
+function drawProfile() {
   renderMyRatings();
   renderMyReviews();
   // favourites saved before an app got editions point at an edition id
@@ -911,7 +916,10 @@ const headingOf = (s) => (s.sheet ? document.getElementById($(`#${s.sheet}`).get
 function keepFocus(box, draw) {
   const f = box.contains(document.activeElement) ? focusPlace() : null;
   draw();
-  if (f) focusOn(findPlace(f));
+  if (!f) return;
+  keepingFocus = true;
+  focusOn(findPlace(f));
+  keepingFocus = false;
 }
 
 const STORE_NAME = document.title; // as index.html has it, so a fork only names its store there
@@ -1736,12 +1744,18 @@ async function signOut() {
   setStoreToken(null);
   takeFavsOffDevice();
 }
-// An error below what it is about, until the next try
+// An error below what it is about, until the next try. Text fields are marked as wrong and point to it.
 function showError(near, text) {
   const next = near.nextElementSibling;
   if (next?.classList.contains("inline-error")) next.remove();
+  const field = near.matches("input, textarea"), id = `${near.id}-error`;
+  if (field) {
+    const others = (near.getAttribute("aria-describedby") || "").split(" ").filter((x) => x && x !== id);
+    near.setAttribute("aria-describedby", [...(text ? [id] : []), ...others].join(" "));
+    near.setAttribute("aria-invalid", String(!!text));
+  }
   if (!text) return;
-  near.after(el("p", { class: "si-error inline-error" }, text));
+  near.after(el("p", { class: "si-error inline-error", ...(field ? { id } : {}) }, text));
   say(text);
 }
 // A symbol from the sprite in index.html, and as the coloured tile of a menu row
@@ -1767,6 +1781,11 @@ function renderAccount() {
   for (const s of ["#signin-card", "#account", "#name"]) $(s).classList.toggle("signed-in", !!me);
   $("#p-signin").hidden = !!me;
   $("#p-account").hidden = !me;
+  const submissions = on && SUBMIT_SHOWN;
+  $("#p-dev").hidden = !on || !BETA.shown; // the developer pages are in the beta, like submitting
+  if (on) $("#p-dev-link").href = `${SERVICE}/developer`;
+  if (submissions) $("#p-dev-text").textContent = "Submit new ones, claim apps you made, and see their downloads and reviews.";
+  $("#p-soon-submit").hidden = submissions;
   const staff = me?.role === "reviewer" || me?.role === "moderator";
   $("#p-staff").hidden = !staff;
   if (!me) return;
@@ -1787,10 +1806,11 @@ function renderAccount() {
   if (staff) {
     const row = (path, tile, title, text, n) => el("li", {}, el("a", { href: `${SERVICE}${path}` }, tile,
       el("span", {}, el("b", {}, title), el("span", { class: "muted" }, text)), n ? el("span", { class: "count", "aria-hidden": "true" }, n) : null, chevron()));
-    const { waiting = 0, reported = 0 } = me.queue || {};
+    const { waiting = 0, reported = 0, claims = 0 } = me.queue || {};
     const todo = [waiting && `${waiting} waiting`, reported && `${reported} reported`].filter(Boolean).join(" · ");
     $("#p-staff-list").replaceChildren(...[
       me.role === "reviewer" ? row("/review", tileIcon("blue", "i-check"), "Review submissions", "New apps and updates waiting for a reviewer") : null,
+      claims ? row("/claims", tileIcon("violet", "i-shield"), "Claims", `${claims} waiting: developers who say an app is theirs`, claims) : null,
       row("/moderate", tileIcon("red", "i-flag"), "Moderate reviews", todo || (me.queue ? "Nothing waiting right now" : "Written reviews waiting to be checked"), waiting + reported)].filter(Boolean));
   }
 }
@@ -1802,7 +1822,7 @@ const NAME_TEXT = {
   hidden: "Visitors see this name. They can't see your account.",
   linked: "Visitors see this name and can open your Fediverse profile from it.",
   moderators: "The store's moderators can always see your account.",
-  later: "Published reviews keep their old name until you edit them.",
+  later: "Published reviews keep their old name until you edit them and a moderator approves the edit.",
   past: "Switching to Anonymous doesn't hide what was already public under your name.",
   write: (name, linked) => name ? `Published as “${name}”${linked ? " with a link to your Fediverse profile" : ""}` : "Published as Anonymous",
 };
@@ -2053,9 +2073,9 @@ function drawFavNote() {
   const key = [text, action, settings].join();
   if (where.dataset.shows !== key) { // not drawn anew for nothing: a button in it may have the focus
     where.dataset.shows = key;
-    where.replaceChildren(...(action ? [`${text} · `, el("button", { type: "button", class: "linklike", onclick: () => openSignIn("To keep your favourites and sync them. Until then, they are only saved on this device.") }, action)]
+    keepFocus(where, () => where.replaceChildren(...(action ? [`${text} · `, el("button", { type: "button", class: "linklike", onclick: () => openSignIn("To keep your favourites and sync them. Until then, they are only saved on this device.") }, action)]
       : settings ? [el("button", { type: "button", class: "linklike state", "aria-label": `${text}. Change this in your account`, onclick: () => showSheet("account") }, text, el("span", { "aria-hidden": "true" }, " ›"))]
-        : [text]));
+        : [text])));
   }
   row.hidden = !settings;
   row.querySelector("input").checked = favSync === true;
@@ -2145,7 +2165,7 @@ function ratingSection(app) {
       "aria-pressed": String(n === mine), onclick: () => rateApp(app, n) }, "★")));
   const rate = el("div", { class: "r-rate" },
     el("span", { class: "r-label" }, mine ? "Your rating" : "Tap to rate"), buttons,
-    mine ? el("button", { class: "linklike r-remove", onclick: () => rateApp(app, 0) }, "Remove") : null);
+    mine ? el("button", { class: "linklike r-remove", "aria-label": "Remove your rating", onclick: () => rateApp(app, 0) }, "Remove") : null);
   const thanks = justRated === app.id
     ? el("p", { class: "r-thanks" }, "Thanks! The average above updates within a few minutes.",
       me && me.instance && me.instance !== "deltachat"
@@ -2184,9 +2204,12 @@ async function rateApp(app, stars) {
 }
 function refreshRatings() {
   if (!allApps.length) return;
-  renderHome();
-  renderCategories();
-  renderProfile();
+  // ratings arrive at any time: somebody going through the lists with the keyboard stays where they are
+  const home = $("#home"), at = document.activeElement.getBoundingClientRect();
+  // the rows start at their beginning again; but whoever scrolled on since isn't pulled back to the focus
+  const inside = home.contains(document.activeElement) && at.bottom > 0 && at.top < innerHeight && at.right > 0 && at.left < innerWidth;
+  keepFocus(home, () => { renderHome(); renderCategories(); renderProfile(); });
+  if (inside) document.activeElement.scrollIntoView({ block: "nearest", inline: "nearest" });
   if (nav.sheet === "detail" && findApp(nav.app)) renderDetail(findApp(nav.app));
 }
 async function loadRatings() {

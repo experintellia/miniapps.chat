@@ -21,6 +21,7 @@ use base64::{Engine, engine::general_purpose::STANDARD as B64};
 use hmac::{Hmac, Mac};
 use serde_json::{Value, json};
 use sha2::Sha256;
+use std::collections::HashMap;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tokio::sync::Mutex;
 
@@ -41,6 +42,8 @@ pub struct GitHub {
     webhook_secret: Option<String>,
     http: reqwest::Client,
     token: Mutex<Option<(String, Instant)>>,
+    /// The changed files of open pull requests by number, head and base, for the list only: approving always asks.
+    files: std::sync::Mutex<HashMap<(u64, String), Vec<Value>>>,
     /// Base URL, overridable for tests.
     api: String,
 }
@@ -66,6 +69,7 @@ impl GitHub {
             webhook_secret,
             http,
             token: Mutex::new(None),
+            files: Default::default(),
             api: API.into(),
         })
     }
@@ -307,12 +311,26 @@ impl Forge for GitHub {
     async fn open_submissions(&self) -> Result<Vec<PullRequest>> {
         let list = self.get("pulls?state=open&per_page=100").await?;
         let mut out = vec![];
+        let mut seen = HashMap::new();
         for v in list.as_array().into_iter().flatten() {
-            let pr = self.to_pr(v).await?;
+            let number = v["number"].as_u64().unwrap_or_default();
+            let state = format!(
+                "{} {} {}",
+                v["head"]["sha"], v["base"]["ref"], v["base"]["sha"]
+            );
+            let key = (number, state);
+            let known = self.files.lock().unwrap().get(&key).cloned();
+            let files = match known {
+                Some(f) => f,
+                None => self.changed_files(number).await?,
+            };
+            let pr = parse_pr(v, &files, &self.repo, &self.branch);
+            seen.insert(key, files);
             if !pr.catalog_files.is_empty() {
                 out.push(pr);
             }
         }
+        *self.files.lock().unwrap() = seen;
         Ok(out)
     }
 
@@ -354,16 +372,41 @@ impl Forge for GitHub {
             Some(json!({ "ref": format!("refs/heads/{}", new.branch), "sha": base["object"]["sha"] })),
         )
         .await?;
-        self.commit_on(&new.branch, None, new.files, &new.title)
-            .await?;
-        let v = self
-            .call(
+        let files: Vec<Value> = new
+            .files
+            .iter()
+            .map(|(path, _)| json!({ "filename": path }))
+            .collect();
+        let made = async {
+            self.commit_on(&new.branch, None, new.files, &new.title)
+                .await?;
+            self.call(
                 reqwest::Method::POST,
                 "pulls",
                 Some(json!({ "title": new.title, "body": new.body, "head": new.branch, "base": self.branch })),
             )
-            .await?;
-        self.to_pr(&v).await
+            .await
+        }
+        .await;
+        let v = match made {
+            Ok(v) => v,
+            Err(e) => {
+                // the answer may have got lost on its way, and then the pull request is there
+                let owner = self.repo.split('/').next().unwrap_or_default();
+                let path = format!("pulls?state=open&head={owner}:{}", new.branch);
+                let there = self.get(&path).await.map(|l| l[0].clone());
+                match there {
+                    Ok(v) if v["number"].is_u64() => v,
+                    Ok(_) => {
+                        let _ = self.delete_branch(&new.branch).await;
+                        return Err(e);
+                    }
+                    Err(_) => return Err(e),
+                }
+            }
+        };
+        // its files are the ones it was made with
+        Ok(parse_pr(&v, &files, &self.repo, &self.branch))
     }
 
     async fn update_pull_request(
@@ -439,7 +482,7 @@ impl Forge for GitHub {
         Ok(())
     }
 
-    async fn merge_branch(&self, branch: &str, message: &str) -> Result<()> {
+    async fn merge_branch(&self, _pr: &PullRequest, branch: &str, message: &str) -> Result<()> {
         self.call(
             reqwest::Method::POST,
             "merges",
@@ -450,12 +493,14 @@ impl Forge for GitHub {
     }
 
     async fn read_file(&self, path: &str) -> Result<Option<Vec<u8>>> {
+        self.read_branch_file(&self.branch, path).await
+    }
+
+    async fn read_branch_file(&self, branch: &str, path: &str) -> Result<Option<Vec<u8>>> {
         let res = self
             .http
-            .get(format!(
-                "{}/repos/{}/contents/{path}?ref={}",
-                self.api, self.repo, self.branch
-            ))
+            .get(format!("{}/repos/{}/contents/{path}", self.api, self.repo))
+            .query(&[("ref", branch)])
             .bearer_auth(self.token().await?)
             .header("accept", "application/vnd.github.raw")
             .send()
@@ -465,6 +510,20 @@ impl Forge for GitHub {
             st if st.is_success() => Ok(Some(res.bytes().await?.to_vec())),
             st => bail!("GitHub API {st} reading {path}"),
         }
+    }
+
+    async fn close_pull_request(&self, number: u64) -> Result<()> {
+        self.call(
+            reqwest::Method::PATCH,
+            &format!("pulls/{number}"),
+            Some(json!({ "state": "closed" })),
+        )
+        .await?;
+        Ok(())
+    }
+
+    async fn read_token(&self) -> Option<String> {
+        self.token().await.ok()
     }
 
     fn verify_webhook(&self, headers: &HeaderMap, body: &[u8]) -> Result<WebhookEvent> {
@@ -490,7 +549,7 @@ impl Forge for GitHub {
 }
 
 /// A pull request from the API's pull request object and its list of changed files.
-fn parse_pr(v: &Value, files: &[Value], repo: &str, branch: &str) -> PullRequest {
+pub(super) fn parse_pr(v: &Value, files: &[Value], repo: &str, branch: &str) -> PullRequest {
     let names = || files.iter().filter_map(|f| f["filename"].as_str());
     // a rename touches its old path too: moving site/app.js to catalog/x.json deletes site/app.js
     let mut touched: Vec<String> = files
