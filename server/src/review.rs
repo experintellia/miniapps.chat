@@ -84,6 +84,7 @@ pub async fn detail(
             "changes": read_json(&app_dir.join("changes.json")),
             "polished": read_json(&app_dir.join("polished.json")),
             "sandbox": format!("/sandbox/{cap}"),
+            "sandbox_origin": st.cfg.sandbox_domain.as_ref().map(|d| d.origin_template()),
         }));
     }
     Ok(
