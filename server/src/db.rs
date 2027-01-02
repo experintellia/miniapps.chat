@@ -252,6 +252,8 @@ const ADDED_COLUMNS: &[(&str, &str, &str)] = &[
     ("reports", "resolved_at", "INTEGER"),
     // sessions from before store tokens were all cookie sessions
     ("sessions", "kind", "TEXT NOT NULL DEFAULT 'cookie'"),
+    // the browser a session was started in (auth::BROWSER), so signing out on one side ends the other too
+    ("sessions", "browser", "TEXT"),
     // the version the store shows (NULL: nothing), and what it was before the last decision, for Undo
     ("reviews", "pub_body", "TEXT"),
     ("reviews", "pub_name", "TEXT"),
@@ -484,12 +486,48 @@ impl Db {
         kind: SessionKind,
         ttl_secs: i64,
     ) -> Result<()> {
+        self.create_session_in(token_hash, user_id, kind, ttl_secs, None)
+    }
+
+    /// A session started in `browser` (see auth::BROWSER).
+    pub fn create_session_in(
+        &self,
+        token_hash: &str,
+        user_id: i64,
+        kind: SessionKind,
+        ttl_secs: i64,
+        browser: Option<&str>,
+    ) -> Result<()> {
         let c = self.0.lock().unwrap();
         c.execute("DELETE FROM sessions WHERE expires_at < ?1", [now()])?;
         c.execute(
-            "INSERT INTO sessions (token_hash, user_id, kind, created_at, expires_at) VALUES (?1, ?2, ?3, ?4, ?5)",
-            params![token_hash, user_id, kind_str(kind), now(), now() + ttl_secs],
+            "INSERT INTO sessions (token_hash, user_id, kind, created_at, expires_at, browser) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![token_hash, user_id, kind_str(kind), now(), now() + ttl_secs, browser],
         )?;
+        Ok(())
+    }
+
+    /// Sign a browser out: the session with this hash, and every session started in the same browser (the
+    /// store's and this service's pages), or in `browser` if given. Sessions on other devices stay.
+    pub fn end_browser(&self, token_hash: Option<&str>, browser: Option<&str>) -> Result<()> {
+        let c = self.0.lock().unwrap();
+        let of_session: Option<String> = match token_hash {
+            Some(h) => c
+                .query_row(
+                    "SELECT browser FROM sessions WHERE token_hash = ?1",
+                    [h],
+                    |r| r.get(0),
+                )
+                .optional()?
+                .flatten(),
+            None => None,
+        };
+        if let Some(h) = token_hash {
+            c.execute("DELETE FROM sessions WHERE token_hash = ?1", [h])?;
+        }
+        for b in [of_session.as_deref(), browser].into_iter().flatten() {
+            c.execute("DELETE FROM sessions WHERE browser = ?1", [b])?;
+        }
         Ok(())
     }
 
@@ -1531,6 +1569,45 @@ impl Db {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn signing_out_ends_the_browser_not_other_devices() {
+        let db = Db::memory().unwrap();
+        let u = db
+            .upsert_user("fedi:@a@fediverse.example", "A", Role::Reviewer)
+            .unwrap();
+        db.create_session_in("page", u.id, SessionKind::Cookie, 60, Some("b1"))
+            .unwrap();
+        db.create_session_in("store", u.id, SessionKind::Store, 60, Some("b1"))
+            .unwrap();
+        db.create_session_in("phone", u.id, SessionKind::Store, 60, Some("b2"))
+            .unwrap();
+        db.create_session("old", u.id, SessionKind::Store, 60)
+            .unwrap();
+        db.end_browser(Some("store"), None).unwrap();
+        assert!(
+            db.session_user("page", SessionKind::Cookie)
+                .unwrap()
+                .is_none()
+        );
+        assert!(
+            db.session_user("phone", SessionKind::Store)
+                .unwrap()
+                .is_some()
+        );
+        assert!(
+            db.session_user("old", SessionKind::Store)
+                .unwrap()
+                .is_some()
+        );
+        // a session from before browsers were noted ends alone
+        db.end_browser(Some("old"), None).unwrap();
+        assert!(
+            db.session_user("phone", SessionKind::Store)
+                .unwrap()
+                .is_some()
+        );
+    }
 
     #[test]
     fn favourites() {

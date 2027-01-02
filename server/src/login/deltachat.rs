@@ -94,6 +94,7 @@ pub async fn callback(st: S, headers: HeaderMap, Query(cb): Query<Callback>) -> 
                 // our own call to the bot, so no browser can add it. Without it, Delta Chat accounts can
                 // rate and review but never open the staff tools, like MiAuth ones.
                 confirmed,
+                &headers,
             )
         }
         Err(e) => fail(&p.ret, &format!("Delta Chat sign-in didn't work: {e}")),
