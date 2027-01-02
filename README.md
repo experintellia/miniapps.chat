@@ -8,6 +8,8 @@ in Delta Chat and other messengers that support webxdc.
 apps are listed, their versions, screenshots and review results. Ask there for another look at your app. This repository
 is the store's code, and the place for ideas and problems with the store itself. ([How the two fit together](#app-data))
 
+**Want a store of your own?** [Run your own store](docs/SELF-HOSTING.md) goes from the fork to the finished store, step by step.
+
 > **Status: prototype.** The store works, but nothing here is stable yet.
 > Expect things to be renamed, rewritten or thrown away.
 
