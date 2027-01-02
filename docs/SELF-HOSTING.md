@@ -188,7 +188,8 @@ confirms the sign-in in the browser, like the one in `loginbot/`; Misskey-type a
 the webhooks arrive.
 
 To let developers send apps from the server's `/developer` page, without a GitHub account, set `XDCSTORE_SUBMIT=1`.
-Set it together with the variable `SUBMISSIONS_OPEN` of [step 6](#6-submissions-optional), so that the store, its privacy policy and the
+To try it first, set it to `reviewers`: then only the accounts in `XDCSTORE_REVIEWERS` can send apps.
+Set `1` together with the variable `SUBMISSIONS_OPEN` of [step 6](#6-submissions-optional), so that the store, its privacy policy and the
 server say the same. `GITHUB_REPO` has to be the **data** repository, because that is where the pull requests go.
 For the store to link there, set `XDCSTORE_STORE_ORIGINS=https://store.example` and put the server's address into the repository variable `STORE_SERVICE_URL` (with `STORE_SERVICE_HOST`): the deploy writes it
 into the `xdcstore-service` meta tags of `site/index.html` and `site/submit/index.html`. The same variable turns on

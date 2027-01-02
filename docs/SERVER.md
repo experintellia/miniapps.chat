@@ -40,7 +40,7 @@ GITHUB_WEBHOOK_SECRET=... XDCSTORE_DATA=/var/lib/xdcstore \
 | `XDCSTORE_FORGE` | `github` | which forge adapter: `github` or `local` |
 | `XDCSTORE_MONACO_DIR` | | serve the code editor from here (`monaco-editor/min`) instead of the copy the service fetches from jsDelivr once and checks against known hashes |
 | `XDCSTORE_LOCAL_DIR` | | for `local`: folder of review bundles, one per pull request number |
-| `XDCSTORE_SUBMIT` | | `1` lets developers send new apps and changes of their apps from `/developer` (the service opens the pull request) |
+| `XDCSTORE_SUBMIT` | | who can send new apps and changes of their apps from `/developer` (the service opens the pull request): `reviewers`, or `1` for everyone who can sign in. Empty: nobody |
 | `XDCSTORE_SANDBOX_DOMAIN` | | optional, e.g. `sandbox.example.net`: run each emulator member on its own subdomain of this **separate** domain, so apps get real storage (see [The emulator's sandbox domain](#the-emulators-sandbox-domain)) |
 | `XDCSTORE_TRUST_PROXY` | | `1` behind a reverse proxy: take the client address for rate limits from `X-Forwarded-For` |
 | `GITHUB_REPO`, `GITHUB_BRANCH` | `main` | the repository with the app data |
@@ -161,7 +161,8 @@ ones to `main/`.
 Rate limits (in memory only, nothing is stored): starting a sign-in, 20 per client and 2000 overall per
 15 minutes; registering the app on a Fediverse server we haven't seen, 5 per client, 3 per domain and 500
 overall per hour; submissions, 5 per account per hour, 10 per client and 50 overall per day, with at most
-5 open ones per account; sending the form at all, 40 per account and 60 per client per hour; changes to an open submission, 30 per
+5 open ones per account; sending the form at all, 40 per account and 60 per client per hour, and 2 files at the same time per account and per
+client (10 overall; one that sends nothing for 20 seconds is dropped); changes to an open submission, 30 per
 account and 100 overall per hour; claims, 20 per account, 40 per client and 300 overall per hour; questions to reviewers about an app,
 10 per account and 20 per client per day; questions to the forge for the developer pages, 120 per account and 600 overall per hour;
 the developer pages' API, 600 requests per client per hour.
@@ -240,8 +241,8 @@ from the repository variable `STORE_SERVICE_URL` (with `STORE_SERVICE_HOST`; see
 repository itself, and every fork, stays unconnected. Sign-in, ratings and reviews then show for everyone. While
 `<meta name="xdcstore-beta" content="on">` (the default), only the way to submit an app is a beta: it only shows in a
 browser that opened the store with `?beta=1`, and stays on there until `?beta=0`. Empty the meta tag to show it to
-everyone. The beta only hides the buttons: anyone who knows the parameter can join, and the service takes uploads
-from whoever it lets in (`XDCSTORE_SUBMIT`), beta or not.
+everyone. The beta only hides the buttons, and anyone who knows the parameter can join. Who can really send apps is up to
+`XDCSTORE_SUBMIT`: set it to `reviewers` to try it first.
 
 ## Ratings and the static export
 
@@ -367,7 +368,7 @@ open it). The store's profile links to it as "Your apps", while `xdcstore-beta` 
 - **Claim an app** (`/developer/claim`), for apps that are in the store already, see below.
 - **Submissions**: each with its steps (sent, checked, reviewed, in the store), the problems the checks found, the reviewer's
   answer, and buttons to change it, check it again or withdraw it. This comes from the pull request and its review bundle.
-- **Submit an app** or change a store page, with `XDCSTORE_SUBMIT=1`: the form of `site/submit/`.
+- **Submit an app** or change a store page, for those whom `XDCSTORE_SUBMIT` lets in: the form of `site/submit/`.
 
 What the pages show comes from `XDCSTORE_APPS` and the files next to it. Download numbers are only shown to the app's
 developer and to reviewers.
@@ -385,7 +386,7 @@ The claim counts at once, and the code can be removed afterwards. Names of delet
 service also checks that the repository is older than the version in the store, and that the release of that version still has the
 store's file: uploaded when the version came out, with the same checksum (or the same size, where the host tells no checksum). For the account
 description, the account has to be older too, and the repository has to belong to it today (it may have been renamed or given
-away). Every app that the claim covers is checked like this; the ones that fail are left out. If the chosen one
+away). Every app that the claim covers is checked like this; the ones that fail are left out, and the page names them. If the chosen one
 fails, or the source is somewhere else, the developer can **ask a reviewer** with a note.
 
 Reviewers see requests and all claims at `/claims`, and can confirm, decline and end them. After a reviewer took an app away, nobody

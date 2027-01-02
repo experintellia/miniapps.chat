@@ -21,6 +21,7 @@ let sending = false; // the form is on its way (or done)
 // sees what somebody typed nor sends an app under their name.
 let DRAFT = "xdcstore-submit-draft";
 let PROFILE = "xdcstore-developer";
+let me = ""; // the account this page was opened with
 
 // ---------- step 1: the developer profile (once) ----------
 const devForm = $("#dev");
@@ -50,8 +51,8 @@ devForm.addEventListener("submit", (e) => {
   says("dev_donate", bad(donate) ? "Use a link that starts with https://" : "");
   if (!devForm.reportValidity()) return; // focuses the first field with a problem and says what's wrong
   profile = { name, ...(url ? { url } : {}), ...(donate ? { donate } : {}) };
-  // while changing one app, this is about that app alone
-  if (!editing) try { localStorage.setItem(PROFILE, JSON.stringify(profile)); } catch { /* private mode: kept for this visit */ }
+  // while changing one app, this is about that app alone, unless nothing is kept yet
+  if (!editing || !loadProfile()) try { localStorage.setItem(PROFILE, JSON.stringify(profile)); } catch { /* private mode: kept for this visit */ }
   showProfile();
   update();
   focusStep(form);
@@ -280,6 +281,7 @@ $("#upload").addEventListener("click", async () => {
   if (problems.length) return goToFirstProblem();
   const { id, sub } = collect();
   const body = new FormData();
+  body.set("me", me); // first, so that a file isn't sent for nothing
   body.set("app_id", id);
   body.set("meta", JSON.stringify(sub));
   body.set("accept_public", "1");
@@ -328,6 +330,7 @@ async function load() {
     for (const s of ["#dev", "#dev-summary", "#form", "#permanent", "#lead"]) $(s).hidden = true;
     return false;
   }
+  me = out.me;
   DRAFT += `:${out.me}`;
   PROFILE += `:${out.me}`;
   profile = loadProfile();

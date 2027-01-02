@@ -76,7 +76,7 @@ profile** (name required; profile and donation links optional), kept in the brow
 with the same rules CI uses (`site/submit/schema.js`), and the chat behaviours with the exact labels and icons the
 store shows on app pages, grouped, with different options for apps and games. Two ways to send it:
 
-- **Signed in on the service** (with `XDCSTORE_SUBMIT=1`): the service checks the basics and opens the pull request itself,
+- **Signed in on the service** (where `XDCSTORE_SUBMIT` allows it): the service checks the basics and opens the pull request itself,
   through its GitHub App, from a branch `submission/<id>-…`. No GitHub account needed, and the pull request doesn't name the
   store account. The recommended source is a public repository with releases, where updates are found by themselves; an
   `.xdc` without a public repository can be uploaded (`"upload": true` and the file as `catalog/<id>.xdc`). Afterwards the
