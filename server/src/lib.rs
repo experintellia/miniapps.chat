@@ -51,6 +51,8 @@ pub struct AppState {
     pub export: export::Export,
     /// Pull requests the developer pages asked for just now.
     pub recent: developer::Recent,
+    /// Uploads being read and looked at right now.
+    pub uploads: submit::Uploads,
 }
 
 impl AppState {
@@ -69,6 +71,7 @@ impl AppState {
             catalog: catalog::Catalog::new(cfg.apps_source.clone()),
             counted: Default::default(),
             recent: Default::default(),
+            uploads: Default::default(),
             cfg,
         }
     }
@@ -88,19 +91,32 @@ pub struct Limits {
     /// Written reviews: 20 per person per day. Reports: 50 per person per day.
     pub reviews: limits::Limiter<i64>,
     pub reports: limits::Limiter<i64>,
-    /// Submissions: 5 per person per hour, 50 overall per day. Changes of them: 30 per person per hour.
+    /// Submissions: 5 per person per hour, 10 per address and 50 overall per day.
     pub submits: limits::Limiter<i64>,
-    pub submits_total: limits::Limiter<i64>,
+    pub submits_ip: limits::Limiter,
+    /// Submissions and changes as they come in, before anything is read: 40 per person, 60 per address per hour.
+    pub forms: limits::Limiter<i64>,
+    pub forms_ip: limits::Limiter,
+    /// Changes of submissions: 30 per person, 100 overall per hour.
     pub edits: limits::Limiter<i64>,
-    /// Checks of a claim: 20 per person and 200 overall per hour.
+    /// Checks of a claim: 20 per person, 40 per address, 300 overall per hour.
     pub claims: limits::Limiter<i64>,
-    /// questions to the forge for the developer pages
+    pub claims_ip: limits::Limiter,
+    /// Requests to a reviewer for an app: 10 per person, 20 per address per day.
+    pub asks: limits::Limiter<i64>,
+    pub asks_ip: limits::Limiter,
+    /// Questions to the forge for the developer pages (each is up to five calls of an hourly quota that
+    /// approvals need, too): 120 per person, 600 overall per hour.
     pub looks: limits::Limiter<i64>,
+    /// Everything the developer pages ask the service: 600 per address per hour.
+    pub developer_ip: limits::Limiter,
 }
 
 impl Default for Limits {
     fn default() -> Self {
         use std::time::Duration;
+        const HOUR: Duration = Duration::from_secs(3600);
+        const DAY: Duration = Duration::from_secs(24 * 3600);
         Self {
             login_starts: limits::Limiter::new(20, 2000, Duration::from_secs(15 * 60)),
             fedi_apps: limits::Limiter::new(5, 500, Duration::from_secs(3600)),
@@ -109,11 +125,17 @@ impl Default for Limits {
             favourites: limits::Limiter::new(300, usize::MAX, Duration::from_secs(3600)),
             reviews: limits::Limiter::new(20, usize::MAX, Duration::from_secs(24 * 3600)),
             reports: limits::Limiter::new(50, usize::MAX, Duration::from_secs(24 * 3600)),
-            submits: limits::Limiter::new(5, usize::MAX, Duration::from_secs(3600)),
-            submits_total: limits::Limiter::new(usize::MAX, 50, Duration::from_secs(24 * 3600)),
-            edits: limits::Limiter::new(30, usize::MAX, Duration::from_secs(3600)),
-            claims: limits::Limiter::new(20, 200, Duration::from_secs(3600)),
-            looks: limits::Limiter::new(300, 1000, Duration::from_secs(3600)),
+            submits: limits::Limiter::new(5, usize::MAX, HOUR),
+            submits_ip: limits::Limiter::new(10, 50, DAY),
+            forms: limits::Limiter::new(40, usize::MAX, HOUR),
+            forms_ip: limits::Limiter::new(60, usize::MAX, HOUR),
+            edits: limits::Limiter::new(30, 100, HOUR),
+            claims: limits::Limiter::new(20, 300, HOUR),
+            claims_ip: limits::Limiter::new(40, usize::MAX, HOUR),
+            asks: limits::Limiter::new(10, usize::MAX, DAY),
+            asks_ip: limits::Limiter::new(20, usize::MAX, DAY),
+            looks: limits::Limiter::new(120, 600, HOUR),
+            developer_ip: limits::Limiter::new(600, usize::MAX, HOUR),
         }
     }
 }
@@ -342,7 +364,19 @@ fn developer_pages() -> Router<Arc<AppState>> {
     ] {
         r = r.route(path, get(developer_page));
     }
-    r
+    r.layer(axum::middleware::from_fn(no_store))
+}
+
+/// What the developer pages read is never shown again from a cache, such as with the Back button: a form with the
+/// old texts would undo the last change.
+async fn no_store(req: axum::extract::Request, next: axum::middleware::Next) -> Response {
+    let api = req.uri().path().starts_with("/api/");
+    let mut res = next.run(req).await;
+    if api {
+        let no = axum::http::HeaderValue::from_static("no-store");
+        res.headers_mut().insert(header::CACHE_CONTROL, no);
+    }
+    res
 }
 
 /// Signed out, a developer page leads to the sign-in and back.
@@ -547,8 +581,7 @@ async fn moderate_page(State(st): State<Arc<AppState>>) -> Response {
 fn team_page(cfg: &config::Config, html: &str) -> String {
     let link = cfg.store_origins.first().map(|o| {
         format!(
-            // ?beta=1: while the store runs its beta, only testers see their profile there
-            "<a class=\"to-store\" href=\"{}/?beta=1#profile\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M14.71 6.71a.996.996 0 0 0-1.41 0L8.71 11.3a.996.996 0 0 0 0 1.41l4.59 4.59a.996.996 0 1 0 1.41-1.41L10.83 12l3.88-3.88c.39-.39.38-1.03 0-1.41z\"/></svg>Store</a>",
+            "<a class=\"to-store\" href=\"{}/#profile\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M14.71 6.71a.996.996 0 0 0-1.41 0L8.71 11.3a.996.996 0 0 0 0 1.41l4.59 4.59a.996.996 0 1 0 1.41-1.41L10.83 12l3.88-3.88c.39-.39.38-1.03 0-1.41z\"/></svg>Store</a>",
             esc(o)
         )
     });
@@ -559,8 +592,7 @@ fn team_page(cfg: &config::Config, html: &str) -> String {
 fn privacy_link(cfg: &config::Config) -> String {
     match cfg.store_origins.first() {
         Some(o) => format!(
-            // ?beta=1: while the store runs its beta, only testers see the policy's part about accounts
-            " More in the <a href=\"{}/?beta=1#privacy\">privacy policy</a>.",
+            " More in the <a href=\"{}/#privacy\">privacy policy</a>.",
             esc(o)
         ),
         None => String::new(),

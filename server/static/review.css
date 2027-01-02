@@ -104,6 +104,9 @@ ul.findings li { display: grid; grid-template-columns: 70px 1fr; gap: 8px; }
 .editor pre { margin: 0; padding: 10px; overflow: auto; height: 100%; }
 dialog { border: 0; border-radius: 16px; padding: 18px; width: min(520px, 92vw); background: var(--surface); color: var(--fg); }
 dialog::backdrop { background: rgba(0,0,0,.4); }
+.facts { margin: 0 0 10px; padding-left: 18px; color: var(--muted); overflow-wrap: anywhere; }
+.facts .bad { color: var(--bad); font-weight: 600; }
+.person .btn { min-height: 44px; }
 .toast { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); background: var(--fg); color: var(--bg); padding: 10px 16px; border-radius: 12px; z-index: 20; }
 .toast button { font: inherit; font-weight: 700; margin-left: 12px; padding: 0; border: 0; background: none; color: inherit; text-decoration: underline; cursor: pointer; }
 /* sign-in pages, in the look of the store's sign-in sheet */
@@ -136,10 +139,10 @@ body.auth main > .muted { margin: 0 0 18px; font-size: 16px; }
 main.mod { max-width: 760px; }
 .mod .intro { margin: 0 0 14px; }
 .mod .intro b { color: var(--fg); font-weight: 600; }
-.mcard { display: grid; gap: 12px; margin-bottom: 14px; border-radius: 20px; }
+.mcard { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; margin-bottom: 14px; border-radius: 20px; }
 .mcard p { margin: 0; }
 .mhead { display: flex; gap: 12px; align-items: center; }
-.mhead > div { flex: 1; min-width: 0; }
+.mhead > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .mhead .app { font-size: 16px; font-weight: 700; color: inherit; text-decoration: none; }
 .mhead a.app:hover { text-decoration: underline; }
 .app-icon-s { flex: none; width: 40px; height: 40px; border-radius: 22.5%; object-fit: cover; }

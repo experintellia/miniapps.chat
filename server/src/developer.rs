@@ -10,6 +10,7 @@ use crate::auth::SignedIn;
 use crate::catalog::{App, Apps};
 use crate::db::{Submission, User};
 use crate::forge::PullRequest;
+use crate::limits::ClientIp;
 use crate::{bundles, polished};
 use axum::Json;
 use axum::extract::{FromRequestParts, Path, State};
@@ -59,8 +60,18 @@ pub struct Developer(pub User);
 impl FromRequestParts<Arc<AppState>> for Developer {
     type Rejection = Response;
     async fn from_request_parts(p: &mut Parts, st: &Arc<AppState>) -> Result<Self, Response> {
-        if p.headers.contains_key(header::AUTHORIZATION) {
+        // anything else in that header, such as a proxy's password, is not ours
+        let token = p.headers.get_all(header::AUTHORIZATION).iter();
+        if token.into_iter().any(|v| {
+            v.as_bytes()
+                .get(..6)
+                .is_some_and(|b| b.eq_ignore_ascii_case(b"bearer"))
+        }) {
             return Err(fail(StatusCode::UNAUTHORIZED, "sign in first").into_response());
+        }
+        let Ok(ClientIp(ip)) = ClientIp::from_request_parts(p, st).await;
+        if !st.limits.developer_ip.take(ip) {
+            return Err(too_much().into_response());
         }
         let SignedIn(u) = SignedIn::from_request_parts(p, st).await?;
         Ok(Developer(u))
@@ -87,63 +98,126 @@ pub fn look(st: &AppState, user: i64) -> Result<(), Failure> {
     if st.limits.looks.take(Some(user)) {
         return Ok(());
     }
-    Err(fail(
+    Err(too_much())
+}
+
+pub fn too_much() -> Failure {
+    fail(
         StatusCode::TOO_MANY_REQUESTS,
         "That was a lot at once. Please wait a while and try again.",
-    ))
+    )
 }
 
 /// A pull request and the folder with its review results, if there are any yet.
 type Seen = (PullRequest, Option<PathBuf>);
+
+/// How long a page waits for the forge. It says so then, and the answer is there for the next look.
+const PATIENCE: Duration = Duration::from_secs(5);
+/// After the forge was too slow or failed, pages don't ask it again for this long.
+const PAUSE: Duration = Duration::from_secs(15);
 
 /// What the forge said a moment ago, so looking at a page again doesn't ask it again: pull requests for ten
 /// seconds, the list of open ones for a minute. A webhook or a change from here makes it forget.
 #[derive(Default)]
 pub struct Recent {
     seen: Mutex<HashMap<u64, (Instant, Seen)>>,
-    open: tokio::sync::Mutex<Option<(Instant, Vec<PullRequest>)>>,
+    open: Mutex<OpenList>,
+    /// When the forge last didn't answer.
+    trouble: Mutex<Option<Instant>>,
+}
+
+type Answer = Option<Result<Vec<PullRequest>, ()>>;
+
+#[derive(Default)]
+struct OpenList {
+    known: Option<(Instant, Vec<PullRequest>)>,
+    /// The question that is on its way; everyone who wants to know waits for the same answer.
+    asking: Option<tokio::sync::watch::Receiver<Answer>>,
+    /// Goes up when something changed, so an answer from before isn't kept.
+    changes: u64,
 }
 
 impl Recent {
-    async fn get(&self, st: &AppState, viewer: i64, n: u64) -> anyhow::Result<Seen> {
+    fn paused(&self) -> bool {
+        let t = *self.trouble.lock().unwrap();
+        t.is_some_and(|t| t.elapsed() < PAUSE)
+    }
+
+    fn failed(&self) {
+        *self.trouble.lock().unwrap() = Some(Instant::now());
+    }
+
+    async fn get(&self, st: &Arc<AppState>, viewer: i64, n: u64) -> anyhow::Result<Seen> {
         let fresh = |t: &Instant| t.elapsed() < Duration::from_secs(10);
         if let Some((t, seen)) = self.seen.lock().unwrap().get(&n)
             && fresh(t)
         {
             return Ok(seen.clone());
         }
+        if self.paused() {
+            anyhow::bail!("the forge didn't answer a moment ago");
+        }
         if look(st, viewer).is_err() {
             anyhow::bail!("account {viewer} asked too often");
         }
-        let pr = st.forge.pull_request(n).await?;
-        let dir = if pr.state == "open" {
-            bundles::ensure(st.forge.as_ref(), &st.cfg.data_dir, &pr, true)
-                .await
-                .unwrap_or_else(|e| {
-                    tracing::warn!("review results of #{n}: {e:#}");
-                    None
-                })
-        } else {
-            None
-        };
-        let mut all = self.seen.lock().unwrap();
-        all.retain(|_, (t, _)| fresh(t));
-        all.insert(n, (Instant::now(), (pr.clone(), dir.clone())));
-        Ok((pr, dir))
+        // on its own, so that it isn't lost when the page doesn't wait for it
+        let app = st.clone();
+        let asked = tokio::spawn(async move {
+            let pr = app.forge.pull_request(n).await?;
+            let mut dir = None;
+            if pr.state == "open" {
+                dir = bundles::ensure(app.forge.as_ref(), &app.cfg.data_dir, &pr, true)
+                    .await
+                    .unwrap_or_else(|e| {
+                        tracing::warn!("review results of #{n}: {e:#}");
+                        None
+                    });
+            } else {
+                bundles::drop_old(&app.cfg.data_dir, move |x| x == n).await;
+            }
+            let mut all = app.recent.seen.lock().unwrap();
+            all.retain(|_, (t, _)| fresh(t));
+            all.insert(n, (Instant::now(), (pr.clone(), dir.clone())));
+            anyhow::Ok((pr, dir))
+        });
+        match tokio::time::timeout(PATIENCE, asked).await {
+            Ok(done) => done?,
+            Err(_) => {
+                self.failed();
+                anyhow::bail!("the forge is slow")
+            }
+        }
     }
 
-    /// The open submissions. One question to the forge at a time; who waited gets the same answer.
-    pub async fn open(&self, st: &AppState, viewer: i64) -> Result<Vec<PullRequest>, Failure> {
-        let mut known = self.open.lock().await;
-        if let Some((t, all)) = &*known
-            && t.elapsed() < Duration::from_secs(60)
-        {
-            return Ok(all.clone());
+    /// The open submissions. One question to the forge at a time.
+    pub async fn open(&self, st: &Arc<AppState>, viewer: i64) -> Result<Vec<PullRequest>, Failure> {
+        let slow = || forge(anyhow::anyhow!("no list of open pull requests"));
+        let mut answer = {
+            let mut open = self.open.lock().unwrap();
+            if let Some((t, all)) = &open.known
+                && t.elapsed() < Duration::from_secs(60)
+            {
+                return Ok(all.clone());
+            }
+            match &open.asking {
+                Some(a) => a.clone(),
+                None => {
+                    if self.paused() {
+                        return Err(slow());
+                    }
+                    look(st, viewer)?;
+                    let (tell, answer) = tokio::sync::watch::channel(None);
+                    open.asking = Some(answer.clone());
+                    tokio::spawn(ask_open(st.clone(), open.changes, tell));
+                    answer
+                }
+            }
+        };
+        let got = tokio::time::timeout(PATIENCE, answer.wait_for(Option::is_some)).await;
+        match got {
+            Ok(Ok(a)) => a.clone().and_then(Result::ok).ok_or_else(slow),
+            _ => Err(slow()),
         }
-        look(st, viewer)?;
-        let all = st.forge.open_submissions().await.map_err(forge)?;
-        *known = Some((Instant::now(), all.clone()));
-        Ok(all)
     }
 
     pub fn forget(&self, n: u64) {
@@ -151,8 +225,40 @@ impl Recent {
     }
 
     /// Something was opened, closed or merged.
-    pub async fn forget_open(&self) {
-        *self.open.lock().await = None;
+    pub fn forget_open(&self) {
+        let mut open = self.open.lock().unwrap();
+        open.known = None;
+        open.asking = None;
+        open.changes += 1;
+    }
+}
+
+async fn ask_open(st: Arc<AppState>, changes: u64, tell: tokio::sync::watch::Sender<Answer>) {
+    let all = tokio::time::timeout(Duration::from_secs(60), st.forge.open_submissions()).await;
+    let all = all.map_err(anyhow::Error::from).and_then(|a| a);
+    {
+        let mut open = st.recent.open.lock().unwrap();
+        if open.changes == changes {
+            open.asking = None;
+            open.known = all.as_ref().ok().map(|a| (Instant::now(), a.clone()));
+        }
+    }
+    match all {
+        Ok(all) => {
+            tell.send_replace(Some(Ok(all.clone())));
+            // what isn't open anymore doesn't need its review results (a full list may have left some out)
+            if all.len() < 50 {
+                let newest = all.iter().map(|p| p.number).max().unwrap_or(0);
+                let open: std::collections::HashSet<u64> = all.iter().map(|p| p.number).collect();
+                let over = move |n| n < newest && !open.contains(&n);
+                bundles::drop_old(&st.cfg.data_dir, over).await;
+            }
+        }
+        Err(e) => {
+            tracing::warn!("list of open pull requests: {e:#}");
+            st.recent.failed();
+            tell.send_replace(Some(Err(())));
+        }
     }
 }
 
@@ -166,13 +272,13 @@ impl Recent {
 /// - closed: turned down
 /// - withdrawn
 async fn progress(
-    st: &AppState,
+    st: &Arc<AppState>,
     viewer: i64,
     n: u64,
     app: &str,
     known: &str,
 ) -> anyhow::Result<Value> {
-    if known == "withdrawn" || known == "closed" {
+    if known != "open" {
         return Ok(json!({ "status": known }));
     }
     let (pr, dir) = st.recent.get(st, viewer, n).await?;
@@ -219,21 +325,15 @@ async fn progress(
     Ok(out)
 }
 
-/// One submission with where it is now. Notes when it was merged or closed meanwhile; a merged one makes the
-/// sender the app's manager (once, so a reviewer can take that away).
-async fn submission(st: &AppState, s: &Submission, apps: &Apps) -> Result<Value, Failure> {
+/// One submission with where it is now. Notes when it was merged or closed meanwhile.
+async fn submission(st: &Arc<AppState>, s: &Submission, apps: &Apps) -> Result<Value, Failure> {
     let mut out = json!(s);
     let mut state = s.state.clone();
     match progress(st, s.user_id, s.pr, &s.app_id, &state).await {
         Ok(p) => {
             let now = p["status"].as_str().unwrap_or_default();
             if state == "open" && (now == "merged" || now == "closed") {
-                st.db.set_submission(s.pr, now).map_err(api)?;
-                if now == "merged" {
-                    st.db
-                        .add_owner(s.user_id, &s.app_id, "submission", &format!("#{}", s.pr))
-                        .map_err(api)?;
-                }
+                st.db.settle_submission(s.pr, now).map_err(api)?;
                 state = now.into();
             }
             if let (Some(o), Value::Object(p)) = (out.as_object_mut(), p) {
@@ -291,7 +391,8 @@ pub async fn overview(
         .into_iter()
         .map(|(id, state)| {
             let a = apps.get(&id);
-            json!({ "id": id, "name": a.map_or(&id, |a| &a.name), "icon": a.and_then(|a| icon(&st, a)), "state": state })
+            json!({ "id": id, "name": a.map_or(&id, |a| &a.name), "icon": a.and_then(|a| icon(&st, a)), "state": state,
+                "provable": a.is_some_and(|a| crate::claims::Source::of(a).is_some()) })
         })
         .collect();
     Ok(Json(json!({
@@ -301,17 +402,22 @@ pub async fn overview(
     })))
 }
 
-fn own<'a>(st: &AppState, u: &User, apps: &'a Apps, id: &str) -> Result<&'a App, Failure> {
+/// An app this account manages, and why it does.
+fn own<'a>(
+    st: &AppState,
+    u: &User,
+    apps: &'a Apps,
+    id: &str,
+) -> Result<(&'a App, String), Failure> {
     let gone = || {
         fail(
             StatusCode::NOT_FOUND,
             "You don't manage an app with this id.",
         )
     };
-    if !st.db.owned_apps(u.id).map_err(api)?.iter().any(|a| a == id) {
-        return Err(gone());
-    }
-    apps.get(id).ok_or_else(gone)
+    let owned = st.db.owned(u.id).map_err(api)?;
+    let (_, proof) = owned.into_iter().find(|(a, _)| a == id).ok_or_else(gone)?;
+    Ok((apps.get(id).ok_or_else(gone)?, proof))
 }
 
 /// What the public review results say is missing for the Polished badge: title and remark for each rule.
@@ -343,13 +449,19 @@ pub async fn app(
     Path(id): Path<String>,
 ) -> Result<Json<Value>, Failure> {
     let apps = listed(&st).await?;
-    let a = own(&st, &u, &apps, &id)?;
+    let (a, proof) = own(&st, &u, &apps, &id)?;
     let file = format!("catalog/{id}.json");
-    // everything open about this app, also the updates the store found by itself
-    let mut waiting = vec![];
-    match st.recent.open(&st, u.id).await {
+    // everything open about this app, also the updates the store found by itself; null: not known right now.
+    // Anybody can open a pull request from a fork, so those come last, and only a few.
+    let waiting = match st.recent.open(&st, u.id).await {
         Ok(all) => {
-            for pr in all.iter().filter(|p| p.catalog_files.contains(&file)) {
+            let mut ours: Vec<_> = all
+                .iter()
+                .filter(|p| p.catalog_files.contains(&file))
+                .collect();
+            ours.sort_by_key(|p| !p.same_repo);
+            let mut waiting = vec![];
+            for pr in ours.into_iter().take(5) {
                 let mut p = match progress(&st, u.id, pr.number, &id, "open").await {
                     Ok(p) => p,
                     Err(e) => {
@@ -357,19 +469,19 @@ pub async fn app(
                         json!({ "status": "unknown" })
                     }
                 };
+                let mine = st.db.submission(pr.number, u.id).map_err(api)?.is_some();
                 p["pr"] = pr.number.into();
-                p["mine"] = st
-                    .db
-                    .submission(pr.number, u.id)
-                    .map_err(api)?
-                    .is_some()
-                    .into();
-                // what a reviewer wrote is for whoever sent it (it is public on the forge, too)
+                p["mine"] = mine.into();
+                // what a reviewer wrote is for whoever sent it
+                if !mine && let Some(p) = p.as_object_mut() {
+                    p.remove("asked");
+                }
                 waiting.push(p);
             }
+            json!(waiting)
         }
-        Err(_) => tracing::warn!("no list of open submissions"),
-    }
+        Err(_) => Value::Null,
+    };
     let day = crate::downloads::today();
     let (days, total) = st.db.app_downloads(&id, day - 30).map_err(api)?;
     let mut per_day = vec![0; 30];
@@ -391,6 +503,8 @@ pub async fn app(
         "id": id, "name": a.name, "icon": icon(&st, a), "forge": st.forge.name(),
         "version": a.data["version"], "released_at": a.data["released_at"],
         "source": a.data["source_code_url"],
+        // nobody has shown yet that the source is theirs, and they could
+        "unproven": proof == "submission" && crate::claims::Source::of(a).is_some(),
         "store": st.cfg.store_origins.first().map(|o| format!("{o}/#app/{id}")),
         "waiting": waiting,
         "downloads": { "first_day": day - 29, "days": per_day, "total": total },
@@ -467,8 +581,9 @@ pub async fn withdraw(
         ));
     }
     st.forge.close_pull_request(n).await.map_err(forge)?;
-    st.db.set_submission(n, "withdrawn").map_err(api)?;
-    st.recent.forget_open().await;
+    st.db.settle_submission(n, "withdrawn").map_err(api)?;
+    st.recent.forget_open();
+    bundles::drop_old(&st.cfg.data_dir, move |x| x == n).await;
     if pr.same_repo
         && pr.head_ref.starts_with(crate::submit::BRANCH)
         && let Err(e) = st.forge.delete_branch(&pr.head_ref).await

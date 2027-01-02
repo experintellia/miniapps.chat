@@ -164,9 +164,11 @@ ones to `main/`.
 
 Rate limits (in memory only, nothing is stored): starting a sign-in, 20 per client and 2000 overall per
 15 minutes; registering the app on a Fediverse server we haven't seen, 5 per client, 3 per domain and 500
-overall per hour; submissions, 5 per account per hour and 50 overall per day, with at most
-5 open ones per account; changes to an open submission, 30 per account per hour; claims, 20 per account and 200 overall per hour;
-questions to the forge for the developer pages, 300 per account and 1000 overall per hour.
+overall per hour; submissions, 5 per account per hour, 10 per client and 50 overall per day, with at most
+5 open ones per account; sending the form at all, 40 per account and 60 per client per hour; changes to an open submission, 30 per
+account and 100 overall per hour; claims, 20 per account, 40 per client and 300 overall per hour; questions to reviewers about an app,
+10 per account and 20 per client per day; questions to the forge for the developer pages, 120 per account and 600 overall per hour;
+the developer pages' API, 600 requests per client per hour.
 
 ## Login and roles
 
@@ -220,7 +222,7 @@ by hand; configuration wins for anyone it lists. Entries are compared the way lo
 `fedi:@Simon@Fediverse.Example` work too; an entry that is neither is skipped with a warning in the log.
 
 Someone without a role who signs in on the service's own `/login` goes back to the store (the first of
-`XDCSTORE_STORE_ORIGINS`, with `?beta=1`), and the store tab gets a token of that session from `GET /auth/session`,
+`XDCSTORE_STORE_ORIGINS`), and the store tab gets a token of that session from `GET /auth/session`,
 only for a store origin, next to the tab's own random value, and only for the service's cookie (never a store
 token). For someone without a role the service's session ends there, so signing out in the store is enough. Logins
 that end on the service's own pages only start from its `/login` (a value in its forms and in a `SameSite=Strict`
@@ -239,13 +241,11 @@ afterwards (`next`) must be a plain path on this service. Answers from Fediverse
 
 The store shows sign-in when its `<meta name="xdcstore-service">` names this service. The Pages deploy fills it
 from the repository variable `STORE_SERVICE_URL` (with `STORE_SERVICE_HOST`; see `scripts/set_service.py`), so the
-repository itself, and every fork, stays unconnected. While
-`<meta name="xdcstore-beta" content="on">` (the default), sign-in, ratings and reviews only show in a browser that
-opened the store with `?beta=1`; it stays on there (also through sign-in and reloads) until `?beta=0`, which also
-signs that browser out. The service's `/login` links to the policy with `?beta=1`, so people who sign in there read
-the part about accounts. Empty the meta
-tag to show them to everyone. The beta only hides the buttons: anyone who knows the parameter can join, and what
-testers publish (approved reviews, rating averages in the export) is as public as later.
+repository itself, and every fork, stays unconnected. Sign-in, ratings and reviews then show for everyone. While
+`<meta name="xdcstore-beta" content="on">` (the default), only the way to submit an app is a beta: it only shows in a
+browser that opened the store with `?beta=1`, and stays on there until `?beta=0`. Empty the meta tag to show it to
+everyone. The beta only hides the buttons: anyone who knows the parameter can join, and the service takes uploads
+from whoever it lets in (`XDCSTORE_SUBMIT`), beta or not.
 
 ## Ratings and the static export
 
@@ -287,8 +287,8 @@ API for the store (bearer token); every call answers `{"sync": true, "apps": ["m
 
 300 changes per person per hour. On its first sync after signing in, a device adds its favourites to the account; after that the
 account's list counts. Changes made without a connection wait on the device (`xs_fav_pending` in local storage). Signing
-out takes synced favourites off the device. They stay there when a sign-in runs out, when syncing is turned off, when
-the account is deleted and when someone leaves the beta.
+out takes synced favourites off the device. They stay there when a sign-in runs out, when syncing is turned off, and when
+the account is deleted.
 When another account signs in on a device, the earlier account's favourites go off it and aren't added to the new one, also if the
 earlier sign-in had ended. Only changes that were never sent go to the new account, because they are saved nowhere else.
 
@@ -364,7 +364,7 @@ The moderation page is `/moderate` (moderators and reviewers, cookie sign-in):
 ## Developer pages
 
 `/developer` is for everyone who can sign in, apart from the staff pages (cookie sign-in, so a store token doesn't
-open it). The store's profile links to it as "Your apps". A developer finds there:
+open it). The store's profile links to it as "Your apps", while `xdcstore-beta` is `on` only in a browser that opened the store with `?beta=1`. A developer finds there:
 
 - **Their apps**: the version in the store, updates and changes waiting for review, downloads (30 days and in total), the rating,
   the published reviews, and what is missing for the [Polished badge](POLISHED.md), with why and how from `site/polished.json`.
@@ -386,16 +386,18 @@ Each account gets a code such as `xdc-claim-…`, valid for a week and only for 
   apps from that repository. The file says what it allows, so nobody merges it without knowing.
 
 The claim counts at once, and the code can be removed afterwards. Names of deleted accounts can be taken by others, so the
-service also checks that the repository is older than the version in the store and still has its release. For the account
+service also checks that the repository is older than the version in the store, and that the release of that version still has the
+store's file: uploaded when the version came out, with the same checksum (or the same size, where the host tells no checksum). For the account
 description, the account has to be older too, and the repository has to belong to it today (it may have been renamed or given
-away). Every app that the claim covers is checked like this, except that only the chosen one's release is looked up. If that
+away). Every app that the claim covers is checked like this; the ones that fail are left out. If the chosen one
 fails, or the source is somewhere else, the developer can **ask a reviewer** with a note.
 
-Reviewers see requests and all claims at `/claims`, and can confirm, decline and end them. An account can't claim an app again by
-itself that a reviewer took away, and can't change what it sent for it. Several accounts can manage one app.
+Reviewers see requests and all claims at `/claims`, and can confirm, decline and end them. After a reviewer took an app away, nobody
+can claim it with a code anymore, only through a reviewer, and its former developer can't change what they sent for it. Several accounts can manage one app.
 Whoever sent a new app from `/developer` manages it once it is in the store. Nobody proved that the source is theirs then, so `/claims`
 marks these as *Not proven*.
-The service calls `api.github.com` and `codeberg.org` for this, without a token.
+The service calls `api.github.com` and `codeberg.org` for this. With a GitHub App set up, it uses the App's token on GitHub, because
+without one an address may only ask 60 times an hour.
 
 What a claim allows: seeing the numbers, and proposing a new store page. It never changes the store by itself. A change is a pull
 request that a reviewer approves, see [SUBMISSIONS.md](SUBMISSIONS.md#changes-by-an-apps-developer).

@@ -7,6 +7,8 @@
 //! `other_base` (a branch name) plays one that doesn't go to the store's branch.
 //! `removed` (app ids, written by run.mjs) plays one that takes other apps away.
 //!
+//! A file `slow` with a number of milliseconds makes listing and opening pull requests take that long.
+//!
 //! Everything the store would do on a real forge is appended to actions.jsonl instead. Commits land
 //! in branches/<branch>/, merged files in main/, and branch heads are kept in branches.json.
 
@@ -31,6 +33,13 @@ impl Local {
         Self {
             dir,
             lock: Mutex::new(()),
+        }
+    }
+
+    async fn wait(&self) {
+        let slow = std::fs::read_to_string(self.dir.join("slow")).ok();
+        if let Some(ms) = slow.and_then(|s| s.trim().parse().ok()) {
+            tokio::time::sleep(std::time::Duration::from_millis(ms)).await;
         }
     }
 
@@ -216,6 +225,7 @@ impl Forge for Local {
     }
 
     async fn open_submissions(&self) -> Result<Vec<PullRequest>> {
+        self.wait().await;
         Ok(numbers(&self.dir)
             .into_iter()
             .filter_map(|n| self.read(n).ok())
@@ -233,6 +243,7 @@ impl Forge for Local {
     }
 
     async fn open_pull_request(&self, new: NewPullRequest) -> Result<PullRequest> {
+        self.wait().await;
         let _g = self.lock.lock().unwrap();
         let number = numbers(&self.dir).last().copied().unwrap_or(0) + 1;
         let dir = self.dir.join(number.to_string());

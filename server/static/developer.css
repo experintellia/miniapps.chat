@@ -104,6 +104,11 @@ a.arow:hover b { text-decoration: underline; }
 .find input { padding: 13px 16px; border-radius: 14px; font-size: 16px; }
 .err { color: var(--bad); margin: 8px 2px; }
 .foot { margin-top: 10px; }
+/* long links from the checks and from reviewers */
+.finds, .say, .missing { overflow-wrap: anywhere; }
+/* not flex: that takes away the triangle */
+.more summary, .ask summary { padding: 12px 0; }
+.head .sm a { min-height: 44px; display: inline-flex; align-items: center; }
 dialog.sure { border: 0; border-radius: 22px; padding: 20px; max-width: min(420px, calc(100vw - 32px)); background: var(--surface); color: var(--fg); }
 dialog.sure h2 { font-size: 20px; }
 dialog::backdrop { background: rgba(0,0,0,.5); }

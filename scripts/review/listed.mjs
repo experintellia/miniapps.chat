@@ -5,6 +5,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { DATA } from "../data.mjs";
+import { CATEGORIES, TOPICS } from "../../site/submit/schema.js";
 
 // the same as RELEASE in scripts/store_data.py
 const RELEASE = /^https:\/\/(github\.com|codeberg\.org)\/([^/]+\/[^/]+)\/releases\/download\/([^/]+)\/([^/?#]+)/;
@@ -51,6 +52,22 @@ export function storePage({ item, pin, name }) {
   const page = { name, subtitle: item.subtitle, description: item.description || pin.description, before_you_start: item.before_you_start,
     category: item.category, tags: item.tags, behaviour: item.behaviour, license: item.license || pin.license, source_code_url: pin.source_code_url };
   return Object.fromEntries(Object.entries(page).filter(([, v]) => v !== undefined && v !== null && v !== ""));
+}
+
+const SUBMITTED_TAGS = new Set([...TOPICS, ...Object.keys(CATEGORIES)]);
+
+/**
+ * What an app from catalog.json has now, as the approved version to compare with when its developer takes the page
+ * over ("claimed": true, the first time): {sub}, or null if it isn't one. `inCatalog` is its file in catalog/ on
+ * the base branch, if an update put one there.
+ */
+export function takenOver(app, inCatalog = null) {
+  if (!app?.sub) return null;
+  const { source_code_url, tags, ...page } = storePage(app);
+  const { listed, released_at, ...version } = inCatalog?.listed === true ? inCatalog : app.sub;
+  // the store keeps its own tags, such as the ones developers can't pick (scripts/build_apps.py replace_picks)
+  const own = (tags || []).filter((t) => SUBMITTED_TAGS.has(t));
+  return { sub: { ...version, ...page, ...(own.length ? { tags: own } : {}) } };
 }
 
 /**

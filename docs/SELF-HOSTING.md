@@ -119,7 +119,9 @@ How it works: [SUBMISSIONS.md](SUBMISSIONS.md).
 4. For the AI report, set up the [AI sign-in](SUBMISSIONS.md#ai-sign-in) in the **data** repository. Without it the
    checks run and the AI part is skipped.
 5. Before you start the xdcget import, put the apps you don't want into the variable `XDCGET_SKIP`.
-6. In the code repository, set the variable `SUBMISSIONS_OPEN` to `true`, link the submit page in `site/index.html` (the entry
+6. Make sure that `.github/code-commit` names a commit that is at least as new as the code your server runs. Older checks don't
+   know changes by an app's developer and report them as errors.
+7. In the code repository, set the variable `SUBMISSIONS_OPEN` to `true`, link the submit page in `site/index.html` (the entry
    that says "Soon") and deploy.
 
 ## 7. The server (optional)
@@ -190,10 +192,12 @@ confirms the sign-in in the browser, like the one in `loginbot/`; Misskey-type a
 the webhooks arrive.
 
 To let developers send apps from the server's `/developer` page, without a GitHub account, set `XDCSTORE_SUBMIT=1`.
+Set it together with the variable `SUBMISSIONS_OPEN` of [step 6](#6-submissions-optional), so that the store, its privacy policy and the
+server say the same. `GITHUB_REPO` has to be the **data** repository, because that is where the pull requests go.
 For the store to link there, set `XDCSTORE_STORE_ORIGINS=https://store.example` and put the server's address into the repository variable `STORE_SERVICE_URL` (with `STORE_SERVICE_HOST`): the deploy writes it
 into the `xdcstore-service` meta tags of `site/index.html` and `site/submit/index.html`. The same variable turns on
-sign-in, ratings and reviews in the store; while `xdcstore-beta` is `on` (the default), only browsers that opened the
-store with `?beta=1` show them. Read [PRIVACY.md](PRIVACY.md) first.
+sign-in, ratings and reviews in the store, for everyone. While `xdcstore-beta` is `on` (the default), only browsers that
+opened the store with `?beta=1` show the way to submit an app. Read [PRIVACY.md](PRIVACY.md) first.
 
 ### Data on Forgejo
 

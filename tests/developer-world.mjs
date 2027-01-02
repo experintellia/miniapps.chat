@@ -16,7 +16,7 @@ const ICONS = {
 };
 export const SHA = "ab".repeat(32);
 const app = (id, name, source, over = {}) => ({ id, name, subtitle: `${name} for your chat`, description: `${name}, together with everyone in the chat.`, category: "organisation",
-  tags: ["family", "not-a-topic"], behaviour: ["collaborative"], license: "MIT", version: "v1.4.2", released_at: "2026-11-12T10:00:00Z", source_code_url: source, icon: `icons/${id}.svg`, xdc: `apps/${id}.xdc`, polished: null, ...over });
+  tags: ["family", "not-a-topic"], behaviour: ["collaborative"], license: "MIT", version: "v1.4.2", released_at: "2026-11-12T10:00:00Z", source_code_url: source, sha256: SHA, size: 4096, icon: `icons/${id}.svg`, xdc: `apps/${id}.xdc`, polished: null, ...over });
 const APPS = [
   app("plant-diary", "Plant Diary", "https://github.com/example/plant-diary"),
   app("tile-tangle", "Tile Tangle", "https://github.com/example/tile-tangle", { version: "2.0.1", category: "game" }),
@@ -42,6 +42,7 @@ export async function startWorld({ port, side, mockPorts, env = {} }) {
     made: "2020-05-01T00:00:00Z",
     files: {}, // "github.com/example/plant-diary" -> text of xdc-claim.txt
     released: "2026-11-12T10:00:00Z",
+    assets: {}, // what differs in the release's .xdc: { digest, size, created_at }
     repos: {}, // "github.com/example/plant-diary" -> what differs: { full_name, created_at }
     asked: [],
   };
@@ -64,7 +65,8 @@ export async function startWorld({ port, side, mockPorts, env = {} }) {
         return send(200, all.filter((r) => r.full_name.startsWith(`${s[1]}/`)));
       }
       if (s[0] === "repos" && s.length === 3) return send(200, repo(`${host}/${s[1]}/${s[2]}`));
-      if (s[0] === "repos" && s[3] === "releases") return hosts.released ? send(200, { tag_name: s[5], published_at: hosts.released }) : send(404, {});
+      if (s[0] === "repos" && s[3] === "releases") return hosts.released ? send(200, { tag_name: s[5], published_at: hosts.released,
+        assets: [{ name: `${s[2]}.xdc`, size: 4096, created_at: "2018-07-01T00:00:00Z", ...(host === "github.com" ? { digest: `sha256:${SHA}` } : {}), ...hosts.assets[`${host}/${s[1]}/${s[2]}`] }] }) : send(404, {});
       const file = s.at(-1) === "xdc-claim.txt" && hosts.files[`${host}/${s[1]}/${s[2]}`];
       if (file) return send(200, file, "text/plain");
     }
@@ -86,6 +88,12 @@ export async function startWorld({ port, side, mockPorts, env = {} }) {
     opened: (n) => JSON.parse(fs.readFileSync(pr(n, "opened.json"), "utf8")),
     /** What the checks found. */
     report: (n, app, report) => { fs.mkdirSync(pr(n, app), { recursive: true }); fs.writeFileSync(pr(n, `${app}/report.json`), JSON.stringify(report)); },
+    /** The forge takes this long to list and to open pull requests. */
+    slow: (ms) => fs.writeFileSync(path.join(dir, "forge", "slow"), String(ms)),
+    /** A pull request that somebody else opened. */
+    foreign: (n, index) => { fs.mkdirSync(pr(n, "."), { recursive: true }); fs.writeFileSync(pr(n, "index.json"), JSON.stringify(index)); },
+    index: (n) => JSON.parse(fs.readFileSync(pr(n, "index.json"), "utf8")),
+    uploads: () => { try { return fs.readdirSync(path.join(dir, "data", "uploads")); } catch { return []; } },
     did: (action) => fs.appendFileSync(path.join(dir, "forge", "actions.jsonl"), `${JSON.stringify(action)}\n`),
     actions: () => fs.readFileSync(path.join(dir, "forge", "actions.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l)),
     stop: async () => { await svc.stop(); server.close(); fs.rmSync(dir, { recursive: true, force: true }); },
