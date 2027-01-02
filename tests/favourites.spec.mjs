@@ -294,16 +294,15 @@ test.describe("favourites in the account", () => {
     expect((await saved(b)).apps).toEqual([]);
   });
 
-  test("leaving the beta keeps them on the device, and an older service only hides the switch", async ({ browser }) => {
+  test("leaving the submissions beta leaves the sign-in alone, and an older service only hides the switch", async ({ browser }) => {
     const beta = await startStore({ port: 4188, service: svc.base, beta: "on" });
     try {
       const a = await device(browser);
       await a.goto(`${beta.base}/#profile`);
-      await expect(a.locator("#fav-where button")).toHaveCount(0); // nothing to sign in to
-      await expect(a.locator("#fav-where")).toHaveText(/^Only on this device/);
+      await expect(a.locator("#fav-where button")).toHaveCount(1); // sign-in is there without ?beta=1
       await a.evaluate(() => { localStorage.setItem("favourites", '["md-docs"]'); localStorage.setItem("xs_token", "x"); localStorage.setItem("xs_fav_account", "1"); });
       await a.goto(`${beta.base}/?beta=0#profile`);
-      expect(await a.evaluate(() => [getFavs(), favAccount()])).toEqual([["md-docs"], null]);
+      expect(await a.evaluate(() => [getFavs(), favAccount(), localStorage.getItem("xs_token")])).toEqual([["md-docs"], "1", "x"]);
     } finally { beta.stop(); }
     const b = await device(browser);
     await open(b);

@@ -57,8 +57,8 @@
   <link rel="stylesheet" href="style.css">
   <!-- the service (server/) for signing in, rating and reviewing; empty = those stay off -->
   <meta name="xdcstore-service" content="">
-  <!-- "on": sign-in, ratings and reviews (and the privacy policy's part about them) only show in a browser that
-       opened the store with ?beta=1, until ?beta=0. It only hides them; anyone can turn it on. Empty: for everyone. -->
+  <!-- "on": the way to submit an app only shows in a browser that opened the store with ?beta=1, until ?beta=0.
+       It only hides it; anyone can turn it on. Sign-in, ratings and reviews show for everyone. Empty: all for everyone. -->
   <meta name="xdcstore-beta" content="on">
   <!-- where the service's static export (ratings.json) is served; empty = <service>/public -->
   <meta name="xdcstore-public" content="">
@@ -340,7 +340,8 @@
         <li>Which chat features each app uses, for example shared editing or high scores</li>
         <li>One address that puts the store inside Delta Chat's app picker</li>
       </ul>
-      <p>Ratings, reviews and app submissions are planned.</p>
+      <p><span data-policy="no-accounts">Ratings, reviews and app submissions are planned.</span><span data-policy="accounts" hidden>Sign in
+        to rate and review apps, and to keep your favourites on all your devices. App submissions are planned.</span></p>
       <h3 class="about-sub">Still a prototype</h3>
       <p>Things may change or break. The apps listed are a handpicked selection for testing the store, not a
         ranking. An app that is missing isn't worse, just not added yet.</p>
