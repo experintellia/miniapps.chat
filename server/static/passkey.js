@@ -1,4 +1,4 @@
-// Passkeys on the team pages. A request that needs a passkey (again) is answered with the header x-passkey: then this
+// Passkeys: signing in, adding one, and using one on the team pages. A request that needs a passkey (again) is answered with the header x-passkey: then this
 // asks for it right there and sends the request once more, so nothing somebody typed is lost.
 "use strict";
 
@@ -29,15 +29,25 @@ const passkeys = (() => {
     }
     return c;
   }
-  /** Uses a passkey of this account; throws if that didn't work out. */
+  /** Uses a passkey of this account; throws if that didn't work out. Resolves to { backup_code } like add() */
   async function confirm() {
     const { publicKey: q } = await post("/api/passkeys/confirm");
     q.challenge = bytes(q.challenge);
     for (const c of q.allowCredentials) c.id = bytes(c.id);
+    return post("/api/passkeys/confirm/finish", await get(q));
+  }
+  /** The answer of a passkey to the question `q`. */
+  async function get(q) {
     const c = await device(() => navigator.credentials.get({ publicKey: q }), ["authenticatorData", "clientDataJSON", "signature"]);
     const r = c.response;
-    await post("/api/passkeys/confirm/finish", { id: c.id, rawId: text(c.rawId), type: "public-key", extensions: {},
-      response: { authenticatorData: text(r.authenticatorData), clientDataJSON: text(r.clientDataJSON), signature: text(r.signature), userHandle: text(r.userHandle) } });
+    return { id: c.id, rawId: text(c.rawId), type: "public-key", extensions: {},
+      response: { authenticatorData: text(r.authenticatorData), clientDataJSON: text(r.clientDataJSON), signature: text(r.signature), userHandle: text(r.userHandle) } };
+  }
+  /** Signs in with a passkey alone. Resolves to the address to go to. */
+  async function signIn(next) {
+    const { publicKey: q } = await post("/api/passkeys/signin");
+    q.challenge = bytes(q.challenge);
+    return (await post("/api/passkeys/signin/finish", { next, credential: await get(q) })).url;
   }
   /** Makes a passkey. Resolves to { backup_code } */
   async function add() {
@@ -46,7 +56,9 @@ const passkeys = (() => {
     q.user.id = bytes(q.user.id);
     for (const c of q.excludeCredentials || []) c.id = bytes(c.id);
     const c = await device(() => navigator.credentials.create({ publicKey: q }), ["attestationObject", "clientDataJSON"]);
-    return post("/api/passkeys/add/finish", { name: here(), credential: { id: c.id, rawId: text(c.rawId), type: "public-key", extensions: {},
+    let alone = null; // whether the device can offer it without knowing whose it is, if the browser tells
+    try { alone = c.getClientExtensionResults().credProps.rk ?? null; } catch {}
+    return post("/api/passkeys/add/finish", { name: here(), alone, credential: { id: c.id, rawId: text(c.rawId), type: "public-key", extensions: {},
       response: { attestationObject: text(c.response.attestationObject), clientDataJSON: text(c.response.clientDataJSON) } } });
   }
   /** What the passkey is called in the list: where it was made. */
@@ -91,5 +103,5 @@ const passkeys = (() => {
     if (need === "add") location.href = `/passkey?next=${encodeURIComponent(location.pathname + location.search)}`;
     return need === "confirm" && (await dialog()) ? send(what, init) : res;
   };
-  return { confirm, add };
+  return { confirm, add, signIn };
 })();

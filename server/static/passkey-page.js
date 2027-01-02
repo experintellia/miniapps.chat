@@ -1,4 +1,4 @@
-// /passkey: using a passkey to get to the team pages (?next=…), adding the first one, and looking after them.
+// /passkey: adding, seeing and removing passkeys, and for the team using one to get to their pages (?next=…).
 "use strict";
 
 const main = document.querySelector("#main");
@@ -54,15 +54,15 @@ function show(title, text, ...kids) {
   main.replaceChildren(h, text && el("p", { class: "muted" }, text), ...kids.flat().filter(Boolean));
   if (again) h.focus();
 }
-const go = () => location.replace(next || (state.role === "reviewer" ? "/review" : "/moderate"));
+const go = () => location.replace(next || (!state.team ? "/passkey" : state.role === "reviewer" ? "/review" : "/moderate"));
 const date = (t) => new Date(t * 1000).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
 
 async function load() {
-  try { state = await api("/api/passkeys"); } catch (e) {
-    return show("Passkeys", e.status === 404 ? "Passkeys are only for the store's team. Your account doesn't have a role." : e.message);
-  }
-  if (!state.works) return show("Passkeys don't work here yet", "The team pages stay closed until this server has an https address. Whoever runs the server finds the details in its log.");
-  if (!state.passkeys.length) return first();
+  try { state = await api("/api/passkeys"); } catch (e) { return show("Passkeys", e.message); }
+  if (!state.works) return show("Passkeys don't work here yet", !state.team ? "This server's address can't have passkeys." : "The team pages stay closed until this server has an https address. Whoever runs the server finds the details in its log.");
+  if (!state.team) return state.passkeys.length ? manage() : offer();
+  // ones from before the role don't open the team pages by themselves
+  if (!state.passkeys.some((k) => k.team)) return first();
   if (params.get("lost") && !state.open) return lost();
   if (!state.open) return ask();
   if (next) return go();
@@ -73,11 +73,29 @@ function first() {
   const why = el("p", {}, "A passkey is your fingerprint, face or screen lock, or a security key. Nobody can review or moderate with your sign-in alone.");
   if (!state.just_signed_in) {
     return show("Add a passkey", "Reviewing and moderating need a passkey from now on.",
-      el("section", { class: "auth-card" }, why, el("p", { class: "fine" }, "To be sure it's you, sign in once more. You do this only the first time."),
+      el("section", { class: "auth-card" }, why, el("p", { class: "fine" }, "To be sure it's you, sign in once more with Delta Chat or your Fediverse server. You do this only the first time."),
         button("Sign in again", "primary big", () => signInAgain())));
   }
   show("Add a passkey", "Reviewing and moderating need a passkey from now on.",
-    el("section", { class: "auth-card" }, why, button("Add passkey", "primary big", add)));
+    el("section", { class: "auth-card" }, why, button("Add passkey", "primary big", add)),
+    state.passkeys.length ? el("section", { class: "auth-card" }, el("p", {}, el("b", {}, "You already have passkeys"), el("br"), "They only sign you in so far. Use one of them here, and it also opens the team pages. Remove the ones you don't know."),
+      el("ul", { class: "keys" }, state.passkeys.map(row)), button("Use one of these", "big", async () => {
+        const { backup_code: code } = await passkeys.confirm();
+        if (code) return backup(code);
+        await load();
+      })) : null);
+}
+/** The same for everyone who doesn't help run the store. */
+function offer() {
+  const why = el("p", {}, "A passkey is your fingerprint, face or screen lock, or a security key. Then you don't need Delta Chat or your Fediverse server to sign in. That way keeps working too.");
+  if (state.never) {
+    return show("Passkeys", "Your kind of Fediverse server can't confirm safely enough that it's you, so you can't add a passkey. Please keep signing in as before.");
+  }
+  if (!state.just_signed_in) {
+    return show("Add a passkey", "Sign in with one tap next time.",
+      el("section", { class: "auth-card" }, why, el("p", { class: "fine" }, "To be sure it's you, sign in once more with Delta Chat or your Fediverse server."), button("Sign in again", "primary big", () => signInAgain())));
+  }
+  show("Add a passkey", "Sign in with one tap next time.", el("section", { class: "auth-card" }, why, button("Add passkey", "primary big", add)));
 }
 async function add() {
   const { backup_code: code } = await passkeys.add();
@@ -119,24 +137,36 @@ function lost() {
 }
 const noCode = () => el("p", { class: "fine after" }, "No backup code either? Whoever runs the server can reset your passkeys.");
 
-function manage() {
-  const last = state.passkeys.length === 1;
-  const row = (k) => {
+/** A passkey in a list, with its button to remove it. */
+function row(k) {
+  const last = k.team && state.passkeys.filter((x) => x.team).length === 1;
     const [b, err] = button("Remove", "danger", async () => {
       await api(`/api/passkeys/${k.id}`, "DELETE");
       await load();
       say("Passkey removed.");
     });
     b.setAttribute("aria-label", `Remove: ${k.name}`);
-    return el("li", {}, el("div", {}, el("b", {}, k.name), el("p", { class: "fine" }, `Added ${date(k.created_at)}, last used ${date(k.used_at || k.created_at)}`), err), last ? null : b);
-  };
+    return el("li", {}, el("div", {}, el("b", {}, k.name), el("p", { class: "fine" }, `Added ${date(k.created_at)}, last used ${date(k.used_at || k.created_at)}`),
+      k.alone ? null : el("p", { class: "fine" }, "May not work for signing in by itself. To change that, add it once more, then remove this one."),
+    state.team && !k.team ? el("p", { class: "fine" }, "From before your role. It doesn't open the team pages.") : null, err), last && state.team ? null : b);
+}
+
+function manage() {
+  const last = state.passkeys.filter((k) => k.team).length === 1;
   const gone = el("details", { class: "fine after" }, el("summary", {}, "Delete my account"),
     el("p", {}, "This deletes your account with its ratings, reviews, favourites and passkeys, here and in the store. It can't be undone."),
     button("Delete my account", "danger", async () => {
       await api("/api/me", "DELETE");
       location.href = "/login";
     }));
-  show("Passkeys", "For reviewing and moderating.",
+  if (!state.team) {
+    const may = state.can_add ? null : el("p", { class: "fine after" }, "Changes need one of your passkeys. Lost them, or you don't know one of them? ",
+      el("button", { type: "button", class: "link inline", onclick: () => signInAgain() }, "Sign in again"), " with Delta Chat or your Fediverse server, then you can remove it.");
+    return show("Passkeys", "For signing in to the store with one tap.",
+      el("section", { class: "auth-card" }, el("ul", { class: "keys" }, state.passkeys.map(row)), button("Add another passkey", "primary big", add)),
+      el("p", { class: "fine after" }, "Removing a passkey signs you out in all your other browsers and devices. Delta Chat or your Fediverse account still works for signing in."), may);
+  }
+  show("Passkeys", "For signing in, and for reviewing and moderating. Removing one signs you out in all your other browsers and devices.",
     last ? el("p", { class: "notice" }, "Add a second passkey on another device, so you can still get in if you lose this one.") : null,
     el("section", { class: "auth-card" }, el("ul", { class: "keys" }, state.passkeys.map(row)), button("Add another passkey", "primary big", add)),
     el("section", { class: "auth-card" }, el("p", {}, el("b", {}, "Backup code"), el("br"), state.backup ? "You have one. A new one replaces it." : "You have none at the moment."),

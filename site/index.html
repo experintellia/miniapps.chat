@@ -74,6 +74,7 @@
     <symbol id="i-list" viewBox="0 0 24 24"><path d="M4 10.5c-.83 0-1.5.67-1.5 1.5s.67 1.5 1.5 1.5 1.5-.67 1.5-1.5-.67-1.5-1.5-1.5zm0-6c-.83 0-1.5.67-1.5 1.5S3.17 7.5 4 7.5 5.5 6.83 5.5 6 4.83 4.5 4 4.5zm0 12c-.83 0-1.5.68-1.5 1.5s.68 1.5 1.5 1.5 1.5-.68 1.5-1.5-.67-1.5-1.5-1.5zM8 19h12c.55 0 1-.45 1-1s-.45-1-1-1H8c-.55 0-1 .45-1 1s.45 1 1 1zm0-6h12c.55 0 1-.45 1-1s-.45-1-1-1H8c-.55 0-1 .45-1 1s.45 1 1 1zM7 6c0 .55.45 1 1 1h12c.55 0 1-.45 1-1s-.45-1-1-1H8c-.55 0-1 .45-1 1z"/></symbol>
     <symbol id="i-upload" viewBox="0 0 24 24"><path d="M10 16h4c.55 0 1-.45 1-1v-5h1.59c.89 0 1.34-1.08.71-1.71L12.71 3.7a.996.996 0 0 0-1.41 0L6.71 8.29c-.63.63-.19 1.71.7 1.71H9v5c0 .55.45 1 1 1zm-4 2h12c.55 0 1 .45 1 1s-.45 1-1 1H6c-.55 0-1-.45-1-1s.45-1 1-1z"/></symbol>
     <symbol id="i-science" viewBox="0 0 24 24"><path d="M20.54 17.73 15 11V5h1c.55 0 1-.45 1-1s-.45-1-1-1H8c-.55 0-1 .45-1 1s.45 1 1 1h1v6l-5.54 6.73c-.32.39-.46.83-.46 1.27.01 1.03.82 2 2 2h14c1.19 0 2-.97 2-2 0-.44-.14-.88-.46-1.27z"/></symbol>
+    <symbol id="i-key" viewBox="0 0 24 24"><path d="M12.65 10A6 6 0 1 0 12.65 14H17v4h4v-4h2v-4H12.65zM7 14a2 2 0 1 1 0-4 2 2 0 0 1 0 4z"/></symbol>
     <symbol id="i-lock" viewBox="0 0 24 24"><path d="M18 8h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm-6 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zM9 8V6c0-1.66 1.34-3 3-3s3 1.34 3 3v2H9z"/></symbol>
     <symbol id="i-badge" viewBox="0 0 24 24"><path d="M20 7h-5V4c0-1.1-.9-2-2-2h-2c-1.1 0-2 .9-2 2v3H4c-1.1 0-2 .9-2 2v11c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V9c0-1.1-.9-2-2-2zM9 12c.83 0 1.5.67 1.5 1.5S9.83 15 9 15s-1.5-.67-1.5-1.5S8.17 12 9 12zm3 6H6v-.43c0-.6.36-1.15.92-1.39.64-.28 1.34-.43 2.08-.43s1.44.15 2.08.43c.55.24.92.78.92 1.39V18zm1-9h-2V4h2v5zm4.25 7.5h-2.5c-.41 0-.75-.34-.75-.75s.34-.75.75-.75h2.5c.41 0 .75.34.75.75s-.34.75-.75.75zm0-3h-2.5c-.41 0-.75-.34-.75-.75s.34-.75.75-.75h2.5c.41 0 .75.34.75.75s-.34.75-.75.75z"/></symbol>
     <symbol id="i-document" viewBox="0 0 24 24"><path d="M14.59 2.59c-.38-.38-.89-.59-1.42-.59H6c-1.1 0-2 .9-2 2v16c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8.83c0-.53-.21-1.04-.59-1.41l-4.82-4.83zM15 18H9c-.55 0-1-.45-1-1s.45-1 1-1h6c.55 0 1 .45 1 1s-.45 1-1 1zm0-4H9c-.55 0-1-.45-1-1s.45-1 1-1h6c.55 0 1 .45 1 1s-.45 1-1 1zm-2-6V3.5L18.5 9H14c-.55 0-1-.45-1-1z"/></symbol>
@@ -491,6 +492,7 @@
         <label class="switch-row" id="fav-sync" hidden><span><b>Sync favourites</b><span class="muted"></span></span><input type="checkbox" role="switch"></label>
         <ul class="menu links" role="list">
           <li hidden><button id="p-address"><span class="mi blue" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#i-heart"/></svg></span><span><b>Your own store address</b><span class="muted">Your favourites in Delta Chat on Android and desktop</span></span><span class="chev" aria-hidden="true">›</span></button></li>
+          <li><a id="p-passkeys" href="#"><span class="mi grey" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#i-key"/></svg></span><span><b>Passkeys</b><span class="muted">Sign in with your fingerprint, face or PIN</span></span><span class="chev" aria-hidden="true">›</span></a></li>
           <li><button id="p-signout"><span class="mi grey" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#i-logout"/></svg></span><span><b>Sign out</b><span class="muted" id="p-signout-sum">Your ratings and reviews stay</span></span></button></li>
           <li><button id="p-delete" class="danger" aria-expanded="false" aria-controls="p-delete-confirm"><span class="mi red" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#i-delete"/></svg></span><span><b>Delete my account</b><span class="muted">Removes your ratings and reviews too</span></span></button></li>
         </ul>
@@ -596,6 +598,10 @@
             <button class="si-btn">Continue</button>
           </div>
         </form>
+      </section>
+      <section class="si-card" id="si-passkey-card">
+        <div class="si-head"><span class="mi grey" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#i-key"/></svg></span><div><h3>Passkey</h3><p class="muted">If you have added one to your account.</p></div></div>
+        <button id="si-passkey" class="si-btn">Sign in with a passkey</button>
       </section>
       <p class="si-keep"><b>What the store keeps:</b> your name, your Fediverse handle or the key of your Delta Chat profile, when your account was made and how many posts it has (to spot fake ratings), your ratings and reviews, and your favourites, so they are the same on all your devices.
          Only you can see your favourites in the store, and you can turn that off in your account.
@@ -756,13 +762,15 @@
           14 days. The legal basis is our legitimate interest in running the service securely (Art. 6(1)(f) GDPR).</p>
 
         <h3>Your account</h3>
-        <p>You sign in with Delta Chat or with your Fediverse account, so we never get a password. We save:</p>
+        <p>You sign in with Delta Chat or with your Fediverse account, or with a passkey you have added, so we never get a password. We save:</p>
         <ul>
           <li>your name, as your profile shows it. It stays saved and visible to our moderators also when you choose another name
             for your reviews (or none, for Anonymous), which we save too;</li>
           <li>what identifies your account: your Fediverse handle, or for Delta Chat the fingerprint of your encryption key;</li>
           <li>for a Fediverse account, its server, when it was created and how many posts it has, if the server says so;</li>
-          <li>when you first and last signed in, your settings, and your role if you help run the store. For the team also the passkeys: a public key, its name, when it was added and last used, and a scrambled backup code. Your fingerprint or face never leaves your device.</li>
+          <li>when you first and last signed in, your settings, and your role if you help run the store;</li>
+          <li>your passkeys, if you add any: for each a public key, its name, when it was added and last used, and for the team a scrambled backup code.
+            Your fingerprint or face never leaves your device. We delete a passkey when you remove it.</li>
         </ul>
         <p>With Delta Chat, you scan a code and your app exchanges a few messages with our own sign-in bot on our server. The bot
           sees your profile name, your chat address and your key, and forgets them 30 days after your last contact with it, also if you delete your account before that. We don't save the address with your

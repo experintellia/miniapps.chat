@@ -564,6 +564,7 @@ button.info-link { border: 0; background: none; padding: 0; font: inherit; color
   font: inherit; font-weight: 650; font-size: calc(16px + var(--grow)); cursor: pointer; background: var(--get-bg); color: var(--get-fg); white-space: nowrap; }
 .si-btn svg { flex: none; width: 22px; height: 22px; fill: currentColor; }
 .si-btn.primary { width: 100%; background: var(--solid); color: #fff; }
+#si-passkey { width: 100%; }
 .text-field { width: 100%; min-width: 0; font: inherit; font-size: max(16px, 1em); padding: 12px 14px; border-radius: 14px; border: 1px solid var(--field);
   background: var(--surface); color: var(--fg); }
 /* one card for each way to sign in */

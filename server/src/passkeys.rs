@@ -1,21 +1,30 @@
-//! Passkeys (WebAuthn): the second step for reviewers and moderators, next to their sign-in.
+//! Passkeys (WebAuthn): a faster way to sign in for everyone, and what the team pages need from reviewers and
+//! moderators next to their sign-in. Accounts are still made with Delta Chat or the Fediverse only.
 //!
 //! A passkey belongs to this service's domain (the host of XDCSTORE_PUBLIC_URL), so no other page, the store's
 //! included, can ask for it. It always asks for the device's screen lock or the key's PIN. What it gives is a
 //! property of the session it was used in (`auth::team`).
 //!
-//! - The **first** passkey of an account needs a full sign-in on /login that is only minutes old.
-//! - Every **other** change (another passkey, removing one, a new backup code) needs a passkey used minutes ago.
-//! - The **backup code**, shown once, replaces a lost passkey: after a full sign-in it allows adding one new passkey.
-//! - Without either, whoever runs the server can start over: `xdcstore reset-passkeys <identity>`.
+//! - The **first** passkey of an account needs a full sign-in on /login that is only minutes old. One through MiAuth
+//!   isn't full, because somebody could have been tricked into it, and a passkey would stay.
+//! - Every **other** change (another passkey, removing one) needs a passkey used minutes ago. Without a role a full
+//!   sign-in from minutes ago is enough too, so a person can always throw out a passkey somebody else has added.
+//! - For the **team** (a role, stored or from the configuration) that isn't enough, and their last passkey stays. They
+//!   have a backup code, shown once: after a full sign-in it allows adding one new passkey. Without it, whoever
+//!   runs the server can start over: `xdcstore reset-passkeys <identity>`.
+//! - A passkey from **before the role** doesn't open the team pages (`PasskeyRow::team`): somebody could have added it
+//!   to an account they had for a moment, and waited. It counts once it was used where a new one could be added, so
+//!   for the first one after a full sign-in. Until then it is removed like one of somebody without a role.
 
 use crate::AppState;
 use crate::auth::{self, needs_passkey};
 use crate::config::Config;
-use crate::db::{PasskeyRow, Role, Session};
+use crate::db::{PasskeyRow, Role, Session, SessionKind, User};
+use crate::limits::ClientIp;
+use crate::login;
 use axum::Json;
 use axum::extract::{FromRequestParts, Path, State};
-use axum::http::{Method, StatusCode, header, request::Parts};
+use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header, request::Parts};
 use axum::response::{IntoResponse, Response};
 use rand::RngCore;
 use serde::Deserialize;
@@ -24,13 +33,17 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use webauthn_rs::prelude::{
-    Passkey, PasskeyAuthentication, PasskeyRegistration, PublicKeyCredential,
-    RegisterPublicKeyCredential, Url, Uuid, Webauthn, WebauthnBuilder,
+    DiscoverableAuthentication, Passkey, PasskeyAuthentication, PasskeyRegistration,
+    PublicKeyCredential, RegisterPublicKeyCredential, Url, Uuid, Webauthn, WebauthnBuilder,
 };
 
 /// How long a question to the browser can be answered.
 const ASKED_TTL: Duration = Duration::from_secs(5 * 60);
 const MAX_PASSKEYS: usize = 10;
+/// How many sign-ins with a passkey can be open at once.
+const MAX_SIGNINS: usize = 10_000;
+/// Ties such a sign-in to the browser that started it.
+const SIGNIN_COOKIE: &str = "xs_passkey";
 
 enum Asked {
     Add(Box<PasskeyRegistration>),
@@ -42,11 +55,13 @@ pub struct Passkeys {
     webauthn: Option<Webauthn>,
     /// The open question of each session, by its hash. Each can be answered once.
     asked: Mutex<HashMap<String, (Asked, Instant)>>,
+    /// The same for signing in, by the hash of SIGNIN_COOKIE.
+    signins: Mutex<HashMap<String, (DiscoverableAuthentication, Instant)>>,
 }
 
 impl Passkeys {
     pub fn new(cfg: &Config) -> Self {
-        let webauthn = cfg.staff_passkeys.then(|| build(cfg)).flatten();
+        let webauthn = build(cfg);
         if cfg.staff_passkeys && webauthn.is_none() {
             tracing::warn!(
                 "the team pages stay closed: passkeys need XDCSTORE_PUBLIC_URL with https and a domain name (or http://localhost)"
@@ -55,7 +70,13 @@ impl Passkeys {
         Self {
             webauthn,
             asked: Default::default(),
+            signins: Default::default(),
         }
+    }
+
+    /// Whether this server's address can have passkeys.
+    pub fn work(&self) -> bool {
+        self.webauthn.is_some()
     }
 
     fn ask(&self, session: &str, q: Asked) {
@@ -83,8 +104,13 @@ fn build(cfg: &Config) -> Option<Webauthn> {
         .ok()
 }
 
-/// A reviewer or moderator with a cookie session of any kind, before the passkey.
+/// Somebody with a cookie session of any kind, before the passkey.
 pub struct Member(Session);
+
+/// Whether the strict rules count: the account has a role, or gets one from the configuration at its next sign-in.
+pub fn in_team(st: &AppState, u: &User) -> bool {
+    u.role != Role::User || st.cfg.configured_role(&u.identity).is_some()
+}
 
 impl FromRequestParts<Arc<AppState>> for Member {
     type Rejection = Response;
@@ -92,12 +118,6 @@ impl FromRequestParts<Arc<AppState>> for Member {
         let Some(s) = auth::cookie_session(st, &p.headers) else {
             return Err(no(StatusCode::UNAUTHORIZED, "Please sign in first."));
         };
-        if !st.cfg.staff_passkeys || s.user.role == Role::User {
-            return Err(no(
-                StatusCode::NOT_FOUND,
-                "Passkeys are only for the store's team.",
-            ));
-        }
         if p.method != Method::GET {
             if !auth::has_csrf_header(&p.headers) {
                 return Err(no(StatusCode::FORBIDDEN, "missing x-xdcstore header"));
@@ -141,10 +161,14 @@ fn keys(rows: &[PasskeyRow]) -> Vec<Passkey> {
 }
 
 /// What allows adding a passkey now. `extra` seconds on top for the answer to a question asked in time.
-fn may_add(s: &Session, have: usize, extra: i64) -> Result<(), Response> {
-    if have == 0 {
-        return if s.just_signed_in(extra) {
+/// `rows`: the account's passkeys.
+fn may_add(s: &Session, team: bool, rows: &[PasskeyRow], extra: i64) -> Result<(), Response> {
+    let none = !rows.iter().any(|r| r.team || !team);
+    if none || !team {
+        return if s.just_signed_in(extra) || (!team && !none && s.any_passkey_recent()) {
             Ok(())
+        } else if !none {
+            Err(needs_passkey("confirm"))
         } else {
             let text = "Please sign in again first.";
             let body = Json(json!({ "error": text, "sign_in": true }));
@@ -157,10 +181,15 @@ fn may_add(s: &Session, have: usize, extra: i64) -> Result<(), Response> {
     Err(needs_passkey("confirm"))
 }
 
-/// The session goes on with a new token, now with the passkey.
-fn confirmed(st: &AppState, s: &Session, body: serde_json::Value) -> Response {
+/// The session goes on with a new token, now with the passkey. `save` gets its hash, and says whether that worked.
+fn confirmed(
+    st: &AppState,
+    s: &Session,
+    body: serde_json::Value,
+    save: impl FnOnce(&str) -> anyhow::Result<bool>,
+) -> Response {
     let token = auth::random_token();
-    match st.db.passkey_used(&s.hash, &auth::hash(&token)) {
+    match save(&auth::hash(&token)) {
         Ok(true) => {}
         Ok(false) => return no(StatusCode::UNAUTHORIZED, "Please sign in first."),
         Err(e) => return broken(e),
@@ -179,13 +208,17 @@ pub async fn list(State(st): State<Arc<AppState>>, Member(s): Member) -> Respons
     };
     let shown: Vec<_> = rows
         .iter()
-        .map(|r| json!({ "id": r.id, "name": r.name, "created_at": r.created_at, "used_at": r.used_at }))
+        .map(|r| json!({ "id": r.id, "name": r.name, "created_at": r.created_at, "used_at": r.used_at, "alone": r.alone, "team": r.team }))
         .collect();
+    let team = in_team(&st, &s.user);
     Json(json!({
-        "works": st.passkeys.webauthn.is_some(),
+        "works": st.passkeys.work(),
+        "team": team,
+        // their kind of sign-in is never a full one (see the top)
+        "never": s.kind == SessionKind::LimitedCookie && !s.from_store,
         "passkeys": shown,
         "open": s.passkey_ok(),
-        "can_add": may_add(&s, rows.len(), 0).is_ok(),
+        "can_add": may_add(&s, team, &rows, 0).is_ok(),
         "just_signed_in": s.just_signed_in(0),
         "backup": st.db.has_backup_code(s.user.id).unwrap_or(false),
         "name": s.user.name,
@@ -214,7 +247,7 @@ pub async fn add_start(State(st): State<Arc<AppState>>, Member(s): Member) -> Re
         (Err(res), _) => return res,
         (_, Err(e)) => return broken(e),
     };
-    if let Err(res) = may_add(&s, rows.len(), 0) {
+    if let Err(res) = may_add(&s, in_team(&st, &s.user), &rows, 0) {
         return res;
     }
     if rows.len() >= MAX_PASSKEYS {
@@ -237,7 +270,9 @@ pub async fn add_start(State(st): State<Arc<AppState>>, Member(s): Member) -> Re
         (_, n) if !n.is_empty() => n.to_string(),
         _ => "Delta Chat account".into(),
     };
-    let have = keys(&rows).iter().map(|k| k.cred_id().clone()).collect();
+    // a key that can't sign in by itself may be added again, to make it one that can
+    let alone: Vec<_> = rows.into_iter().filter(|r| r.alone == Some(true)).collect();
+    let have = keys(&alone).iter().map(|k| k.cred_id().clone()).collect();
     match w.start_passkey_registration(handle, &label, &label, Some(have)) {
         Ok((question, state)) => {
             st.passkeys.ask(&s.hash, Asked::Add(Box::new(state)));
@@ -253,6 +288,9 @@ pub async fn add_start(State(st): State<Arc<AppState>>, Member(s): Member) -> Re
 #[derive(Deserialize)]
 pub struct Added {
     name: String,
+    /// What the browser says about it (credProps); only for the list.
+    #[serde(default)]
+    alone: Option<bool>,
     credential: RegisterPublicKeyCredential,
 }
 
@@ -271,10 +309,11 @@ pub async fn add_finish(
         return no(StatusCode::GONE, "That took too long. Please try again.");
     };
     let have = match st.db.passkeys(s.user.id) {
-        Ok(r) => r.len(),
+        Ok(r) => r,
         Err(e) => return broken(e),
     };
-    if let Err(res) = may_add(&s, have, ASKED_TTL.as_secs() as i64) {
+    let team = in_team(&st, &s.user);
+    if let Err(res) = may_add(&s, team, &have, ASKED_TTL.as_secs() as i64) {
         return res;
     }
     let key = match w.finish_passkey_registration(&a.credential, &state) {
@@ -302,8 +341,12 @@ pub async fn add_finish(
         Ok(d) => d,
         Err(e) => return broken(e),
     };
+    let first = team && !have.iter().any(|r| r.team);
     let id = hex::encode(key.cred_id().as_ref() as &[u8]);
-    match st.db.add_passkey(s.user.id, &id, &data, name, have == 0) {
+    match st
+        .db
+        .add_passkey(s.user.id, (&id, &data, name), (a.alone, team), first)
+    {
         Ok(true) => tracing::info!("account {} added a passkey", s.user.id),
         Ok(false) => {
             return no(
@@ -313,15 +356,21 @@ pub async fn add_finish(
         }
         Err(e) => return broken(e),
     }
-    let code = match st.db.has_backup_code(s.user.id) {
-        Ok(true) => None,
-        Ok(false) => match make_backup(&st, s.user.id) {
-            Ok(c) => Some(c),
-            Err(e) => return broken(e),
-        },
+    // everyone else has their usual sign-in
+    let code = match team.then(|| first_backup(&st, s.user.id)).transpose() {
+        Ok(c) => c.flatten(),
         Err(e) => return broken(e),
     };
-    confirmed(&st, &s, json!({ "backup_code": code }))
+    confirmed(&st, &s, json!({ "backup_code": code }), |new| {
+        st.db.passkey_used(&s.hash, new, team)
+    })
+}
+
+/// A backup code if the account has none.
+fn first_backup(st: &AppState, user: i64) -> anyhow::Result<Option<String>> {
+    (!st.db.has_backup_code(user)?)
+        .then(|| make_backup(st, user))
+        .transpose()
 }
 
 /// POST /api/passkeys/confirm: the question for navigator.credentials.get().
@@ -331,6 +380,10 @@ pub async fn confirm_start(State(st): State<Arc<AppState>>, Member(s): Member) -
         (Err(res), _) => return res,
         (_, Err(e)) => return broken(e),
     };
+    // for the team only one that opens their pages, or may do so from now on
+    let team = in_team(&st, &s.user);
+    let any = !team || may_add(&s, team, &rows, 0).is_ok();
+    let rows: Vec<_> = rows.into_iter().filter(|r| any || r.team).collect();
     if rows.is_empty() {
         return needs_passkey("add");
     }
@@ -377,19 +430,186 @@ pub async fn confirm_finish(
     };
     let found = rows.iter().find_map(|r| {
         let k: Passkey = serde_json::from_str(&r.data).ok()?;
-        (k.cred_id() == used.cred_id()).then_some((r.id, k))
+        (k.cred_id() == used.cred_id()).then_some((r.id, r.team, k))
     });
-    let Some((id, mut key)) = found else {
+    let Some((id, counts, mut key)) = found else {
         return wrong();
     };
-    key.update_credential(&used);
-    let saved = serde_json::to_string(&key)
-        .map_err(Into::into)
-        .and_then(|d| st.db.save_passkey_use(id, &d));
-    if let Err(e) = saved {
-        return broken(e);
+    let team = in_team(&st, &s.user);
+    let count = team && !counts;
+    if count && may_add(&s, team, &rows, ASKED_TTL.as_secs() as i64).is_err() {
+        return wrong();
     }
-    confirmed(&st, &s, json!({}))
+    key.update_credential(&used);
+    let data = match serde_json::to_string(&key) {
+        Ok(d) => d,
+        Err(e) => return broken(e),
+    };
+    let code = match count.then(|| first_backup(&st, s.user.id)).transpose() {
+        Ok(c) => c.flatten(),
+        Err(e) => return broken(e),
+    };
+    confirmed(&st, &s, json!({ "backup_code": code }), |new| {
+        st.db
+            .passkey_confirmed((s.user.id, id, &data), count, &s.hash, new)
+    })
+}
+
+fn signin_cookie(st: &AppState, value: &str, ttl: u64) -> HeaderValue {
+    let secure = if st.cfg.secure_cookies() {
+        "; Secure"
+    } else {
+        ""
+    };
+    HeaderValue::from_str(&format!(
+        "{SIGNIN_COOKIE}={value}; Path=/api/passkeys; HttpOnly; SameSite=Strict; Max-Age={ttl}{secure}"
+    ))
+    .expect("hex is a valid header value")
+}
+
+/// POST /api/passkeys/signin: the question for signing in with a passkey alone. It names no account.
+pub async fn signin_start(
+    State(st): State<Arc<AppState>>,
+    headers: HeaderMap,
+    ip: ClientIp,
+) -> Response {
+    let w = match webauthn(&st) {
+        Ok(w) => w,
+        Err(res) => return res,
+    };
+    if !auth::has_csrf_header(&headers) {
+        return no(StatusCode::FORBIDDEN, "missing x-xdcstore header");
+    }
+    if !login::allowed(&st, ip) {
+        return no(
+            StatusCode::TOO_MANY_REQUESTS,
+            "Too many sign-ins from here. Try again in 15 minutes.",
+        );
+    }
+    let (question, state) = match w.start_discoverable_authentication() {
+        Ok((q, s)) => match serde_json::to_value(q) {
+            // without what is meant for the browser's autofill, and the extension hardly anybody knows
+            Ok(q) => (json!({ "publicKey": q["publicKey"] }), s),
+            Err(e) => return broken(e),
+        },
+        Err(e) => return broken(e),
+    };
+    let mut question = question;
+    if let Some(q) = question["publicKey"].as_object_mut() {
+        q.remove("extensions");
+    }
+    let token = auth::random_token();
+    {
+        let mut m = st.passkeys.signins.lock().unwrap();
+        m.retain(|_, (_, at)| at.elapsed() < ASKED_TTL);
+        if m.len() >= MAX_SIGNINS {
+            return no(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "Too many people are signing in. Please try again in a few minutes.",
+            );
+        }
+        m.insert(auth::hash(&token), (state, Instant::now()));
+    }
+    let cookie = signin_cookie(&st, &token, ASKED_TTL.as_secs());
+    ([(header::SET_COOKIE, cookie)], Json(question)).into_response()
+}
+
+#[derive(Deserialize)]
+pub struct SignIn {
+    next: String,
+    credential: PublicKeyCredential,
+}
+
+/// The passkey `c` was made with, and its account, if it is one of ours and the answer is right.
+fn who(
+    st: &AppState,
+    w: &Webauthn,
+    c: &PublicKeyCredential,
+    state: DiscoverableAuthentication,
+) -> Option<(User, i64, Passkey)> {
+    let (handle, cred_id) = w.identify_discoverable_authentication(c).ok()?;
+    let user = st.db.by_passkey_handle(&handle.to_string()).ok()??;
+    // only among this account's own
+    let (id, mut key) = st.db.passkeys(user.id).ok()?.iter().find_map(|r| {
+        let k: Passkey = serde_json::from_str(&r.data).ok()?;
+        (k.cred_id().as_ref() as &[u8] == cred_id).then_some((r.id, k))
+    })?;
+    let used = w
+        .finish_discoverable_authentication_v2(c, state, &key)
+        .ok()
+        .filter(|r| r.user_verified())?;
+    key.update_credential(&used);
+    Some((user, id, key))
+}
+
+/// POST /api/passkeys/signin/finish: a full sign-in on this service's pages, with the passkey already used. Answers
+/// {"url"}, where to go on.
+pub async fn signin_finish(
+    State(st): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(q): Json<SignIn>,
+) -> Response {
+    let w = match webauthn(&st) {
+        Ok(w) => w,
+        Err(res) => return res,
+    };
+    if !auth::has_csrf_header(&headers) {
+        return no(StatusCode::FORBIDDEN, "missing x-xdcstore header");
+    }
+    let open = auth::cookie(&headers, SIGNIN_COOKIE)
+        .and_then(|t| st.passkeys.signins.lock().unwrap().remove(&auth::hash(&t)))
+        .filter(|(_, at)| at.elapsed() < ASKED_TTL);
+    let Some((state, _)) = open else {
+        return no(StatusCode::GONE, "That took too long. Please try again.");
+    };
+    // the same answer whatever was wrong, so it tells nothing about accounts
+    let unknown = || {
+        no(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "This passkey doesn't sign in here. Maybe it was removed, or it is now shared between your devices. Please sign in another way.",
+        )
+    };
+    let Some((user, id, key)) = who(&st, w, &q.credential, state) else {
+        return unknown();
+    };
+    let browser = auth::browser_of(&headers);
+    let token = auth::random_token();
+    let role = st.cfg.configured_role(&user.identity).unwrap_or(Role::User);
+    let old = auth::cookie_session(&st, &headers).map(|s| s.hash);
+    let started = serde_json::to_string(&key)
+        .map_err(Into::into)
+        .and_then(|data| {
+            let hash = auth::hash(&token);
+            let sessions = (old.as_deref(), hash.as_str(), auth::COOKIE_TTL);
+            st.db
+                .passkey_signin((user.id, id, &data), role, sessions, &browser)
+        })
+        .and_then(|u| Ok((u, auth::session_cookie(&st, &token, auth::COOKIE_TTL)?)));
+    let (user, cookie) = match started {
+        Ok((Some(u), c)) => (u, c),
+        Ok((None, _)) => return unknown(),
+        Err(e) => return broken(e),
+    };
+    tracing::info!(
+        "signed in with a passkey: account {} ({})",
+        user.id,
+        user.role.as_str()
+    );
+    let next = login::local_path(&q.next).unwrap_or("/");
+    let url = if next.starts_with("/auth/session?") {
+        next.to_string() // back to the store
+    } else {
+        login::page_after(&st, user.role, next)
+    };
+    let mut res = Json(json!({ "url": url })).into_response();
+    for c in [
+        cookie,
+        auth::browser_cookie(&st, &browser),
+        signin_cookie(&st, "", 0),
+    ] {
+        res.headers_mut().append(header::SET_COOKIE, c);
+    }
+    res
 }
 
 /// DELETE /api/passkeys/{id}
@@ -398,17 +618,26 @@ pub async fn remove(
     Member(s): Member,
     Path(id): Path<i64>,
 ) -> Response {
-    if !s.passkey_recent() {
+    let team = in_team(&st, &s.user);
+    let rows = match st.db.passkeys(s.user.id) {
+        Ok(r) => r,
+        Err(e) => return broken(e),
+    };
+    let counts = rows.iter().any(|r| r.id == id && r.team);
+    // one from before the role goes like one of somebody without a role
+    let easy = s.just_signed_in(0) || (!team && s.any_passkey_recent());
+    let strict = team && !s.passkey_recent();
+    if !(s.passkey_recent() || (easy && !(team && counts))) {
         return needs_passkey("confirm");
     }
-    match st.db.remove_passkey(s.user.id, id, &s.hash) {
+    match st.db.remove_passkey(s.user.id, id, &s.hash, (team, strict)) {
         Ok(true) => {
             tracing::info!("account {} removed a passkey", s.user.id);
             StatusCode::NO_CONTENT.into_response()
         }
         Ok(false) => no(
             StatusCode::UNPROCESSABLE_ENTITY,
-            "Your only passkey can't be removed. Add another one first.",
+            "Your only passkey for the team pages can't be removed. Add another one first.",
         ),
         Err(e) => broken(e),
     }
@@ -510,6 +739,20 @@ mod tests {
         (db, u.id)
     }
 
+    /// Passkeys as `may_add` sees them: whether each opens the team pages.
+    fn some(team: &[bool]) -> Vec<PasskeyRow> {
+        let row = |&team| PasskeyRow {
+            id: 1,
+            name: String::new(),
+            created_at: 0,
+            used_at: None,
+            data: String::new(),
+            alone: None,
+            team,
+        };
+        team.iter().map(row).collect()
+    }
+
     #[test]
     fn who_may_add_a_passkey() {
         let (db, u) = db();
@@ -520,24 +763,69 @@ mod tests {
         ] {
             db.create_session(h, u, kind, 3600).unwrap();
             let s = db.session(h).unwrap().unwrap();
-            assert_eq!(may_add(&s, 0, 0).is_ok(), ok, "{h}");
-            // with a passkey there already, a sign-in alone is never enough
-            assert!(may_add(&s, 1, 0).is_err(), "{h}");
+            let may = |team, keys: &[bool]| may_add(&s, team, &some(keys), 0).is_ok();
+            assert_eq!(may(true, &[]), ok, "{h}");
+            assert_eq!(may(false, &[]), ok, "{h}");
+            assert_eq!(may(false, &[false]), ok, "{h}");
+            // one from before the role is like none
+            assert_eq!(may(true, &[false]), ok, "{h}");
+            // with a passkey there already, a sign-in alone is never enough for the team
+            assert!(!may(true, &[true]) && !may(true, &[false, true]), "{h}");
         }
         let mut s = db.session("full").unwrap().unwrap();
+        s.by_passkey = true;
+        assert!(may_add(&s, true, &[], 0).is_err(), "not a full sign-in");
+        s.by_passkey = false;
         s.created_at = now() - auth::RECENT;
-        assert!(may_add(&s, 0, 0).is_err(), "signed in too long ago");
+        for (team, have) in [(true, vec![]), (false, vec![]), (false, vec![false])] {
+            assert!(may_add(&s, team, &some(&have), 0).is_err(), "too long ago");
+        }
+        (s.passkey_at, s.passkey_team) = (Some(now()), false);
+        assert!(may_add(&s, false, &some(&[false]), 0).is_ok());
+        assert!(may_add(&s, true, &some(&[true]), 0).is_err());
         db.set_backup_code(u, "h").unwrap();
         assert!(!db.use_backup_code(u, "x", "full").unwrap());
         assert!(db.use_backup_code(u, "h", "full").unwrap());
         assert!(!db.use_backup_code(u, "h", "full").unwrap(), "once");
         let s = db.session("full").unwrap().unwrap();
-        assert!(may_add(&s, 1, 0).is_ok());
+        assert!(may_add(&s, true, &some(&[true]), 0).is_ok());
         // the permission goes with the first passkey
-        assert!(db.passkey_used("full", "new").unwrap());
+        assert!(db.passkey_used("full", "new", true).unwrap());
         assert!(db.session("full").unwrap().is_none(), "the old token ended");
         let s = db.session("new").unwrap().unwrap();
         assert!(s.passkey_ok() && !s.backup_recent(0));
+    }
+
+    #[test]
+    fn signing_in_with_one() {
+        let (db, u) = db();
+        let old = (None, false);
+        assert!(db.add_passkey(u, ("a", "{}", "Mac"), old, false).unwrap());
+        let k = db.passkeys(u).unwrap()[0].id;
+        db.create_session_in("was", u, SessionKind::Cookie, 60, Some("B"))
+            .unwrap();
+        let sign_in = |key, new| {
+            let sessions = (Some("was"), new, 60);
+            db.passkey_signin((u, key, "{}"), Role::Reviewer, sessions, "B")
+                .unwrap()
+        };
+        assert!(sign_in(k + 1, "x").is_none() && db.session("was").unwrap().is_some());
+        assert_eq!(sign_in(k, "s").unwrap().role, Role::Reviewer);
+        assert!(db.session("was").unwrap().is_none());
+        let s = db.session("s").unwrap().unwrap();
+        // not a full sign-in, and a passkey from before the role opens nothing
+        assert!(!s.just_signed_in(0) && !s.passkey_ok() && s.any_passkey_recent());
+        assert!(db.passkeys_since().unwrap().is_empty());
+        // used where it may count from now on
+        let used = |count, new| db.passkey_confirmed((u, k, "{}"), count, "s", new).unwrap();
+        assert!(used(true, "t"));
+        assert!(!used(true, "x"), "that session is gone");
+        assert!(db.session("t").unwrap().unwrap().passkey_ok());
+        assert!(sign_in(k, "n").is_some());
+        assert!(db.session("n").unwrap().unwrap().passkey_ok());
+        db.reset_passkeys("fedi:@rey@social.example").unwrap();
+        assert!(sign_in(k, "late").is_none(), "removed meanwhile");
+        assert!(db.session("late").unwrap().is_none());
     }
 
     #[test]
@@ -563,17 +851,41 @@ mod tests {
     #[test]
     fn first_last_and_reset() {
         let (db, u) = db();
-        assert!(db.add_passkey(u, "a", "{}", "Mac", true).unwrap());
-        assert!(!db.add_passkey(u, "b", "{}", "Mac", true).unwrap());
-        let a = db.passkeys(u).unwrap()[0].id;
-        assert!(!db.remove_passkey(u, a, "s").unwrap(), "the only one");
-        assert!(db.add_passkey(u, "b", "{}", "Key", false).unwrap());
-        db.create_session("s", u, SessionKind::Cookie, 60).unwrap();
+        let add = |id, team, first| {
+            db.add_passkey(u, (id, "{}", "Key"), (Some(true), team), first)
+                .unwrap()
+        };
+        let (team, only_others) = ((true, false), (true, true));
+        assert!(add("before", false, false) && add("a", true, true));
+        assert!(!add("b", true, true), "not the first");
+        let ids = || -> Vec<_> { db.passkeys(u).unwrap().iter().map(|k| k.id).collect() };
+        let (before, a) = (ids()[0], ids()[1]);
+        let remove = |id, how| db.remove_passkey(u, id, "s", how).unwrap();
+        db.create_session_in("s", u, SessionKind::Cookie, 60, Some("B"))
+            .unwrap();
+        assert!(!remove(a, team), "the only one for the team pages");
+        assert!(add("b", true, false));
+        assert!(!remove(a, only_others), "needs a passkey");
+        // the store in the same browser, and two somewhere else
         db.create_session("t", u, SessionKind::Cookie, 60).unwrap();
-        db.passkey_used("t", "other").unwrap();
-        assert!(!db.remove_passkey(u + 1, a, "s").unwrap(), "not theirs");
-        assert!(db.remove_passkey(u, a, "s").unwrap());
-        assert!(!db.session("other").unwrap().unwrap().passkey_ok());
+        for (h, b) in [("here", "B"), ("there", "C")] {
+            db.create_session_in(h, u, SessionKind::Store, 60, Some(b))
+                .unwrap();
+        }
+        assert!(
+            !db.remove_passkey(u + 1, a, "s", team).unwrap(),
+            "not theirs"
+        );
+        assert!(remove(before, only_others));
+        let on = |h| db.session(h).unwrap().is_some();
+        assert!(on("s") && on("here") && !on("t") && !on("there"));
+        db.passkey_used("s", "s", true).unwrap();
+        assert!(remove(a, team));
+        assert!(db.session("s").unwrap().unwrap().passkey_ok());
+        // the last one, without a role: then none counts as used anymore
+        assert!(remove(ids()[0], (false, false)));
+        assert!(!db.session("s").unwrap().unwrap().passkey_ok());
+        assert!(add("c", true, true));
         // kept although unused: the configuration would give the role back, without the passkeys
         assert!(db.unused_accounts(now() + 10).unwrap().is_empty());
         let n = db.reset_passkeys("fedi:@rey@social.example").unwrap();

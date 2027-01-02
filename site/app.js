@@ -1902,6 +1902,7 @@ function openSignInLeft() {
 function keepSignIn(o) { try { o ? localStorage.setItem(OPEN_SIGNIN_KEY, JSON.stringify(o)) : localStorage.removeItem(OPEN_SIGNIN_KEY); } catch {} }
 function drawSignIn() {
   const open = env.iosWebView ? openSignInLeft() : null;
+  $("#si-passkey-card").hidden = env.iosWebView; // the browser it opens in can't come back here
   $("#si-android").hidden = !env.androidWebView;
   $("#si-browser").href = location.origin + location.pathname;
   $("#si-start").hidden = env.androidWebView || !!open;
@@ -1996,6 +1997,7 @@ function startLogin(kind, instance) {
   location.href = `${SERVICE}/auth/${kind}?${q}`;
 }
 $("#si-dc").addEventListener("click", () => startLogin("deltachat"));
+$("#si-passkey").addEventListener("click", () => startLogin("passkey"));
 $("#si-fedi").addEventListener("submit", (e) => {
   e.preventDefault();
   const v = $("#si-instance").value.trim();
@@ -2049,6 +2051,7 @@ function renderAccount() {
   const submissions = on && SUBMIT_SHOWN;
   $("#p-dev").hidden = !on || !BETA.shown; // the developer pages are in the beta, like submitting
   if (on) $("#p-dev-link").href = `${SERVICE}/developer`;
+  if (on) $("#p-passkeys").href = `${SERVICE}/passkey`;
   if (submissions) $("#p-dev-text").textContent = "Submit new ones, claim apps you made, and see their downloads and reviews.";
   $("#p-soon-submit").hidden = submissions;
   const staff = me?.role === "reviewer" || me?.role === "moderator";
