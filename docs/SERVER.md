@@ -65,7 +65,7 @@ commit SHA and `latest`. Make the package public once after the first build (the
 GitHub → Change visibility), so the server can pull it.
 
 Once the variable `DEPLOY_HOST` is set, it runs by itself after every merge to `main` that changes what goes
-into the image: `server/`, `site/submit/schema.js`, `site/polished.json` or `.dockerignore`. It runs the
+into the image: `server/`, `site/submit/`, `site/polished.json` or `.dockerignore`. It runs the
 tests for that commit first, then builds and deploys. If the tests fail, nothing is published or deployed and
 the service keeps running as it was; after a test that failed by chance, use **Re-run failed jobs** on that
 run. Without `DEPLOY_HOST`, as in a new fork, a merge builds and deploys nothing.
