@@ -173,7 +173,7 @@
         <button class="linklike signout" id="p-signout">Sign out</button>
         <button class="linklike delete-account" id="p-delete" aria-expanded="false" aria-controls="p-delete-confirm">Delete my account…</button>
         <div id="p-delete-confirm" class="w-confirm delete-confirm" role="group" aria-labelledby="p-delete-text" hidden>
-          <p id="p-delete-text"><b>Delete your account?</b> Your ratings, reviews and helpful votes are removed, also from the public store pages within a few minutes. This can't be undone.</p>
+          <p id="p-delete-text"><b>Delete your account?</b> Your ratings, reviews and helpful votes are removed, also from the public store pages within a few minutes. Your favourites are deleted from our server and stay on this device. This can't be undone.</p>
           <div class="row"><button type="button" class="si-btn" id="p-delete-no">Keep it</button><button type="button" class="si-btn bad" id="p-delete-yes">Delete account</button></div>
         </div>
       </section>
@@ -184,7 +184,9 @@
       </section>
 
       <section class="block">
-        <div class="block-head"><h2>Favourites</h2><span class="sub">Saved on this device</span></div>
+        <div class="block-head"><h2>Favourites</h2><span class="sub" id="fav-where">Only saved on this device</span></div>
+        <p class="muted fav-note" id="fav-note" hidden></p>
+        <label class="switch-row" id="fav-sync" hidden><span><b>Sync favourites</b><span class="muted"></span></span><input type="checkbox" role="switch"></label>
         <ol id="fav-list" class="chart plain" role="list"></ol>
       </section>
 
@@ -481,6 +483,7 @@
           <li><b>Your name</b>, shown next to your reviews, unless you choose another one or Anonymous in your profile. A link to your Fediverse profile only if you turn that on.</li>
           <li><b>When your account was made and how many posts it has</b>, so fake ratings are easier to spot.</li>
           <li><b>Your ratings and reviews.</b></li>
+          <li><b>Your favourites</b>, so they are the same on all your devices. Only you can see them in the store, and you can turn this off in your profile.</li>
         </ul>
         <p class="fineprint">No password, no email address, no IP addresses. More in the <a href="#privacy">privacy policy</a>.</p>
       </div>
@@ -581,12 +584,13 @@
         <ul>
           <li><span data-policy="no-accounts">No accounts, no cookies,</span><span data-policy="accounts" hidden>No tracking cookies,</span>
             <span data-downloads="off">no analytics,</span> no ads, no trackers.</li>
-          <li data-policy="accounts" hidden>You only need an account to rate and review. You can delete it, with your ratings and reviews,
+          <li data-policy="accounts" hidden>You only need an account to rate, to review and to sync your favourites. You can delete it, with your ratings and reviews,
             at any time in Profile.</li>
           <li data-downloads="counted" hidden>We count how often each app is downloaded, but don't save who downloaded it.</li>
           <li data-policy="submissions" hidden><b class="inline">App submissions are public and stay public.</b> They become part of a
             public history on GitHub that we can't fully delete.</li>
-          <li>Your favourites stay on your device.</li>
+          <li>Your favourites stay on your device<span data-policy="accounts" hidden>, unless you sign in. Then we save them with your
+            account, so you have them on all your devices. You can turn that off</span>.</li>
           <li>The store is hosted on GitHub Pages, so GitHub (in the US) processes your IP address when you open it.</li>
         </ul>
       </div>
@@ -623,12 +627,12 @@
            The periods in them are promises: docs/PRIVACY.md lists what has to be true first. -->
       <section data-policy="accounts" hidden>
         <h3>Our own server</h3>
-        <p>Signing in, rating, reviewing and uploading an app use a small server that we run ourselves. That includes the sign-in
+        <p>Signing in, rating, reviewing, syncing favourites and uploading an app use a small server that we run ourselves. That includes the sign-in
           bot for Delta Chat, which is ours too. The server stands at
           <span id="policy-host">a hosting company, which only processes data on our behalf</span>. When your browser connects to it, the server
           receives your IP address and technical details such as the time and the requested page. It uses the address to answer you, and
           keeps it in memory for up to a day where it limits how often something can be tried. We don't save IP addresses with
-          your account, ratings, reviews or uploads. If something goes wrong, the address can end up in an error log.</p>
+          your account, ratings, reviews, favourites or uploads. If something goes wrong, the address can end up in an error log.</p>
         <p>The server's logs also note sign-ins and moderation decisions, but only with an account number, never with your name, handle or key. Logs are deleted after
           14 days. The legal basis is our legitimate interest in running the service securely (Art. 6(1)(f) GDPR).</p>
 
@@ -664,10 +668,17 @@
           honest and lawful (Art. 6(1)(f) GDPR). Published reviews can be copied by others, for example by search engines; we
           can't delete those copies.</p>
 
+        <h3>Favourites</h3>
+        <p>Without an account, your favourites are only saved on your device. When you sign in, we add them to your account and save
+          which apps you marked, so you have the same favourites on every device you sign in on. Nobody else can see them in
+          the store, and our moderators can't either. We don't use them for anything else.</p>
+        <p>You can turn this off with “Sync favourites” in Profile. We then delete your favourites from our server and don't save new
+          ones; they stay on the devices that have them. The legal basis is providing this feature to you (Art. 6(1)(b) GDPR).</p>
+
         <h3>How long we keep it, and deleting your account</h3>
         <ul>
-          <li>You can delete single ratings and reviews at any time. “Delete my account” in Profile deletes your account with its
-            ratings, reviews, helpful votes, reports and sign-ins. The public pages follow within a few minutes. Only an empty entry with the account's number and the date it was created stays, so that no number is given out twice.</li>
+          <li>You can delete single ratings, reviews and favourites at any time. “Delete my account” in Profile deletes your account with its
+            ratings, reviews, favourites, helpful votes, reports and sign-ins. The public pages follow within a few minutes. Only an empty entry with the account's number and the date it was created stays, so that no number is given out twice.</li>
           <li>If you don't sign in for 24 months, we delete your account in the same way. We have no address to warn you at.</li>
           <li>Backups of the server are overwritten after 7 days. Deleted data can still be in them until then.</li>
           <li>A sign-in ends after 180 days, or after 30 days on the pages for reviewers and moderators.</li>
@@ -708,12 +719,12 @@
 
       <h3>On your device</h3>
       <p>Favourites, and whether you switched on “Show what's missing for Polished”, are saved in your browser's local storage. In a browser, a service worker keeps a copy of the store's pages
-        and catalog so the store also works offline. This is needed for features you use and is never sent anywhere
-        (§ 25(2) TDDDG). Clearing this site's data in your browser removes it. The Platform test report stays on your device
+        and catalog so the store also works offline. This is needed for features you use<span data-policy="no-accounts"> and is never sent anywhere</span>
+        (§ 25(2) TDDDG).<span data-policy="accounts" hidden> None of it is sent anywhere, except your favourites while you are signed in and sync them.</span> Clearing this site's data in your browser removes it. The Platform test report stays on your device
         unless you copy it yourself.</p>
-      <p data-policy="accounts" hidden>If you sign in, your browser also keeps a sign-in key and the name of your Fediverse server, and until
+      <p data-policy="accounts" hidden>If you sign in, your browser also keeps a sign-in key, the name of your Fediverse server, your account's number and the changes to your favourites that weren't sent yet, and until
         you close the tab a rating or review you started. The sign-in pages on our own server use cookies that are needed for
-        signing in and nothing else. Signing out removes the key.</p>
+        signing in and nothing else. Signing out removes the key and your synced favourites from the device.</p>
 
       <h3>Delta Chat's app picker</h3>
       <p>If you put the store address into Delta Chat, Delta Chat loads the same pages and files from GitHub Pages, as above.

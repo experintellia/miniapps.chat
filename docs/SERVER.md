@@ -245,6 +245,24 @@ API for the store (bearer token): `GET /api/ratings/mine`, `PUT /api/ratings/{ap
 `{"stars": 1..5}` (404 for an app that isn't in the store), `DELETE /api/ratings/{app}`. 200 rating
 changes (including removals) per person per hour.
 
+## Favourites
+
+Without an account, favourites are only in the browser. For someone who is signed in, the service keeps them too, so they
+are the same on every device. Only their owner can read them: they are in no export and on no staff page. They are
+plain app ids per account (table `favourites`), so a later feature, such as a personal store address, can use them.
+
+API for the store (bearer token); every call answers `{"sync": true, "apps": ["md-docs", …]}`:
+- `GET /api/favourites`
+- `POST /api/favourites` with `{"add": [ids], "remove": [ids]}`. Changes instead of the whole list, so two devices don't
+  undo each other. At most 1000 per account.
+- `PUT /api/favourites` with `{"sync": bool}`, the switch "Sync favourites" in Profile, on by default. Off deletes the
+  saved favourites, and nothing is saved until it is on again.
+
+300 changes per person per hour. On its first sync after signing in, a device adds its favourites to the account; after that the
+account's list counts. Changes made without a connection wait on the device (`xs_fav_pending` in local storage). Signing
+out takes synced favourites off the device. They stay there when a sign-in runs out, when syncing is turned off, when
+the account is deleted and when someone leaves the beta.
+
 ## Written reviews and moderation
 
 Someone writes a review together with their stars (`PUT /api/reviews/{app}` with `{"stars", "body"}`,
@@ -277,7 +295,7 @@ when; moderators see how many helpful votes an author gave, as one more sign of 
 Replies from developers are an idea for later and not built.
 
 People can delete their account in the store's profile ("Delete my account…", then a second tap;
-`DELETE /api/me`). That removes their ratings, reviews (with the helpful votes and reports on them),
+`DELETE /api/me`). That removes their favourites, ratings, reviews (with the helpful votes and reports on them),
 the helpful votes and reports they gave, their "link my profile" choice, their chosen name and all their sessions. The
 public files are written again in the next export round, so the store and CDN copies lose them within
 `XDCSTORE_EXPORT_SECS` plus the CDN's cache time. Reviews they moderated stay, without their name. The
