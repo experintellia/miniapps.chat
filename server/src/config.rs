@@ -181,10 +181,6 @@ fn identities(name: &str) -> Vec<String> {
                 tracing::warn!(
                     "{name}: {e:?} is not an identity; use dc:<key fingerprint> or fedi:@name@server"
                 );
-            } else if e.starts_with("dc:") {
-                tracing::warn!(
-                    "{name}: Delta Chat accounts can't open the staff tools; use a Fediverse account on a Mastodon-type server"
-                );
             }
             n
         })

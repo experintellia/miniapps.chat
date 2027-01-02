@@ -267,7 +267,7 @@ pub fn finish(st: &AppState, p: &Profile, ret: &Return, bound: bool) -> Response
         },
         Return::Page(_) if !bound && user.role != Role::User => fail(
             ret,
-            "Reviewers and moderators can't use this kind of sign-in, because it isn't safe enough for these tools. Please sign in with a Fediverse account on a Mastodon-type server (Mastodon, Pleroma, Akkoma, GoToSocial, Pixelfed).",
+            "Reviewers and moderators can't use this kind of sign-in, because it isn't safe enough for these tools. Please sign in with a Fediverse account on a Mastodon-type server (Mastodon, Pleroma, Akkoma, GoToSocial, Pixelfed), or with Delta Chat where this server's login bot confirms the sign-in.",
         ),
         Return::Page(path) => match auth::start_session(
             st,

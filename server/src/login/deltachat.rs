@@ -73,7 +73,7 @@ pub async fn callback(st: S, headers: HeaderMap, Query(cb): Query<Callback>) -> 
         Err(e) => return fail(&p.ret, &format!("Delta Chat sign-in didn't work: {e}")),
     }
     match fingerprint(&st, &code).await {
-        Ok((fpr, name)) => {
+        Ok((fpr, name, confirmed)) => {
             let identity = format!("dc:{fpr}");
             finish(
                 &st,
@@ -85,10 +85,12 @@ pub async fn callback(st: S, headers: HeaderMap, Query(cb): Query<Callback>) -> 
                     post_count: None,
                 },
                 &p.ret,
-                // Not bound to this browser: the bot's invite link can be passed on, and whoever opens it
-                // signs in the browser that started the login. So Delta Chat accounts can rate and review
-                // but never open the staff tools, like MiAuth ones.
-                false,
+                // The bot's invite link can be passed on, and whoever opens it signs in the browser that
+                // started the login. Only a bot that also had the person type a code from the chat into
+                // this browser says `confirmed: true` (this repository's loginbot/); the answer comes from
+                // our own call to the bot, so no browser can add it. Without it, Delta Chat accounts can
+                // rate and review but never open the staff tools, like MiAuth ones.
+                confirmed,
             )
         }
         Err(e) => fail(&p.ret, &format!("Delta Chat sign-in didn't work: {e}")),
@@ -96,7 +98,7 @@ pub async fn callback(st: S, headers: HeaderMap, Query(cb): Query<Callback>) -> 
 }
 
 /// Swap the code for the key fingerprint and the profile name.
-async fn fingerprint(st: &crate::AppState, code: &str) -> Result<(String, String)> {
+async fn fingerprint(st: &crate::AppState, code: &str) -> Result<(String, String, bool)> {
     let dc = st.cfg.deltachat.as_ref().context("not configured")?;
     let res = reqwest::Client::builder()
         .timeout(Duration::from_secs(10))
@@ -118,7 +120,8 @@ async fn fingerprint(st: &crate::AppState, code: &str) -> Result<(String, String
     parse_token(&v)
 }
 
-pub fn parse_token(v: &Value) -> Result<(String, String)> {
+/// Fingerprint, name, and whether the bot confirmed that the person at this browser scanned the code.
+pub fn parse_token(v: &Value) -> Result<(String, String, bool)> {
     let fpr = v["info"]["id"]
         .as_str()
         .context("no key fingerprint in the answer")?
@@ -142,7 +145,8 @@ pub fn parse_token(v: &Value) -> Result<(String, String)> {
     } else {
         name.trim().to_string()
     };
-    Ok((fpr, name))
+    let confirmed = v["info"]["confirmed"] == Value::Bool(true);
+    Ok((fpr, name, confirmed))
 }
 
 #[cfg(test)]
@@ -157,7 +161,8 @@ mod tests {
             parse_token(&v).unwrap(),
             (
                 "0123456789ABCDEF0123456789ABCDEF01234567".into(),
-                "Ann".into()
+                "Ann".into(),
+                false
             )
         );
         // a legacy answer with only an email address is refused rather than keyed by the address
@@ -166,5 +171,19 @@ mod tests {
         let anon =
             json!({ "info": { "id": "0123456789abcdef0123456789abcdef01234567", "username": "" } });
         assert_eq!(parse_token(&anon).unwrap().1, "Delta Chat 01234567");
+        // only exactly true counts as confirmed
+        let id = "0123456789abcdef0123456789abcdef01234567";
+        assert!(
+            parse_token(&json!({ "info": { "id": id, "confirmed": true } }))
+                .unwrap()
+                .2
+        );
+        for c in [json!("true"), json!(1), json!(null)] {
+            assert!(
+                !parse_token(&json!({ "info": { "id": id, "confirmed": c } }))
+                    .unwrap()
+                    .2
+            );
+        }
     }
 }
