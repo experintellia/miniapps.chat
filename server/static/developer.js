@@ -234,7 +234,7 @@ async function claim() {
   show("Claim an app", back(), el("h1", {}, "Claim an app"),
     el("p", { class: "lead" }, "Is an app of yours in the store, but somebody else added it? Show that its source code is yours. Then you see its numbers here and can change its store page."),
     el("label", { class: "find" }, el("span", { class: "visually-hidden" }, "Find your app"),
-      el("input", { type: "search", placeholder: "Name of the app or of your account", autocomplete: "off", oninput: (e) => {
+      el("input", { type: "search", placeholder: "App, or your name on GitHub or Forgejo", autocomplete: "off", oninput: (e) => {
         const n = draw(e.target.value);
         clearTimeout(typing);
         typing = setTimeout(() => say(n ? many(n, "app") : "No app in the store matches."), 500);
