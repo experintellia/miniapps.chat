@@ -149,7 +149,7 @@ CREATE TABLE IF NOT EXISTS fedi_apps (
   created_at INTEGER NOT NULL,
   PRIMARY KEY (instance, redirect_uri)
 );
--- Hashes of login codes already taken (the Delta Chat bot would accept them again).
+-- Passkeys of reviewers and moderators (passkeys.rs); data is the public key as webauthn-rs keeps it.
 CREATE TABLE IF NOT EXISTS passkeys (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -159,6 +159,7 @@ CREATE TABLE IF NOT EXISTS passkeys (
   created_at INTEGER NOT NULL,
   used_at INTEGER
 );
+-- Hashes of login codes already taken (the Delta Chat bot would accept them again).
 CREATE TABLE IF NOT EXISTS used_codes (
   hash TEXT PRIMARY KEY,
   used_at INTEGER NOT NULL

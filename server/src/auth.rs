@@ -390,14 +390,17 @@ pub async fn me(
 
 /// DELETE /api/me: delete the signed-in account and everything it made (see `Db::delete_account`).
 /// The published files are written again in the next export round, within XDCSTORE_EXPORT_SECS.
-/// An account with passkeys needs one of them for this. Otherwise a role from the configuration would come back at
-/// the next sign-in without them.
+/// Somebody from the team who has passkeys needs one of them for this. Otherwise a role from the configuration would
+/// come back at the next sign-in without them. The role is the stored one: a limited session shows none.
 pub async fn delete_me(
     State(st): State<Arc<AppState>>,
     headers: HeaderMap,
     SignedIn(u): SignedIn,
 ) -> Response {
+    let stored = st.db.user(u.id).ok().flatten().map(|u| u.role);
+    let team = stored != Some(Role::User) || st.cfg.configured_role(&u.identity).is_some();
     if st.cfg.staff_passkeys
+        && team
         && st.db.passkeys(u.id).map_or(true, |p| !p.is_empty())
         && !(bearer_token(&headers).is_none()
             && cookie_session(&st, &headers).is_some_and(|s| s.passkey_recent()))

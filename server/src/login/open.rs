@@ -23,6 +23,8 @@ use std::time::{Duration, Instant};
 
 const TTL: Duration = Duration::from_secs(60);
 const MAX: usize = 10_000;
+/// The longest address of a page of ours that is opened.
+const MAX_NEXT: usize = 512;
 
 struct Open {
     /// Hash of the store token that asked.
@@ -39,7 +41,8 @@ impl Codes {
     fn put(&self, store: String, next: String) -> Option<String> {
         let code = auth::random_token();
         let mut m = self.0.lock().unwrap();
-        m.retain(|_, o| o.at.elapsed() < TTL);
+        // one per sign-in: a new one replaces the last
+        m.retain(|_, o| o.at.elapsed() < TTL && o.store != store);
         if m.len() >= MAX {
             return None;
         }
@@ -56,7 +59,7 @@ impl Codes {
 
 /// `next` if it is one of our pages. Anyone can link to the store's `#xs_open=`, so nothing else is opened.
 fn page(next: &str) -> Option<&str> {
-    let next = super::local_path(next)?;
+    let next = super::local_path(next).filter(|n| n.len() <= MAX_NEXT)?;
     let path = next.split(['?', '#']).next()?;
     let known = [
         "/account",
@@ -135,6 +138,10 @@ pub async fn redeem(st: S, headers: HeaderMap, Query(q): Query<Code>) -> Respons
 /// Where a page of ours leads that somebody opened signed out, if this browser is signed in in the store.
 /// The store never leads back here without a session: it goes to /login if it has no token.
 pub fn through_store(st: &AppState, headers: &HeaderMap, uri: &Uri) -> Option<String> {
+    // signed in here already, but not enough for this page: the store could only send them back
+    if auth::cookie_session(st, headers).is_some() {
+        return None;
+    }
     let browser = auth::cookie(headers, auth::BROWSER)?;
     let store = st.cfg.store_origins.first()?;
     let next = page(uri.path_and_query()?.as_str())?;
@@ -172,6 +179,7 @@ mod tests {
         ] {
             assert_eq!(page(bad), None, "{bad}");
         }
+        assert_eq!(page(&format!("/review?{}", "x".repeat(MAX_NEXT))), None);
     }
 
     #[test]
@@ -181,5 +189,10 @@ mod tests {
         assert!(c.take("nope").is_none());
         assert_eq!(c.take(&code).unwrap().store, "s");
         assert!(c.take(&code).is_none());
+        let old = c.put("s".into(), "/developer".into()).unwrap();
+        let other = c.put("t".into(), "/developer".into()).unwrap();
+        let new = c.put("s".into(), "/review".into()).unwrap();
+        assert!(c.take(&old).is_none(), "one per sign-in");
+        assert!(c.take(&other).is_some() && c.take(&new).is_some());
     }
 }

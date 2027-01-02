@@ -286,7 +286,7 @@ everyone. The beta only hides the buttons, and anyone who knows the parameter ca
 ### Passkeys for the team pages
 
 Reviewers and moderators need a passkey next to their sign-in, whichever side they signed in on (`server/src/passkeys.rs`). It opens `/review`, `/moderate`,
-`/claims` and `/downloads` for 12 hours in that browser. Giving roles, changing passkeys and deleting an account that has some need one used in the last 10 minutes. `/passkey` has everything about them:
+`/claims` and `/downloads` for 12 hours in that browser. Giving roles, changing passkeys and deleting the account of somebody from the team who has some need one used in the last 10 minutes. `/passkey` has everything about them:
 
 - **The first one** needs a sign-in on `/login` from the last 10 minutes; a sign-in that came from the store isn't enough. Until somebody has added one,
   their Fediverse or Delta Chat sign-in alone is enough to do so. Reviewers see under **People** who has none yet.

@@ -177,6 +177,40 @@ test.describe("one sign-in and passkeys", () => {
     expect(await page.evaluate(() => !!localStorage.getItem("xs_token"))).toBe(true);
   });
 
+  test("without a role anymore, an account with a passkey can be deleted", async ({ page }) => {
+    await device(page);
+    await signInHere(page, { username: "zoe", display_name: "Zoe" }, "/passkey");
+    await firstPasskey(page);
+    const sql = (q) => execFileSync("python3", ["-c", "import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute(sys.argv[2]); c.commit()", path.join(svc.dir, "data", "xdcstore.sqlite"), q]);
+    sql("UPDATE sessions SET passkey_at = NULL");
+    // the configuration would give the role back, so here the passkey still counts
+    sql("UPDATE users SET role = 'user' WHERE name = 'Zoe'");
+    expect(await status(page, "/api/me", "DELETE")).toBe(403);
+    // somebody the configuration doesn't name
+    sql("UPDATE users SET identity = 'fedi:@was@social.example' WHERE name = 'Zoe'");
+    expect(await status(page, "/api/me", "DELETE")).toBe(204);
+  });
+
+  test("with passkeys off, somebody signed in in the store gets to the sign-in, not round in circles", async ({ browser }) => {
+    const off = await startService({ port: 8355, mockPorts: { mastodon: 8356, misskey: 8357, loginbot: 8358 },
+      env: { ...env, XDCSTORE_PUBLIC_URL: "http://localhost:8355", XDCSTORE_STAFF_PASSKEYS: "0", XDCSTORE_STORE_ORIGINS: "http://127.0.0.1:4252", XDCSTORE_REVIEWERS: "fedi:@rey@127.0.0.1:8356" } });
+    const shop = await startStore({ port: 4252, service: "http://localhost:8355" });
+    try {
+      const page = await (await browser.newContext()).newPage();
+      await off.mocks.asMastodon(REY);
+      await page.goto(`${shop.base}/#profile`);
+      await page.evaluate(() => openSignIn());
+      await page.fill("#si-instance", off.mocks.mastodon);
+      await page.click("#si-fedi button");
+      await page.click("#p-staff-list a[href$='/review']");
+      await expect(page).toHaveURL("http://localhost:8355/login?next=%2Freview");
+      await page.fill('input[name="instance"]', off.mocks.mastodon);
+      await page.click("text=Continue");
+      await expect(page).toHaveURL("http://localhost:8355/review");
+      expect(await queue(page)).toBe(200);
+    } finally { shop.stop(); await off.stop(); }
+  });
+
   test("the operator's reset, a lost passkey, the backup code, a second passkey", async ({ page }) => {
     expect(reset("fedi:@rey@127.0.0.1:8352")).toContain("Removed 1 passkey(s)");
     const first = await device(page);

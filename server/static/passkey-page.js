@@ -10,7 +10,7 @@ const next = (() => {
     return params.get("next")?.startsWith("/") && u.origin === location.origin ? u.pathname + u.search + location.hash : null; // browsers keep the #… through a redirect
   } catch { return null; }
 })();
-let state;
+let state, recovered = false; // with the backup code, just now
 
 function el(tag, attrs = {}, ...kids) {
   const e = document.createElement(tag);
@@ -92,6 +92,7 @@ function backup(code) {
   });
   show("Keep this backup code", "If you lose your passkey, you can add a new one with it. It works once.",
     el("section", { class: "auth-card" }, id, copy, el("p", { class: "fine" }, "You won't see it again. Keep it in a password manager or on paper, and give it to nobody."),
+      recovered ? el("p", { class: "fine" }, "Your lost passkey still counts. Remove it under “Passkeys” at the top of the team pages.") : null,
       button("I saved it", "primary big", () => (next ? go() : load()))));
 }
 function ask() {
@@ -109,6 +110,7 @@ function lost() {
   const input = el("input", { id: "code", autocomplete: "off", autocapitalize: "off", spellcheck: "false", required: true });
   const [send, err] = button("Continue", "primary big", async () => {
     await api("/api/passkeys/backup/use", "POST", { code: input.value });
+    recovered = true;
     show("Add a new passkey", "The backup code is used up. You get a new one with the new passkey.",
       el("section", { class: "auth-card" }, button("Add passkey", "primary big", add)));
   });
