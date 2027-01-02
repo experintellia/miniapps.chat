@@ -250,6 +250,9 @@ Such a link can be passed on, but whoever opens it only gets a code that works t
 would also have to be told the code. Five tries, one use, 15 minutes to sign in and 10 minutes for a code of `/auth/code`. They are
 only in memory, so a restart ends the open ones.
 
+What no typed code can prevent: a fake store could ask for a Fediverse sign-in itself and talk somebody into typing the code there. It would
+get a store token, never the staff tools. That is why the page with the code says where to type it and to tell it to nobody.
+
 Against links that sign somebody in without their wish, `/auth/session` only answers a listed store, next to the tab's own random value and only for
 the service's cookie. Logins that end on the service's own pages only start from its `/login` (a value in its forms and in a `SameSite=Strict`
 cookie); any other link to `/auth/…` without `return_to` leads to `/login`.

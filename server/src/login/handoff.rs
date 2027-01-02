@@ -111,6 +111,12 @@ impl Handoffs {
         Some(secret)
     }
 
+    fn full(&self) -> bool {
+        let mut m = self.0.lock().unwrap();
+        m.retain(|_, o| Instant::now() < o.until);
+        m.len() >= MAX
+    }
+
     /// Whether a login waits for somebody to sign in with this id.
     pub fn waits(&self, id: &str) -> bool {
         self.0.lock().unwrap().values().any(|o| o.waits_for(id))
@@ -236,6 +242,16 @@ pub async fn start(st: S, ip: ClientIp, Json(q): Json<Start>) -> Response {
             "Too many sign-ins from here. Try again in 15 minutes.",
         );
     }
+    let full = || {
+        no(
+            StatusCode::TOO_MANY_REQUESTS,
+            "Too many people are signing in right now. Please try again in a few minutes.",
+        )
+    };
+    // before the bot makes a group for it
+    if st.handoffs.full() {
+        return full();
+    }
     let (step, url) = match q.kind.as_str() {
         "fediverse" => {
             let id = auth::random_token();
@@ -266,10 +282,7 @@ pub async fn start(st: S, ip: ClientIp, Json(q): Json<Start>) -> Response {
     };
     match st.handoffs.open(step) {
         Some(secret) => Json(json!({ "secret": secret, "url": url })).into_response(),
-        None => no(
-            StatusCode::TOO_MANY_REQUESTS,
-            "Too many people are signing in right now. Please try again in a few minutes.",
-        ),
+        None => full(),
     }
 }
 
@@ -467,7 +480,8 @@ async fn ask_bot(
     let v = super::net::json(res).await.unwrap_or_default();
     if v["success"] != Value::Bool(true) {
         let over = v["tries_left"].as_u64().is_none_or(|n| n == 0);
-        if over || left == 0 {
+        // not when only the bot is done with it: the right code may have come twice, and the first is still at it
+        if left == 0 {
             st.handoffs.close(secret);
         }
         return Ok(Err(if over && left > 0 {
