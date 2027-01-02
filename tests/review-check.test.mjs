@@ -574,3 +574,50 @@ test("downloads stop at the size cap without a content-length", async () => {
   assert.equal((await readCapped(new Response(body()), 40)).length, 40);
   await assert.rejects(readCapped(new Response(body()), 39), /more than 39 bytes/);
 });
+
+test("a pull request on a Forgejo server is read through its API, and GitHub never gets its token", async (t) => {
+  const { changedFiles, fromForgejo, githubToken, onForgejo, pullRequest, readFile } = await import("../scripts/review/forge.mjs");
+  const env = { ...process.env }, real = globalThis.fetch, asked = [];
+  t.after(() => { process.env = env; globalThis.fetch = real; });
+  assert.equal(githubToken({ GITHUB_TOKEN: "gh" }), "gh");
+  assert.equal(githubToken({ GITHUB_TOKEN: "gh", GITHUB_API_URL: "https://api.github.com" }), "gh");
+  assert.equal(githubToken({ GITHUB_TOKEN: "fj", GITHUB_API_URL: "https://forge.example/api/v1" }), "");
+  assert.equal(onForgejo({ GITHUB_API_URL: "https://ghe.example/api/v3" }), false);
+  Object.assign(process.env, { GITHUB_API_URL: "https://forge.example/api/v1", GITHUB_TOKEN: "fj" });
+  // a server that allows only two entries per page
+  const all = [{ filename: "catalog/a.json", status: "added" }, { filename: "catalog/b.json", status: "changed" }, { filename: "catalog/c.json", status: "deleted" },
+    { filename: "catalog/d.json", previous_filename: "x.json", status: "renamed" }, { filename: "site/app.js", status: "added" }];
+  let total = all.length;
+  globalThis.fetch = async (url) => {
+    asked.push(String(url));
+    const page = Number(new URL(url).searchParams.get("page"));
+    if (String(url).includes("/files")) return Response.json(all.slice((page - 1) * 2, page * 2), { headers: { "x-total-count": String(total) } });
+    if (String(url).includes("/raw/")) return new Response("hello");
+    return Response.json({ flow: 0, head: { ref: "submission/a-1", repo: { full_name: "store/data" } } });
+  };
+  assert.deepEqual((await changedFiles("store/data", 7)).map((f) => f.status), ["added", "modified", "removed", "renamed", "added"]);
+  assert.equal(String(await readFile("store/data", "catalog/a b.json", "abc")), "hello");
+  assert.equal(asked.at(-1), "https://forge.example/api/v1/repos/store/data/raw/catalog/a%20b.json?ref=abc");
+  total = 9; // files it doesn't list could hide a change
+  await assert.rejects(changedFiles("store/data", 7), /incomplete/);
+  assert.equal((await pullRequest("store/data", 7)).head.repo.full_name, "store/data");
+  // pushed to refs/for/main by anyone: it only looks like it comes from the repository itself
+  assert.equal(fromForgejo({ flow: 1, head: { ref: "refs/pull/7/head", repo: { full_name: "store/data" } } }).head.repo, null);
+});
+
+test("AI results on Forgejo are reused only from submission.yml on the default branch", async () => {
+  const { trustedForgejoRun } = await import("../scripts/review/forge.mjs");
+  const run = (over = {}) => ({ workflow_id: "submission.yml", trigger_event: "pull_request_target", prettyref: "#7", repository: { full_name: "store/data" },
+    event_payload: JSON.stringify({ pull_request: { base: { ref: "main" } } }), ...over });
+  const ok = (over) => trustedForgejoRun(run(over), "store/data", "main");
+  assert.equal(ok(), true);
+  assert.equal(ok({ trigger_event: "workflow_dispatch", prettyref: "main" }), true);
+  for (const bad of [{ trigger_event: "pull_request" }, { workflow_id: "test.yml" }, { repository: { full_name: "eve/data" } }, { event_payload: "" },
+    { event_payload: JSON.stringify({ pull_request: { base: { ref: "other" } } }) }, { trigger_event: "workflow_dispatch", prettyref: "other" }]) assert.equal(ok(bad), false, JSON.stringify(bad));
+});
+
+test("the browser gets no tokens", async () => {
+  const { launchOptions } = await import("../scripts/review/harness.mjs");
+  process.env.FORGEJO_TOKEN = "fj";
+  try { assert.deepEqual(Object.keys(launchOptions().env).filter((k) => /TOKEN|SECRET/.test(k)), []); } finally { delete process.env.FORGEJO_TOKEN; }
+});

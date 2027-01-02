@@ -316,13 +316,12 @@ impl Forge for Local {
         self.log(json!({ "action": "delete-branch", "branch": branch }))
     }
 
-    async fn merge_branch(&self, branch: &str, message: &str) -> Result<()> {
+    async fn merge_branch(&self, pr: &PullRequest, branch: &str, message: &str) -> Result<()> {
         self.land(branch)?;
         // a fork's pull request counts as merged once its commit is on main
-        let pr = branch
-            .strip_prefix("review/pr-")
-            .and_then(|n| n.parse::<u64>().ok());
-        self.log(json!({ "action": "merge", "branch": branch, "pr": pr, "message": message }))
+        self.log(
+            json!({ "action": "merge", "branch": branch, "pr": pr.number, "message": message }),
+        )
     }
 
     async fn read_file(&self, path: &str) -> Result<Option<Vec<u8>>> {

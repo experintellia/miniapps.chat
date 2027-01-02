@@ -4,6 +4,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { githubToken } from "./forge.mjs";
 import { readZip } from "./zip.mjs";
 import { validate, FIELD_ORDER, BEHAVIOURS, NEEDS_UPDATES, NEEDS_REALTIME, SHARES_NOTHING } from "../../site/submit/schema.js";
 
@@ -24,7 +25,7 @@ const BIG_XDC = 10 * 1024 * 1024;
 
 async function get(url, accept) {
   const headers = { accept, "user-agent": "xdc-store-review" };
-  if (process.env.GITHUB_TOKEN && url.startsWith("https://api.github.com/")) headers.authorization = `Bearer ${process.env.GITHUB_TOKEN}`;
+  if (githubToken() && url.startsWith("https://api.github.com/")) headers.authorization = `Bearer ${githubToken()}`;
   const res = await fetch(url, { headers, redirect: "follow" });
   if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
   const len = Number(res.headers.get("content-length") || 0);

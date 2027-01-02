@@ -6,7 +6,8 @@ the repository, so a fork doesn't show up under someone else's name. Without it 
 the neutral working title "xdc store".
 
 The links to the app data (review results, "look again" requests, submissions) go to the repository in
-DATA_REPO (owner/name), the one the store is built from.
+DATA_REPO (owner/name), the one the store is built from. If it is on a Forgejo server instead of GitHub,
+DATA_SERVER_URL has that server's address.
 
 The link preview tags also need full addresses, so with STORE_BASE_URL (the public URL of site/) it
 fills those in, with the picture that app_pages.py made if there is one.
@@ -36,12 +37,23 @@ data_repo = os.environ.get("DATA_REPO", "").strip()
 if data_repo:
     if not re.fullmatch(r"[A-Za-z0-9-]+/[A-Za-z0-9._-]+", data_repo):
         sys.exit(f"DATA_REPO must be owner/name, not {data_repo!r}")
+    server = os.environ.get("DATA_SERVER_URL", "").strip().rstrip("/")
+    if server == "https://github.com":
+        server = ""
+    if server and not re.fullmatch(r"https://[A-Za-z0-9.-]+(:[0-9]+)?(/[A-Za-z0-9._-]+)*", server):
+        sys.exit(f"DATA_SERVER_URL must be an address like https://forge.example, not {server!r}")
     for file in (site / "index.html", site / "submit" / "index.html"):
         old = file.read_text(encoding="utf-8")
         if DEFAULT_DATA_REPO not in old:
             sys.exit(f"{file}: no link to {DEFAULT_DATA_REPO} found")
-        file.write_text(old.replace(DEFAULT_DATA_REPO, data_repo), encoding="utf-8")
-    print(f"app data: {data_repo}")
+        if server:  # full addresses, and Forgejo's for showing a file
+            page = f"{server}/{data_repo}"
+            old = old.replace(f"https://github.com/{DEFAULT_DATA_REPO}/blob/", f"{page}/src/branch/")
+            old = old.replace(f"https://github.com/{DEFAULT_DATA_REPO}", page).replace(DEFAULT_DATA_REPO, page)
+        else:
+            old = old.replace(DEFAULT_DATA_REPO, data_repo)
+        file.write_text(old, encoding="utf-8")
+    print(f"app data: {server and server + '/'}{data_repo}")
 
 page = site / "index.html"
 text = page.read_text(encoding="utf-8")

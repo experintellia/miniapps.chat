@@ -10,7 +10,10 @@ const REPO = document.querySelector('meta[name="xdcstore-repo"]').content;
 const BRANCH = document.querySelector('meta[name="xdcstore-branch"]').content;
 const SERVICE = (document.querySelector('meta[name="xdcstore-service"]')?.content || "").replace(/\/+$/, "");
 const ON_SERVICE = document.querySelector('meta[name="xdcstore-mode"]')?.content === "service";
+// only GitHub has a page that takes the finished file; with the data on another server, people send the app on the service
+const ON_GITHUB = !REPO.includes("://");
 for (const e of document.querySelectorAll("[data-mode]")) e.hidden = (e.dataset.mode === "service") !== ON_SERVICE;
+if (!ON_GITHUB) $("#open-pr").hidden = true;
 if (SERVICE && !ON_SERVICE) {
   $("#to-service").hidden = false;
   $("#service-link").href = `${SERVICE}/developer/submit`;
@@ -221,7 +224,7 @@ function update() {
   const file = toFile(sub);
   $("#preview").textContent = `catalog/${id || "<app id>"}.json\n\n${file}`;
   const link = $("#open-pr");
-  if (problems.length || ON_SERVICE) {
+  if (problems.length || ON_SERVICE || !ON_GITHUB) {
     link.removeAttribute("href");
     link.setAttribute("aria-disabled", "true");
   } else {

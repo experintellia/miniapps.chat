@@ -9,13 +9,14 @@
 //
 // In PR mode only the submission files are read from the pull request, as data. No code from the pull
 // request runs here, except the submitted app itself inside headless Chromium without network (harness.mjs).
-// GITHUB_TOKEN avoids API rate limits.
+// GITHUB_TOKEN avoids API rate limits. The repository can be on GitHub or on a Forgejo server (forge.mjs).
 import fs from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { checkSubmission, curatedIds, MAX_XDC, readCapped } from "./check.mjs";
 import { listedApps, pinnedFile, storePage } from "./listed.mjs";
 import { baseShots } from "./shots.mjs";
+import { changedFiles, pullRequest, readFile } from "./forge.mjs";
 import { launchOptions } from "./harness.mjs";
 import { checkApp, noteResult } from "../check-polished.mjs";
 import { DATA } from "../data.mjs";
@@ -39,28 +40,15 @@ function args(argv) {
   return a;
 }
 
-async function gh(url, accept = "application/vnd.github+json") {
-  const res = await fetch(`https://api.github.com/${url}`, { headers: {
-    accept, "user-agent": "xdc-store-review",
-    ...(process.env.GITHUB_TOKEN ? { authorization: `Bearer ${process.env.GITHUB_TOKEN}` } : {}) } });
-  if (!res.ok) throw new Error(`GitHub ${url}: HTTP ${res.status}`);
-  return accept.endsWith("raw") ? Buffer.from(await res.arrayBuffer()) : res.json();
-}
-
 /** [{id, sub, status, raw}] plus the other changed files, from a pull request. */
 async function fromPr(repo, pr, sha) {
-  const info = await gh(`repos/${repo}/pulls/${pr}`);
+  const info = await pullRequest(repo, pr);
   // a run for one commit (an ai-review label covers the commit it was added at) must not check a later push
   if (sha && info.head.sha !== sha) throw new Error(`pull request #${pr} moved from ${sha} to ${info.head.sha} since this run was started; not checking it`);
   // the list of changes is relative to the base branch, so on any other one it isn't all that would be merged
   const store = info.base.repo.default_branch;
   if (info.base.ref !== store) throw new Error(`pull request #${pr} goes to the branch ${info.base.ref}; submissions go to ${store}`);
-  const files = [];
-  for (let page = 1; ; page++) {
-    const batch = await gh(`repos/${repo}/pulls/${pr}/files?per_page=100&page=${page}`);
-    files.push(...batch);
-    if (batch.length < 100) break;
-  }
+  const files = await changedFiles(repo, pr);
   const subs = [], other = [], removed = [];
   const uploads = new Set(files.filter((f) => CATALOG_XDC.test(f.filename) && f.status !== "removed").map((f) => f.filename.match(CATALOG_XDC)[1]));
   // a rename also takes the old file away, which the merge would do without anyone noticing
@@ -74,12 +62,12 @@ async function fromPr(repo, pr, sha) {
     const m = f.filename.match(CATALOG_FILE);
     if (!m) { other.push(f.filename); continue; }
     if (f.status === "removed") { removed.push(m[1]); continue; }
-    const raw = (await gh(`repos/${repo}/contents/${f.filename}?ref=${info.head.sha}`, "application/vnd.github.raw")).toString("utf8");
+    const raw = (await readFile(repo, f.filename, info.head.sha)).toString("utf8");
     // an uploaded app: the .xdc sits next to the file (changed in this PR, or already on the base branch)
     let xdc = null;
     if (/"upload"\s*:\s*true/.test(raw)) {
       try {
-        const data = await gh(`repos/${repo}/contents/catalog/${m[1]}.xdc?ref=${info.head.sha}`, "application/vnd.github.raw");
+        const data = await readFile(repo, `catalog/${m[1]}.xdc`, info.head.sha);
         xdc = { data, url: `catalog/${m[1]}.xdc${uploads.has(m[1]) ? "" : " (unchanged)"}` };
       } catch { /* reported as missing by the check */ }
     }
@@ -87,10 +75,10 @@ async function fromPr(repo, pr, sha) {
     let previous = null;
     if (f.status !== "added") {
       try {
-        const old = JSON.parse((await gh(`repos/${repo}/contents/${f.filename}?ref=${info.base.sha}`, "application/vnd.github.raw")).toString("utf8"));
+        const old = JSON.parse((await readFile(repo, f.filename, info.base.sha)).toString("utf8"));
         previous = { sub: old, xdc: null };
         if (old.upload) {
-          const data = await gh(`repos/${repo}/contents/catalog/${m[1]}.xdc?ref=${info.base.sha}`, "application/vnd.github.raw");
+          const data = await readFile(repo, `catalog/${m[1]}.xdc`, info.base.sha);
           previous.xdc = { data, url: `catalog/${m[1]}.xdc (approved)` };
         }
       } catch { /* not readable: reviewed like a new app */ }

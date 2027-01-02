@@ -1,0 +1,135 @@
+name: Submission checks
+
+# The submission checks for a data repository on a Forgejo server: copy this to .forgejo/workflows/submission.yml there
+# (docs/SELF-HOSTING.md, "Data on Forgejo"). It does the same as GitHub's .github/workflows/submission.yml in two jobs:
+#
+#   check  validates, unpacks and inspects the app, takes a first screenshot, uploads the review bundle.
+#   ai     the AI report and AI screenshots, posted as a comment. Only for trusted pull requests: from a branch of this
+#          repository other than the service's submissions (submission/*), or when someone with write access adds the
+#          `ai-review` label (that run covers the commit it was labelled at). Skips the AI without AI_API_KEY.
+#
+# pull_request_target takes this file from the base branch, and neither job runs code from the pull request: they run
+# the scripts of the store's code repository at the commit in .forgejo/code-commit, and read the submission files as data.
+#
+# What differs from GitHub: Forgejo gives every job a token that can write to the repository, and knows no `permissions`.
+# So the app under test runs as another user, in a process that never had the token. The repository has to be
+# public, because that process reads it without one.
+#
+# The server finds the results by the names of this file and of the artifacts, so keep them.
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, labeled]
+    paths: ["catalog/**"]
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: Pull request number (a manual run counts as trusted)
+        required: true
+      fresh:
+        description: Redo the AI report and screenshots even if nothing changed
+        type: boolean
+        default: false
+
+env:
+  CODE_REPO: https://github.com/experintellia/miniapps.chat # or your fork, wherever it is
+  PR: ${{ github.event.pull_request.number || inputs.pr }}
+  # the commit the event is about (for a label: the one it was labelled at); empty for manual runs
+  HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+  DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+  PLAYWRIGHT_BROWSERS_PATH: /opt/browsers
+
+jobs:
+  check:
+    # not for other labels, and not for the pull requests the server opens for a moment to merge a fork's
+    if: >-
+      (github.event.action != 'label_updated' ||
+        (github.event.label.name == 'ai-review' && contains(github.event.pull_request.labels.*.name, 'ai-review'))) &&
+      !(github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.event.pull_request.head.ref, 'review/pr-'))
+    runs-on: docker
+    container: node:22-bookworm
+    timeout-minutes: 20
+    outputs:
+      bundle: ${{ steps.name.outputs.name }}
+    steps:
+      - name: Get the app data (the base branch, never the pull request) and the store's scripts
+        run: &get |
+          git clone -q --depth 1 --branch "$DEFAULT_BRANCH" "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" data
+          commit=$(grep -xE '[0-9a-f]{40}' data/.forgejo/code-commit)
+          git init -q code
+          git -C code fetch -q --depth 1 "$CODE_REPO" "$commit"
+          git -C code checkout -q FETCH_HEAD
+      - name: Install (Playwright for screenshots)
+        run: &install |
+          cd code
+          npm ci --no-audit --no-fund
+          npx playwright install --with-deps chromium
+      - name: Check, unpack, first screenshot
+        id: run
+        # Chromium's own sandbox needs user namespaces, which containers usually don't get: the container is the fence.
+        # If yours allow them, set XDC_BROWSER_SANDBOX=1.
+        run: |
+          mkdir code/review-out && chown node code/review-out
+          cd code
+          runuser -u node -- env -i PATH="$PATH" HOME=/home/node PLAYWRIGHT_BROWSERS_PATH="$PLAYWRIGHT_BROWSERS_PATH" \
+            STORE_DATA="$PWD/../data" GITHUB_API_URL="$GITHUB_API_URL" XDC_BROWSER_SANDBOX=0 \
+            node scripts/review/run.mjs --out review-out --pr "$PR" --repo "$GITHUB_REPOSITORY" ${HEAD_SHA:+--sha "$HEAD_SHA"}
+        continue-on-error: true
+      - name: Name the review bundle after the pull request and its head commit
+        id: name
+        run: echo "name=review-pr-$PR-$(node -p 'JSON.parse(fs.readFileSync("code/review-out/index.json")).head_sha.slice(0, 12)')" >> "$GITHUB_OUTPUT"
+      # The review UI finds this artifact by name; it is stale once the pull request gets new commits.
+      - uses: https://data.forgejo.org/forgejo/upload-artifact@v4
+        with:
+          name: ${{ steps.name.outputs.name }}
+          path: code/review-out
+          retention-days: 30
+      - name: Fail when a check failed
+        if: steps.run.outcome == 'failure'
+        run: |
+          cat code/review-out/summary.md
+          exit 1
+
+  ai:
+    needs: check
+    # A pull request pushed to refs/for/ ("AGit") also names this repository as where it comes from, but anyone can
+    # make one: flow is 1 then, and there is no branch.
+    if: >-
+      always() && needs.check.outputs.bundle != '' && (
+        github.event_name == 'workflow_dispatch' ||
+        (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.flow == 0 &&
+          !startsWith(github.event.pull_request.head.ref, 'refs/') &&
+          !startsWith(github.event.pull_request.head.ref, 'submission/')) ||
+        github.event.action == 'label_updated')
+    runs-on: docker
+    container: node:22-bookworm
+    timeout-minutes: 30
+    steps:
+      - name: Get the app data and the store's scripts
+        run: *get
+      - name: Install (Playwright, the AI SDK)
+        run: *install
+      - uses: https://data.forgejo.org/forgejo/download-artifact@v4
+        with:
+          name: ${{ needs.check.outputs.bundle }}
+          path: code/review-out
+      - name: Fetch the last AI bundle of this pull request, to reuse what didn't change
+        run: cd code && node scripts/review/forge.mjs previous --pr "$PR" --out review-prev || true
+      - name: AI report and AI screenshots
+        # any provider works: AI_PROVIDER, AI_MODEL and AI_BASE_URL are variables, AI_API_KEY is a secret
+        env:
+          AI_PROVIDER: ${{ vars.AI_PROVIDER }}
+          AI_MODEL: ${{ vars.AI_MODEL }}
+          AI_BASE_URL: ${{ vars.AI_BASE_URL }}
+          AI_API_KEY: ${{ secrets.AI_API_KEY }}
+          AI_FRESH: ${{ inputs.fresh && '1' || '' }}
+        run: |
+          cd code
+          STORE_DATA="$PWD/../data" node scripts/review/ai-run.mjs --bundle review-out --previous review-prev
+      # The review UI prefers this bundle (with the AI parts) over the one from the check job.
+      - uses: https://data.forgejo.org/forgejo/upload-artifact@v4
+        with:
+          name: ${{ needs.check.outputs.bundle }}-ai
+          path: code/review-out
+          retention-days: 30
+      - name: Post the AI report on the pull request (one comment, updated on each run)
+        run: cd code && node scripts/review/forge.mjs comment --pr "$PR" --file review-out/ai-comment.md
