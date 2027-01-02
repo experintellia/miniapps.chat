@@ -173,11 +173,13 @@ a.get.small { min-width: 64px; padding: 4px 14px; font-size: calc(13px + var(--g
    native navigation bar. overscroll-behavior: contain keeps the bounce inside the sheet instead of
    dragging the page behind it. */
 .sheet { position: fixed; inset: 0; z-index: 10; background: var(--bg); overflow: hidden;
-  animation: up .28s cubic-bezier(.2,.8,.2,1); --bar-h: calc(env(safe-area-inset-top) + 52px); }
+  --bar-h: calc(env(safe-area-inset-top) + 52px); }
+.sheet.opening { animation: up .28s cubic-bezier(.2,.8,.2,1); }
+.sheet.below { z-index: 9; } /* the sheet another one is opening from */
 .sheet-scroll { position: absolute; inset: 0; overflow-y: auto; overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch; padding-top: var(--bar-h); scroll-padding-top: calc(var(--bar-h) + 8px); }
 @keyframes up { from { transform: translateY(24px); opacity: 0; } to { transform: none; opacity: 1; } }
-@media (prefers-reduced-motion: reduce) { .sheet { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .sheet.opening { animation: none; } }
 .sheet-bar { position: absolute; top: 0; left: 0; right: 0; z-index: 2; box-sizing: border-box; height: var(--bar-h);
   touch-action: none; /* a bar is not something to drag */ display: flex; justify-content: space-between; align-items: center;
   padding: calc(env(safe-area-inset-top) + 4px) 12px 4px; isolation: isolate; }
