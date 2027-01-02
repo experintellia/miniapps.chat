@@ -18,7 +18,7 @@ The team pages on the service are **Reviews** (`/moderate`) and, for reviewers o
 
 ## Updates of apps
 
-Once a day the data repository looks for new releases and opens a pull request for each, at most 5 a day.
+Once a day, a data repository on GitHub looks for new releases and opens a pull request for each, at most 5 a day.
 
 1. Open it under **Submissions**. It shows what changed since the version in the store.
 2. Try the app in the **Test** tab.
@@ -42,6 +42,7 @@ Nothing people write is public before someone publishes it.
 
 - **Waiting** has new and edited reviews. Publish, or choose a reason not to: spam or advertising, not about the app, abusive or hateful,
   personal data, other. Criticism isn't a reason. The author sees the reason and your note, so write the note for them.
+  Several reviews by one person are in one row, with **Reject all** and an undo for spam. Marks such as links or repeated text are only hints.
 - **Reported** has published reviews that a reader reported. Keep it or take it down.
 - **Votes** shows the newest star ratings and what is known about the accounts, to notice fake ones.
 

@@ -45,7 +45,8 @@ It started from the forum thread
 - Review results as feedback to the developer who claimed the app, not only as a public list.
 - Spam: weigh ratings ([#118](https://github.com/experintellia/miniapps.chat/issues/118)).
 - App reports on the team pages instead of by email ([#122](https://github.com/experintellia/miniapps.chat/issues/122)).
-- App data on other forges: Forgejo ([#121](https://github.com/experintellia/miniapps.chat/issues/121)).
+- App data on a Forgejo server: built, and waiting for a store that tries it
+  ([#121](https://github.com/experintellia/miniapps.chat/issues/121)).
 
 ## Ideas for later
 
