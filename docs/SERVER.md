@@ -47,25 +47,22 @@ has a health check (`xdcstore healthcheck`, which calls `/healthz`). `server/app
 health check for zero-downtime deploys.
 
 The **Service image** workflow (`.github/workflows/service-image.yml`) only runs when started by hand. It
-builds the image for amd64 and arm64, pushes it to `ghcr.io/<owner>/miniapps-api` (or the
-`SERVICE_IMAGE` variable) tagged with the commit and `latest`, and with **deploy** ticked runs
-`dokku git:from-image <app> <image>@<digest>` on the server. For that, set the variables `DOKKU_HOST`,
-`DOKKU_KNOWN_HOSTS` (the server's host key, from `ssh-keyscan`, checked) and optionally `DOKKU_APP`
-(default `miniapps-api`), and the secret `DOKKU_SSH_KEY` (a key added with `dokku ssh-keys:add`). The
-deploy job uses the `production` environment, where required reviewers can be added. New packages on
-the GitHub registry are private: make it public, or log the server in with `dokku registry:login ghcr.io`.
+builds the image for amd64 and arm64 and pushes it to `ghcr.io/<owner>/miniapps-api` (or the
+`SERVICE_IMAGE` variable), tagged with the full commit SHA and `latest`. Make the package public once after
+the first build (the package's settings on GitHub → Change visibility), so the server can pull it.
 
-Set the service's variables on the server before the first deploy, e.g.:
+With **deploy** ticked, and only when run from the default branch, it then makes one SSH call to the
+server that sends nothing but that tag. The server does the rest: limit the key there to a forced command
+that pulls `<image>:<tag>`, checks it and deploys it, so a leaked key can do nothing else. Set the
+variables `DEPLOY_HOST`, `DEPLOY_HOSTKEY` (the server's host key from `ssh-keyscan`, checked) and
+optionally `DEPLOY_USER` (default `ci`), and the secret `DEPLOY_KEY`. The deploy job uses the `production`
+environment, where required reviewers can be added.
 
-```
-dokku config:set --no-restart miniapps-api XDCSTORE_TRUST_PROXY=1 XDCSTORE_PUBLIC_URL=https://review.example.org \
-  GITHUB_REPO=<owner>/<repo> GITHUB_APP_ID=... GITHUB_APP_PRIVATE_KEY=... GITHUB_WEBHOOK_SECRET=... XDCSTORE_REVIEWER_TOKEN=...
-dokku storage:mount miniapps-api /var/lib/dokku/data/storage/miniapps-api:/data
-```
-
-(`XDCSTORE_LISTEN=0.0.0.0:8080` and `XDCSTORE_DATA=/data` are the image's defaults. The storage folder on
-the host must belong to user 1000.) The GitHub App's private key can be one line with `\n` for the line
-breaks.
+With Dokku, the service's settings go in with `dokku config:set` before the first deploy, and `/data` needs
+a storage mount that belongs to user 1000. `XDCSTORE_LISTEN=0.0.0.0:8080` and `XDCSTORE_DATA=/data` are the
+image's defaults; set `XDCSTORE_TRUST_PROXY=1`, `XDCSTORE_PUBLIC_URL` and `GITHUB_REPO`, and the secrets
+(the GitHub App's ID, private key and webhook secret, the reviewer token) only on the server. The private
+key can be one line with `\n` for the line breaks.
 
 Try it without GitHub: make a bundle with `node scripts/review/run.mjs --out /tmp/forge/1 --xdc app.xdc
 catalog/app.json`, then run with `XDCSTORE_FORGE=local XDCSTORE_LOCAL_DIR=/tmp/forge`. Merges, comments
