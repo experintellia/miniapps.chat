@@ -1727,11 +1727,13 @@ function renderAccount() {
     };
   }
   if (staff) {
-    const row = (path, tile, title, text) => el("li", {}, el("a", { href: `${SERVICE}${path}` }, tile,
-      el("span", {}, el("b", {}, title), el("span", { class: "muted" }, text)), chevron()));
+    const row = (path, tile, title, text, n) => el("li", {}, el("a", { href: `${SERVICE}${path}` }, tile,
+      el("span", {}, el("b", {}, title), el("span", { class: "muted" }, text)), n ? el("span", { class: "count", "aria-hidden": "true" }, n) : null, chevron()));
+    const { waiting = 0, reported = 0 } = me.queue || {};
+    const todo = [waiting && `${waiting} waiting`, reported && `${reported} reported`].filter(Boolean).join(" · ");
     $("#p-staff-list").replaceChildren(...[
       me.role === "reviewer" ? row("/review", tileIcon("blue", "i-check"), "Review submissions", "New apps and updates waiting for a reviewer") : null,
-      row("/moderate", tileIcon("red", "i-flag"), "Moderate reviews", "Written reviews waiting to be checked")].filter(Boolean));
+      row("/moderate", tileIcon("red", "i-flag"), "Moderate reviews", todo || "Nothing waiting right now", waiting + reported)].filter(Boolean));
   }
 }
 // ---------- the name on your reviews ----------

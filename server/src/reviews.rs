@@ -231,6 +231,32 @@ pub async fn queue(
     }
 }
 
+/// GET /api/moderation/apps: names and icons, so the team pages don't show bare ids. An icon's address is
+/// made complete with the store's own; icons from elsewhere are left out (the pages' CSP blocks them too).
+pub async fn apps(State(st): State<Arc<AppState>>, Moderator(_): Moderator) -> Response {
+    let store = st.cfg.store_origins.first();
+    let list = st.catalog.apps().await.unwrap_or_default();
+    let apps: serde_json::Map<_, _> = list
+        .iter()
+        .map(|(id, a)| {
+            let icon = a
+                .icon
+                .as_deref()
+                .zip(store)
+                .and_then(|(i, s)| store_url(s, i));
+            (id.clone(), json!({ "name": a.name, "icon": icon }))
+        })
+        .collect();
+    Json(json!({ "apps": apps })).into_response()
+}
+
+/// `path` on the store at `origin`, or None if it leads somewhere else.
+fn store_url(origin: &str, path: &str) -> Option<String> {
+    let base = reqwest::Url::parse(origin).ok()?;
+    let url = base.join(path).ok()?;
+    (url.origin() == base.origin()).then(|| url.into())
+}
+
 #[derive(Deserialize)]
 pub struct Decide {
     /// "approve", "reject", or "reopen" (undo your last decision on it)

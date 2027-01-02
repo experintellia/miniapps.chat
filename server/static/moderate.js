@@ -4,7 +4,7 @@
 
 const $ = (s, r = document) => r.querySelector(s);
 const main = $("#main");
-let me = null, store = null, reasons = [];
+let me = null, store = null, reasons = [], apps = {};
 let tab = location.hash.slice(1) || "waiting";
 
 function el(tag, attrs = {}, ...kids) {
@@ -61,7 +61,7 @@ function ago(t) {
   const s = Math.max(0, Date.now() / 1000 - t);
   if (s < 3600) return `${Math.max(1, Math.round(s / 60))} min ago`;
   if (s < DAY) return `${Math.round(s / 3600)} h ago`;
-  if (s < 60 * DAY) return `${Math.round(s / DAY)} days ago`;
+  if (s < 60 * DAY) return s < 1.5 * DAY ? "yesterday" : `${Math.round(s / DAY)} days ago`;
   return new Date(t * 1000).toLocaleDateString();
 }
 function age(t) {
@@ -73,63 +73,99 @@ function age(t) {
   return `${Math.round(d / 365)} years old`;
 }
 const stars = (n) => el("span", { class: "mstars", role: "img", "aria-label": n ? `${n} of 5 stars` : "no rating" }, "★".repeat(n || 0), el("i", {}, "★".repeat(5 - (n || 0))));
-// Delta Chat has no handle, only a name; the key fingerprint isn't shown
-// the Fediverse handle, or for Delta Chat the start of the key (moderators only; never published)
 // an account without a name (a Delta Chat profile without one); never a piece of its key
 const nameOf = (u) => u.name || "Unnamed account";
+// the Fediverse handle, or for Delta Chat the start of the key (moderators only; never published)
 const handleOf = (identity) => identity.startsWith("fedi:") ? identity.slice(5) : identity.startsWith("dc:") ? `key ${identity.slice(3, 11)}…` : "";
 
-// ---------- reviews ----------
-function authorLine(a) {
-  const young = a.account_created_at != null && Date.now() / 1000 - a.account_created_at < 30 * DAY;
-  const quiet = a.post_count != null && a.post_count < 5;
-  const facts = [
-    el("span", {}, el("b", {}, a.name), " ", el("span", { class: "muted" }, handleOf(a.identity))),
-    // a chosen name (or Anonymous): the account behind it, which only moderators see
-    a.account_name !== a.name ? el("span", { class: "muted" }, a.account_name ? `account name: ${a.account_name}` : "account has no name") : null,
-    a.name_warning ? el("span", { class: "flag" }, "name looks official") : null,
-    a.instance === "deltachat" ? el("span", { class: "muted" }, "Delta Chat (no account age)") : null,
-    age(a.account_created_at) ? el("span", { class: young ? "flag" : "muted" }, `account ${age(a.account_created_at)}`) : null,
-    a.post_count != null ? el("span", { class: quiet ? "flag" : "muted" }, `${a.post_count} posts`) : null,
-    el("span", { class: "muted" }, `gave ${a.helpful_given} helpful vote${a.helpful_given === 1 ? "" : "s"}`),
-    el("span", { class: a.rejected ? "flag" : "muted" }, a.reviews <= 1 ? "first review" : `${a.reviews} reviews, ${a.approved} published${a.rejected ? `, ${a.rejected} not` : ""}`),
-  ];
-  return el("div", { class: "author" }, el("span", { class: "avatar", "aria-hidden": "true" }, (a.name.trim()[0] || "?").toUpperCase()),
-    el("div", { class: "facts" }, ...facts.filter(Boolean)));
+const serverOf = (instance) => (instance === "deltachat" ? "Delta Chat" : instance);
+const appName = (id) => apps[id]?.name || id;
+/** The app's icon from the store, or its first letter while there is none. */
+function appIcon(id) {
+  const letter = () => el("span", { class: "app-icon-s blank", "aria-hidden": "true" }, appName(id)[0].toUpperCase());
+  if (!apps[id]?.icon) return letter();
+  const img = el("img", { class: "app-icon-s", src: apps[id].icon, alt: "", width: 40, height: 40, loading: "lazy" });
+  img.addEventListener("error", () => img.replaceWith(letter()));
+  return img;
 }
+const symbol = (d) => {
+  const s = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  s.setAttribute("viewBox", "0 0 24 24");
+  s.setAttribute("aria-hidden", "true");
+  const p = document.createElementNS(s.namespaceURI, "path");
+  p.setAttribute("d", d);
+  s.append(p);
+  return s;
+};
+// Material Icons (rounded) by Google, Apache License 2.0
+const FLAG = "m14.4 6-.24-1.2c-.09-.46-.5-.8-.98-.8H6c-.55 0-1 .45-1 1v15c0 .55.45 1 1 1s1-.45 1-1v-6h5.6l.24 1.2c.09.47.5.8.98.8H19c.55 0 1-.45 1-1V7c0-.55-.45-1-1-1h-4.6z";
+
+// ---------- reviews ----------
+/** What deserves a closer look before deciding. Hints only: nothing is decided by them. */
+function warnings(r) {
+  const a = r.author, t = r.body;
+  const email = /[^\s@]+@[^\s@]+\.[a-z]{2,}/i;
+  return [
+    /https?:\/\/|\bwww\./i.test(t) && "Has a link",
+    email.test(t) && "Has an email address",
+    /\+?\d[\d ()/-]{7,}\d/.test(t) && "Has a long number",
+    a.name_warning && "Name looks official",
+    a.account_created_at != null && Date.now() / 1000 - a.account_created_at < 30 * DAY && `Account ${age(a.account_created_at)}`,
+    a.post_count != null && a.post_count < 5 && (a.post_count === 1 ? "Only 1 post" : a.post_count ? `Only ${a.post_count} posts` : "No posts"),
+    a.rejected && `${a.rejected} of ${a.reviews} reviews not published`,
+  ].filter(Boolean);
+}
+function authorLine(a) {
+  const facts = [
+    // a chosen name (or Anonymous): the account behind it, which only moderators see
+    a.account_name !== a.name ? (a.account_name ? `account name: ${a.account_name}` : "account has no name") : null,
+    a.instance === "deltachat" ? "Delta Chat (no account age)" : null,
+    age(a.account_created_at) ? `account ${age(a.account_created_at)}` : null,
+    a.post_count != null ? `${a.post_count} post${a.post_count === 1 ? "" : "s"}` : null,
+    a.reviews <= 1 ? "first review" : `${a.reviews} reviews, ${a.approved} published`,
+    a.helpful_given ? `gave ${a.helpful_given} helpful vote${a.helpful_given === 1 ? "" : "s"}` : null,
+  ];
+  return el("div", { class: "author" }, el("p", {}, el("b", {}, a.name), " ", el("span", { class: "muted" }, handleOf(a.identity))),
+    el("p", { class: "muted facts" }, facts.filter(Boolean).join(" · ")));
+}
+// only where a list mixes them: everything in Waiting waits, everything in Reported is published
 function statusBadge(r) {
-  if (r.status === "pending") return el("span", { class: "badge warn" }, "waiting");
-  if (r.status === "approved") return el("span", { class: "badge ok" }, "published");
-  return el("span", { class: "badge error" }, `not published: ${r.reason || "?"}`);
+  if (tab !== "decided") return null;
+  if (r.status === "approved") return el("span", { class: "badge ok" }, "Published");
+  return el("span", { class: "badge error" }, "Not published");
 }
 function reviewCard(r) {
-  const appLink = store ? el("a", { href: `${store}/#app/${encodeURIComponent(r.app_id)}`, target: "_blank", rel: "noopener" }, r.app_id, " ↗") : r.app_id;
-  const titleId = `review-${r.id}`;
-  const title = el("h2", { class: "visually-hidden", id: titleId, tabindex: "-1" }, `${r.app_id}, review by ${r.author.name}`);
+  const titleId = `review-${r.id}`, name = appName(r.app_id);
+  const title = el("h2", { class: "visually-hidden", id: titleId, tabindex: "-1" }, `${name}, review by ${r.author.name}`);
   const card = el("article", { class: "card mcard", "data-id": r.id, "aria-labelledby": titleId });
-  const takeDown = r.status === "approved";
+  const published = r.status === "approved", reported = r.reports.length > 0;
   // Rejecting is its own step: the reasons only appear after "Don't publish…" is pressed,
   // so they can't be read as reasons for publishing.
   const reasonName = `why-${r.id}`;
   const why = el("p", { class: "why-error", role: "alert", id: `why-error-${r.id}` });
   const reasonList = el("div", { class: "reasons", role: "radiogroup", "aria-label": "Reason", "aria-describedby": why.id, onchange: () => { why.textContent = ""; } },
-    ...reasons.map((x) => el("label", { class: "reason" }, el("input", { type: "radio", name: reasonName, value: x }), " ", REASON[x] || x)));
-  const note = el("input", { placeholder: "Note to the author (optional)", maxlength: "500", "aria-label": "Note to the author" });
+    ...reasons.map((x) => el("label", { class: "reason" }, el("input", { type: "radio", name: reasonName, value: x, checked: r.reason === x || null }), REASON[x] || x)));
+  const note = el("textarea", { placeholder: "Note to the author (optional)", maxlength: "500", rows: "2", "aria-label": "Note to the author" });
+  note.value = r.note || "";
   const picked = () => reasonList.querySelector("input:checked")?.value || "";
+  let busy = false; // a second tap while the first one is on its way
   const decide = async (action) => {
     if (action === "reject" && !picked()) { why.textContent = "Pick a reason first."; return reasonList.querySelector("input")?.focus(); }
+    if (busy) return;
+    busy = true;
     try {
       // updated_at: the server refuses if the author edited the review since this page loaded it
       await api(`/api/moderation/reviews/${r.id}`, action === "reject"
         ? { action, updated_at: r.updated_at, reason: picked(), note: note.value || undefined }
         : { action, updated_at: r.updated_at });
       const done = action === "approve" ? "Published." : "Not published.";
-      const undoButton = el("button", { class: "link", "aria-describedby": titleId, onclick: undo }, "Undo");
-      card.replaceChildren(title, el("p", { class: "muted done" }, `${done} `, undoButton));
+      const undoButton = el("button", { class: "btn", "aria-describedby": titleId, onclick: undo }, "Undo");
+      card.classList.add("decided", action === "approve" ? "yes" : "no");
+      card.replaceChildren(title, appIcon(r.app_id), el("p", { class: "done" }, el("b", {}, done), " ", el("span", { class: "muted" }, `${name}, by ${r.author.name}`)), undoButton);
       undoButton.focus({ preventScroll: true });
       say(done);
       refreshCounts();
-    } catch (e) { failed(e); }
+    } catch (e) { failed(e); } finally { busy = false; }
   };
   // Undo puts the review back where it was: waiting, or published with its reports open
   const undo = async () => {
@@ -144,57 +180,64 @@ function reviewCard(r) {
     } catch (e) { failed(e); }
   };
   const own = me && r.author.id === me.id;
-  const rejectLabel = takeDown ? "Take down" : "Don't publish";
+  const rejectLabel = published ? "Take down" : r.status === "rejected" ? "Change reason" : "Don't publish";
   const rejectPanel = el("fieldset", { class: "reject", hidden: "" },
-    el("legend", {}, takeDown ? "Why take it down?" : "Why not publish it?"),
+    el("legend", {}, published ? "Why take it down?" : "Why not publish it?"),
     reasonList, why, note,
-    el("div", { class: "row" },
-      el("button", { class: "btn danger solid", "aria-describedby": titleId, onclick: () => decide("reject") }, rejectLabel),
-      el("button", { class: "btn", onclick: () => { rejectPanel.hidden = true; actions.hidden = false; actions.lastElementChild.focus(); } }, "Cancel")));
-  const keepLabel = takeDown ? "Keep published" : "Publish";
-  const actions = el("div", { class: "row mactions" },
-    el("button", { class: "btn primary", "aria-describedby": titleId, onclick: () => decide("approve") }, keepLabel),
+    el("div", { class: "mactions" },
+      el("button", { class: "btn", onclick: () => { rejectPanel.hidden = true; actions.hidden = false; actions.firstElementChild.focus(); } }, "Cancel"),
+      el("button", { class: "btn danger solid", "aria-describedby": titleId, onclick: () => decide("reject") }, rejectLabel)));
+  // the same order everywhere: no on the left, yes on the right
+  const actions = el("div", { class: "mactions" },
     el("button", { class: "btn danger", "aria-describedby": titleId,
-      onclick: () => { actions.hidden = true; rejectPanel.hidden = false; reasonList.querySelector("input")?.focus(); } }, `${rejectLabel}…`));
+      onclick: () => { actions.hidden = true; rejectPanel.hidden = false; reasonList.querySelector("input:checked, input")?.focus(); } }, `${rejectLabel}…`),
+    // published and not reported: there is nothing to keep
+    published && !reported ? null : el("button", { class: "btn primary", "aria-describedby": titleId, onclick: () => decide("approve") }, published ? "Keep published" : "Publish"));
+  const warn = warnings(r);
   card.append(title, ...[
-    el("div", { class: "mhead" }, stars(r.stars), el("span", { class: "app" }, appLink), el("span", { class: "muted" }, ago(r.updated_at)), statusBadge(r)),
+    el("div", { class: "mhead" }, appIcon(r.app_id), el("div", {},
+      store ? el("a", { class: "app", href: `${store}/#app/${encodeURIComponent(r.app_id)}`, target: "_blank", rel: "noopener" }, name) : el("b", { class: "app" }, name),
+      el("p", { class: "muted" }, stars(r.stars), " ", ago(r.updated_at))), statusBadge(r)),
+    reported ? el("div", { class: "reports" }, symbol(FLAG), el("span", {}, "Reported: ", r.reports.map(([why, n]) => `${n}× ${REASON[why] || why}`).join(", "))) : null,
     el("p", { class: "body" }, r.body),
-    r.helpful ? el("p", { class: "muted small" }, `${r.helpful} found it helpful`) : null,
-    r.reports.length ? el("p", { class: "reports" }, "Reported: ", r.reports.map(([why, n]) => `${n}× ${REASON[why] || why}`).join(", ")) : null,
-    r.note ? el("p", { class: "muted" }, `Note: ${r.note}`) : null,
-    r.moderated_by ? el("p", { class: "muted small" }, `${r.status === "approved" ? "Published" : "Not published"} by ${r.moderated_by}, ${ago(r.moderated_at)}`) : null,
+    warn.length ? el("ul", { class: "warnings", "aria-label": "Look closer" }, ...warn.map((w) => el("li", {}, w))) : null,
     authorLine(r.author),
-    ...(own ? [el("p", { class: "muted own" }, "This is your own review. Another moderator decides on it.")] : [actions, rejectPanel]),
+    r.moderated_by || r.reason || r.helpful ? el("p", { class: "muted small" }, [
+      r.moderated_by && `${published ? "Published" : "Not published"} by ${r.moderated_by}, ${ago(r.moderated_at)}`,
+      r.reason && `Reason: ${REASON[r.reason] || r.reason}`, r.note && `Note: ${r.note}`,
+      r.helpful && `${r.helpful} found it helpful`].filter(Boolean).join(" · ")) : null,
+    ...(own ? [el("p", { class: "own" }, el("b", {}, "Your own review."), " Another moderator decides on it.")] : [actions, rejectPanel]),
   ].filter(Boolean));
   return card;
 }
 
 // ---------- votes ----------
 function votesView(votes) {
+  if (!votes.length) return [el("p", { class: "muted empty" }, "No ratings yet.")];
   const byServer = new Map();
   for (const v of votes) byServer.set(v.instance, (byServer.get(v.instance) || 0) + 1);
   const servers = [...byServer].sort((a, b) => b[1] - a[1]);
   return [
-    el("p", { class: "muted" }, "The newest star ratings, with what was known about each account when it voted. Every vote counts the same for now."),
-    el("div", { class: "chips" }, ...servers.map(([s, n]) => el("span", { class: "chip", title: `${n} votes from ${s === "deltachat" ? "Delta Chat" : s}` }, s === "deltachat" ? "Delta Chat" : s, el("b", {}, ` ${n}`)))),
-    el("div", { class: "card tablewrap", role: "region", "aria-label": "Newest star ratings", tabindex: "0" }, el("table", { class: "votes" },
-      el("thead", {}, el("tr", {}, ...["App", "Stars", "Who", "Server", "Account", "Posts", "When"].map((h) => el("th", { scope: "col" }, h)))),
-      el("tbody", {}, ...votes.map((v) => el("tr", {},
-        el("td", {}, v.app_id), el("td", {}, stars(v.stars)), el("td", {}, nameOf(v)),
-        el("td", {}, v.instance === "deltachat" ? "Delta Chat" : v.instance),
-        el("td", {}, age(v.account_created_at) || "–"), el("td", {}, v.post_count ?? "–"), el("td", {}, ago(v.at))))))),
+    el("p", { class: "muted intro" }, "The newest star ratings, with what was known about each account when it voted. Every vote counts the same for now."),
+    el("div", { class: "chips" }, ...servers.map(([s, n]) => el("span", { class: "chip", title: `${n} votes from ${serverOf(s)}` }, serverOf(s), el("b", {}, ` ${n}`)))),
+    el("ul", { class: "card rows", "aria-label": "Newest star ratings" }, ...votes.map((v) => el("li", { class: "vote" }, appIcon(v.app_id),
+      el("div", {}, el("b", {}, appName(v.app_id)), el("p", {}, stars(v.stars))),
+      el("div", {}, el("span", {}, nameOf(v)), el("p", { class: "muted small" }, [serverOf(v.instance), age(v.account_created_at) && `account ${age(v.account_created_at)}`,
+        v.post_count != null && `${v.post_count} post${v.post_count === 1 ? "" : "s"}`].filter(Boolean).join(" · "))),
+      el("span", { class: "muted small when" }, ago(v.at))))),
   ];
 }
 
 // ---------- people ----------
+const ROLE = { user: "No role", moderator: "Moderator", reviewer: "Reviewer" };
 async function peopleView() {
-  const box = el("div", { class: "list" });
-  const search = el("input", { type: "search", placeholder: "Search by name or handle", "aria-label": "Search people" });
+  const box = el("div");
+  const search = el("input", { type: "search", placeholder: "Find someone to give a role", "aria-label": "Search people" });
   const load = async () => {
     const { users } = await api(`/api/moderation/users?q=${encodeURIComponent(search.value)}`);
-    box.replaceChildren(...(users.length ? users.map((u) => {
+    const row = (u) => {
       const sel = el("select", { "aria-label": `Role of ${nameOf(u)}`, disabled: u.id === me.id || null },
-        ...["user", "moderator", "reviewer"].map((r) => el("option", { value: r, selected: u.role === r || null }, r)));
+        ...["user", "moderator", "reviewer"].map((r) => el("option", { value: r, selected: u.role === r || null }, ROLE[r])));
       // choosing doesn't change anything yet: the arrow keys alone would hand out rights
       const save = el("button", { class: "btn primary", hidden: "", "aria-label": `Save role of ${nameOf(u)}` }, "Save");
       sel.addEventListener("change", () => { save.hidden = sel.value === u.role; });
@@ -208,14 +251,17 @@ async function peopleView() {
           save.hidden = true;
         } catch (e) { failed(e); }
       });
-      return el("div", { class: "card person" }, el("span", { class: "avatar", "aria-hidden": "true" }, (u.name.trim()[0] || "?").toUpperCase()),
-        el("div", {}, el("b", {}, nameOf(u)), el("br"), el("span", { class: "muted" }, handleOf(u.identity))), el("div", { class: "row" }, sel, save));
-    }) : [el("p", { class: "muted" }, "Nobody found.")]));
+      return el("li", { class: "person" }, el("div", {}, el("b", {}, nameOf(u)), u.id === me.id ? el("span", { class: "badge" }, "You") : null,
+        el("p", { class: "muted small" }, handleOf(u.identity))), el("div", { class: "row" }, save, sel));
+    };
+    box.replaceChildren(el("h2", { class: "sub" }, search.value.trim() ? "Found" : "The team"),
+      users.length ? el("ul", { class: "card rows" }, ...users.map(row)) : el("p", { class: "muted empty" }, "Nobody found. People show up here once they have signed in."));
   };
   let t;
   search.addEventListener("input", () => { clearTimeout(t); t = setTimeout(() => load().then(() => say(`${box.querySelectorAll(".person").length} found`), failed), 250); });
   await load();
-  return [el("p", { class: "muted" }, "Moderators check written reviews. Reviewers also review app submissions and give roles. Roles in the server's configuration come back at the next sign-in."), search, box];
+  return [el("p", { class: "muted intro" }, el("b", {}, "Moderators"), " check written reviews. ", el("b", {}, "Reviewers"),
+    " also review app submissions and give roles. Roles in the server's configuration come back at the next sign-in."), search, box];
 }
 
 // ---------- page ----------
@@ -224,7 +270,7 @@ async function refreshCounts() {
   try { ({ counts } = await api("/api/moderation/queue?limit=0")); drawTabs(); } catch {}
 }
 function drawTabs() {
-  const tabs = [["waiting", `Waiting (${counts.waiting})`], ["reported", `Reported (${counts.reported})`], ["decided", "Decided"], ["votes", "Votes"]];
+  const tabs = [["waiting", "Waiting", counts.waiting], ["reported", "Reported", counts.reported], ["decided", "Decided"], ["votes", "Votes"]];
   if (me.role === "reviewer") tabs.push(["people", "People"]);
   let bar = $(".tabs");
   if (!bar) {
@@ -232,16 +278,17 @@ function drawTabs() {
       "aria-controls": "tabbody", onclick: () => { tab = k; history.replaceState(null, "", `#${k}`); show(); } })));
     tabKeys(bar);
   }
-  for (const [k, label] of tabs) {
+  for (const [k, label, n] of tabs) {
     const b = $(`[data-key="${k}"]`, bar);
-    b.textContent = label;
+    b.replaceChildren(label, ...(n ? [" ", el("span", { class: "count" }, n)] : []));
     b.setAttribute("aria-selected", String(k === tab));
     b.tabIndex = k === tab ? 0 : -1;
   }
-  document.title = `${tabs.find(([k]) => k === tab)?.[1].replace(/ \(.*/, "") || "Reviews"} · Moderation · xdc store`;
+  document.title = `${tabs.find(([k]) => k === tab)?.[1] || "Reviews"} · Moderation · xdc store`;
   return bar;
 }
 async function show() {
+  const mine = tab; // another tab can be opened while this one loads
   const body = el("div", { id: "tabbody", role: "tabpanel", "aria-labelledby": `tab-${tab}` }, el("p", { class: "muted" }, "Loading…"));
   // only the panel is new; the tabs stay, and the focus with them
   if ($("#tabbody")) { drawTabs(); $("#tabbody").replaceWith(body); }
@@ -249,20 +296,38 @@ async function show() {
   try {
     if (tab === "votes") return body.replaceChildren(...votesView((await api("/api/moderation/votes")).votes));
     if (tab === "people") return body.replaceChildren(...await peopleView());
-    const data = await api(`/api/moderation/queue?status=${tab}`);
+    const data = await api(`/api/moderation/queue?status=${mine}`);
+    if (mine !== tab) return;
     ({ counts, reasons, store } = data);
     drawTabs();
     const empty = { waiting: "Nothing waiting. New reviews show up here before anyone else sees them.",
       reported: "No reports. Published reviews that readers report show up here.", decided: "Nothing decided yet." }[tab];
     body.replaceChildren(...(data.reviews.length ? data.reviews.map(reviewCard) : [el("p", { class: "muted empty" }, empty)]));
   } catch (e) {
-    body.replaceChildren(el("p", { class: "warn" }, e.status === 403 ? "Your account isn't a moderator." : e.message));
+    body.replaceChildren(el("p", { class: "warn" }, e.message));
   }
 }
 
-api("/api/me").then((m) => {
+/** Signed in, but not on the team: what the server's admin needs to change that. */
+function noRole() {
+  const copy = el("button", { class: "btn", onclick: async () => {
+    try { await navigator.clipboard.writeText(me.identity); copy.textContent = "Copied"; say("Copied"); setTimeout(() => { copy.textContent = "Copy"; }, 1500); }
+    catch { getSelection().selectAllChildren(id); say("Selected"); }
+  } }, "Copy");
+  const id = el("code", { class: "identity" }, me.identity);
+  $(".top nav").hidden = true; // nothing there for them
+  main.replaceChildren(el("h1", {}, "Your account isn't on the team"), el("div", { class: "card norole" },
+    el("p", {}, "To make it a reviewer or moderator, the server's admin adds this ID to ", el("code", {}, "XDCSTORE_REVIEWERS"), " or ", el("code", {}, "XDCSTORE_MODERATORS"),
+      ". A reviewer can also give you a role under People."),
+    el("div", { class: "idrow" }, id, copy),
+    el("p", { class: "muted small" }, "With a changed configuration, the role comes at your next sign-in.")));
+}
+
+api("/api/me").then(async (m) => {
   me = m;
-  $("#me").textContent = `${nameOf(m)} · ${m.role}`;
-  $("#nav-review").hidden = m.role !== "reviewer";
-  show();
+  $("#me").textContent = `${nameOf(m)}${ROLE[m.role] && m.role !== "user" ? ` · ${m.role}` : ""}`;
+  if (m.role === "user") return noRole();
+  for (const s of ["#nav-review", "#nav-downloads"]) $(s).hidden = m.role !== "reviewer";
+  try { ({ apps } = await api("/api/moderation/apps")); } catch {} // ids instead of names
+  await show();
 }).catch(() => {});
