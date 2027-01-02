@@ -165,6 +165,44 @@ pub struct StartQuery {
     pub nonce: Option<String>,
     /// Fediverse only: the server, as people type it.
     pub instance: Option<String>,
+    /// Without return_to: the value our /login page put into its forms and into START_COOKIE.
+    pub start: Option<String>,
+}
+
+/// Set by /login, sent only with requests from this service's own pages (SameSite=Strict).
+pub const START_COOKIE: &str = "xs_start";
+
+/// The START_COOKIE value for /login's forms: the browser's own if it has one (two tabs), else a new one.
+pub fn start_value(headers: &HeaderMap) -> String {
+    match auth::cookie(headers, START_COOKIE) {
+        Some(v) if v.len() == 64 && v.bytes().all(|b| b.is_ascii_hexdigit()) => v,
+        _ => auth::random_token(),
+    }
+}
+
+pub fn start_cookie(st: &AppState, value: &str) -> HeaderValue {
+    let secure = if st.cfg.secure_cookies() {
+        "; Secure"
+    } else {
+        ""
+    };
+    HeaderValue::from_str(&format!(
+        "{START_COOKIE}={value}; Path=/auth; HttpOnly; SameSite=Strict; Max-Age=3600{secure}"
+    ))
+    .expect("hex is a valid header value")
+}
+
+/// A login that ends with a session on this service's pages must have been started on our own /login. Otherwise a
+/// link from anywhere could start a login with the sender's own server, which approves at once, and the person
+/// who clicks would be signed in to the sender's account: here, and through `session` in the store too. Logins
+/// for the store don't need this: the store only takes a token next to the random value its own tab made.
+pub fn not_started_here(ret: &Return, headers: &HeaderMap, q: &StartQuery) -> Option<Response> {
+    let Return::Page(p) = ret else { return None };
+    let ok = matches!(
+        (auth::cookie(headers, START_COOKIE), q.start.as_deref()),
+        (Some(c), Some(s)) if c.len() == 64 && c == s
+    );
+    (!ok).then(|| Redirect::to(&format!("/login?next={}", urlencode(p))).into_response())
 }
 
 /// Where a login may return to. Anything not allowed falls back to this service's start page.
@@ -317,18 +355,45 @@ pub fn store_continue(st: &AppState) -> Option<String> {
 /// for the store tab that asked, like at the end of a login started there. It goes only to a store origin,
 /// in the fragment next to the store's random value, so no other site can get it, and a link made by someone
 /// else only hands people their own session. Without a session, the store shows the sign-in sheet.
-pub async fn session(st: S, user: Result<auth::SignedIn, Response>, q: Q) -> Response {
+///
+/// Only the cookie counts, never a store token, so a token can't be swapped for new ones. For someone without a
+/// role the cookie session ends here: from now on they are signed in in the store only, and signing out there
+/// is enough, also on a shared computer.
+pub async fn session(
+    st: S,
+    headers: HeaderMap,
+    user: Result<auth::SignedIn, Response>,
+    q: Q,
+) -> Response {
     let ret = parse_return(&st, &q);
     let Return::Store(url, nonce) = &ret else {
         return Redirect::to("/account").into_response();
     };
-    let Ok(auth::SignedIn(user)) = user else {
-        return fail(&ret, "You're signed out here. Please sign in again.");
+    let cookie = auth::cookie(&headers, auth::COOKIE);
+    let user = match user {
+        Ok(auth::SignedIn(u))
+            if cookie.is_some() && !headers.contains_key(header::AUTHORIZATION) =>
+        {
+            u
+        }
+        _ => return fail(&ret, "You're signed out here. Please sign in again."),
     };
-    match auth::start_store_session(&st, &user) {
-        Ok(token) => Redirect::to(&format!("{url}#xs_token={token}&n={nonce}")).into_response(),
-        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+    let token = match auth::start_store_session(&st, &user) {
+        Ok(t) => t,
+        Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+    };
+    let to = Redirect::to(&format!("{url}#xs_token={token}&n={nonce}"));
+    if user.role != Role::User {
+        return to.into_response();
     }
+    if let Some(c) = cookie {
+        let _ = st.db.delete_session(&auth::hash(&c));
+    }
+    let gone = format!(
+        "{}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0",
+        auth::COOKIE
+    );
+    ([(header::SET_COOKIE, gone)], to).into_response()
 }
 
 /// This service's start page for a role.

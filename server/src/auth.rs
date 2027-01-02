@@ -20,7 +20,7 @@ use serde_json::json;
 use sha2::{Digest, Sha256};
 use std::sync::Arc;
 
-const COOKIE: &str = "xs_session";
+pub const COOKIE: &str = "xs_session";
 const COOKIE_TTL: i64 = 30 * 24 * 3600;
 const STORE_TTL: i64 = 180 * 24 * 3600;
 

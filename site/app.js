@@ -1651,7 +1651,8 @@ async function svc(path, { method = "GET", body } = {}) {
 // tab's random value), the same way as a sign-in started here.
 if (location.hash === "#xs_continue") {
   history.replaceState(null, "", location.pathname + location.search + "#profile");
-  if (SERVICE && !storeToken()) { signinFrom = "#profile"; startLogin("session"); }
+  // also with a token already here: it may have run out, and the service's session is the newer sign-in
+  if (SERVICE) { signinFrom = "#profile"; startLogin("session"); }
 }
 function openSignIn(why) {
   if (!SERVICE) return;

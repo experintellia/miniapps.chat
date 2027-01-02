@@ -207,7 +207,10 @@ by hand; configuration wins for anyone it lists. Entries are compared the way lo
 
 Someone without a role who signs in on the service's own `/login` goes back to the store (the first of
 `XDCSTORE_STORE_ORIGINS`, with `?beta=1`), and the store tab gets a token of that session from `GET /auth/session`,
-only for a store origin and next to the tab's own random value. Sent to `/login` from a staff page, they land on
+only for a store origin, next to the tab's own random value, and only for the service's cookie (never a store
+token). For someone without a role the service's session ends there, so signing out in the store is enough. Logins
+that end on the service's own pages only start from its `/login` (a value in its forms and in a `SameSite=Strict`
+cookie); any other link to `/auth/…` without `return_to` leads to `/login`. Sent to `/login` from a staff page, they land on
 `/account` instead, which says that the account has no role and shows the identity to put into `XDCSTORE_REVIEWERS`
 or `XDCSTORE_MODERATORS`. A sign-in from a store whose address isn't listed warns in the log with that address.
 
