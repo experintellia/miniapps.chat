@@ -236,6 +236,10 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/api/moderation/apps", get(reviews::apps))
         .route("/api/moderation/reviews/{id}", post(reviews::decide))
         .route("/api/moderation/users", get(reviews::users))
+        .route(
+            "/api/moderation/users/{id}/reviews",
+            post(reviews::decide_all),
+        )
         .route("/api/moderation/users/{id}/role", post(reviews::set_role))
         .route("/moderate", get(moderate_page))
         .route(
