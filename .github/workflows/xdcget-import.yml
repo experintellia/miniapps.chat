@@ -1,0 +1,46 @@
+name: xdcget import
+
+# Brings the apps of the official webxdc collection (webxdc.org/apps, built with xdcget) into the store
+# one by one, each as its own pull request through the submission checks and the review, with a store page
+# that the reviewer rewrites before approving. Only a few are open at a time. Closing one without merging leaves that app out. See scripts/review/import-xdcget.mjs.
+# Needs Settings → Actions → General → "Allow GitHub Actions to create and approve pull requests".
+# Only started by hand for now: the daily run, and opening the next app when an import pull request is merged
+# or closed, come back once the app data has its own repository.
+on:
+  workflow_dispatch:
+    inputs:
+      max_open:
+        description: "How many import pull requests may be open at once"
+        default: "2"
+      apps:
+        description: "Import exactly these xdcget app ids (comma-separated), also ones skipped before"
+        default: ""
+
+permissions:
+  contents: write       # the import branch
+  pull-requests: write  # the pull request and its label
+  actions: write        # start the submission checks on it
+
+concurrency:
+  group: xdcget-import
+  cancel-in-progress: false
+
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - name: Open the next import pull requests
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          MAX_OPEN: ${{ inputs.max_open || vars.XDCGET_MAX_OPEN || '2' }}
+          APPS: ${{ inputs.apps }}
+          # apps the editors left out, never imported; a repository variable so the ids stay out of the code
+          XDCGET_SKIP: ${{ vars.XDCGET_SKIP }}
+        run: node scripts/review/import-xdcget.mjs --repo "$GITHUB_REPOSITORY" --max-open "$MAX_OPEN" --apps "$APPS"

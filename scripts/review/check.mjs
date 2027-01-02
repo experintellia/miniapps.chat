@@ -7,6 +7,9 @@ import path from "node:path";
 import { readZip } from "./zip.mjs";
 import { validate, FIELD_ORDER, BEHAVIOURS, NEEDS_UPDATES, NEEDS_REALTIME, SHARES_NOTHING } from "../../site/submit/schema.js";
 
+/** Branch prefix of the xdcget import's pull requests (scripts/review/import-xdcget.mjs BRANCH). */
+export const IMPORT_BRANCH = "import/xdcget/";
+
 export const MAX_XDC = 50 * 1024 * 1024;
 const BIG_XDC = 10 * 1024 * 1024;
 
@@ -121,10 +124,12 @@ export function httpsUrl(u) {
 /**
  * Ids of the apps listed in catalog.json, lowercase like the names of submission files. They follow
  * the same rules as scripts/build_apps.py `curated_id`. Submissions can't use them: they would replace the app.
+ * Each id maps to whether the entry comes from the official xdcget collection: only that one can be imported.
  */
 export function curatedIds(catalog) {
-  return new Set((catalog.apps || []).map((a) =>
-    String(a.id || a.xdcget || (a.asset ? a.asset.replace(/\.xdc$/, "") : (a.repo || "").split("/")[1]) || "").toLowerCase()).filter(Boolean));
+  return new Map((catalog.apps || []).map((a) => [
+    String(a.id || a.xdcget || (a.asset ? a.asset.replace(/\.xdc$/, "") : (a.repo || "").split("/")[1]) || "").toLowerCase(),
+    Boolean(a.xdcget)]).filter(([id]) => id));
 }
 
 // webxdc API usage. Matched in the bundled code, so libraries that wrap the API are covered too.
@@ -342,18 +347,39 @@ async function compareWithApproved(dir, previous, files, report) {
 }
 
 /**
+ * Where a submission comes from. The "imported": "xdcget" marker (store page not written by the developer,
+ * replaces the hand-picked official listing on approval) is only trusted on the import's own pull requests:
+ * an import/xdcget/<id> branch of this repository, or an update of a file that was imported before.
+ * `pr` is {head_ref, same_repo} (null when checking local files), `curated` the ids
+ * from curatedIds(). An app in catalog.json that isn't from the collection can't be replaced by an import either.
+ */
+export function provenance(id, sub, { pr = null, curated = new Map(), previous = null } = {}) {
+  const findings = [];
+  const fromImport = Boolean(pr && pr.same_repo && pr.head_ref === IMPORT_BRANCH + id);
+  const wasImported = previous?.sub?.imported === "xdcget";
+  const imported = sub.imported === "xdcget";
+  if (imported && !fromImport && !wasImported)
+    findings.push(pr
+      ? { level: "error", code: "imported", text: `"imported": "xdcget" is set only by the xdcget import, on an ${IMPORT_BRANCH}${id} branch of this repository. Remove it.` }
+      : { level: "warn", code: "imported", text: `"imported": "xdcget" can't be verified outside a pull request from the xdcget import.` });
+  if (curated.has(id) && !(curated.get(id) && imported && (fromImport || wasImported)))
+    findings.push({ level: "error", code: "curated-id", text: `"${id}" is the id of an app listed in catalog.json. A submission would replace that app; pick another id. (Only the xdcget import can replace a listing from the official webxdc collection.)` });
+  return findings;
+}
+
+/**
  * Full check of one submission file into outDir/<id>/: submission.json, app.xdc, files/, report.json.
  * For an update, `previous` is the approved version ({sub, xdc?}) and the bundle also gets previous/ and
  * changes.json, so the reviewer sees what changed.
  */
-export async function checkSubmission(id, sub, outDir, { isUpdate = false, otherChanges = [], xdc = null, previous = null, curated = new Set() } = {}) {
+export async function checkSubmission(id, sub, outDir, { isUpdate = false, otherChanges = [], xdc = null, previous = null, pr = null, curated = new Map() } = {}) {
   const dir = path.join(outDir, id);
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, "submission.json"), JSON.stringify(sub, null, 2) + "\n");
   const report = { id, checked_at: new Date().toISOString(), ok: false, findings: [], submission: sub };
   const fail = (code, text) => { report.findings.push({ level: "error", code, text }); };
   for (const e of validate(sub, id)) fail("format", e);
-  if (curated.has(id)) fail("curated-id", `"${id}" is the id of an app listed in catalog.json. A submission would replace that app; pick another id.`);
+  report.findings.push(...provenance(id, sub, { pr, curated, previous }));
   if (previous?.sub) {
     report.listing_changes = listingChanges(previous.sub, sub);
     const who = report.listing_changes.filter((c) => IDENTITY.includes(c.field)).map((c) => c.field);
