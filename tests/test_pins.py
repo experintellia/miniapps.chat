@@ -81,6 +81,27 @@ class Pins(unittest.TestCase):
             build.write_desktop_lock(apps)
             self.assertEqual(json.loads((self.root / "site" / "xdcget-lock.json").read_text())[0]["description"], expected)
 
+    def desktop_url(self, **env):
+        self.pin(description="Long text")
+        self.web = {URL: OLD}
+        with mock.patch.dict("os.environ", env), contextlib.redirect_stderr(io.StringIO()) as err:
+            build.write_desktop_lock(build.build_catalog_apps())
+        return json.loads((self.root / "site" / "xdcget-lock.json").read_text())[0]["url"], err.getvalue()
+
+    def test_desktop_downloads_go_through_the_service_only_when_it_works(self):
+        api, counted = "https://api.store.example", "https://api.store.example/api/downloads/one-app/file"
+        asked = []
+        for answer, expected in ((LIVE, counted), ("https://other.example/apps/one-app.xdc", LIVE), (None, LIVE), (OSError("down"), LIVE)):
+            with mock.patch.object(build, "redirect_of", side_effect=[answer]) as probe:
+                url, err = self.desktop_url(STORE_DOWNLOADS_URL=api + "/")
+            asked += [c.args[0] for c in probe.call_args_list]
+            self.assertEqual((url, "::warning::" in err), (expected, expected == LIVE), answer)
+        self.assertEqual(set(asked), {counted})
+
+    def test_desktop_downloads_are_direct_without_counting(self):
+        with mock.patch.object(build, "redirect_of", side_effect=AssertionError("asked")):
+            self.assertEqual(self.desktop_url(STORE_DOWNLOADS_URL=""), (LIVE, ""))
+
     def test_never_ships_a_changed_file(self):
         self.pin()
         self.web = {URL: NEW, COPY: NEW, LIVE: NEW}
