@@ -349,7 +349,7 @@ async fn developer_page(
     uri: axum::http::Uri,
 ) -> Response {
     match user {
-        Ok(_) => page(&st, DEVELOPER_HTML.into()),
+        Ok(_) => page(&st, team_page(&st.cfg, DEVELOPER_HTML)),
         Err(_) => to_login(&uri),
     }
 }
@@ -389,7 +389,7 @@ async fn submit_page(
 }
 
 async fn claims_page(State(st): State<Arc<AppState>>) -> Response {
-    page(&st, CLAIMS_HTML.into())
+    page(&st, team_page(&st.cfg, CLAIMS_HTML))
 }
 
 /// What the static store calls with its token: CORS for the store's origins.
@@ -540,7 +540,7 @@ async fn moderate_page(State(st): State<Arc<AppState>>) -> Response {
     page(&st, team_page(&st.cfg, MODERATE_HTML))
 }
 
-/// A team page with the way back to the store in its header, when the store's address is known.
+/// A page for the team or for developers, with the way back to the store in its header, when the store's address is known.
 fn team_page(cfg: &config::Config, html: &str) -> String {
     let link = cfg.store_origins.first().map(|o| {
         format!(

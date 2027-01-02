@@ -19,6 +19,9 @@ test.describe("developer pages", () => {
   test.skip(!BIN, "set XDCSTORE_BIN to the xdcstore binary");
   test.describe.configure({ mode: "serial" });
   test.use({ baseURL: BASE, actionTimeout: 5000 });
+  // an address for each test: sign-ins are limited per address
+  let client = 0;
+  test.beforeEach(({ context }) => context.setExtraHTTPHeaders({ "x-forwarded-for": `192.0.2.${++client}` }));
   test.beforeAll(async () => { w = await startWorld({ port: PORT, side: 8161, mockPorts: { mastodon: MASTODON, misskey: 8163, loginbot: 8164 } }); });
   test.afterAll(async () => { await w?.stop(); });
 

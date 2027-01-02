@@ -63,7 +63,7 @@ export async function startWorld({ port, side, mockPorts, env = {} }) {
   });
   await new Promise((r) => server.listen(side, "127.0.0.1", r));
   const store = `http://127.0.0.1:${side}`;
-  const svc = await startService({ port, dir, mockPorts, env: { XDCSTORE_APPS: `${store}/apps.json`, XDCSTORE_STORE_ORIGINS: store, XDCSTORE_SUBMIT: "1",
+  const svc = await startService({ port, dir, mockPorts, env: { XDCSTORE_APPS: `${store}/apps.json`, XDCSTORE_STORE_ORIGINS: store, XDCSTORE_SUBMIT: "1", XDCSTORE_TRUST_PROXY: "1",
     XDCSTORE_TEST_CLAIM_API: `${store}/api`, XDCSTORE_REVIEWERS: `fedi:@rita@127.0.0.1:${mockPorts.mastodon}`, ...env } });
   const pr = (n, file) => path.join(dir, "forge", String(n), file);
   return {
