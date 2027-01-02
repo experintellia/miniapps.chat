@@ -4,6 +4,10 @@ The code behind [miniapps.chat](https://miniapps.chat), a community-run store fo
 [webxdc](https://webxdc.org) mini apps: small apps you share in a chat and use together,
 in Delta Chat and other messengers that support webxdc.
 
+**Looking for the apps?** They are in [miniapps.chat-data](https://github.com/experintellia/miniapps.chat-data): which
+apps are listed, their versions, screenshots and review results. Ask there for another look at your app. This repository
+is the store's code, and the place for ideas and problems with the store itself. ([How the two fit together](#app-data))
+
 > **Status: prototype.** The store works, but nothing here is stable yet.
 > Expect things to be renamed, rewritten or thrown away.
 
@@ -35,9 +39,6 @@ and get the `.xdc` files from there. Desktop opens them directly. On phones, get
 file into Delta Chat is much shakier.
 
 ## What's in this repo
-
-The apps themselves are in [miniapps.chat-data](https://github.com/experintellia/miniapps.chat-data): which apps are
-listed, their store pages, pinned versions, licences and screenshots. See [App data](#app-data).
 
 - `site/`: the store, an installable PWA in plain HTML/JS with no build step. Editor's picks,
   categories, search, app and developer pages, favourites saved on the device, and a platform

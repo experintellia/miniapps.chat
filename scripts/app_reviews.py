@@ -20,7 +20,7 @@ import store_data
 
 DATA = store_data.find()
 REVIEWS, DOC = DATA / "reviews.json", DATA / "APP-REVIEWS.md"  # the build copies the results into the store
-REPO = "https://github.com/experintellia/miniapps.chat"
+REPO = "https://github.com/experintellia/miniapps.chat"  # the code; ../../issues are those of the data repository, which shows the list
 RULES = f"{REPO}/blob/main/docs/POLISHED.md"
 # words from the reviewer's own notes: the audit tool, screenshot files and test runs
 SHORTHAND = re.compile(r"\b(?:audit|shots?|sweep|\w+\.(?:png|jpg|mjs)|runs?/|(?:two|2) runs)\b", re.I)
@@ -95,7 +95,7 @@ def markdown(reviews: dict) -> str:
         "",
         "> [!IMPORTANT]",
         "> **AI did these tests, in a simulator, and it can be wrong.** It did not use real phones, and nobody has checked every finding by hand.",
-        f"> If something is wrong, or you have released a new version, [open an issue]({REPO}/issues/new?template=review-my-app.yml) and we will look at your app again.",
+        f"> If something is wrong, or you have released a new version, [open an issue](../../issues/new?template=review-my-app.yml) and we will look at your app again.",
         "",
         "The badge asks for a lot. An app without it is a normal app, and many of the apps below work well. This is not a ranking.",
         "",
@@ -119,7 +119,7 @@ def markdown(reviews: dict) -> str:
         about = [f"**{LABELS[r['result']]}**", r["version"] + (", quick check" if r.get("quick") else "")]
         if r.get("source"):
             about.append(f"[source]({r['source']})")
-        about.append(f"[ask for another look]({REPO}/issues/new?template=review-my-app.yml&title=Look%20again%3A%20{name}&app={name})")
+        about.append(f"[ask for another look](../../issues/new?template=review-my-app.yml&title=Look%20again%3A%20{name}&app={name})")
         out += [f'<a id="{app}"></a>', "", f"### {r['name']}", "", " · ".join(about), "", r["summary"], ""]
         for label, level in (("Rules not met", "big"), ("Rules not fully met", "small")):
             if r[level]:

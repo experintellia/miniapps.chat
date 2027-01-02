@@ -149,6 +149,25 @@ test.describe("Store name", () => {
     await expect(page.locator("#about")).toContainText('Tom & "Jo" <apps> is a community-run store');
   });
 
+  test("links to the app data follow the data repository of the store", async ({ page }, info) => {
+    fs.mkdirSync(path.join(info.outputDir, "submit"), { recursive: true });
+    fs.copyFileSync("site/submit/index.html", path.join(info.outputDir, "submit", "index.html"));
+    const run = (DATA_REPO) => execFileSync("python3", ["scripts/set_store_name.py", info.outputDir], { env: { ...process.env, DATA_REPO }, stdio: "pipe" });
+    fs.copyFileSync("site/manifest.webmanifest", path.join(info.outputDir, "manifest.webmanifest"));
+    fs.copyFileSync("site/index.html", path.join(info.outputDir, "index.html"));
+    expect(() => run('ada/"><script>')).toThrow(/owner\/name/);
+    run("ada/my-apps");
+    const read = (f) => fs.readFileSync(path.join(info.outputDir, f), "utf8");
+    for (const f of ["index.html", "submit/index.html"]) {
+      expect(read(f)).toContain('<meta name="xdcstore-repo" content="ada/my-apps">');
+      expect(read(f)).not.toContain("miniapps.chat-data");
+    }
+    await page.route("http://127.0.0.1:4173/", (r) => r.fulfill({ contentType: "text/html", body: read("index.html") }));
+    await open(page, "#polished");
+    await expect(page.locator("#polished-results")).toHaveAttribute("href", "https://github.com/ada/my-apps/blob/main/APP-REVIEWS.md");
+    expect(await page.evaluate(() => DATA_REPO)).toBe("https://github.com/ada/my-apps");
+  });
+
   test("links to the store preview with its name, address and picture", async ({}, info) => {
     fs.mkdirSync(path.join(info.outputDir, "app"), { recursive: true });
     const { html } = deploy(info.outputDir, "My store", "https://social.example/store");
