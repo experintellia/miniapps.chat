@@ -823,7 +823,9 @@ function renderMyRatings() {
     return t;
   }));
 }
-function renderProfile() {
+// synced favourites can arrive at any time: the keyboard focus stays where it is
+function renderProfile() { keepFocus($("#view-profile"), drawProfile); }
+function drawProfile() {
   renderMyRatings();
   renderMyReviews();
   // favourites saved before an app got editions point at an edition id

@@ -110,6 +110,14 @@ test.describe("Focus", () => {
     expect(await page.evaluate(() => [...document.querySelectorAll(".cat-card")].indexOf(document.activeElement))).toBe(1);
   });
 
+  test("stays where it is when favourites arrive", async ({ page }) => {
+    await open(page, "#profile");
+    await page.evaluate(() => setFavs(["test-game-0", "test-game-1", "test-game-2"]));
+    await app(page, "#fav-list", "Test Game 1").focus();
+    await page.evaluate(() => setFavs(["test-game-0", "test-game-1", "test-game-2", "md-docs"]));
+    expect(await focused(page)).toBe("Test Game 1");
+  });
+
   test("isn't hidden under the dock", async ({ page }) => {
     await open(page);
     for (let i = 0; i < 30; i++) {
