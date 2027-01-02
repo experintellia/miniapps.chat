@@ -3,7 +3,7 @@
 import { test, expect } from "@playwright/test";
 import { BIN, startService, startStore } from "./service.mjs";
 
-const PORT = 8271, STORE = 4197, MASTODON = 8272;
+const PORT = 8301, STORE = 4209, MASTODON = 8302;
 const DESK = { viewport: { width: 1280, height: 900 }, isMobile: false, hasTouch: false };
 const AD = "The best offers of the week are on my page, have a look: www.shop.example";
 const APPS = ["md-docs", "halvsies"];
@@ -37,7 +37,7 @@ test.describe("many reviews by one person", () => {
   test.describe.configure({ mode: "serial" });
 
   test.beforeAll(async ({ browser }) => {
-    svc = await startService({ port: PORT, mockPorts: { mastodon: MASTODON, misskey: 8273, loginbot: 8274 }, env: {
+    svc = await startService({ port: PORT, mockPorts: { mastodon: MASTODON, misskey: 8303, loginbot: 8304 }, env: {
       XDCSTORE_STORE_ORIGINS: `http://127.0.0.1:${STORE}`, XDCSTORE_EXPORT_SECS: "1", XDCSTORE_MODERATORS: `fedi:@mo@127.0.0.1:${MASTODON}` } });
     store = await startStore({ port: STORE, service: svc.base });
     const list = (await (await fetch(`${store.base}/apps.json`)).json());
@@ -114,7 +114,7 @@ test.describe("many reviews by one person", () => {
     const mod = await modPage(browser);
     const card = mod.locator(".mcard", { hasText: "have a look" }).first();
     await expect(card.locator(".warnings")).toContainText("Same text from 2 other people");
-    await expect(card.locator(".warnings")).toContainText("3 new accounts from 127.0.0.1:8272");
+    await expect(card.locator(".warnings")).toContainText("3 new accounts from 127.0.0.1:8302");
     await card.getByRole("button", { name: "Publish", exact: true }).click();
     await expect(mod.locator("#status")).toHaveText("Published.");
     let text = "";
