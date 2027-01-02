@@ -1248,3 +1248,23 @@ test("only the platform test downloads an app to share", async ({ page }) => {
   await expect(page.locator("#share-lab-buttons button")).toHaveCount(5);
   expect(apps).toHaveLength(1);
 });
+
+test("stars that arrive later show in the lists that are there, which stay where they were swiped to", async ({ page }) => {
+  await page.goto("/");
+  const tile = page.locator("#rows .tile", { hasText: "Test Game 1" }).first();
+  await expect(tile).toBeAttached();
+  const before = await tile.elementHandle();
+  const id = await tile.getAttribute("data-app");
+  const swiped = await page.evaluate(() => { const t = document.querySelector("#new-row .row-track"); t.scrollTo({ left: 300, behavior: "instant" }); return t.scrollLeft; });
+  expect(swiped).toBeGreaterThan(0);
+  const rate = (r) => page.evaluate(([id, r]) => { ratings = r ? { [id]: r } : {}; refreshRatings(); }, [id, r]);
+  await rate({ count: 2, average: 4.5, histogram: [0, 0, 0, 1, 1] });
+  await expect(tile.locator(".tile-rating")).toContainText("4.5 (2)");
+  await rate({ count: 3, average: 4, histogram: [0, 0, 1, 1, 1] });
+  await expect(tile.locator(".tile-rating")).toHaveCount(1);
+  await expect(tile.locator(".tile-rating")).toContainText("4.0 (3)");
+  expect(await tile.evaluate((e, b) => e === b, before)).toBe(true);
+  expect(await page.evaluate(() => document.querySelector("#new-row .row-track").scrollLeft)).toBe(swiped);
+  await rate(null);
+  await expect(tile.locator(".tile-rating")).toHaveCount(0);
+});
