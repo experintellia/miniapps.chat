@@ -81,6 +81,7 @@ test.describe("signing in with a passkey alone", () => {
     const thief = await (await browser.newContext()).newPage();
     await device(thief, { transport: "usb" });
     await signInHere(thief, EVE, "/passkey");
+    await expect(thief.getByRole("button", { name: "Add passkey" })).toBeVisible(); // the scripts have run
     const names = await thief.evaluate(() => {
       const name = (id, ways, { manager, long, ...more } = {}) => {
         const data = [...Array(37).fill(7), ...id.replaceAll("-", "").match(/../g).map((x) => parseInt(x, 16)), ...Array(long ? 300 : 20).fill(1)];
