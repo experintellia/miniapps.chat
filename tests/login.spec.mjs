@@ -57,7 +57,14 @@ test.describe("login", () => {
     const res = await page.goto(`${svc.base}/login`);
     await expect(page.locator('link[rel="icon"]')).toHaveAttribute("href", `${store.base}/icons/favicon.png`);
     expect(res.headers()["content-security-policy"]).toContain(`img-src 'self' ${store.base} `);
-    expect((await request.get(`${store.base}/icons/favicon.png`)).status()).toBe(200);
+    await expect(page.locator('link[rel="apple-touch-icon"]')).toHaveAttribute("href", `${store.base}/icons/apple-touch-icon.png`);
+    // and at the addresses browsers and password managers try by themselves
+    for (const [path, file] of [["favicon.ico", "favicon.png"], ["apple-touch-icon.png", "apple-touch-icon.png"], ["apple-touch-icon-precomposed.png", "apple-touch-icon.png"]]) {
+      const icon = await request.get(`${svc.base}/${path}`);
+      expect(icon.url()).toBe(`${store.base}/icons/${file}`);
+      expect(icon.status()).toBe(200);
+      expect(icon.headers()["content-type"]).toBe("image/png");
+    }
   });
 
   test("a second relay on the same Delta Chat key is the same person", async ({ request }) => {
