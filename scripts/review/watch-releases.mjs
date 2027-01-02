@@ -68,6 +68,7 @@ export function newerRelease({ sub, exact }, releases) {
     if (since && time(rel.published_at) <= since) return null;
     const asset = sub.listed ? assetLike(rel, sub.asset, exact) : pickRelease({ asset: sub.asset }, [rel])?.asset;
     if (asset) return { rel, asset };
+    if (rel.assets.some((a) => a.name.endsWith(".xdc"))) console.warn(`${sub.repo}: none of the .xdc files of ${rel.tag} looks like ${sub.asset}; update this app by hand`);
   }
   return null;
 }
