@@ -93,7 +93,7 @@ that for local runs). Two jobs:
 
 - **check** (no secrets, every pull request): `run.mjs`, everything below except the AI steps. It checks
   the commit the event was about; if the pull request has moved on since, it stops instead.
-- **ai** (needs `AI_API_KEY`): `ai-run.mjs`, the AI report and AI screenshots. It runs only for trusted
+- **ai** (needs `AI_API_KEY`, or Anthropic's keyless sign-in, see [AI sign-in](#ai-sign-in)): `ai-run.mjs`, the AI report and AI screenshots. It runs only for trusted
   pull requests: by an owner, member or collaborator, from a branch of the repository itself (but not the
   service's anonymous uploads, `submission/*`), or once a maintainer adds the **`ai-review`** label (look
   at the pull request first; the run covers the commit it was labelled at). Even then the key stays out of
@@ -146,6 +146,44 @@ Nothing is tied to one provider. Repository settings → Secrets and variables �
 
 `scripts/review/ai.mjs` is the one place that talks to providers; another API is one more function there.
 
+### AI sign-in
+
+Two ways, pick one:
+
+- **A key**: the `AI_API_KEY` secret. Works with every provider. Give it its own workspace with a spending
+  limit, so a leaked key can't cost much.
+- **Without a key, for Anthropic**: [Workload Identity Federation](https://platform.claude.com/docs/en/manage-claude/wif-providers/github-actions).
+  The ai job asks GitHub for a short-lived identity token (it has `id-token: write` for this) and the SDK
+  trades it for an Anthropic access token that lasts minutes. Nothing long-lived is stored, so nothing
+  can leak. Leave `AI_API_KEY` empty (a key wins if both are set) and set these repository **variables**
+  (IDs, not secrets):
+
+  | variable | meaning |
+  |---|---|
+  | `ANTHROPIC_FEDERATION_RULE_ID` | the rule, `fdrl_…` |
+  | `ANTHROPIC_ORGANIZATION_ID` | the organization's UUID (Console → Organization) |
+  | `ANTHROPIC_SERVICE_ACCOUNT_ID` | the rule's service account, `svac_…` |
+  | `ANTHROPIC_WORKSPACE_ID` | only if the rule covers several workspaces, `wrkspc_…` |
+
+  In the Claude Console (Workload identity → Connect workload, issuer GitHub Actions), make a rule that
+  matches **only this job**, with `<owner>/<repo>` being the repository this workflow runs in (after the
+  split into a separate catalog repository, that one):
+
+  - subject: `repo:<owner>/<repo>:pull_request` (what a `pull_request_target` run's token carries; a
+    manual run carries `repo:<owner>/<repo>:ref:refs/heads/main`, so it needs a second rule or a
+    `repo:<owner>/<repo>:` prefix plus the claims below)
+  - claims: `ref` = `refs/heads/main` (the default branch, whose workflow `pull_request_target` runs),
+    `event_name` = `pull_request_target`, `repository_owner` = `<owner>`, and if the Console offers it,
+    `job_workflow_ref` = `<owner>/<repo>/.github/workflows/submission.yml@refs/heads/main`
+  - audience: `https://api.anthropic.com`
+
+  The Console's Test step shows which claims a real run carries; check them there before saving the rule.
+
+  **Never let the rule match the plain `pull_request` event** or any ref but the default branch: those
+  runs can use a fork's own workflow file, which could ask for a token. `pull_request_target` always runs
+  the workflow file from the default branch, and the job's trust check above decides who gets a run.
+  The token stays in the job's main process, like the key: the app's driver starts without it.
+
 ### Locally
 
 ```sh
@@ -176,7 +214,9 @@ commit goes on their branch; forks can't be pushed to, so their reviewed commit 
 merged) and the branch is deleted. A pull request that also changes files outside `catalog/` (checked
 against the forge's list of changed files, not the bundle) can't be approved here; it needs a normal code
 review. The same goes for one that changes, removes or renames files of an app that isn't part of the
-submission: only `catalog/<id>.json` and `catalog/<id>.xdc` of the apps under review may be touched. **Request changes** posts the reviewer's note as a comment. The store's next build picks up the app.
+submission: only `catalog/<id>.json` and `catalog/<id>.xdc` of the apps under review may be touched. A pull request has to go
+to the store's own branch; towards any other one the forge's list of changes would leave out what else is on
+that branch. And when the checks ran again after the reviewer opened it, they have to look again first. **Request changes** posts the reviewer's note as a comment. The store's next build picks up the app.
 
 ### Updates
 

@@ -59,7 +59,7 @@ export function collectCode(dir, files) {
 export async function aiReport(cfg, dir) {
   const out = path.join(dir, "ai-report.json");
   const report = JSON.parse(fs.readFileSync(path.join(dir, "report.json"), "utf8"));
-  if (!cfg.enabled) return write(out, { skipped: "No AI token configured (AI_API_KEY)." });
+  if (!cfg.enabled) return write(out, { skipped: "No AI access configured (AI_API_KEY or Anthropic federation)." });
   if (!report.files) return write(out, { skipped: "The app could not be unpacked." });
   const { code, skipped } = collectCode(dir, report.files);
   const sub = report.submission;

@@ -25,7 +25,7 @@ const bundle = process.argv[at + 1];
 const prevAt = process.argv.indexOf("--previous");
 const previous = prevAt > 0 && process.env.AI_FRESH !== "1" ? process.argv[prevAt + 1] : null;
 const cfg = aiConfig();
-console.log(`AI: ${cfg.enabled ? `${cfg.provider} / ${cfg.model}` : "off (no token)"}`);
+console.log(`AI: ${cfg.enabled ? `${cfg.provider} / ${cfg.model} (${cfg.auth === "federation" ? "federation" : "key"})` : "off (no token)"}`);
 
 const indexPath = path.join(bundle, "index.json");
 const index = JSON.parse(fs.readFileSync(indexPath, "utf8"));

@@ -101,6 +101,9 @@ jobs:
       contents: read
       pull-requests: write
       actions: read # to find the last AI bundle of this pull request
+      # a GitHub identity token, used only for Anthropic's keyless sign-in (ANTHROPIC_FEDERATION_RULE_ID);
+      # the job's trust check above decides who gets one, and the app's driver never sees it
+      id-token: write
     steps:
       - uses: actions/checkout@v7
         with:
@@ -128,12 +131,19 @@ jobs:
             gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > prev.zip && unzip -q prev.zip -d review-prev || true
           fi
       - name: AI report and AI screenshots
-        # AI_PROVIDER / AI_MODEL / AI_BASE_URL are repository variables, so any provider works
+        # AI_PROVIDER / AI_MODEL / AI_BASE_URL are repository variables, so any provider works. Sign-in:
+        # the AI_API_KEY secret, or for Anthropic without a key the federation IDs as repository variables
+        # (docs/SUBMISSIONS.md, "AI sign-in"). ai.mjs fetches the GitHub identity token into the file.
         env:
           AI_PROVIDER: ${{ vars.AI_PROVIDER }}
           AI_MODEL: ${{ vars.AI_MODEL }}
           AI_BASE_URL: ${{ vars.AI_BASE_URL }}
           AI_API_KEY: ${{ secrets.AI_API_KEY }}
+          ANTHROPIC_FEDERATION_RULE_ID: ${{ vars.ANTHROPIC_FEDERATION_RULE_ID }}
+          ANTHROPIC_ORGANIZATION_ID: ${{ vars.ANTHROPIC_ORGANIZATION_ID }}
+          ANTHROPIC_SERVICE_ACCOUNT_ID: ${{ vars.ANTHROPIC_SERVICE_ACCOUNT_ID }}
+          ANTHROPIC_WORKSPACE_ID: ${{ vars.ANTHROPIC_WORKSPACE_ID }}
+          ANTHROPIC_IDENTITY_TOKEN_FILE: ${{ runner.temp }}/anthropic-identity-token
           AI_FRESH: ${{ inputs.fresh && '1' || '' }}
         run: node scripts/review/ai-run.mjs --bundle review-out --previous review-prev
       # The review UI prefers this bundle (with the AI parts) over the one from the check job.

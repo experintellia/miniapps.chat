@@ -182,7 +182,7 @@ impl GitHub {
             .as_u64()
             .ok_or_else(|| anyhow!("pull request without number"))?;
         let files = self.changed_files(number).await?;
-        Ok(parse_pr(v, &files, &self.repo))
+        Ok(parse_pr(v, &files, &self.repo, &self.branch))
     }
 
     /// The newest unexpired artifact called `name` that submission.yml made, or None. The name alone
@@ -221,6 +221,21 @@ impl GitHub {
                 run["path"].as_str().unwrap_or("?"),
                 run["event"].as_str().unwrap_or("?"),
             );
+        }
+        Ok(None)
+    }
+
+    /// The artifact with the review bundle of this commit: .github/workflows/submission.yml names it after
+    /// the PR and its head commit; the ai job uploads the same bundle with the AI parts as <name>-ai,
+    /// which is preferred.
+    async fn bundle_artifact(&self, pr: &PullRequest) -> Result<Option<Value>> {
+        let short: String = pr.head_sha.chars().take(12).collect();
+        let name = format!("review-pr-{}-{short}", pr.number);
+        for n in [format!("{name}-ai"), name] {
+            let found = self.trusted_artifact(&n).await?;
+            if found.is_some() {
+                return Ok(found);
+            }
         }
         Ok(None)
     }
@@ -313,18 +328,7 @@ impl Forge for GitHub {
     }
 
     async fn review_bundle(&self, pr: &PullRequest) -> Result<Option<Bundle>> {
-        // .github/workflows/submission.yml names the artifact after the PR and its head commit; the ai
-        // job uploads the same bundle with the AI parts as <name>-ai, which is preferred
-        let short: String = pr.head_sha.chars().take(12).collect();
-        let name = format!("review-pr-{}-{short}", pr.number);
-        let mut found = None;
-        for n in [format!("{name}-ai"), name] {
-            found = self.trusted_artifact(&n).await?;
-            if found.is_some() {
-                break;
-            }
-        }
-        let Some(art) = found else {
+        let Some(art) = self.bundle_artifact(pr).await? else {
             return Ok(None);
         };
         let url = art["archive_download_url"]
@@ -338,7 +342,14 @@ impl Forge for GitHub {
             .send()
             .await?
             .error_for_status()?;
-        Ok(Some(Bundle::Zip(res.bytes().await?.to_vec())))
+        Ok(Some(Bundle::Zip {
+            id: art["id"].to_string(),
+            bytes: res.bytes().await?.to_vec(),
+        }))
+    }
+
+    async fn review_bundle_id(&self, pr: &PullRequest) -> Result<Option<String>> {
+        Ok(self.bundle_artifact(pr).await?.map(|a| a["id"].to_string()))
     }
 
     async fn open_pull_request(&self, new: NewPullRequest) -> Result<PullRequest> {
@@ -485,7 +496,7 @@ impl Forge for GitHub {
 }
 
 /// A pull request from the API's pull request object and its list of changed files.
-fn parse_pr(v: &Value, files: &[Value], repo: &str) -> PullRequest {
+fn parse_pr(v: &Value, files: &[Value], repo: &str, branch: &str) -> PullRequest {
     let names = || files.iter().filter_map(|f| f["filename"].as_str());
     // a rename touches its old path too: moving site/app.js to catalog/x.json deletes site/app.js
     let mut touched: Vec<String> = files
@@ -528,6 +539,10 @@ fn parse_pr(v: &Value, files: &[Value], repo: &str) -> PullRequest {
         outside_catalog: outside,
         touched,
         head_ref: v["head"]["ref"].as_str().unwrap_or_default().into(),
+        // unknown counts as another branch
+        other_base: Some(v["base"]["ref"].as_str().unwrap_or("?"))
+            .filter(|b| *b != branch)
+            .map(String::from),
         same_repo: v["head"]["repo"]["full_name"].as_str() == Some(repo),
     }
 }
@@ -638,7 +653,7 @@ mod tests {
             json!({ "filename": "catalog/my-app.xdc" }),
             json!({ "filename": "catalog/other.json", "previous_filename": "site/app.js" }),
         ];
-        let pr = parse_pr(&v, &files, "store/catalog");
+        let pr = parse_pr(&v, &files, "store/catalog", "main");
         assert_eq!(
             pr.catalog_files,
             ["catalog/my-app.json", "catalog/other.json"]
@@ -646,11 +661,24 @@ mod tests {
         assert_eq!(pr.outside_catalog, ["site/app.js"]);
         assert!(pr.same_repo);
         let v = json!({ "number": 7, "changed_files": 3001 });
-        let pr = parse_pr(&v, &files[..1], "store/catalog");
+        let pr = parse_pr(&v, &files[..1], "store/catalog", "main");
         assert_eq!(
             pr.outside_catalog,
             ["3000 more files the forge didn't list"]
         );
+    }
+
+    #[test]
+    fn pull_requests_to_another_branch() {
+        let pr = |base: Value| {
+            let v = json!({ "number": 7, "base": base });
+            parse_pr(&v, &[], "store/catalog", "main").other_base
+        };
+        assert_eq!(pr(json!({ "ref": "main" })), None);
+        // somebody else's upload, whose files the list of changes wouldn't show
+        let other = "submission/other-1a2b3c4d";
+        assert_eq!(pr(json!({ "ref": other })).as_deref(), Some(other));
+        assert!(pr(Value::Null).is_some());
     }
 
     /// A fake GitHub API: two artifacts with the bundle's name, the newer one from a pull_request run
@@ -700,6 +728,7 @@ mod tests {
             &json!({ "number": 7, "head": { "sha": "abcdef0123456789" } }),
             &[],
             "store/catalog",
+            "main",
         )
     }
 
@@ -715,11 +744,81 @@ mod tests {
             .unwrap();
             gh.api = fake_api(trusted_too).await;
             let got = match gh.review_bundle(&pr7()).await.unwrap() {
-                Some(Bundle::Zip(b)) => Some(String::from_utf8(b).unwrap()),
+                Some(Bundle::Zip { bytes: b, .. }) => Some(String::from_utf8(b).unwrap()),
                 Some(Bundle::Dir(_)) => panic!("not a zip"),
                 None => None,
             };
             assert_eq!(got.as_deref(), want);
         }
+    }
+
+    /// The AI parts come in a second artifact for the same commit, after someone may have looked already.
+    #[tokio::test]
+    async fn opening_again_gets_the_bundle_with_the_ai_report() {
+        use axum::{Router, extract::Path as P, extract::State, routing::get};
+        use std::sync::{Arc, atomic::AtomicBool, atomic::Ordering::SeqCst};
+        fn bundle(ai: bool) -> Vec<u8> {
+            use std::io::Write;
+            let mut z = zip::ZipWriter::new(std::io::Cursor::new(vec![]));
+            let o = zip::write::SimpleFileOptions::default();
+            z.start_file("index.json", o).unwrap();
+            let index = json!({ "head_sha": "abcdef0123456789", "ai": ai });
+            z.write_all(index.to_string().as_bytes()).unwrap();
+            z.finish().unwrap().into_inner()
+        }
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let ai_done = Arc::new(AtomicBool::new(false));
+        let b = base.clone();
+        let app = Router::new()
+            .route(
+                "/repos/store/catalog/actions/artifacts",
+                get(
+                    move |State(done): State<Arc<AtomicBool>>, q: axum::extract::RawQuery| {
+                        let b = b.clone();
+                        async move {
+                            let ai = q.0.unwrap_or_default().contains("-ai&");
+                            let id = if ai { 2 } else { 1 };
+                            let arts = if ai && !done.load(SeqCst) {
+                                vec![]
+                            } else {
+                                vec![json!({ "id": id, "expired": false, "created_at": "2026-12-01T00:00:00Z",
+                                    "archive_download_url": format!("{b}/zip/{id}"), "workflow_run": { "id": 10 } })]
+                            };
+                            axum::Json(json!({ "artifacts": arts }))
+                        }
+                    },
+                ),
+            )
+            .route(
+                "/repos/store/catalog/actions/runs/{id}",
+                get(|| async {
+                    axum::Json(run(
+                        ".github/workflows/submission.yml",
+                        "pull_request_target",
+                        "x",
+                    ))
+                }),
+            )
+            .route("/zip/{id}", get(|P(id): P<u64>| async move { bundle(id == 2) }))
+            .with_state(ai_done.clone());
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let auth = Auth::Token("t".into());
+        let mut gh = GitHub::new("store/catalog".into(), "main".into(), auth, None).unwrap();
+        gh.api = base;
+        let data = std::env::temp_dir().join(format!("xs-refresh-{:x}", rand::random::<u64>()));
+        let open = async |refresh: bool| {
+            let dir = crate::bundles::ensure(&gh, &data, &pr7(), refresh).await;
+            let dir = dir.unwrap().unwrap();
+            let index = std::fs::read_to_string(dir.join("index.json")).unwrap();
+            (crate::bundles::bundle_id(&dir), index.contains("true"))
+        };
+        assert_eq!(open(true).await, ("1".into(), false));
+        ai_done.store(true, SeqCst);
+        // reading files and approving stay with what was shown, opening the submission gets the new one
+        assert_eq!(open(false).await, ("1".into(), false));
+        assert_eq!(open(true).await, ("2".into(), true));
+        assert_eq!(open(false).await, ("2".into(), true));
+        std::fs::remove_dir_all(data).unwrap();
     }
 }

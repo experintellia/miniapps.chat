@@ -398,7 +398,9 @@ def build_repo_app(item: dict) -> dict:
     check_pin(item, data)
     return write_app(item["id"], data, {
         **item,
-        "source_code_url": repo_info["html_url"],
+        # GitHub's answer follows renames. Any other server is the submitter's choice and could name someone
+        # else's repository after the review, which the store would show as the app's source and author.
+        "source_code_url": repo_info["html_url"] if forge == "github.com" else f"https://{forge}/{repo}",
         "version": release["tag_name"],
         "released": (release.get("published_at") or "")[:10] or None,
         "released_at": release.get("published_at"),

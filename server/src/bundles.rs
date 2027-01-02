@@ -6,12 +6,19 @@ use crate::forge::{Bundle, Forge, PullRequest};
 use anyhow::{Result, anyhow, bail};
 use std::path::{Path, PathBuf};
 
+/// Holds the forge's id of the bundle in a cached folder.
+const ID_FILE: &str = ".bundle-id";
+
 /// The folder holding the bundle for this PR's current head, fetching and unpacking it if needed.
-/// None when CI hasn't produced one (yet).
+/// None when CI hasn't produced one (yet). With `refresh`, a cached bundle is replaced when CI has made
+/// another one since: the AI parts come minutes after the first one, and checks can be run again. Only
+/// opening a submission refreshes, so the files don't change under a reviewer who is reading them;
+/// approving compares `bundle_id` with the one that was shown.
 pub async fn ensure(
     forge: &dyn Forge,
     data_dir: &Path,
     pr: &PullRequest,
+    refresh: bool,
 ) -> Result<Option<PathBuf>> {
     // the whole commit id: two commits that share a prefix can be made on purpose
     if pr.head_sha.is_empty() || !pr.head_sha.bytes().all(|b| b.is_ascii_alphanumeric()) {
@@ -22,20 +29,26 @@ pub async fn ensure(
         .join(format!("{}-{}", pr.number, pr.head_sha));
     if dir.join("index.json").exists() {
         check_commit(&dir, pr)?;
-        return Ok(Some(dir));
+        let newer = refresh
+            && forge
+                .review_bundle_id(pr)
+                .await?
+                .is_some_and(|id| id != bundle_id(&dir));
+        if !newer {
+            return Ok(Some(dir));
+        }
     }
     match forge.review_bundle(pr).await? {
         None => Ok(None),
         Some(Bundle::Dir(d)) => Ok(Some(d)),
-        Some(Bundle::Zip(bytes)) => {
-            let tmp = dir.with_extension("partial");
-            let _ = std::fs::remove_dir_all(&tmp);
-            unzip(&bytes, &tmp)?;
-            if !tmp.join("index.json").exists() {
-                bail!("the review bundle has no index.json");
-            }
+        Some(Bundle::Zip { id, bytes }) => {
+            // a name of its own, in case the submission is opened twice at once
+            let tmp = dir.with_extension(format!("{:x}.partial", rand::random::<u64>()));
             // the artifact's name only carries 12 characters of the commit; the bundle names all of it
-            if let Err(e) = check_commit(&tmp, pr) {
+            let unpacked = unzip(&bytes, &tmp)
+                .and_then(|()| check_commit(&tmp, pr))
+                .and_then(|()| Ok(std::fs::write(tmp.join(ID_FILE), id)?));
+            if let Err(e) = unpacked {
                 let _ = std::fs::remove_dir_all(&tmp);
                 return Err(e);
             }
@@ -46,9 +59,16 @@ pub async fn ensure(
     }
 }
 
+/// The forge's id of the bundle in this folder, or "" if it has none.
+pub fn bundle_id(dir: &Path) -> String {
+    std::fs::read_to_string(dir.join(ID_FILE)).unwrap_or_default()
+}
+
 /// The bundle must be about exactly the pull request's current head commit.
 fn check_commit(dir: &Path, pr: &PullRequest) -> Result<()> {
-    let index: serde_json::Value = serde_json::from_slice(&std::fs::read(dir.join("index.json"))?)?;
+    let raw = std::fs::read(dir.join("index.json"))
+        .map_err(|_| anyhow!("the review bundle has no index.json"))?;
+    let index: serde_json::Value = serde_json::from_slice(&raw)?;
     if index["head_sha"].as_str() != Some(pr.head_sha.as_str()) {
         bail!(
             "the review bundle is for commit {}, not {}",
@@ -130,13 +150,16 @@ mod tests {
         )
         .unwrap();
         assert_eq!(
-            ensure(&forge, &data, &pr(&reviewed)).await.unwrap(),
+            ensure(&forge, &data, &pr(&reviewed), false).await.unwrap(),
             Some(dir.clone())
         );
-        assert_eq!(ensure(&forge, &data, &pr(&other)).await.unwrap(), None);
+        assert_eq!(
+            ensure(&forge, &data, &pr(&other), false).await.unwrap(),
+            None
+        );
         // a cached folder whose content is about another commit is refused too
         std::fs::write(dir.join("index.json"), "{\"head_sha\":\"x\"}").unwrap();
-        assert!(ensure(&forge, &data, &pr(&reviewed)).await.is_err());
+        assert!(ensure(&forge, &data, &pr(&reviewed), false).await.is_err());
         std::fs::remove_dir_all(data).unwrap();
     }
 

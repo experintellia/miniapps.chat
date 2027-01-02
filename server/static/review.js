@@ -113,7 +113,7 @@ async function showPr(n) {
     return;
   }
   const unreviewed = data.unreviewed || [];
-  const allOk = data.apps.length && data.apps.every((a) => a.report.ok) && !unreviewed.length;
+  const allOk = data.apps.length && data.apps.every((a) => a.report.ok) && !unreviewed.length && !pr.other_base;
   const picks = new Map(); // app id -> ordered list of approved screenshot files
   const pages = new Map(); // app id -> the store page editor's state
   const approve = el("button", { class: "btn primary", disabled: !allOk || pr.state !== "open", onclick: async () => {
@@ -133,7 +133,7 @@ async function showPr(n) {
     if (note === null) return;
     approve.disabled = true;
     try {
-      const r = await api(`/api/submissions/${n}/approve`, { head_sha: pr.head_sha, screenshots: shots, listing, note });
+      const r = await api(`/api/submissions/${n}/approve`, { head_sha: pr.head_sha, bundle_id: data.bundle_id, screenshots: shots, listing, note });
       toast(r.problems.length ? `Merged, but: ${r.problems.join("; ")}` : "Approved and merged.");
       await showPr(n);
       focusTitle();
@@ -151,6 +151,7 @@ async function showPr(n) {
   const hist = data.decisions.length ? el("div", { class: "card" }, el("h3", {}, "History"),
     data.decisions.map((d) => el("div", {}, `${new Date(d.at * 1000).toLocaleString()}: ${d.by} ${d.decision === "approve" ? "approved" : "requested changes"} ${d.app_id} at ${d.head_sha.slice(0, 12)}${d.note ? `: ${d.note}` : ""}`))) : null;
   const notes = [];
+  if (pr.other_base) notes.push(el("p", { class: "card warn", id: "other-base" }, `This pull request goes to the branch ${pr.other_base}, not to the store's, so the changes shown here aren't everything it would bring along. It can't be approved; the developer has to change its base branch.`));
   if (unreviewed.length) notes.push(el("p", { class: "card warn", id: "unreviewed" }, `This pull request also changes, removes or renames files that are not part of the app${data.apps.length === 1 ? "" : "s"} below: ${unreviewed.join(", ")}. It can't be approved here; it needs a normal code review on the forge.`));
   if (!data.apps.every((a) => a.report.ok)) notes.push(el("p", { class: "card warn" }, "The automatic checks found problems, so this can't be approved yet. The developer can fix them by pushing to the pull request."));
   main.replaceChildren(head, ...notes, ...sections, hist || "");
@@ -224,7 +225,7 @@ function checksView(r) {
     el("div", {},
       el("h3", {}, "Submission"),
       el("table", { class: "kv" }, Object.entries({
-        Source: sub.repo ? `github.com/${sub.repo}${sub.asset ? ` (${sub.asset})` : ""}` : sub.xdc_url,
+        Source: sub.repo ? `${sub.forge || "github.com"}/${sub.repo}${sub.asset ? ` (${sub.asset})` : ""}` : sub.upload ? "uploaded file" : sub.xdc_url,
         "Source code": sub.source_code_url || r.manifest?.source_code_url,
         Version: r.version, Size: r.size ? `${(r.size / 1024).toFixed(0)} KB` : null,
         Subtitle: sub.subtitle, Description: sub.description, "Before you start": sub.before_you_start, Category: sub.category,

@@ -36,6 +36,9 @@ test.describe("reviewer UI", () => {
     // and one that quietly removes another app
     fs.cpSync(bundle, path.join(dir, "forge", "12"), { recursive: true });
     fs.writeFileSync(path.join(dir, "forge", "12", "index.json"), JSON.stringify({ ...ix, title: "Add Shared List quietly", author: "eve-dev", head_sha: "1111111111111111", removed: ["victim-app"] }));
+    // and one that goes to somebody else's upload branch instead of the store's
+    fs.cpSync(bundle, path.join(dir, "forge", "13"), { recursive: true });
+    fs.writeFileSync(path.join(dir, "forge", "13", "index.json"), JSON.stringify({ ...ix, title: "Add Shared List sideways", author: "eve-dev", head_sha: "1212121212121212", same_repo: false, other_base: "submission/other-1a2b3c4d" }));
     // an update of an approved app: v1 is approved and pinned, the pull request brings v2
     const prev = path.join(dir, "approved");
     fs.mkdirSync(prev);
@@ -153,6 +156,30 @@ test.describe("reviewer UI", () => {
     expect(res.status()).toBe(409);
     expect((await res.json()).error).toContain("site/app.js");
     expect(actions().length).toBe(before);
+  });
+
+  test("a pull request to another branch says so and can't be approved", async ({ page, request }) => {
+    await page.goto("/review");
+    await page.fill('input[name="token"]', "t0ken");
+    await page.click("button.primary");
+    await page.click('.list a.card:has-text("sideways")');
+    await expect(page.locator("#other-base")).toContainText("submission/other-1a2b3c4d");
+    await expect(page.locator("text=Approve and merge")).toBeDisabled();
+    await signIn(request);
+    const before = actions().length;
+    const res = await request.post("/api/submissions/13/approve", { headers: { "x-xdcstore": "1" },
+      data: { head_sha: "1212121212121212", screenshots: {} } });
+    expect(res.status()).toBe(409);
+    expect((await res.json()).error).toContain("submission/other-1a2b3c4d");
+    expect(actions().length).toBe(before);
+  });
+
+  test("approving is refused when the checks ran again since", async ({ request }) => {
+    await signIn(request);
+    const res = await request.post("/api/submissions/11/approve", { headers: { "x-xdcstore": "1" },
+      data: { head_sha: "1010101010101010", bundle_id: "older", screenshots: {} } });
+    expect(res.status()).toBe(409);
+    expect((await res.json()).error).toContain("ran again");
   });
 
   test("a pull request that removes another app says so and can't be approved", async ({ page, request }) => {

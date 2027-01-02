@@ -4,6 +4,7 @@
 //! scripts/review/run.mjs writes it (index.json + one folder per app). index.json may also carry
 //! `head_ref` (default `submission/pr-<n>`) and `same_repo` (default true) to play a fork, and
 //! `outside_catalog` (default none) to play a pull request that also changes files outside catalog/.
+//! `other_base` (a branch name) plays one that doesn't go to the store's branch.
 //! `removed` (app ids, written by run.mjs) plays one that takes other apps away.
 //!
 //! Everything the store would do on a real forge is appended to actions.jsonl instead. Commits land
@@ -132,6 +133,7 @@ impl Local {
                 "open".into()
             },
             head_ref,
+            other_base: ix["other_base"].as_str().map(String::from),
             same_repo,
             catalog_files,
             outside_catalog,

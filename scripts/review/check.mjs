@@ -223,7 +223,7 @@ export function inspect(files, sub, { size = 0, isUpdate = false } = {}) {
   if (manifest.source_code_url && sub.source_code_url && norm(manifest.source_code_url) !== norm(sub.source_code_url))
     add("info", "source-mismatch", `manifest.toml says the source is ${manifest.source_code_url}, the submission says ${sub.source_code_url}.`);
   if (sub.repo && manifest.source_code_url && !norm(manifest.source_code_url).includes(sub.repo.toLowerCase()))
-    add("info", "source-mismatch", `manifest.toml says the source is ${manifest.source_code_url}, not github.com/${sub.repo}.`);
+    add("info", "source-mismatch", `manifest.toml says the source is ${manifest.source_code_url}, not ${forgeOf(sub)}/${sub.repo}.`);
 
   const apis = Object.fromEntries(Object.keys(APIS).map((k) => [k, []]));
   const flagged = new Map();
