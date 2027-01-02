@@ -1,7 +1,7 @@
 // Star ratings from the store, end to end: the real service, the static export it writes and the
 // store reading it. Needs XDCSTORE_BIN.
 import { test, expect } from "@playwright/test";
-import { BIN, startService, startStore } from "./service.mjs";
+import { BIN, startService, startStore, startHere } from "./service.mjs";
 
 const PORT = 8211, STORE = 4182, MASTODON = 8212;
 let svc, store;
@@ -94,7 +94,7 @@ test.describe("ratings", () => {
   test("the API checks its input", async ({ request }) => {
     expect((await request.put(`${svc.base}/api/ratings/md-docs`, { data: { stars: 3 } })).status()).toBe(401);
     await svc.mocks.asMastodon({ username: "pat" });
-    await request.get(`${svc.base}/auth/fediverse?instance=${svc.mocks.mastodon}&next=/account`);
+    await request.get(`${svc.base}/auth/fediverse?start=${await startHere(request, svc.base)}&instance=${svc.mocks.mastodon}&next=/account`);
     const h = { "x-xdcstore": "1" };
     expect((await request.put(`${svc.base}/api/ratings/md-docs`, { headers: h, data: { stars: 6 } })).status()).toBe(422);
     expect((await request.put(`${svc.base}/api/ratings/..%2Fx`, { headers: h, data: { stars: 3 } })).status()).toBe(400);
@@ -112,7 +112,7 @@ test.describe("ratings", () => {
 
   test("moderators see every vote with what was known about the account", async ({ request }) => {
     await svc.mocks.asMastodon({ username: "mo" });
-    await request.get(`${svc.base}/auth/fediverse?instance=${svc.mocks.mastodon}&next=/account`);
+    await request.get(`${svc.base}/auth/fediverse?start=${await startHere(request, svc.base)}&instance=${svc.mocks.mastodon}&next=/account`);
     const { votes } = await (await request.get(`${svc.base}/api/moderation/votes`)).json();
     const ann = votes.find((v) => v.identity === `fedi:@ann@127.0.0.1:${MASTODON}`);
     expect(ann).toMatchObject({ app_id: "md-docs", stars: 2, instance: `127.0.0.1:${MASTODON}`, post_count: 3, account_created_at: 1796083200 });

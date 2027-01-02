@@ -11,8 +11,10 @@
   <div class="auth-card">
     <h1>You're signed in</h1>
     <p><b>__NAME__</b> <span class="muted">__HANDLE__</span></p>
-    <p class="muted">Rate and review apps in the store. This page is for reviewers and moderators; your account doesn't have a role here.</p>
-    <form method="post" action="/logout"><button class="btn">Sign out</button></form>
+    <p class="muted">Rate and review apps in the store. The pages here are for reviewers and moderators, and your account doesn't have a role.</p>
+    <p class="muted small">To give this account a role, the server's admin adds this to <code>XDCSTORE_REVIEWERS</code> or <code>XDCSTORE_MODERATORS</code>:</p>
+    <p><code class="identity">__IDENTITY__</code></p>
+    <div class="row">__STORE__<form method="post" action="/logout"><button class="btn">Sign out</button></form></div>
   </div>
 </main>
 </body>

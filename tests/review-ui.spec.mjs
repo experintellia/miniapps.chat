@@ -8,7 +8,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { BIN, startService } from "./service.mjs";
+import { BIN, startService, startHere } from "./service.mjs";
 
 const PORT = 8187;
 const BASE = `http://127.0.0.1:${PORT}`;
@@ -249,7 +249,7 @@ test.describe("reviewer UI", () => {
   test("only reviewers, and only with the cookie, reach the review API", async ({ request, playwright }) => {
     // a plain user
     await svc.mocks.asMastodon({ username: "pat", display_name: "Pat" });
-    await request.get(`/auth/fediverse?instance=${svc.mocks.mastodon}&next=/account`);
+    await request.get(`/auth/fediverse?start=${await startHere(request)}&instance=${svc.mocks.mastodon}&next=/account`);
     expect((await request.get("/api/submissions")).status()).toBe(403);
     // the reviewer's store token (what the static store holds) can't review either
     await svc.mocks.asMastodon(REVIEWER);
@@ -419,6 +419,6 @@ function sha256(file) {
 }
 async function signIn(request) {
   await svc.mocks.asMastodon(REVIEWER);
-  const res = await request.get(`/auth/fediverse?instance=${svc.mocks.mastodon}&next=/review`);
+  const res = await request.get(`/auth/fediverse?start=${await startHere(request)}&instance=${svc.mocks.mastodon}&next=/review`);
   expect(res.ok()).toBe(true);
 }
