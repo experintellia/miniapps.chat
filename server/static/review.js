@@ -87,12 +87,12 @@ async function showList() {
   const { submissions, forge } = await api("/api/submissions");
   main.replaceChildren(
     el("h1", {}, "Submissions"),
-    el("p", { class: "muted" }, `Open pull requests that add or change apps in catalog/ (${forge}).`),
+    el("p", { class: "muted" }, `Open pull requests that add or change apps (${forge}).`),
     submissions.length
       ? el("div", { class: "list" }, submissions.map((pr) => el("a", { class: "card", href: `#/pr/${pr.number}` },
-          el("div", { class: "row" }, el("b", {}, `#${pr.number} ${pr.title}`), el("span", { class: "muted" }, `by ${pr.author}`)),
-          el("div", { class: "muted mono" }, pr.catalog_files.join(", ")))))
-      : el("p", { class: "card" }, "Nothing to review right now."),
+          el("div", {}, el("b", {}, pr.title), el("div", { class: "muted small" }, `#${pr.number} by ${pr.author} · ${pr.catalog_files.join(", ").replaceAll("catalog/", "").replaceAll(".json", "")}`)),
+          el("span", { class: "chev", "aria-hidden": "true" }, "›"))))
+      : el("p", { class: "muted empty" }, "Nothing to review right now."),
   );
 }
 
@@ -149,7 +149,7 @@ async function showPr(n) {
     try { await api(`/api/submissions/${n}/request-changes`, { head_sha: pr.head_sha, note }); toast("Comment posted."); await showPr(n); focusTitle(); }
     catch (e) { failed(e); }
   } }, "Request changes");
-  head.append(el("div", { class: "row" }, changes, approve));
+  head.append(el("div", { class: "row pr-actions" }, changes, approve));
 
   const sections = data.apps.map((app) => appSection(n, app, picks, pages, badges));
   const hist = data.decisions.length ? el("div", { class: "card" }, el("h3", {}, "History"),

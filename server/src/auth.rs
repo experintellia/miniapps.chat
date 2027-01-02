@@ -231,7 +231,13 @@ pub async fn me(
     State(st): State<Arc<AppState>>,
     SignedIn(u): SignedIn,
 ) -> axum::Json<serde_json::Value> {
+    // what waits for moderators, for the store's link to the moderation page
+    let queue = (u.role != Role::User)
+        .then(|| st.db.queue_counts().ok())
+        .flatten()
+        .map(|(waiting, reported)| json!({ "waiting": waiting, "reported": reported }));
     axum::Json(json!({
+        "queue": queue,
         "show_handle": st.db.show_handle(u.id).unwrap_or(false),
         // the name on reviews: null = not chosen (then `name`), "" = Anonymous
         "nickname": st.db.nickname(u.id).ok().flatten(),
