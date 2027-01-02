@@ -57,11 +57,12 @@ function tabKeys(bar) {
   });
 }
 
-function ask(title, text, { placeholder = "Note (optional)", required = false, ok = "OK" } = {}) {
+function ask(title, text, { placeholder = "Note (optional)", required = false, ok = "OK", note = true } = {}) {
   const d = $("#dlg");
   $("#dlg-title").textContent = title;
   $("#dlg-text").textContent = text;
   $("#dlg-note").value = "";
+  $("#dlg-note").hidden = !note;
   $("#dlg-note").placeholder = placeholder;
   $("#dlg-note").setAttribute("aria-label", placeholder);
   $("#dlg-error").textContent = "";
@@ -86,16 +87,184 @@ function ask(title, text, { placeholder = "Note (optional)", required = false, o
 // ---------- list ----------
 async function showList() {
   main.replaceChildren(el("p", { class: "muted" }, "Loading submissions…"));
-  const { submissions, forge } = await api("/api/submissions");
+  // what waits here shows also while the forge doesn't answer
+  const [{ waiting }, open] = await Promise.all([api("/api/waiting"), api("/api/submissions").catch((e) => ({ error: e.message, submissions: [] }))]);
+  const { submissions, forge } = open;
   main.replaceChildren(
     el("h1", {}, "Submissions"),
+    waiting.length ? el("section", { id: "first-looks" }, el("h2", {}, "Waiting for a first look"),
+      el("p", { class: "muted" }, "Nothing of these is public yet. Let them through to GitHub, or turn them down."),
+      el("div", { class: "list" }, waiting.map((w) => el("a", { class: "card", href: `#/waiting/${w.id}` },
+        el("div", {}, el("b", {}, w.name), el("div", { class: "muted small" }, `${kindOfWaiting(w)} by ${w.who || "Unnamed account"} · ${new Date(w.created_at * 1000).toLocaleDateString()}${w.known ? "" : " · new developer"}`)),
+        el("span", { class: "chev", "aria-hidden": "true" }, "›"))))) : "",
+    waiting.length ? el("h2", {}, "In review") : "",
+    open.error ? el("p", { class: "card warn" }, `Couldn't load the open pull requests: ${open.error}`) :
     el("p", { class: "muted" }, `Open pull requests that add or change apps (${forge}).`),
-    submissions.length
+    open.error ? "" : submissions.length
       ? el("div", { class: "list" }, submissions.map((pr) => el("a", { class: "card", href: `#/pr/${pr.number}` },
           el("div", {}, el("b", {}, pr.title), el("div", { class: "muted small" }, `#${pr.number} by ${pr.author} · ${pr.catalog_files.join(", ").replaceAll("catalog/", "").replaceAll(".json", "")}`)),
           el("span", { class: "chev", "aria-hidden": "true" }, "›"))))
       : el("p", { class: "muted empty" }, "Nothing to review right now."),
   );
+}
+
+// ---------- a first look ----------
+const kindOfWaiting = (w) => (w.pr ? `Change of #${w.pr}` : w.is_update ? "Change of a listed app" : "New app");
+const FIELDS = { name: "Name", author: "Developer", author_url: "Developer's link", donate: "Donation link", subtitle: "Subtitle", description: "Description", before_you_start: "Before you start",
+  repo: "Repository", forge: "On", asset: "Release file", xdc_url: "Link to the .xdc", source_code_url: "Source code", category: "Category", tags: "Topics", behaviour: "In the chat",
+  license: "License", screenshot_urls: "Screenshots", contact_note: "Note to the reviewer", rights_confirmed: "Has the rights" };
+
+async function showWaiting(id) {
+  main.replaceChildren(el("p", { class: "muted" }, "Loading…"));
+  const w = await api(`/api/waiting/${id}`), { sub, before } = w;
+  const change = Object.keys(before).length > 0, same = (k) => JSON.stringify(before[k] ?? null) === JSON.stringify(sub[k] ?? null);
+  const link = (v) => (/^https:\/\/\S+$/.test(v) ? el("a", { href: v, target: "_blank", rel: "noopener noreferrer nofollow" }, v) : v);
+  const text = (v) => (v == null ? el("span", { class: "muted" }, "none") : v === true ? "yes" : Array.isArray(v) ? v.map((x, i) => [i ? el("br") : "", link(String(x))]).flat() : link(String(v)));
+  const keys = [...new Set([...Object.keys(FIELDS), ...Object.keys(sub), ...Object.keys(before)])].filter((k) => k in sub || k in before);
+  const rows = (list) => el("table", { class: "kv looks" }, change ? el("tr", {}, el("th", {}, "Field"), el("th", {}, "Before"), el("th", {}, "Now")) : null,
+    list.map((k) => el("tr", {}, el("th", { scope: "row" }, FIELDS[k] || k), change ? el("td", {}, text(before[k])) : null, el("td", {}, text(k === "repo" && sub.repo ? `https://${sub.forge || "github.com"}/${sub.repo}` : sub[k])))));
+  const changed = change ? keys.filter((k) => !same(k)) : keys, rest = change ? keys.filter(same) : [];
+  const files = w.files || [], count = (k) => files.filter((f) => f.kind === k).length, closed = files.filter((f) => f.kind === "other");
+  const at = (name) => `/api/waiting/${id}/file/${name.split("/").map(encodeURIComponent).join("/")}`;
+  const decide = async (ok, note) => {
+    for (const b of [yes, no]) b.disabled = true;
+    try {
+      const r = await api(`/api/waiting/${id}`, { rev: w.rev, ok, note });
+      toast(ok ? `Let through as #${r.pr}. The automatic checks run now.` : "Turned down and deleted.");
+      location.hash = "#/";
+    } catch (e) { failed(e); for (const b of [yes, no]) b.disabled = false; }
+  };
+  const yes = el("button", { class: "btn primary", onclick: async () => {
+    if (await ask("Let it through?", "It becomes a public pull request with everything you see here, and that can't be taken back. The automatic checks and the full review come after.", { ok: "Make it public", note: false }) !== null) await decide(true, "");
+  } }, "Let it through");
+  const no = el("button", { class: "btn danger", onclick: async () => {
+    const note = await ask("Turn it down?", "The texts and files are deleted from the server. The sender sees that it was turned down, and your note if you write one.", { placeholder: "Reason (optional)", ok: "Turn down and delete" });
+    if (note !== null) await decide(false, note);
+  } }, "Turn it down");
+  const test = el("button", { class: "btn", onclick: async () => {
+    if (await ask("Start the app?", "It can show its pictures and play its sounds right away. Look through its files first.", { ok: "Start it", note: false }) !== null) test.replaceWith(emulatorView(w));
+  } }, "Start the app");
+  look = { open: w.accepted, boxes: new Set() };
+  const all = el("button", { class: "btn", id: "show-all", onclick: () => {
+    look.open = !look.open;
+    label();
+    for (const b of look.boxes) { if (b.box.isConnected) (look.open ? b.show : b.cover)(); else look.boxes.delete(b); }
+  } });
+  const label = () => { all.textContent = look.open ? "Cover all pictures" : "Show all pictures"; };
+  label();
+  const sum = [[count("picture") + count("svg"), "picture"], [count("video"), "video"], [count("audio"), "sound"]].filter(([n]) => n).map(([n, t]) => `${n} ${t}${n === 1 ? "" : "s"}`);
+  main.replaceChildren(...[
+    el("a", { class: "backlink", href: "#/" }, "‹ Submissions"),
+    el("h1", {}, w.name),
+    el("p", { class: "muted" }, `${kindOfWaiting(w)} · ${w.app_id} · sent by ${w.who || "Unnamed account"}${w.handle ? ` (${w.handle})` : ""}, ${new Date(w.created_at * 1000).toLocaleString()}`),
+    el("p", { class: "card", id: "look-for" }, el("b", {}, "Only reviewers can see this. "), "Look for spam, illegal content and personal information, in the texts and in the files. ",
+      w.accepted ? "This developer has an accepted app, so pictures aren't covered." : "Pictures, videos and sounds are covered, because this developer has no accepted app yet. You can turn it down without opening anything.",
+      w.known ? "" : " Nothing from this account was let through before.",
+      w.shots.length || files.some((f) => f.inside || ["picture", "svg", "video", "audio"].includes(f.kind)) ? el("span", { class: "row", style: "margin-top:12px" }, all) : ""),
+    el("section", { class: "card look" }, el("h2", {}, change ? "What changes" : "Texts"), changed.length ? rows(changed) : el("p", {}, "No text changes."),
+      rest.length ? el("details", {}, el("summary", {}, "What stays the same"), rows(rest)) : null),
+    w.broken ? el("p", { class: "card warn" }, w.broken) : null,
+    w.shots.length ? el("section", { class: "card look", id: "shots" }, el("h2", {}, "Screenshots"), w.shots.map((s, i) => covered({ name: `Screenshot ${i + 1}`, ...s }, `/api/waiting/${id}/shot/${i}`))) : null,
+    files.length ? el("section", { class: "card look", id: "app-files" }, el("h2", {}, "The app's files"),
+      el("p", { class: "muted" }, [`${files.length} file${files.length === 1 ? "" : "s"}`, ...sum, `${kb(w.size)} together`].join(" · ")),
+      el("p", { class: "muted", id: "fetched" }, "Downloaded when this was sent", sub.repo && w.version ? [" from ", el("a", { href: releaseOf(sub, w.version), target: "_blank", rel: "noopener noreferrer" }, `release ${w.version}`)] : "", ". Only exactly this file gets through."),
+      closed.length ? el("div", { class: "warn note-box", id: "closed-files" }, el("b", {}, `${closed.length} file${closed.length === 1 ? "" : "s"} can't be shown here: `), closed.slice(0, 20).map((f) => `${f.name} (${kb(f.size)})`).join(", "), closed.length > 20 ? ` and ${closed.length - 20} more` : "") : null,
+      w.unlisted ? el("p", { class: "warn note-box", id: "unlisted" }, `${kb(w.unlisted)} in the .xdc belong to none of its files. Something may be hidden there.`) : null,
+      fileView(at, files), el("div", { class: "row", style: "margin-top:12px" }, test))
+      : !w.broken && !w.size ? el("p", { class: "card", id: "same-file" }, "The app's file doesn't change: it stays the one that is in the store or in the open submission.") : null,
+    el("div", { class: "row end look-actions" }, no, yes),
+  ].filter(Boolean));
+}
+
+const releaseOf = (sub, tag) => `https://${sub.forge || "github.com"}/${sub.repo}/releases/tag/${encodeURIComponent(tag)}`;
+const kb = (b) => (b >= 1048576 ? `${(b / 1048576).toFixed(1)} MB` : b >= 1024 ? `${(b / 1024).toFixed(0)} KB` : `${b} B`);
+const KINDS = { picture: "picture", svg: "drawing", video: "video", audio: "sound", other: "can't be shown", text: "" };
+
+/** Whether the first look on the page shows pictures right away, and the ones it has. */
+let look = { open: false, boxes: new Set() };
+/** A picture, video or sound. While it is covered it isn't even loaded. Nothing plays by itself. */
+function covered(f, src) {
+  const box = el("div", { class: "covered" });
+  const what = KINDS[f.kind] || "picture";
+  const name = () => el("p", {}, el("b", {}, f.name), ` · ${what}${f.size ? `, ${kb(f.size)}` : ""}`);
+  let url = null, wanted = false;
+  const cover = () => {
+    wanted = false;
+    if (url) URL.revokeObjectURL(url);
+    url = null;
+    box.replaceChildren(name(), el("button", { class: "btn", onclick: async () => { await show(); box.querySelector("button").focus(); } }, `Uncover this ${what}`));
+  };
+  const show = async () => {
+    if (wanted) return;
+    wanted = true;
+    try {
+      const blob = typeof src === "string" ? await load(src) : await src();
+      if (!wanted) return; // covered again meanwhile
+      url = URL.createObjectURL(blob);
+      const media = f.kind === "video" ? el("video", { controls: true, preload: "metadata", src: url }) : f.kind === "audio" ? el("audio", { controls: true, src: url }) : el("img", { src: url, alt: f.name });
+      media.addEventListener("error", () => media.replaceWith(el("p", { class: "muted" }, `The browser can't show this ${what}.`)));
+      const hide = el("button", { class: "btn", onclick: () => { cover(); box.querySelector("button").focus(); } }, "Cover it again");
+      box.replaceChildren(name(), hide, media);
+    } catch (e) { wanted = false; failed(e); }
+  };
+  cover();
+  look.boxes.add({ box, show, cover });
+  if (look.open) show();
+  return box;
+}
+async function load(src) {
+  const res = await fetch(src);
+  if (!res.ok) throw new Error(`Couldn't load it (${res.status}).`);
+  return res.blob();
+}
+/** What a file that isn't text starts with. */
+function hex(bytes) {
+  const out = [];
+  for (let i = 0; i < Math.min(bytes.length, 4096); i += 16) {
+    const row = [...bytes.slice(i, i + 16)];
+    out.push(`${i.toString(16).padStart(6, "0")}  ${row.map((b) => b.toString(16).padStart(2, "0")).join(" ").padEnd(47)}  ${row.map((b) => (b > 31 && b < 127 ? String.fromCharCode(b) : ".")).join("")}`);
+  }
+  return out.join("\n");
+}
+const drawing = (text) => new Blob([text], { type: "image/svg+xml" });
+/** Every file of a waiting app. Nothing is opened until someone picks it. */
+function fileView(at, files) {
+  const pane = el("div", { class: "editor looking", tabindex: "-1" }, el("p", { class: "muted" }, "Pick a file to look into it."));
+  const show = async (f, btn) => {
+    for (const b of list.querySelectorAll("button")) b.setAttribute("aria-current", String(b === btn));
+    if (["picture", "video", "audio"].includes(f.kind)) return pane.replaceChildren(covered(f, at(f.name)));
+    try {
+      const blob = await load(at(f.name));
+      if (btn.getAttribute("aria-current") !== "true") return; // another one was picked meanwhile
+      if (f.kind === "other") return pane.replaceChildren(el("p", {}, el("b", {}, f.name), ` can't be shown here (${kb(f.size)}). It starts like this:`), el("pre", { tabindex: "0", role: "region", "aria-label": f.name }, hex(new Uint8Array(await blob.slice(0, 4096).arrayBuffer()))));
+      const text = await blob.text();
+      const inside = [...text.matchAll(/data:(image|video|audio)\/[\w.+-]+(?:;[\w=-]+)*,[A-Za-z0-9+/=%._~!*'()-]*/g)].map((m) => m[0]);
+      pane.replaceChildren(...[
+        f.kind === "svg" ? covered(f, () => drawing(text)) : null,
+        f.inside ? el("p", { class: "warn note-box" }, `${f.inside} picture${f.inside === 1 ? " or sound is" : "s or sounds are"} written into this file.${inside.length < f.inside ? " Some of them can't be shown here." : ""}`) : null,
+        ...inside.slice(0, 200).map((d, i) => covered({ name: `Number ${i + 1}`, kind: { image: "picture", video: "video", audio: "audio" }[d.slice(5, 10)], size: d.length }, () => fromData(d))),
+        el("pre", { tabindex: "0", role: "region", "aria-label": f.name }, text)].filter(Boolean));
+    } catch (e) { failed(e); }
+  };
+  const list = el("div", { class: "files", role: "group", "aria-label": "Files" }, files.map((f) => {
+    const b = el("button", { "data-file": f.name, onclick: () => show(f, b) }, el("span", {}, f.name),
+      el("small", {}, [f.inside ? `${f.inside} inside` : "", KINDS[f.kind], kb(f.size)].filter(Boolean).join(" · ")));
+    return b;
+  }));
+  const pictures = files.filter((f) => f.kind === "picture" || f.kind === "svg");
+  if (pictures.length > 1) {
+    const b = el("button", { id: "all-pictures", onclick: () => {
+      for (const o of list.querySelectorAll("button")) o.setAttribute("aria-current", String(o === b));
+      pane.replaceChildren(...pictures.map((f) => covered(f, f.kind === "svg" ? async () => drawing(await (await load(at(f.name))).text()) : at(f.name))));
+    } }, el("span", {}, "All pictures"), el("small", {}, String(pictures.length)));
+    list.prepend(b);
+  }
+  return el("div", { class: "code" }, list, pane);
+}
+function fromData(d) {
+  const [head, body] = [d.slice(5, d.indexOf(",")), d.slice(d.indexOf(",") + 1)];
+  const text = head.endsWith(";base64") ? atob(decodeURIComponent(body)) : decodeURIComponent(body);
+  return new Blob([Uint8Array.from(text, (c) => c.charCodeAt(0))], { type: head.split(";")[0] });
 }
 
 // ---------- one pull request ----------
@@ -195,7 +364,7 @@ function appSection(n, app, picks, pages, badges) {
     ai: () => aiView(app.ai, sub),
     test: () => emulatorView(app),
     shots: () => shotsView(n, app, picks),
-    code: () => codeView(n, app),
+    code: () => codeView((name) => `/api/submissions/${n}/${app.id}/file/${name.split("/").map(encodeURIComponent).join("/")}`, app.report.files || []),
     changes: () => el("div", {}, listingView(listing), ch ? changesView(n, app, ch) : ""),
     store: () => storeView(n, app, page, picks),
     polished: () => polishedView(badges.get(app.id)),
@@ -714,14 +883,14 @@ function loadMonaco() {
 
 const LANG = { js: "javascript", mjs: "javascript", html: "html", htm: "html", css: "css", json: "json", md: "markdown", svg: "xml", toml: "ini", txt: "plaintext" };
 
-function codeView(n, app) {
-  const files = app.report.files || [];
+/** The files of an app; `at` gives the address of one. */
+function codeView(at, files) {
   const list = el("div", { class: "files", role: "group", "aria-label": "Files" });
   const pane = el("div", { class: "editor" });
   let editor = null;
   const show = async (f, btn) => {
     for (const b of list.children) b.setAttribute("aria-current", String(b === btn));
-    const res = await fetch(`/api/submissions/${n}/${app.id}/file/${f.name.split("/").map(encodeURIComponent).join("/")}`);
+    const res = await fetch(at(f.name));
     const text = await res.text();
     const lang = LANG[f.name.split(".").pop().toLowerCase()] || "plaintext";
     try {
@@ -845,8 +1014,8 @@ function focusTitle() {
   if (h) { h.tabIndex = -1; h.focus({ preventScroll: true }); }
 }
 async function route() {
-  const m = location.hash.match(/^#\/pr\/(\d+)/);
-  try { await (m ? showPr(Number(m[1])) : showList()); }
+  const m = location.hash.match(/^#\/(pr|waiting)\/(\d+)/);
+  try { await (!m ? showList() : m[1] === "pr" ? showPr(Number(m[2])) : showWaiting(Number(m[2]))); }
   catch (e) { main.replaceChildren(el("p", { class: "card warn" }, `Could not load: ${e.message}`)); }
   focusTitle();
 }

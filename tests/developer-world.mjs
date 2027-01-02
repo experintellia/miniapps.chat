@@ -49,14 +49,25 @@ export async function startWorld({ port, side, mockPorts, env = {} }) {
     assets: {}, // what differs in the release's .xdc: { digest, size, created_at }
     repos: {}, // "github.com/example/plant-diary" -> what differs: { full_name, created_at }
     asked: [],
+    /** Releases of repositories that aren't in the store: "github.com/example/soup-poll" -> [{ tag, file }], newest first. */
+    releases: {},
+    xdc: fs.readFileSync("tests/fixtures/shared-list.xdc"),
+    links: {}, // "files.example/a.png" -> a Buffer
   };
   const server = http.createServer((req, res) => {
     const p = decodeURIComponent(new URL(req.url, "http://x").pathname);
-    const send = (code, body, type = "application/json") => { res.writeHead(code, { "content-type": type }); res.end(typeof body === "string" ? body : JSON.stringify(body)); };
+    const send = (code, body, type = "application/json") => { res.writeHead(code, { "content-type": type }); res.end(typeof body === "string" || Buffer.isBuffer(body) ? body : JSON.stringify(body)); };
     let m;
     if (p === "/apps.json") return send(200, { apps: APPS, forgejo_servers: ["codeberg.org", "forge.example"] });
     if (p === "/reviews.json") return send(200, REVIEWS);
     if ((m = p.match(/^\/icons\/(.+)\.svg$/)) && ICONS[m[1]]) return send(200, ICONS[m[1]], "image/svg+xml");
+    if ((m = p.match(/^\/api\/(.+)$/)) && hosts.links[m[1]]) return send(200, hosts.links[m[1]], "application/octet-stream");
+    if ((m = p.match(/^\/api\/(github\.com|codeberg\.org|forge\.example)\/repos\/([^/]+\/[^/]+)\/releases(?:\/assets\/(\d+))?$/))) {
+      const all = hosts.releases[`${m[1]}/${m[2]}`] || [{ tag: "v0.9.0", file: hosts.xdc }];
+      if (m[3]) return send(200, all[m[3]].file, "application/octet-stream");
+      const name = `${m[2].split("/")[1]}.xdc`;
+      return send(200, all.map((r, i) => ({ tag_name: r.tag, assets: [{ name, url: `https://api.github.com/repos/${m[2]}/releases/assets/${i}`, browser_download_url: `https://${m[1]}/repos/${m[2]}/releases/assets/${i}` }] })));
+    }
     if ((m = p.match(/^\/api\/(github\.com|codeberg\.org|forge\.example)\/(.+)$/))) {
       const [, host, rest] = m;
       hosts.asked.push(`${host}/${rest}`);
@@ -100,9 +111,10 @@ export async function startWorld({ port, side, mockPorts, env = {} }) {
     /** A pull request that somebody else opened. */
     foreign: (n, index) => { fs.mkdirSync(pr(n, "."), { recursive: true }); fs.writeFileSync(pr(n, "index.json"), JSON.stringify(index)); },
     index: (n) => JSON.parse(fs.readFileSync(pr(n, "index.json"), "utf8")),
-    uploads: () => { try { return fs.readdirSync(path.join(dir, "data", "uploads")); } catch { return []; } },
+    fetched: () => { try { return fs.readdirSync(path.join(dir, "data", "fetched")); } catch { return []; } },
+    waiting: () => { try { return fs.readdirSync(path.join(dir, "data", "waiting")).filter((f) => !f.includes(".")); } catch { return []; } },
     did: (action) => fs.appendFileSync(path.join(dir, "forge", "actions.jsonl"), `${JSON.stringify(action)}\n`),
-    actions: () => fs.readFileSync(path.join(dir, "forge", "actions.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l)),
+    actions: () => (fs.existsSync(path.join(dir, "forge", "actions.jsonl")) ? fs.readFileSync(path.join(dir, "forge", "actions.jsonl"), "utf8") : "").split("\n").filter(Boolean).map((l) => JSON.parse(l)),
     stop: async () => { await svc.stop(); server.close(); fs.rmSync(dir, { recursive: true, force: true }); },
   };
 }

@@ -17,7 +17,7 @@ async fn main() -> Result<()> {
     let forge = config::forge_from_env()?;
     std::fs::create_dir_all(&cfg.data_dir)?;
     // files that were arriving when the service stopped
-    let _ = std::fs::remove_dir_all(xdcstore::submit::upload_dir(&cfg.data_dir));
+    let _ = std::fs::remove_dir_all(xdcstore::submit::fetch_dir(&cfg.data_dir));
     let db = db::Db::open(&cfg.data_dir.join("xdcstore.sqlite"))?;
     let demoted = db.apply_config_roles(|i| cfg.configured_role(i))?;
     if demoted > 0 {
@@ -28,6 +28,8 @@ async fn main() -> Result<()> {
     let state = Arc::new(AppState::new(cfg, db, forge));
     tokio::spawn(xdcstore::export::run(state.clone()));
     tokio::spawn(xdcstore::auth::delete_unused_accounts(state.clone()));
+    tokio::spawn(xdcstore::waiting::tidy_daily(state.clone()));
+    tokio::spawn(xdcstore::developer::watch_store(state.clone()));
     tokio::spawn(downloads::forget_clients(state.clone()));
     let listener = tokio::net::TcpListener::bind(&listen).await?;
     tracing::info!("listening on http://{listen}");

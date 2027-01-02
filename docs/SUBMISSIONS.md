@@ -76,13 +76,18 @@ profile** (name required; profile and donation links optional), kept in the brow
 with the same rules CI uses (`site/submit/schema.js`), and the chat behaviours with the exact labels and icons the
 store shows on app pages, grouped, with different options for apps and games. Two ways to send it:
 
-- **Signed in on the service** (where `XDCSTORE_SUBMIT` allows it): the service checks the basics and opens the pull request itself,
+- **Signed in on the service** (where `XDCSTORE_SUBMIT` allows it): the service checks the basics, keeps the submission
+  until a reviewer has had [a first look](#a-first-look-before-anything-is-public), and then opens the pull request itself,
   through its GitHub App, from a branch `submission/<id>-…`. No GitHub account needed, and the pull request doesn't name the
-  store account. The recommended source is a public repository with releases, where updates are found by themselves; an
-  `.xdc` without a public repository can be uploaded (`"upload": true` and the file as `catalog/<id>.xdc`). Afterwards the
+  store account. Afterwards the
   developer follows the submission there and can change or withdraw it while it is open.
 - **Open the pull request on GitHub**: GitHub's new-file page with the finished file, which forks the
   repository and proposes the pull request in a few clicks.
+
+The app has to be in a public repository on GitHub or one of the store's Forgejo servers, with the `.xdc` attached to a release. The form
+offers no file upload and no direct link, and the service refuses both: this way nobody can send us files directly, and there is a public
+account and history behind every app. Before uploads open, they need protection against illegal files. The checks still
+understand `"upload": true` and `xdc_url`, for apps that maintainers add or import themselves.
 
 The page says before the form and at the button that a submission is public and stays in the history. Before you
 link to it, go through [PRIVACY.md](PRIVACY.md), which also switches on the submissions part of the privacy policy.
@@ -109,8 +114,8 @@ The list counts everywhere: the submit page names these servers and follows a pa
 its approved apps stay in the store at their reviewed version, so the build still downloads them from there, but they
 get no updates. `check_data.py` names them, so that you can move them to another source or remove them.
 
-Someone whose app is on another server has two ways, and the submit page says so: send a direct link to the `.xdc`
-(`xdc_url`, and each update by hand), or open an issue in the data repository and ask for the server to be added.
+Someone whose app is on another server can open an issue in the data repository and ask for the server to be added; the submit
+page links to it.
 
 ## 2. Checks in CI (`submission.yml`, `scripts/review/`)
 
@@ -323,6 +328,33 @@ list says what approving will do to the badge. [REVIEWING.md](REVIEWING.md) says
 - Answers for an update start a new checklist, which replaces the old one. The tab warns if the app would lose its badge.
 - The service checks the answers again and doesn't take "passed automatically" from the page, only from the bundle.
 - The app's entry in `reviews.json` isn't changed. If it no longer fits the badge, the tab and the approval comment say so.
+
+### A first look before anything is public
+
+A pull request is public at once, and its history stays. So whatever people send from `/developer` (a new app, a change of a listed app, a
+change of an open submission) first waits on the service: the texts in its database, the file in `waiting/` in its data folder. Nothing of
+it goes to GitHub, and neither the checks nor the AI see it. That goes for everybody, also for developers who claimed an app.
+
+- Reviewers find it at `/review` under "Waiting for a first look", with all texts, what changed, and every file in the `.xdc`.
+  What can't be shown is listed with its type and size. If the sender has no accepted app yet (sent from `/developer` or claimed), pictures, videos and sounds stay
+  covered, and aren't even loaded, until the reviewer uncovers that one or presses **Show all pictures**. From everyone else they show right away.
+  Nothing plays and the app doesn't start by itself, and **Turn it down** works without opening anything. Pictures written into other files (`data:`
+  addresses) and bytes of the `.xdc` that belong to no file are pointed out. **Let it through** opens the pull request (or adds the change to the open one), and then the normal review starts.
+  **Turn it down** deletes the texts and the file. The sender sees the reason, if there is one, for 30 days.
+- Up to 50 submissions with 500 MB of files can wait from developers a reviewer let through before, or who manage an app, and the same again from everyone else, so that
+  new accounts can't take all the places.
+- What is only linked is fetched when it is sent: the newest release's `.xdc` (up to 50 MB) and the screenshots. Only public servers are asked, over https.
+  Letting it through pins exactly these files (`version`, `sha256`, `screenshot_sha256`). If the address has something else later, the checks refuse it and don't keep it.
+  "Check again" with a new release waits for a first look, too.
+- The sender sees the steps from "Sent" to "In the store" from the start. The service looks at the store's `apps.json` every ten minutes and notes when a new app is
+  there, or when a changed app's entry is different, so the last step has the right date. If a change can't be seen in the entry, it counts as live after two hours, without a date.
+- Sending it again replaces what waits. A reviewer's decision only counts for the version they saw.
+
+What this can't cover:
+
+- **New releases of apps that are in the store.** The daily release check opens its pull request without a first look (see below), and the results of the checks,
+  with the app's files, are public.
+- **Pull requests that people open on GitHub themselves.** They are public under their own account before we see them.
 
 ### Changes by an app's developer
 

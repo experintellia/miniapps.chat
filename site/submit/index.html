@@ -9,7 +9,7 @@
 <meta name="xdcstore-repo" content="experintellia/miniapps.chat-data">
 <meta name="xdcstore-branch" content="main">
 <!-- The store's service (server/). When set, this page points to the same form there (/developer/submit), where
-     developers sign in, can also upload the .xdc, and the service opens the pull request; empty = GitHub only. -->
+     developers sign in, can send the form to the service, which opens the pull request after a first look; empty = GitHub only. -->
 <meta name="xdcstore-service" content="">
 <!-- The Forgejo servers the store reads releases from, besides GitHub, with spaces between them. The deploy fills in
      "forgejo_servers" from the data repository's store.json. -->
@@ -26,11 +26,11 @@
   <p class="lead" data-mode="static">Send your webxdc mini app to the store. You fill in this form, we turn it into a pull request
     on GitHub, and a reviewer tests the app before it is listed.</p>
 
-  <p class="lead" data-mode="service" id="lead" hidden>Fill in this form. A reviewer tests the app before it is listed.</p>
+  <p class="lead" data-mode="service" id="lead" hidden>Fill in this form. Only our reviewers see it at first. They test the app before it is listed.</p>
   <p class="closed" id="closed" role="status" hidden></p>
   <section class="permanent" id="to-service" hidden>
     <b>Easier with an account here</b>
-    <p>Sign in with Delta Chat or the Fediverse, and the store sends the app for you. You can also upload a file, see how the
+    <p>Sign in with Delta Chat or the Fediverse, and the store sends the app for you. You can see how the
       review goes and change your texts later.</p>
     <p><a class="btn primary" id="service-link">Sign in and submit</a></p>
   </section>
@@ -46,7 +46,9 @@
       Your app is in the store with the next build.</li>
   </ol>
   <div class="permanent" id="permanent">
-    <b>What you submit is public and stays public</b>
+    <b data-mode="static">What you submit is public and stays public</b><b data-mode="service" hidden>What you submit becomes public and stays public</b>
+    <p data-mode="service" hidden>A reviewer has a first look before anything is public. If they don't let it through, we delete it. Otherwise it becomes a
+      pull request on GitHub.</p>
     <p>The pull request shows everything you write here, the app and its review to anyone<span data-mode="static">, and your GitHub account if you open it
       yourself</span><span data-mode="service" hidden>. Your store account isn't named in it</span>. It stays in the public history on GitHub, even if the app is turned down or you remove it later. We can take an
       app out of the store, but we can't fully delete its history. So leave out anything you might want deleted one day.</p>
@@ -86,13 +88,10 @@
         <label class="source-card"><input type="radio" name="source" value="codeberg">
           <span><span class="t"><b id="forgejo-title">Codeberg releases</b> <em class="rec">Recommended</em></span>
           <small id="forgejo-hint"></small></span></label>
-        <label class="source-card"><input type="radio" name="source" value="url">
-          <span><b>A direct link to the .xdc</b>
-          <small>For any other server. You send each update yourself.</small></span></label>
-        <label class="source-card" id="source-upload" hidden><input type="radio" name="source" value="upload">
-          <span><b>Upload the .xdc</b>
-          <small>If it has no public repository. You upload each update yourself.</small></span></label>
+        <label class="source-card" hidden><input type="radio" name="source" value="url">
+          <span><b>A direct link to the .xdc</b></span></label><!-- only for apps that came into the store that way -->
       </div>
+      <p class="hint" id="needs-repo">Your app needs a public repository with its source code, and releases with the .xdc attached. Uploading a file isn't possible for now.</p>
       <div data-source="repo codeberg">
         <label><span data-source="repo">GitHub repository</span><span data-source="codeberg" hidden><span id="forgejo-repo">Codeberg</span> repository</span>
           <small>The store watches its releases. Each new release with an .xdc becomes an update for review; after approval it's in the store.</small>
@@ -100,24 +99,17 @@
         <div data-source="codeberg" class="forge" hidden>
           <label id="forge-row">Server <select name="forge"></select></label>
           <div class="hint" id="forge-help"><p>This store reads releases from <span id="forge-list">codeberg.org</span>. If your app is on
-              another Forgejo server, ask the store to add it, or send a link to the .xdc and each update yourself.</p>
-            <p><a class="link" id="ask-server" target="_blank" rel="noopener">Ask to add a server</a>
-              <button type="button" class="link" id="use-link">Use a direct link</button></p></div>
+              another Forgejo server, ask the store to add it.</p>
+            <p><a class="link" id="ask-server" target="_blank" rel="noopener">Ask to add a server</a></p></div>
         </div>
         <label>Release file name <small>Only if a release has more than one .xdc.</small>
           <input name="asset" placeholder="my-app.xdc" autocomplete="off"></label>
       </div>
       <div data-source="url" hidden>
-        <label>Link to the .xdc <small>https. The store keeps the exact file it reviewed, so for an update send the new link (or the same link again) yourself.</small>
+        <label>Link to the .xdc <small>https. The store keeps the exact file it reviewed, so for an update send the new link (or the same link again).</small>
           <input name="xdc_url" type="url" aria-required="true" placeholder="https://codeberg.org/…/my-app.xdc"></label>
         <label>Source code <small>Required with a direct link.</small>
           <input name="source_code_url" type="url" aria-required="true" placeholder="https://codeberg.org/you/my-app"></label>
-      </div>
-      <div data-source="upload" hidden>
-        <label><span id="file-label">The .xdc file</span> <small>Up to 20 MB. The store ships exactly this file. For an update, upload the new file again.</small>
-          <input name="xdc_file" type="file" aria-required="true" accept=".xdc"></label>
-        <label>Source code <small>Optional, https.</small>
-          <input name="upload_source_code_url" type="url" placeholder="https://codeberg.org/you/my-app"></label>
       </div>
       <label>Name <small>Optional; by default the name from manifest.toml.</small>
         <input name="app_name" maxlength="40"></label>
@@ -167,7 +159,7 @@
       <p id="problems-count" class="visually-hidden" role="status"></p>
       <pre id="preview" class="preview" data-mode="static"></pre>
       <label class="radio" id="accept-row" data-mode="service" hidden><input type="checkbox" name="accept_public" value="1">
-        <span>I understand that the submission, the app and its review are public on GitHub and stay in its history, even if the app is
+        <span>I understand that after the first look, the submission, the app and its review are public on GitHub and stay in its history, even if the app is
           removed later.</span></label>
       <p class="hint" id="permanent-hint" data-mode="static">The pull request is public and can't be fully deleted later. GitHub may show the email address of your account in it, unless you
         <a href="https://docs.github.com/en/account-and-profile/how-tos/email-preferences/setting-your-commit-email-address" target="_blank" rel="noopener">keep it private</a>.</p>

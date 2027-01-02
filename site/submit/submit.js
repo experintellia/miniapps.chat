@@ -69,7 +69,6 @@ function focusStep(step) {
   title.tabIndex = -1;
   title.focus();
 }
-if (ON_SERVICE) $("#source-upload").hidden = false;
 
 // ---------- the Forgejo servers this store reads releases from ----------
 const list = (words, or) => (words.length < 2 ? words.join("") : `${words.slice(0, -1).join(", ")} ${or} ${words.at(-1)}`);
@@ -84,7 +83,6 @@ $("#ask-server").href = `${new URL(REPO, "https://github.com/").href}/issues/new
   body: "Address of the server:\nApp I want to submit:\n" })}`;
 form.querySelector('.source-card:has([value="codeberg"])').hidden = !FORGEJO.length; // a store can leave them out
 const pickSource = (source) => { form.elements.namedItem("source").value = source; update(); };
-$("#use-link").addEventListener("click", () => { pickSource("url"); form.elements.namedItem("xdc_url").focus(); });
 /** The server in a pasted repository link, or "" for just owner/name. */
 const hostIn = (repo) => /^https?:\/\/([^/]+)\//i.exec(repo)?.[1].toLowerCase().replace(/^www\./, "") || "";
 // a pasted link says which server it is, so the form follows it
@@ -160,9 +158,6 @@ function collect() {
     sub.repo = repoPath(get("repo"));
     if (host !== "github.com") sub.forge = host;
     if (get("asset")) sub.asset = get("asset");
-  } else if (source === "upload") {
-    sub.upload = true;
-    if (get("upload_source_code_url")) sub.source_code_url = get("upload_source_code_url");
   } else {
     sub.xdc_url = get("xdc_url");
     sub.source_code_url = get("source_code_url");
@@ -184,7 +179,7 @@ function collect() {
 // ---------- problems: which field each one is about ----------
 // validate() (shared with CI) names the fields of the file; here people see the form's own labels.
 const FIELD = { name: "app_name", tags: "tags", behaviour: "behaviour" }; // the others have the same name in the form
-const inputFor = (key) => form.elements.namedItem(key === "source_code_url" && form.elements.namedItem("source").value === "upload" ? "upload_source_code_url" : FIELD[key] || key);
+const inputFor = (key) => form.elements.namedItem(FIELD[key] || key);
 const control = (key) => { const f = inputFor(key); return f instanceof RadioNodeList ? f[0] : f; };
 function labelOf(field) {
   if (field.name === "tags") return "Topics";
@@ -246,12 +241,6 @@ function update() {
   const { id, sub } = collect();
   problems = validate(sub, id || undefined, FORGEJO).map(explain);
   if (!id) problems.unshift({ text: "Choose an app id.", field: control("app_id") });
-  const upload = source === "upload";
-  if (upload) {
-    const file = form.elements.namedItem("xdc_file").files[0];
-    if (!file && !editing) problems.push({ text: "Choose the .xdc file.", field: control("xdc_file") });
-    else if (file?.size > 20 * 1024 * 1024) problems.push({ text: "The .xdc is larger than 20 MB.", field: control("xdc_file") });
-  }
   if (ON_SERVICE && !form.elements.namedItem("accept_public").checked)
     problems.push({ text: "Confirm that the submission is public and stays public.", field: control("accept_public") });
   $("#upload").setAttribute("aria-disabled", String(problems.length > 0 || sending));
@@ -279,12 +268,10 @@ function restore() {
 function fillIn(d) {
   const field = (k) => form.elements.namedItem(k);
   field("app_id").value = d.id || "";
-  field("source").value = d.source || "repo";
+  field("source").value = d.source === "codeberg" || (d.source === "url" && editing) ? d.source : "repo"; // a draft can be from before
   const s = d.sub || {};
   if (FORGEJO.includes(s.forge)) field("forge").value = s.forge;
   field("app_name").value = s.name || "";
-  if (s.upload && s.source_code_url) field("upload_source_code_url").value = s.source_code_url;
-  if (d.source === "upload" && !ON_SERVICE) field("source").value = "repo";
   for (const k of ["repo", "asset", "xdc_url", "source_code_url", "subtitle", "description", "before_you_start", "category", "license", "contact_note"])
     if (field(k)) field(k).value = s[k] || "";
   if (s.forge && !FORGEJO.includes(s.forge) && s.repo) field("repo").value = `https://${s.forge}/${s.repo}`; // a server the store doesn't read (any more)
@@ -316,13 +303,11 @@ $("#upload").addEventListener("click", async () => {
   if (problems.length) return goToFirstProblem();
   const { id, sub } = collect();
   const body = new FormData();
-  body.set("me", me); // first, so that a file isn't sent for nothing
+  body.set("me", me);
   body.set("app_id", id);
   body.set("meta", JSON.stringify(sub));
   body.set("accept_public", "1");
   if (editing?.update) body.set("update", "1");
-  const file = form.elements.namedItem("xdc_file").files[0];
-  if (sub.upload && file) body.set("xdc", file);
   const status = $("#upload-status");
   const busy = (on) => { sending = on; $("#upload").setAttribute("aria-disabled", String(on)); };
   busy(true); // not disabled, which would drop the keyboard focus
@@ -342,7 +327,7 @@ $("#upload").addEventListener("click", async () => {
       return;
     }
     forgetDraft();
-    location.href = `/developer/submission/${editing?.pr || out.number}`;
+    location.href = `/developer/waiting/${out.waiting}`;
   } catch {
     status.textContent = "Couldn't reach the store. Try again later.";
     busy(false);
@@ -351,11 +336,13 @@ $("#upload").addEventListener("click", async () => {
 
 /** What the service says about ?app= and ?pr=, and whether submissions are open at all. */
 async function load() {
-  const q = new URLSearchParams(location.search), app = q.get("app"), pr = q.get("pr");
-  if (pr) { $("#back").href = `/developer/submission/${Number(pr)}`; $("#back").textContent = "‹ Submission"; }
+  const q = new URLSearchParams(location.search), app = q.get("app"), waiting = q.get("waiting");
+  let pr = q.get("pr");
+  if (waiting) { $("#back").href = `/developer/waiting/${Number(waiting)}`; $("#back").textContent = "‹ Submission"; }
+  else if (pr) { $("#back").href = `/developer/submission/${Number(pr)}`; $("#back").textContent = "‹ Submission"; }
   else if (app) { $("#back").href = `/developer/app/${encodeURIComponent(app)}`; $("#back").textContent = "‹ App"; }
   else $("#back").textContent = "‹ Your apps";
-  const ask = pr ? `?pr=${Number(pr)}` : app ? `?app=${encodeURIComponent(app)}` : "";
+  const ask = waiting ? `?waiting=${Number(waiting)}` : pr ? `?pr=${Number(pr)}` : app ? `?app=${encodeURIComponent(app)}` : "";
   const res = await fetch(`/api/dev/form${ask}`).catch(() => null);
   if (res?.status === 401) { location.href = `/login?next=${encodeURIComponent(location.pathname + location.search)}`; return false; }
   const out = (await res?.json().catch(() => null)) || {};
@@ -369,9 +356,10 @@ async function load() {
   DRAFT += `:${out.me}`;
   PROFILE += `:${out.me}`;
   profile = loadProfile();
+  if (waiting) pr = out.pr;
   if (out.id) {
-    DRAFT += pr ? `:pr:${Number(pr)}` : `:app:${out.id}`;
-    startEditing({ ...out, pr: pr ? Number(pr) : null, from: JSON.stringify(out.sub) });
+    DRAFT += waiting ? `:waiting:${Number(waiting)}` : pr ? `:pr:${Number(pr)}` : `:app:${out.id}`;
+    startEditing({ ...out, waiting: Boolean(waiting), pr: pr ? Number(pr) : null, from: JSON.stringify(out.sub) });
   }
   return true;
 }
@@ -392,25 +380,22 @@ function restoreChange(e) {
 }
 function startEditing(e) {
   editing = e;
-  const { sub } = e, kind = sub.repo ? (sub.forge ? "codeberg" : "repo") : sub.upload ? "upload" : "url";
+  const { sub } = e, kind = sub.repo ? (sub.forge ? "codeberg" : "repo") : "url";
   if (sub.author) profile = { name: sub.author, ...(sub.author_url ? { url: sub.author_url } : {}), ...(sub.donate ? { donate: sub.donate } : {}) };
-  $("#title").textContent = e.pr ? "Change your submission" : "Change the store page";
+  $("#title").textContent = e.pr || e.waiting ? "Change your submission" : "Change the store page";
   document.title = document.title.replace("Submit an app", $("#title").textContent);
-  $("#lead").textContent = e.pr ? "The automatic checks run again, then a reviewer looks at it." : "A reviewer looks at the change before the store shows it.";
+  $("#lead").textContent = e.waiting ? "It still waits for a first look by a reviewer. Only our reviewers can see it until then." : e.pr ? "A reviewer has a first look at the change. Then the automatic checks run again." : "A reviewer looks at the change before the store shows it.";
   fillIn({ id: e.id, source: kind, sub });
   restoreChange(e);
   form.elements.namedItem("app_id").readOnly = true;
-  $("#file-label").textContent = "New .xdc file, if it changed";
   const fixed = e.update && kind !== "url";
-  // an uploaded app stays one, and the other way round
-  for (const i of form.querySelectorAll('input[name="source"]')) i.closest(".source-card").hidden = (i.value === "upload") !== (kind === "upload");
-  $("#sources").hidden = e.update || kind === "upload";
+  $("#sources").hidden = $("#needs-repo").hidden = e.update;
   if (fixed && sub.repo) {
     $("#from").textContent = `From the releases of ${sub.forge || "github.com"}/${sub.repo}. The store finds new versions by itself.`;
     $("#from").hidden = false;
     for (const d of form.querySelectorAll("[data-source]")) d.classList.add("fixed");
   }
-  $("#upload").textContent = e.pr ? "Save the changes" : "Send the change";
+  $("#upload").textContent = e.pr || e.waiting ? "Save the changes" : "Send the change";
 }
 drawTags();
 drawBehaviours();

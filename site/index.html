@@ -648,8 +648,8 @@
           <li data-policy="accounts" hidden>You only need an account to rate, to review, to sync your favourites and to manage an app you made. You can delete it, with your ratings
             and reviews, at any time in Profile.</li>
           <li data-downloads="counted" hidden>We count how often each app is downloaded, but don't save who downloaded it.</li>
-          <li data-policy="submissions" hidden><b class="inline">App submissions are public and stay public.</b> They become part of a
-            public history on GitHub that we can't fully delete.</li>
+          <li data-policy="submissions" hidden><b class="inline">App submissions become public and stay public.</b> What you send while signed in
+            here waits privately until a reviewer lets it through. Then it becomes part of a public history on GitHub that we can't fully delete.</li>
           <li>Your favourites stay on your device<span data-policy="accounts" hidden>, unless you sign in. Then we save them with your
             account, so you have them on all your devices. You can turn that off</span>.</li>
           <li>The store is hosted on GitHub Pages, so GitHub (in the US) processes your IP address when you open it.</li>
@@ -739,7 +739,7 @@
             repository);</li>
           <li>the code we gave you for the proof, until it is replaced or you delete your account. It stops working after a week;</li>
           <li>if you ask a reviewer instead, your request with the note you write, and if a reviewer took an app away from you;</li>
-          <li data-policy="submissions" hidden>which submissions your account sent, and when.</li>
+          <li data-policy="submissions" hidden>which submissions your account sent, and when, and what you sent while it waits for a first look (see “When you submit an app”).</li>
         </ul>
         <p>To check the proof, our server asks the site that has the app's source code (GitHub, Codeberg or another Forgejo server) for the public description of the account the app belongs to, for the
           file you put into the repository, for the account's list of public repositories, and for the
@@ -770,7 +770,12 @@
 
       <section data-policy="submissions" hidden id="policy-submissions">
         <h3>When you submit an app</h3>
-        <p>Every submission is a public pull request on GitHub. This is how we and everyone else can follow what is in the store
+        <p data-policy="accounts" hidden><b class="inline">If you send it while signed in here, it first waits on our own server.</b> That goes for new
+          apps and for every later change. We save your texts and links, and our server downloads the app and the screenshots from there. Only our reviewers can see them, together with your account's name. They check that
+          nothing illegal, no spam and nobody's personal information becomes public (Art. 6(1)(f) GDPR). If they let it through, it becomes public as described
+          below, and we delete the waiting copy. If they don't, or if you take it back, we delete your texts and these files at once. We then keep only the app's id and name,
+          the decision and its reason, so that you can read them, for up to 30 days. Backups can hold deleted data for a few more days.</p>
+        <p>The review itself happens in a public pull request on GitHub. This is how we and everyone else can follow what is in the store
           and why. Public means:</p>
         <ul>
           <li>your developer name, the links you give, your texts, your note to the reviewer and the app itself;</li>
