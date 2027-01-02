@@ -13,7 +13,8 @@ test.describe("login", () => {
 
   test.beforeAll(async () => {
     svc = await startService({ port: PORT, mockPorts: { mastodon: 8202, misskey: 8203, loginbot: 8204 },
-      env: { XDCSTORE_TRUST_PROXY: "1", XDCSTORE_STORE_ORIGINS: `http://127.0.0.1:${STORE},http://127.0.0.1:${BETA_STORE}`, XDCSTORE_MODERATORS: "fedi:@Mo@127.0.0.1:8202",
+      // each request in the log: to see whether a request that hangs reached the service
+      env: { RUST_LOG: "info,xdcstore::requests=debug", XDCSTORE_TRUST_PROXY: "1", XDCSTORE_STORE_ORIGINS: `http://127.0.0.1:${STORE},http://127.0.0.1:${BETA_STORE}`, XDCSTORE_MODERATORS: "fedi:@Mo@127.0.0.1:8202",
         // written the way people copy them: a fingerprint in lower case with spaces
         XDCSTORE_REVIEWERS: "fedi:@rey@127.0.0.1:8203,dc:cccc cccc cccc cccc cccc cccc cccc cccc cccc cccc" } });
     store = await startStore({ port: STORE, service: svc.base });
@@ -193,7 +194,8 @@ test.describe("login", () => {
     await two.click("text=Continue");
     await expect(two).toHaveURL(`${store.base}/#profile`);
     // nor with a made-up start value (both tabs stay open, because closing them here sometimes hung in CI)
-      const forged = await page.request.get(`${svc.base}/auth/deltachat?next=/&start=${"a".repeat(64)}`, { maxRedirects: 0 });
+      // its own timeout, well inside the test's: if it hangs, the error shows how far the request got
+      const forged = await page.request.get(`${svc.base}/auth/deltachat?next=/&start=${"a".repeat(64)}`, { maxRedirects: 0, timeout: 5_000 });
       expect(forged.headers().location).toBe("/login?next=%2F");
     });
 
