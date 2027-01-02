@@ -38,7 +38,7 @@ class Pins(unittest.TestCase):
         (self.root / "pinned").mkdir()
         self.web = {}
         for target, name, value in (
-            (build, "ROOT", self.root), (build, "OUT", self.root / "site" / "apps"), (build, "PINS", self.root / "pins.json"),
+            (build, "ROOT", self.root), (build, "DATA", self.root), (build, "OUT", self.root / "site" / "apps"), (build, "PINS", self.root / "pins.json"),
             (build, "LICENSES", self.root / "licenses"),
             (build, "http_get", self.http_get), (build, "_official", {"one-app": self.entry("1", URL)}),
         ):
@@ -127,16 +127,6 @@ class Pins(unittest.TestCase):
         self.assertEqual(pin_apps.main(["one-app"]), 0)
         pin = json.loads(build.PINS.read_text())["one-app"]
         self.assertEqual((pin["version"], pin["sha256"]), ("2", hashlib.sha256(NEW).hexdigest()))
-
-    def test_every_listed_app_is_pinned(self):
-        apps = json.loads((ROOT / "catalog.json").read_text())["apps"]
-        pins = json.loads((ROOT / "pins.json").read_text())
-        self.assertEqual({build.app_id_of(i) for i in apps}, set(pins))
-        for app_id, pin in pins.items():
-            self.assertRegex(pin["sha256"], r"^[0-9a-f]{64}$", app_id)
-            self.assertTrue(pin["version"] and all(u.startswith("https://") for u in pin["urls"]), app_id)
-        for f in (ROOT / "pinned").glob("*.xdc"):
-            self.assertEqual(hashlib.sha256(f.read_bytes()).hexdigest(), pins[f.stem]["sha256"], f.name)
 
 
 if __name__ == "__main__":

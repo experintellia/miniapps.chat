@@ -13,6 +13,8 @@ A pin also records the app's licence (scripts/licenses.py): the id in pins.json,
 A changed licence is printed, because it can change what the store may do with the app. If the licence can't
 be looked up, the pin doesn't move.
 
+The files are in the app data, see store_data.py for where that is.
+
 Try the new version before committing the changed pin. Set GITHUB_TOKEN to avoid API rate limits.
 """
 import hashlib
@@ -96,7 +98,7 @@ def record_license(app_id: str, item: dict, pin: dict, data: bytes, old: dict) -
 
 
 def main(args: list[str]) -> int:
-    items = {build.app_id_of(i): i for i in json.loads((build.ROOT / "catalog.json").read_text())["apps"]}
+    items = {build.app_id_of(i): i for i in json.loads((build.DATA / "catalog.json").read_text())["apps"]}
     pins = json.loads(build.PINS.read_text()) if build.PINS.exists() else {}
     check = args == ["--check"]
     if args[:1] == ["--licenses"]:
@@ -122,7 +124,7 @@ def main(args: list[str]) -> int:
             failed = True
             continue
         pins[app_id] = {k: v for k, v in pin.items() if v}
-        (build.ROOT / "pinned" / f"{app_id}.xdc").unlink(missing_ok=True)  # belonged to the old pin
+        (build.DATA / "pinned" / f"{app_id}.xdc").unlink(missing_ok=True)  # belonged to the old pin
         print(f"{app_id}: {old.get('version')} -> {pin['version']}")
     if not check:
         write_pins({k: v for k, v in pins.items() if k in items})

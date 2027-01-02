@@ -14,9 +14,9 @@ const port = Number(process.env.PORT || 4173);
 http.createServer((req, res) => {
   let p = decodeURIComponent(new URL(req.url, "http://x").pathname);
   if (p.endsWith("/")) p += "index.html";
-  // the catalog and app files come from tests/fixtures, everything else from site/
+  // the catalog, app files and screenshots come from tests/fixtures, everything else from site/
   const fixtures = path.join(here, "fixtures");
-  const file = p === "/apps.json" || p.startsWith("/apps/") ? path.join(fixtures, p) : path.join(site, p);
+  const file = /^\/(apps\.json$|apps\/|screenshots\/)/.test(p) ? path.join(fixtures, p) : path.join(site, p);
   if (!file.startsWith(site) && !file.startsWith(fixtures)) { res.writeHead(403); return res.end(); }
   if (!fs.existsSync(file) || fs.statSync(file).isDirectory()) { res.writeHead(404); return res.end(); }
   res.writeHead(200, { "content-type": TYPES[path.extname(file)] || "application/octet-stream" });

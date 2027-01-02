@@ -136,21 +136,13 @@ class Licenses(unittest.TestCase):
                 if url in files:
                     return files[url]
                 raise urllib.error.HTTPError(url, 503, "down", {}, None)
-            with mock.patch.multiple(build, ROOT=root, PINS=root / "pins.json", LICENSES=root / "licenses", http_get=get), \
+            with mock.patch.multiple(build, ROOT=root, DATA=root, PINS=root / "pins.json", LICENSES=root / "licenses", http_get=get), \
                     mock.patch.object(pin_apps, "newest", lambda item: {**PIN, "version": "2"}), \
                     mock.patch("sys.stderr", io.StringIO()):
                 self.assertEqual(pin_apps.main(["--licenses"]), 1)
                 self.assertEqual(pin_apps.main(["one"]), 1)
             self.assertEqual(json.loads((root / "pins.json").read_text()), pins)
             self.assertEqual([f.name for f in (root / "licenses").iterdir()], ["one.txt"])
-
-    def test_every_recorded_text_belongs_to_a_listed_app(self):
-        pins = json.loads((ROOT / "pins.json").read_text())
-        texts = {f.stem: f.read_text(encoding="utf-8") for f in (ROOT / "licenses").glob("*.txt")}
-        self.assertLessEqual(set(texts), set(pins))
-        for app_id, pin in pins.items():
-            if pin.get("license"):
-                self.assertEqual(licenses.identify(texts[app_id]), pin["license"], app_id)
 
 
 if __name__ == "__main__":

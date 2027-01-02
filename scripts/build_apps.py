@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Build the store catalog: site/apps/*, site/apps.json and site/app/* (app_pages.py).
 
-Apps come from catalog.json, each at the version and checksum recorded in pins.json
+Apps come from catalog.json in the app data (store_data.py says where that is), each at the version and checksum recorded in pins.json
 (scripts/pin_apps.py writes that file). They are served from this site (same origin, so
 Web Share and the Delta Chat app picker both work without CORS or redirect surprises).
 
@@ -33,6 +33,8 @@ import zipfile
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # also when a test loads this file by path
 import app_pages
 import polished
+import store_data
+from store_data import is_image
 
 try:
     from PIL import Image, ImageOps
@@ -40,6 +42,7 @@ except ImportError:
     Image = None
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
+DATA = store_data.find()  # the app data, a checkout of the data repository
 OUT = ROOT / "site" / "apps"
 
 # API call pattern -> tag shown in the store
@@ -57,6 +60,8 @@ silent_hosts: set[str] = set()  # servers that timed out in this run; the other 
 
 
 def http_get(url: str, accept: str = "application/json") -> bytes:
+    if not url.startswith("https://"):  # addresses come from the app data; file: and the like would read this computer
+        raise ValueError(f"not an https address: {url}")
     req = urllib.request.Request(url, headers={"Accept": accept, "User-Agent": "xdc-store-build"})
     token = os.environ.get("GITHUB_TOKEN")
     if token and url.startswith("https://api.github.com/"):
@@ -236,11 +241,6 @@ def raw_image_url(url: str) -> str:
     return re.sub(r"^(https://codeberg\.org/[^/]+/[^/]+)/src/", r"\1/raw/", url)
 
 
-def is_image(blob: bytes) -> bool:
-    """PNG, JPEG, GIF or WebP by content. A server may answer an image address with an HTML page."""
-    return blob.startswith((b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff", b"GIF8")) or (blob[:4] == b"RIFF" and blob[8:12] == b"WEBP")
-
-
 def readme_screenshots(app_id: str, source_code_url: str, limit: int = 3) -> str | None:
     """Copy the screenshots an author shows in their README into site/screenshots/readme/<id>/.
     Returns the screenshots folder name, or None if there are none (then an automatic one is made)."""
@@ -274,8 +274,8 @@ def readme_screenshots(app_id: str, source_code_url: str, limit: int = 3) -> str
     return None
 
 
-PINS = ROOT / "pins.json"
-LICENSES = ROOT / "licenses"  # <app id>.txt: licence text of the pinned version, see licenses.py
+PINS = DATA / "pins.json"
+LICENSES = DATA / "licenses"  # <app id>.txt: licence text of the pinned version, see licenses.py
 
 
 def app_id_of(item: dict) -> str:
@@ -307,7 +307,7 @@ def pinned_file(app_id: str, pin: dict) -> bytes:
     """The exact .xdc recorded in pins.json, from the first place that still has it. A file with any other
     checksum is never used, so a re-uploaded or swapped release can't get into the store."""
     problems = []
-    local = ROOT / "pinned" / f"{app_id}.xdc"  # for files with no lasting download address
+    local = DATA / "pinned" / f"{app_id}.xdc"  # for files with no lasting download address
     if local.exists():
         sources = [local]
     else:
@@ -333,12 +333,16 @@ def pinned_file(app_id: str, pin: dict) -> bytes:
 def submitted_apps() -> list[dict]:
     """Approved submissions: one file per app in catalog/<id>.json (format: site/submit/schema.js)."""
     items = []
-    for f in sorted((ROOT / "catalog").glob("*.json")):
+    for f in sorted((DATA / "catalog").glob("*.json")):
         try:
             item = json.loads(f.read_text())
         except ValueError as e:
             print(f"  skip {f.name}: {e}", file=sys.stderr)
             continue
+        if not isinstance(item, dict) or not store_data.NAME.fullmatch(f.stem):
+            print(f"  skip {f.name}: not a submission", file=sys.stderr)
+            continue
+        item.pop("screenshots", None)  # a folder name, only for the hand-picked apps; here it is always the app id
         item["id"] = f.stem
         item["submitted"] = True
         items.append(item)
@@ -378,7 +382,7 @@ def build_url_app(item: dict) -> dict:
 
 def build_upload_app(item: dict) -> dict:
     """A submission whose .xdc was uploaded through the submit page and lives next to it in catalog/."""
-    data = (ROOT / "catalog" / f"{item['id']}.xdc").read_bytes()
+    data = (DATA / "catalog" / f"{item['id']}.xdc").read_bytes()
     check_pin(item, data)
     return write_app(item["id"], data, {**item, "version": item.get("version"), "released": None, "released_at": None})
 
@@ -407,11 +411,11 @@ def build_repo_app(item: dict) -> dict:
     })
 
 
-def build_submitted_apps(curated: list[dict]) -> list[dict]:
+def build_submitted_apps(curated: list[dict], submitted: list[dict] | None = None) -> list[dict]:
     """Approved submissions from catalog/<id>.json. The review pinned each one to the sha256 of the .xdc it saw
     (and for "repo" the release tag), so only that file is shipped; a submission without a pin isn't."""
     apps = []
-    for item in without_collisions(curated, submitted_apps()):
+    for item in without_collisions(curated, submitted_apps() if submitted is None else submitted):
         try:
             if not item.get("sha256") or ("repo" in item and not item.get("version")):
                 raise ValueError("not pinned by a review yet")
@@ -422,14 +426,56 @@ def build_submitted_apps(curated: list[dict]) -> list[dict]:
     return apps
 
 
+def same_source(reviewed: dict, pin: dict | None) -> bool:
+    """Whether a reviewed catalog/<id>.json points at the same app as the pinned official one: the same
+    source repo (and forge), or for apps not on GitHub/Codeberg one of the pinned download links."""
+    if not pin:
+        return False
+    if reviewed.get("repo"):
+        m = re.match(r"^https://([A-Za-z0-9.-]+)/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+?)(?:\.git)?/?(?:[#?].*)?$",
+                     pin.get("source_code_url") or "")
+        if not m:
+            return False
+        forge = (reviewed.get("forge") or "github.com").lower()
+        return (m[1].lower(), m[2].lower()) == (forge, reviewed["repo"].lower())
+    return bool(reviewed.get("xdc_url")) and reviewed["xdc_url"] in pin.get("urls", [])
+
+
+def replaces_pick(reviewed: dict, pin: dict | None) -> bool:
+    """A reviewed catalog/<id>.json replaces the hand-picked official app with the same id only when it came
+    through the xdcget import ("imported": "xdcget") and points at the same source as that app's pin.
+    Anything else with a curated id is a collision, and the curated app stays (without_collisions)."""
+    return reviewed.get("imported") == "xdcget" and same_source(reviewed, pin)
+
+
+def imports_replacing_picks(catalog_apps: list[dict], submitted: list[dict], pins: dict) -> list[dict]:
+    """The catalog.json apps that stay. An app from the official collection that went through the xdcget
+    import and review has its own catalog/<id>.json now; that replaces the hand-picked entry, which only
+    hands on its editorial flags."""
+    by_id = {s["id"]: s for s in submitted}
+    kept = []
+    for item in catalog_apps:
+        app_id = app_id_of(item) if item.get("xdcget") else None
+        reviewed = by_id.get(app_id.lower()) if app_id else None
+        if reviewed is None or not replaces_pick(reviewed, pins.get(app_id)):
+            kept.append(item)
+            continue
+        for k in ("featured", "edition"):
+            if k in item and k not in reviewed:
+                reviewed[k] = item[k]
+    return kept
+
+
 def build_catalog_apps() -> list[dict]:
     """Every app in catalog.json, at the version pinned in pins.json, and the approved submissions in catalog/.
     New releases wait until someone has looked at them and moved the pin (scripts/pin_apps.py, or a reviewed
     update pull request for submissions)."""
-    catalog = json.loads((ROOT / "catalog.json").read_text())
+    catalog = json.loads((DATA / "catalog.json").read_text())
     pins = json.loads(PINS.read_text())
+    submitted = submitted_apps()
+    curated = imports_replacing_picks(catalog["apps"], submitted, pins)
     apps = []
-    for item in catalog["apps"]:
+    for item in curated:
         app_id = app_id_of(item)
         try:
             pin = pins.get(app_id)
@@ -453,7 +499,7 @@ def build_catalog_apps() -> list[dict]:
             apps.append(write_app(app_id, data, meta))
         except Exception as e:  # one broken app shouldn't take the store down
             print(f"::warning::skipped {app_id}: {e}", file=sys.stderr)
-    return apps + build_submitted_apps(catalog["apps"])
+    return apps + build_submitted_apps(curated, submitted)
 
 
 # Delta Chat Desktop only has "tool" and "game" tabs; everything else shows under "home" only.
@@ -497,7 +543,7 @@ def write_desktop_lock(apps: list[dict]) -> None:
 
 def load_developers(apps: list[dict]) -> dict:
     """Per-developer extras from catalog.json, only for developers who have apps here."""
-    catalog = json.loads((ROOT / "catalog.json").read_text())
+    catalog = json.loads((DATA / "catalog.json").read_text())
     authors = {a["author"] for a in apps}
     out = {}
     for name, info in catalog.get("developers", {}).items():
@@ -514,6 +560,10 @@ def load_developers(apps: list[dict]) -> dict:
 
 
 def main() -> None:
+    wrong = store_data.problems(DATA)
+    if wrong:
+        sys.exit("The app data can't be used:\n" + "\n".join(wrong))
+    store_data.copy_to_site(DATA, ROOT / "site")
     OUT.mkdir(parents=True, exist_ok=True)
     if Image is None:
         print("::warning::Pillow is not installed, so lists will load the full-size icons", file=sys.stderr)

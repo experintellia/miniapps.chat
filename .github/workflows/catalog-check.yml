@@ -1,0 +1,41 @@
+name: Catalog check
+
+# The app data is in its own repository (variable DATA_REPO), and a merge there doesn't deploy the store by
+# itself. This looks once an hour whether the published store has the newest data, and if not starts the
+# Pages workflow. To see a change sooner, start "Deploy store to GitHub Pages" by hand.
+# A build that fails is tried again the next hour.
+on:
+  schedule:
+    - cron: "23 * * * *"
+  workflow_dispatch:
+
+permissions:
+  actions: write # start pages.yml
+  pages: read    # the address of the store
+
+concurrency:
+  group: catalog-check
+  cancel-in-progress: false
+
+jobs:
+  check:
+    if: vars.DATA_REPO != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Build the store if its data is out of date
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DATA_REPO: ${{ vars.DATA_REPO }}
+          BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          newest=$(git ls-remote "https://github.com/$DATA_REPO.git" HEAD | cut -f1)
+          [ -n "$newest" ] || { echo "::error::$DATA_REPO can't be read"; exit 1; }
+          store=$(gh api "repos/$GITHUB_REPOSITORY/pages" --jq .html_url)
+          live=$(curl -fsSL --max-time 30 "${store%/}/data-version.txt?$newest" || echo unknown)
+          echo "store has $live, newest is $newest"
+          [ "$live" = "$newest" ] && exit 0
+          running=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/pages.yml/runs?per_page=10" \
+            --jq '[.workflow_runs[] | select(.status != "completed")] | length')
+          if [ "$running" -gt 0 ]; then echo "the store is being built already"; exit 0; fi
+          gh api "repos/$GITHUB_REPOSITORY/actions/workflows/pages.yml/dispatches" -f ref="$BRANCH"

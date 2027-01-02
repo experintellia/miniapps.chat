@@ -90,7 +90,7 @@ test.describe("in the store", () => {
     await expect(notes.locator("li")).toHaveText("The Play button is 30 px high.");
     await expect(notes.getByRole("link", { name: "Full findings" })).toHaveAttribute("href", /APP-REVIEWS\.md#data-dealer-casual$/);
     await page.goto("/#app/md-docs");
-    await expect(notes.getByRole("link", { name: "Ask for another look" })).toHaveAttribute("href", /template=review-my-app\.yml&title=Look\+again%3A\+MD-Docs&app=MD-Docs$/);
+    await expect(notes.getByRole("link", { name: "Ask for another look" })).toHaveAttribute("href", /\/miniapps\.chat-data\/issues\/new\?template=review-my-app\.yml&title=Look\+again%3A\+MD-Docs&app=MD-Docs$/);
     await page.goto("/#app/test-tool-5");
     await expect(notes).toContainText("hasn't been checked for the Polished badge yet");
     await page.goto("/#polished");

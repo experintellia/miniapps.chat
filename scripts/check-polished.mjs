@@ -9,18 +9,18 @@
 // headless Chromium without network. It can't tell whether a feature works, so a reviewer still tests the app.
 // Needs playwright and `unzip`.
 import { STUB, serve } from "./xdc-page.mjs";
+import { DATA, ROOT } from "./data.mjs";
 import { execFileSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { createRequire } from "node:module";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { pathToFileURL } from "node:url";
 
 // require() so a globally installed playwright (NODE_PATH) works too
 const { chromium } = createRequire(import.meta.url)("playwright");
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const CRITERIA = JSON.parse(fs.readFileSync(path.join(ROOT, "site", "polished.json"), "utf8"));
 const LOCAL = "127.0.0.1";
 
@@ -204,7 +204,7 @@ async function main() {
       for (const [k, r] of Object.entries(results)) console.log(`  ${mark[r.answer] || "?"} ${k}: ${r.why}`);
       for (const e of errors.slice(0, 5)) console.log(`  ! error on the console: ${e}`);
       if (!write) return;
-      const out = path.join(ROOT, "polished", `${id}.json`);
+      const out = path.join(DATA, "polished", `${id}.json`);
       const previous = fs.existsSync(out) ? JSON.parse(fs.readFileSync(out, "utf8")) : null;
       const sha256 = crypto.createHash("sha256").update(fs.readFileSync(file)).digest("hex");
       const version = built.find((a) => a.id === id && a.sha256 === sha256)?.version ?? null;

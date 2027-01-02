@@ -36,7 +36,7 @@ GITHUB_WEBHOOK_SECRET=... XDCSTORE_DATA=/var/lib/xdcstore \
 | `XDCSTORE_SUBMIT` | | `1` turns on `POST /api/submit` (uploads; the service opens the pull request) |
 | `XDCSTORE_SUBMIT_ORIGINS` | store origins | comma-separated origins of store pages that may call it, e.g. `https://apps.slothful.chat` |
 | `XDCSTORE_TRUST_PROXY` | | `1` behind a reverse proxy: take the client address for rate limits from `X-Forwarded-For` |
-| `GITHUB_REPO`, `GITHUB_BRANCH` | `main` | the catalog repository |
+| `GITHUB_REPO`, `GITHUB_BRANCH` | `main` | the repository with the app data |
 | `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY` or `_FILE` | | the GitHub App |
 | `GITHUB_WEBHOOK_SECRET` | | the app's webhook secret |
 | `GITHUB_TOKEN` | | development only, instead of an app |
@@ -66,8 +66,9 @@ environment, where required reviewers can be added.
 
 With Dokku, the service's settings go in with `dokku config:set` before the first deploy, and `/data` needs
 a storage mount that belongs to user 1000. `XDCSTORE_LISTEN=0.0.0.0:8080` and `XDCSTORE_DATA=/data` are the
-image's defaults; set `XDCSTORE_TRUST_PROXY=1`, `XDCSTORE_PUBLIC_URL` and `GITHUB_REPO`, and the secrets
-(the GitHub App's ID, private key and webhook secret, the reviewer token) only on the server. The private
+image's defaults; set `XDCSTORE_TRUST_PROXY=1`, `XDCSTORE_PUBLIC_URL`, `GITHUB_REPO` and
+`XDCSTORE_REVIEWERS` (for example `fedi:@you@your.server`), and the secrets (the GitHub App's ID, private key
+and webhook secret, the Delta Chat login bot's client secret) only on the server. The private
 key can be one line with `\n` for the line breaks.
 
 With `XDCSTORE_TRUST_PROXY=1` the service takes the **last** address in `X-Forwarded-For`, the one the

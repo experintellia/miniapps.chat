@@ -9,8 +9,8 @@ whether a free, non-commercial store falls under all of these rules isn't settle
 ## When a report arrives
 
 1. **Confirm it** soon, if there is an address to reply to.
-2. **Hide first if it looks serious**: remove the app from `catalog.json` and `pins.json` (and
-   `pinned/<app id>.xdc`, if there is one) and its entry from `site/reviews.json` (then run
+2. **Hide first if it looks serious**: in the data repository, remove the app from `catalog.json` and `pins.json` (and
+   `pinned/<app id>.xdc`, if there is one) and its entry from `reviews.json` (then run
    `python3 scripts/app_reviews.py docs`), then deploy. Keep a private copy of what was there. Don't put
    names or accusations into the commit or pull request; "Remove <app>" is enough.
    The old files stay in the public git history. If they contain personal data or malware, that needs cleaning up too.

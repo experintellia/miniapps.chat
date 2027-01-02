@@ -22,25 +22,28 @@ test.describe("reviewer UI", () => {
 
   test.beforeAll(async () => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), "xs-"));
+    const data = path.join(dir, "data"); // the store's app data: no hand-picked apps
+    fs.mkdirSync(data);
+    fs.writeFileSync(path.join(data, "catalog.json"), '{"apps":[]}');
     const sub = path.join(dir, "shared-list.json");
     fs.writeFileSync(sub, JSON.stringify({ xdc_url: "https://example.org/shared-list.xdc", source_code_url: "https://github.com/experintellia/potential-octo-parakeet",
       subtitle: "A shared shopping list", description: "Add items together.", category: "organisation", license: "MIT", rights_confirmed: true, behaviour: ["collaborative", "realtime"] }));
     const bundle = path.join(dir, "forge", "7");
-    execFileSync("node", ["scripts/review/run.mjs", "--out", bundle, "--xdc", "tests/fixtures/shared-list.xdc", sub], { stdio: "inherit", env: { ...process.env, AI_API_KEY: "" } });
+    execFileSync("node", ["scripts/review/run.mjs", "--out", bundle, "--xdc", "tests/fixtures/shared-list.xdc", sub], { stdio: "inherit", env: { ...process.env, AI_API_KEY: "", STORE_DATA: data } });
     const ix = JSON.parse(fs.readFileSync(path.join(bundle, "index.json"), "utf8"));
     fs.writeFileSync(path.join(bundle, "index.json"), JSON.stringify({ ...ix, title: "Add Shared List", author: "alice-dev", head_sha: "abc123def4567890" }));
     // the same submission again, as a pull request from a fork
     fs.cpSync(bundle, path.join(dir, "forge", "8"), { recursive: true });
     fs.writeFileSync(path.join(dir, "forge", "8", "index.json"), JSON.stringify({ ...ix, title: "Add Shared List", author: "bob-dev", head_sha: "f0f0f0f0f0f0f0f0", head_ref: "main", same_repo: false }));
     // the same submission once more, in a pull request that also changes the site's code
-    fs.cpSync(bundle, path.join(dir, "forge", "10"), { recursive: true });
-    fs.writeFileSync(path.join(dir, "forge", "10", "index.json"), JSON.stringify({ ...ix, title: "Add Shared List and more", author: "eve-dev", head_sha: "1010101010101010", outside_catalog: ["site/app.js"] }));
-    // and one that quietly removes another app
     fs.cpSync(bundle, path.join(dir, "forge", "11"), { recursive: true });
-    fs.writeFileSync(path.join(dir, "forge", "11", "index.json"), JSON.stringify({ ...ix, title: "Add Shared List quietly", author: "eve-dev", head_sha: "1111111111111111", removed: ["victim-app"] }));
-    // and one that goes to somebody else's upload branch instead of the store's
+    fs.writeFileSync(path.join(dir, "forge", "11", "index.json"), JSON.stringify({ ...ix, title: "Add Shared List and more", author: "eve-dev", head_sha: "1010101010101010", outside_catalog: ["site/app.js"] }));
+    // and one that quietly removes another app
     fs.cpSync(bundle, path.join(dir, "forge", "12"), { recursive: true });
-    fs.writeFileSync(path.join(dir, "forge", "12", "index.json"), JSON.stringify({ ...ix, title: "Add Shared List sideways", author: "eve-dev", head_sha: "1212121212121212", same_repo: false, other_base: "submission/other-1a2b3c4d" }));
+    fs.writeFileSync(path.join(dir, "forge", "12", "index.json"), JSON.stringify({ ...ix, title: "Add Shared List quietly", author: "eve-dev", head_sha: "1111111111111111", removed: ["victim-app"] }));
+    // and one that goes to somebody else's upload branch instead of the store's
+    fs.cpSync(bundle, path.join(dir, "forge", "13"), { recursive: true });
+    fs.writeFileSync(path.join(dir, "forge", "13", "index.json"), JSON.stringify({ ...ix, title: "Add Shared List sideways", author: "eve-dev", head_sha: "1212121212121212", same_repo: false, other_base: "submission/other-1a2b3c4d" }));
     // an update of an approved app: v1 is approved and pinned, the pull request brings v2
     const prev = path.join(dir, "approved");
     fs.mkdirSync(prev);
@@ -51,9 +54,22 @@ test.describe("reviewer UI", () => {
     const updSub = path.join(dir, "update", "shared-list.json");
     fs.mkdirSync(path.dirname(updSub));
     fs.writeFileSync(updSub, JSON.stringify({ upload: true, subtitle: "A shared shopping list", description: "Add items together.", category: "organisation", license: "MIT", rights_confirmed: true, behaviour: ["collaborative", "realtime"], donate: "https://pay.example/eve" }));
-    execFileSync("node", ["scripts/review/run.mjs", "--out", upd, "--xdc", "tests/fixtures/shared-list-v2.xdc", "--previous", path.join(prev, "shared-list.json"), updSub], { stdio: "inherit", env: { ...process.env, AI_API_KEY: "" } });
+    execFileSync("node", ["scripts/review/run.mjs", "--out", upd, "--xdc", "tests/fixtures/shared-list-v2.xdc", "--previous", path.join(prev, "shared-list.json"), updSub], { stdio: "inherit", env: { ...process.env, AI_API_KEY: "", STORE_DATA: data } });
     const uix = JSON.parse(fs.readFileSync(path.join(upd, "index.json"), "utf8"));
     fs.writeFileSync(path.join(upd, "index.json"), JSON.stringify({ ...uix, title: "Update Shared List", author: "alice-dev", head_sha: "9999aaaa9999aaaa" }));
+    // an app from the xdcget import: one-line store page, the AI drafted a better one
+    const imp = path.join(dir, "forge", "10");
+    const impSub = path.join(dir, "import", "shared-list.json");
+    fs.mkdirSync(path.dirname(impSub));
+    fs.writeFileSync(impSub, JSON.stringify({ xdc_url: "https://example.org/shared-list.xdc", source_code_url: "https://codeberg.org/dev/shared-list",
+      name: "Shared List", author: "dev", subtitle: "Shared list", description: "Shared list", category: "tool", license: "MIT", imported: "xdcget" }));
+    execFileSync("node", ["scripts/review/run.mjs", "--out", imp, "--xdc", "tests/fixtures/shared-list.xdc", impSub], { stdio: "inherit", env: { ...process.env, AI_API_KEY: "", STORE_DATA: data } });
+    const iix = JSON.parse(fs.readFileSync(path.join(imp, "index.json"), "utf8"));
+    fs.writeFileSync(path.join(imp, "index.json"), JSON.stringify({ ...iix, title: "Import Shared List from the webxdc collection", author: "github-actions", head_sha: "1010abab1010abab" }));
+    fs.writeFileSync(path.join(imp, "shared-list", "ai-report.json"), JSON.stringify({ risk: "low", summary: "A small shared list.", findings: [], matches_description: true,
+      suggested: { category: "organisation", behaviour: ["collaborative", "realtime"], tags: [], subtitle: "A shopping list the whole chat fills in",
+        description: "Everyone in the chat adds items to one list.\n\nNew items show up for the others right away while the list is open." },
+      provider: "test", model: "test" }));
     svc = await startService({ port: PORT, dir, mockPorts: { mastodon: 8194, misskey: 8195, loginbot: 8196 }, env: {
       XDCSTORE_REVIEWERS: "fedi:@rita@127.0.0.1:8194", XDCSTORE_SUBMIT: "1", XDCSTORE_STORE_ORIGINS: "https://apps.example.org" } });
   });
@@ -97,8 +113,8 @@ test.describe("reviewer UI", () => {
     await expect(page.locator(".shot.on")).toHaveCount(1);
     // the tabs work with the arrow keys, and a screenshot's checkbox keeps the focus when the pictures are redrawn
     await page.press('button[data-key="shots"]', "ArrowRight");
-    await expect(page.locator('button[data-key="code"]')).toBeFocused();
-    await page.press('button[data-key="code"]', "ArrowLeft");
+    await expect(page.locator('button[data-key="store"]')).toBeFocused();
+    await page.press('button[data-key="store"]', "ArrowLeft");
     await expect(page.locator('button[data-key="shots"]')).toHaveAttribute("aria-selected", "true");
     for (let i = 0; i < 2; i++) await page.locator(".shot input").first().press("Space");
     await expect(page.locator(".shot input").first()).toBeFocused();
@@ -117,7 +133,7 @@ test.describe("reviewer UI", () => {
     // pinned catalog file and screenshots are committed to the pull request's branch, then merged
     expect(actions.map((a) => a.action)).toEqual(["commit", "merge", "comment"]);
     expect(actions[0]).toMatchObject({ branch: "submission/pr-7", parent: "abc123def4567890",
-      files: ["catalog/shared-list.json", "site/screenshots/shared-list/1.jpg"] });
+      files: ["catalog/shared-list.json", "screenshots/shared-list/1.jpg"] });
     expect(actions[1]).toMatchObject({ pr: 7, sha: actions[0].sha });
     const pinned = JSON.parse(fs.readFileSync(path.join(dir, "forge", "main", "catalog", "shared-list.json"), "utf8"));
     expect(pinned.sha256).toBe(sha256("tests/fixtures/shared-list.xdc"));
@@ -140,7 +156,7 @@ test.describe("reviewer UI", () => {
   test("a pull request that changes files outside catalog/ can't be approved", async ({ request }) => {
     await signIn(request);
     const before = actions().length;
-    const res = await request.post("/api/submissions/10/approve", { headers: { "x-xdcstore": "1" },
+    const res = await request.post("/api/submissions/11/approve", { headers: { "x-xdcstore": "1" },
       data: { head_sha: "1010101010101010", screenshots: {} } });
     expect(res.status()).toBe(409);
     expect((await res.json()).error).toContain("site/app.js");
@@ -148,15 +164,14 @@ test.describe("reviewer UI", () => {
   });
 
   test("a pull request to another branch says so and can't be approved", async ({ page, request }) => {
+    await signIn(page.request);
     await page.goto("/review");
-    await page.fill('input[name="token"]', "t0ken");
-    await page.click("button.primary");
     await page.click('.list a.card:has-text("sideways")');
     await expect(page.locator("#other-base")).toContainText("submission/other-1a2b3c4d");
     await expect(page.locator("text=Approve and merge")).toBeDisabled();
     await signIn(request);
     const before = actions().length;
-    const res = await request.post("/api/submissions/12/approve", { headers: { "x-xdcstore": "1" },
+    const res = await request.post("/api/submissions/13/approve", { headers: { "x-xdcstore": "1" },
       data: { head_sha: "1212121212121212", screenshots: {} } });
     expect(res.status()).toBe(409);
     expect((await res.json()).error).toContain("submission/other-1a2b3c4d");
@@ -165,7 +180,7 @@ test.describe("reviewer UI", () => {
 
   test("approving is refused when the checks ran again since", async ({ request }) => {
     await signIn(request);
-    const res = await request.post("/api/submissions/10/approve", { headers: { "x-xdcstore": "1" },
+    const res = await request.post("/api/submissions/11/approve", { headers: { "x-xdcstore": "1" },
       data: { head_sha: "1010101010101010", bundle_id: "older", screenshots: {} } });
     expect(res.status()).toBe(409);
     expect((await res.json()).error).toContain("ran again");
@@ -179,7 +194,7 @@ test.describe("reviewer UI", () => {
     await expect(page.locator("text=Approve and merge")).toBeDisabled();
     await signIn(request);
     const before = actions().length;
-    const res = await request.post("/api/submissions/11/approve", { headers: { "x-xdcstore": "1" },
+    const res = await request.post("/api/submissions/12/approve", { headers: { "x-xdcstore": "1" },
       data: { head_sha: "1111111111111111", screenshots: {} } });
     expect(res.status()).toBe(409);
     expect((await res.json()).error).toContain("catalog/victim-app.json");
@@ -206,7 +221,7 @@ test.describe("reviewer UI", () => {
 
   test("an upload can't take the id of an app in catalog.json", async ({ request }) => {
     fs.mkdirSync(path.join(dir, "forge", "main"), { recursive: true });
-    fs.copyFileSync("catalog.json", path.join(dir, "forge", "main", "catalog.json"));
+    fs.writeFileSync(path.join(dir, "forge", "main", "catalog.json"), JSON.stringify({ apps: [{ repo: "me/md-docs", asset: "md-docs.xdc" }] }));
     const res = await request.post("/api/submit", { multipart: { app_id: "md-docs", accept_public: "1",
       meta: JSON.stringify({ name: "Docs", author: "Mallory", subtitle: "Docs", description: "Docs.", category: "office", license: "MIT", rights_confirmed: true }),
       xdc: { name: "x.xdc", mimeType: "application/octet-stream", buffer: fs.readFileSync("tests/fixtures/shared-list.xdc") } } });
@@ -243,6 +258,71 @@ test.describe("reviewer UI", () => {
     expect((await anon.get("/api/me", { headers: { authorization: `Bearer ${token}` } })).status()).toBe(200);
     expect((await anon.get("/api/submissions", { headers: { authorization: `Bearer ${token}` } })).status()).toBe(401);
     await anon.dispose();
+  });
+
+  test("the approve API takes only store page fields", async ({ request }) => {
+    await signIn(request);
+    const approve = (listing) => request.post("/api/submissions/10/approve", { headers: { "x-xdcstore": "1" },
+      data: { head_sha: "1010abab1010abab", screenshots: {}, listing } });
+    expect((await approve({ "shared-list": { xdc_url: "https://evil.example/x.xdc" } })).status()).toBe(422);
+    expect((await approve({ "shared-list": { behaviour: ["solo", "realtime"] } })).status()).toBe(422);
+    expect((await approve({ "other-app": { subtitle: "Hi" } })).status()).toBe(400);
+  });
+
+  test("an imported app opens on its store page, and the reviewer's edits land with the approval", async ({ page }) => {
+    await signIn(page.request);
+    await page.goto("/review");
+    await page.click('.list a.card:has-text("Import Shared List")');
+    await expect(page.locator(".badge.import")).toBeVisible();
+    await expect(page.locator('button[data-key="store"]')).toHaveAttribute("aria-selected", "true");
+    await expect(page.locator(".todo li.done")).toHaveCount(1); // the default screenshot
+    await expect(page.locator(".todo li")).toHaveCount(7);
+
+    // take the AI's subtitle, description and behaviours, choose the category by hand
+    for (const k of ["subtitle", "description", "behaviours"])
+      await page.locator(`.suggest:has-text("AI ${k}") button`).click();
+    await expect(page.locator("#f-shared-list-behaviour input").first()).toBeFocused(); // the form was redrawn, the focus stays with the field
+    await page.selectOption("#f-shared-list-category", "organisation");
+    await expect(page.locator("#f-shared-list-category")).toBeFocused();
+    await expect(page.getByRole("button", { name: "Looks good: Name" })).toBeVisible();
+    await expect(page.locator(".preview .app-name")).toHaveText("Shared List");
+    await expect(page.locator(".preview")).toContainText("A shopping list the whole chat fills in");
+    await expect(page.locator(".preview .bchip")).toHaveText(["Shared with everyone", "Live"]);
+    await expect(page.locator(".preview .pdesc p")).toHaveCount(2);
+
+    // a subtitle that is too long blocks the approval
+    await page.fill("#f-shared-list-subtitle", "x".repeat(61));
+    await expect(page.locator(".errs")).toContainText('"subtitle" is 61 characters');
+    await expect(page.locator("#f-shared-list-subtitle")).toHaveAccessibleDescription(/is 61 characters/);
+    await page.fill("#f-shared-list-subtitle", "A shopping list the whole chat fills in");
+    await expect(page.locator("#f-shared-list-subtitle")).not.toHaveAttribute("aria-invalid");
+
+    // the licence: a wrong id blocks, the reviewer corrects it
+    await page.fill("#f-shared-list-license", "MIT license");
+    await expect(page.locator(".errs")).toContainText('"license" must be an SPDX');
+    await page.fill("#f-shared-list-license", "GPL-3.0-or-later");
+
+    // not tested yet: approving asks first
+    await page.click("text=Approve and merge");
+    await expect(page.locator("#dlg-title")).toHaveText("Approve with an unfinished store page?");
+    await expect(page.locator("#dlg-text")).toContainText("tried in the Test tab");
+    await page.click('#dlg button[value="cancel"]');
+    await page.click('button[data-key="test"]');
+    await page.click('button[data-key="store"]');
+    await expect(page.locator(".todo li.done")).toHaveCount(7);
+
+    const before = actions().length;
+    await page.click("text=Approve and merge");
+    await expect(page.locator("#dlg-title")).toHaveText("Approve and merge?");
+    await page.click("#dlg-ok");
+    await expect(page.locator(".toast")).toHaveText("Approved and merged.");
+    const done = actions().slice(before);
+    expect(done[0].message).toContain("edit the store page");
+    const merged = JSON.parse(fs.readFileSync(path.join(dir, "forge", "main", "catalog", "shared-list.json"), "utf8"));
+    expect(merged).toMatchObject({ subtitle: "A shopping list the whole chat fills in", category: "organisation",
+      behaviour: ["collaborative", "realtime"], license: "GPL-3.0-or-later", imported: "xdcget", source_code_url: "https://codeberg.org/dev/shared-list" });
+    expect(merged.description).toContain("\n\nNew items show up");
+    expect(done.find((a) => a.action === "comment").body).toContain("Store page edited in the review: shared-list (subtitle, description, category, behaviour, license)");
   });
 });
 
