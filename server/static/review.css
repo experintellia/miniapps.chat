@@ -309,3 +309,14 @@ table.counts tbody th { font-weight: 600; }
 .auth-acts > :only-child, .auth-acts a.btn { flex: 1 1 auto; }
 .auth-acts > :only-child .btn { width: 100%; }
 .auth-card a.btn { text-decoration: none; display: inline-flex; align-items: center; justify-content: center; }
+/* edited reviews and own reviews on the moderation cards */
+.edit-note { display: flex; gap: 8px; align-items: flex-start; margin: 0; padding: 10px 12px; border-radius: 12px; background: color-mix(in srgb, var(--info) 12%, transparent); color: var(--info); font-size: 14px; }
+.edit-note svg { flex: none; width: 18px; height: 18px; margin-top: 1px; fill: currentColor; }
+.changes del { background: color-mix(in srgb, var(--bad) 16%, transparent); color: var(--bad); text-decoration: line-through; border-radius: 4px; }
+.changes ins { background: color-mix(in srgb, var(--ok) 20%, transparent); text-decoration: none; border-radius: 4px; }
+.versions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.versions section { min-width: 0; padding: 10px 12px; border-radius: 12px; background: var(--bg); color: var(--muted); }
+.versions .new { background: color-mix(in srgb, var(--ok) 12%, transparent); color: inherit; }
+.versions h3 { margin: 0 0 4px; font-size: 13px; }
+.own-mark { background: color-mix(in srgb, #7c3aed 16%, transparent); color: light-dark(#6d28d9, #c4b5fd); }
+@media (max-width: 640px) { .versions { grid-template-columns: minmax(0, 1fr); } }

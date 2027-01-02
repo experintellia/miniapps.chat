@@ -216,7 +216,7 @@ test.describe("reviews and moderation", () => {
     await card.getByLabel("Not about the app").check();
     await card.getByLabel("Note to the author").fill("Please write about the app itself.");
     await card.getByRole("button", { name: "Take down", exact: true }).click();
-    await expect(card).toContainText("Not published.");
+    await expect(card).toContainText("Taken down.");
     await waitFor(async () => (await published("md-docs")).length === 0);
 
     const ann = await (await browser.newContext()).newPage();

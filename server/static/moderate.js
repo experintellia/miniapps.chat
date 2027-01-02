@@ -4,7 +4,7 @@
 
 const $ = (s, r = document) => r.querySelector(s);
 const main = $("#main");
-let me = null, store = null, reasons = [], apps = {};
+let me = null, store = null, reasons = [], alone = false, apps = {};
 let tab = location.hash.slice(1) || "waiting";
 
 function el(tag, attrs = {}, ...kids) {
@@ -99,6 +99,7 @@ const symbol = (d) => {
 };
 // Material Icons (rounded) by Google, Apache License 2.0
 const FLAG = "m14.4 6-.24-1.2c-.09-.46-.5-.8-.98-.8H6c-.55 0-1 .45-1 1v15c0 .55.45 1 1 1s1-.45 1-1v-6h5.6l.24 1.2c.09.47.5.8.98.8H19c.55 0 1-.45 1-1V7c0-.55-.45-1-1-1h-4.6z";
+const PEN = "M3 17.46v3.04c0 .28.22.5.5.5h3.04c.13 0 .26-.05.35-.15L17.81 9.94l-3.75-3.75L3.15 17.1c-.1.1-.15.22-.15.36zM20.71 7.04a.996.996 0 0 0 0-1.41l-2.34-2.34a.996.996 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z";
 
 // ---------- reviews ----------
 /** What deserves a closer look before deciding. Hints only: nothing is decided by them. */
@@ -134,11 +135,40 @@ function statusBadge(r) {
   if (r.status === "approved") return el("span", { class: "badge ok" }, "Published");
   return el("span", { class: "badge error" }, "Not published");
 }
+// What changed from the published version to the edit, word by word (<del> and <ins>).
+function changes(from, to) {
+  const a = from.split(/(\s+)/), b = to.split(/(\s+)/);
+  if (a.length * b.length > 250000) return [el("del", {}, from), el("ins", {}, to)];
+  const n = b.length, L = Array.from({ length: a.length + 1 }, () => new Uint16Array(n + 1));
+  for (let i = a.length - 1; i >= 0; i--) for (let j = n - 1; j >= 0; j--) L[i][j] = a[i] === b[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+  const out = [];
+  let i = 0, j = 0;
+  const push = (tag, t) => { const last = out[out.length - 1]; if (last?.tagName === tag.toUpperCase()) last.append(t); else out.push(tag === "span" ? el("span", {}, t) : el(tag, {}, t)); };
+  while (i < a.length || j < n) {
+    if (i < a.length && j < n && a[i] === b[j]) { push("span", a[i]); i++; j++; }
+    else if (j < n && (i === a.length || L[i][j + 1] >= L[i + 1][j])) push("ins", b[j++]);
+    else push("del", a[i++]);
+  }
+  return out;
+}
+/** The edit with its changes marked. When little of the old text is left, both versions one after the other. */
+function editView(from, to) {
+  const diff = changes(from, to);
+  const kept = diff.filter((n) => n.tagName === "SPAN").reduce((n, x) => n + x.textContent.trim().length, 0);
+  if (kept * 3 >= Math.min(from.length, to.length)) return el("p", { class: "body changes", "aria-label": "Changes from the published version" }, ...diff);
+  return el("div", { class: "versions" },
+    el("section", {}, el("h3", {}, "In the store now"), el("p", { class: "body" }, from)),
+    el("section", { class: "new" }, el("h3", {}, "The edit"), el("p", { class: "body" }, to)));
+}
 function reviewCard(r) {
   const titleId = `review-${r.id}`, name = appName(r.app_id);
   const title = el("h2", { class: "visually-hidden", id: titleId, tabindex: "-1" }, `${name}, review by ${r.author.name}`);
   const card = el("article", { class: "card mcard", "data-id": r.id, "aria-labelledby": titleId });
-  const published = r.status === "approved", reported = r.reports.length > 0;
+  // from Reported, about the version the store shows, also while an edit of it waits
+  const onPublic = tab === "reported" && !!r.public_body;
+  const edit = !onPublic && !!r.public_body;
+  const text = onPublic ? r.public_body : r.body;
+  const published = r.status === "approved" || onPublic, reported = r.reports.length > 0;
   // Rejecting is its own step: the reasons only appear after "Don't publish…" is pressed,
   // so they can't be read as reasons for publishing.
   const reasonName = `why-${r.id}`;
@@ -156,9 +186,10 @@ function reviewCard(r) {
     try {
       // updated_at: the server refuses if the author edited the review since this page loaded it
       await api(`/api/moderation/reviews/${r.id}`, action === "reject"
-        ? { action, updated_at: r.updated_at, reason: picked(), note: note.value || undefined }
-        : { action, updated_at: r.updated_at });
-      const done = action === "approve" ? "Published." : "Not published.";
+        ? { action, updated_at: r.updated_at, reason: picked(), note: note.value || undefined, public: onPublic }
+        : { action, updated_at: r.updated_at, public: onPublic });
+      const done = action === "approve" ? (published ? "Kept published." : "Published.")
+        : published ? "Taken down." : edit ? "Edit not published. The earlier version stays in the store." : "Not published.";
       const undoButton = el("button", { class: "btn", "aria-describedby": titleId, onclick: undo }, "Undo");
       card.classList.add("decided", action === "approve" ? "yes" : "no");
       card.replaceChildren(title, appIcon(r.app_id), el("p", { class: "done" }, el("b", {}, done), " ", el("span", { class: "muted" }, `${name}, by ${r.author.name}`)), undoButton);
@@ -171,15 +202,17 @@ function reviewCard(r) {
   const undo = async () => {
     try {
       const { status } = await api(`/api/moderation/reviews/${r.id}`, { action: "reopen", updated_at: r.updated_at });
-      const again = reviewCard({ ...r, status, reason: null, note: null,
-        moderated_by: status === "pending" ? null : r.moderated_by });
+      const again = reviewCard({ ...r, status: ["approved", "rejected", "pending"].includes(status) ? status : r.status,
+        reason: null, note: null, moderated_by: status === "pending" ? null : r.moderated_by });
       card.replaceWith(again);
       again.querySelector("h2").focus({ preventScroll: true });
       toast(status === "pending" ? "Back in Waiting." : "Back in Reported.");
       refreshCounts();
     } catch (e) { failed(e); }
   };
-  const own = me && r.author.id === me.id;
+  // reviewers may decide on their own reviews, moderators not; reports about your own review are for others
+  // (unless nobody else can moderate)
+  const own = !!r.own, ownAllowed = alone || (me?.role === "reviewer" && !onPublic);
   const rejectLabel = published ? "Take down" : r.status === "rejected" ? "Change reason" : "Don't publish";
   const rejectPanel = el("fieldset", { class: "reject", hidden: "" },
     el("legend", {}, published ? "Why take it down?" : "Why not publish it?"),
@@ -193,20 +226,23 @@ function reviewCard(r) {
       onclick: () => { actions.hidden = true; rejectPanel.hidden = false; reasonList.querySelector("input:checked, input")?.focus(); } }, `${rejectLabel}…`),
     // published and not reported: there is nothing to keep
     published && !reported ? null : el("button", { class: "btn primary", "aria-describedby": titleId, onclick: () => decide("approve") }, published ? "Keep published" : "Publish"));
-  const warn = warnings(r);
+  const warn = warnings({ ...r, body: text });
   card.append(title, ...[
     el("div", { class: "mhead" }, appIcon(r.app_id), el("div", {},
       store ? el("a", { class: "app", href: `${store}/#app/${encodeURIComponent(r.app_id)}`, target: "_blank", rel: "noopener" }, name) : el("b", { class: "app" }, name),
-      el("p", { class: "muted" }, stars(r.stars), " ", ago(r.updated_at))), statusBadge(r)),
+      el("p", { class: "muted" }, stars(r.stars), " ", ago(r.updated_at))), own ? el("span", { class: "badge own-mark" }, "Your own review") : null, statusBadge(r)),
     reported ? el("div", { class: "reports" }, symbol(FLAG), el("span", {}, "Reported: ", r.reports.map(([why, n]) => `${n}× ${REASON[why] || why}`).join(", "))) : null,
-    el("p", { class: "body" }, r.body),
+    edit ? el("p", { class: "edit-note" }, symbol(PEN), el("span", {}, r.status === "rejected" ? "Edit of a published review. The store still shows the earlier version."
+      : "Edit of a published review. The store shows the earlier version until this one is published.")) : null,
+    onPublic ? el("p", { class: "edit-note" }, symbol(PEN), el("span", {}, "The store shows this version. An edit of it waits in Waiting.")) : null,
+    edit ? editView(r.public_body, r.body) : el("p", { class: "body" }, text),
     warn.length ? el("ul", { class: "warnings", "aria-label": "Look closer" }, ...warn.map((w) => el("li", {}, w))) : null,
     authorLine(r.author),
-    r.moderated_by || r.reason || r.helpful ? el("p", { class: "muted small" }, [
-      r.moderated_by && `${published ? "Published" : "Not published"} by ${r.moderated_by}, ${ago(r.moderated_at)}`,
+    r.moderated_by && r.status !== "pending" || r.reason || r.helpful ? el("p", { class: "muted small" }, [
+      r.moderated_by && r.status !== "pending" && `${published ? "Published" : "Not published"} by ${r.moderated_by}, ${ago(r.moderated_at)}`,
       r.reason && `Reason: ${REASON[r.reason] || r.reason}`, r.note && `Note: ${r.note}`,
       r.helpful && `${r.helpful} found it helpful`].filter(Boolean).join(" · ")) : null,
-    ...(own ? [el("p", { class: "own" }, el("b", {}, "Your own review."), " Another moderator decides on it.")] : [actions, rejectPanel]),
+    ...(own && !ownAllowed ? [el("p", { class: "own" }, onPublic ? "Reports about your own review are for another moderator." : "This is your own review. Another moderator decides on it.")] : [actions, rejectPanel]),
   ].filter(Boolean));
   return card;
 }
@@ -299,6 +335,7 @@ async function show() {
     const data = await api(`/api/moderation/queue?status=${mine}`);
     if (mine !== tab) return;
     ({ counts, reasons, store } = data);
+    alone = !!data.alone;
     drawTabs();
     const empty = { waiting: "Nothing waiting. New reviews show up here before anyone else sees them.",
       reported: "No reports. Published reviews that readers report show up here.", decided: "Nothing decided yet." }[tab];
