@@ -44,7 +44,7 @@ GITHUB_WEBHOOK_SECRET=... XDCSTORE_DATA=/var/lib/xdcstore \
 | `XDCSTORE_MONACO_DIR` | | serve the code editor from here (`monaco-editor/min`) instead of the copy the service fetches from jsDelivr once and checks against known hashes |
 | `XDCSTORE_LOCAL_DIR` | | for `local`: folder of review bundles, one per pull request number |
 | `XDCSTORE_SUBMIT` | | who can send new apps and changes of their apps from `/developer` (the service opens the pull request): `reviewers`, or `1` for everyone who can sign in. Empty: nobody |
-| `XDCSTORE_STAFF_PASSKEYS` | on | reviewers and moderators need a [passkey](#passkeys-for-the-team-pages). `0` turns that off; then a sign-in on the service's own `/login` is enough |
+| `XDCSTORE_STAFF_PASSKEYS` | on | reviewers and moderators need a [passkey](#passkeys-for-the-team-pages). `0` turns that off; then a sign-in on the service's own `/login` is enough. Everyone can still sign in with a passkey |
 | `XDCSTORE_SANDBOX_DOMAIN` | | optional, e.g. `sandbox.example.net`: run each emulator member on its own subdomain of this **separate** domain, so apps get real storage (see [The emulator's sandbox domain](#the-emulators-sandbox-domain)) |
 | `XDCSTORE_LIVE_MAX` | `300` | [live connections](#live-connection) at the same time, `0` for none |
 | `XDCSTORE_TRUST_PROXY` | | `1` behind a reverse proxy: take the client address for rate limits from `X-Forwarded-For` |
@@ -283,13 +283,22 @@ browser that opened the store with `?beta=1`, and stays on there until `?beta=0`
 everyone. The beta only hides the buttons, and anyone who knows the parameter can join. Who can really send apps is up to
 `XDCSTORE_SUBMIT`: set it to `reviewers` to try it first.
 
+### Passkeys
+
+Anyone can add a passkey under **Your account → Passkeys** (`/passkey` on this service) and then sign in with it alone, in the store and here (`server/src/passkeys.rs`).
+Accounts are still made with Delta Chat or the Fediverse only, and that way keeps working. Adding the first passkey needs such a sign-in from the last
+10 minutes; people whose server only has MiAuth (Misskey type) can't add one, because that sign-in can be phished. Removing one needs a passkey or a sign-in from the last
+10 minutes and signs the account out in all other browsers, so somebody who got their account back can throw out a passkey that isn't theirs.
+
 ### Passkeys for the team pages
 
-Reviewers and moderators need a passkey next to their sign-in, whichever side they signed in on (`server/src/passkeys.rs`). It opens `/review`, `/moderate`,
+Reviewers and moderators need a passkey next to their sign-in, whichever side they signed in on. Signing in with a passkey alone is enough too. It opens `/review`, `/moderate`,
 `/claims` and `/downloads` for 12 hours in that browser. Giving roles, changing passkeys and deleting the account of somebody from the team who has some need one used in the last 10 minutes. `/passkey` has everything about them:
 
-- **The first one** needs a sign-in on `/login` from the last 10 minutes; a sign-in that came from the store isn't enough. Until somebody has added one,
-  their Fediverse or Delta Chat sign-in alone is enough to do so. Reviewers see under **People** who has none yet.
+- **The first one** needs a sign-in with Delta Chat or the Fediverse on `/login` from the last 10 minutes; a sign-in that came from the store isn't enough. Until somebody has added one,
+  that sign-in alone is enough to do so. Reviewers see under **People** who has none yet.
+- **Passkeys from before the role** only sign in. They don't open the team pages until they are used once on `/passkey` after such a sign-in, where the ones
+  somebody doesn't know can be removed. Otherwise whoever had the account for a moment could add one and wait for the role.
 - **The backup code** is shown once, with the first passkey. After a new sign-in on `/login` it allows adding one passkey, and is then replaced.
 - **Everything lost:** whoever runs the server resets the account, which also signs it out everywhere. In the container:
   `xdcstore reset-passkeys fedi:@name@server` (or `dc:<key fingerprint>`), with Dokku `dokku enter <app> web xdcstore reset-passkeys …`.

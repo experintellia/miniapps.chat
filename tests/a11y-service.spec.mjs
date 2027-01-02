@@ -315,6 +315,16 @@ test("signing in with Delta Chat", async ({ browser }) => {
     state = { code_sent: true };
     await expect(page.locator("#code")).toBeFocused();
     await check(page, "the 6 digits");
+    // pasted with a space, or with the rest of the chat
+    for (const text of ["246 810", " 246810\n", "Your code for store.example is in the next message.\n\nThe bot:\n246810", "246810 is your code"]) {
+      await page.fill("#code", "");
+      await page.evaluate((t) => {
+        const data = new DataTransfer();
+        data.setData("text", t);
+        document.querySelector("#code").dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+      }, text);
+      await expect(page.locator("#code")).toHaveValue("246810");
+    }
     await page.fill("#code", "123456");
     await page.keyboard.press("Enter");
     await expect(page.locator("#status")).toContainText("not the right code");

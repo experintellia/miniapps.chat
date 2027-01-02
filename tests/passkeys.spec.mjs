@@ -4,7 +4,7 @@
 import { execFileSync } from "node:child_process";
 import path from "node:path";
 import { test, expect } from "@playwright/test";
-import { axe } from "./axe.mjs";
+import { device, fine, signInStore as inStore, status } from "./passkey-help.mjs";
 import { BIN, signInMastodon, startService, startStore } from "./service.mjs";
 
 const PORT = 8351, STORE = 4251, SVC = `http://localhost:${PORT}`;
@@ -14,38 +14,10 @@ let svc, store;
 const env = { XDCSTORE_PUBLIC_URL: SVC, XDCSTORE_STAFF_PASSKEYS: "1", XDCSTORE_STORE_ORIGINS: `http://127.0.0.1:${STORE}`,
   XDCSTORE_REVIEWERS: "fedi:@rey@127.0.0.1:8352,fedi:@zoe@127.0.0.1:8352", XDCSTORE_SUBMIT: "reviewers" };
 
-/** A device with a screen lock. `off()` takes it away with its passkeys. */
-async function device(page, more = {}) {
-  const cdp = await page.context().newCDPSession(page);
-  await cdp.send("WebAuthn.enable");
-  const options = { protocol: "ctap2", transport: "internal", hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true, ...more };
-  const { authenticatorId: id } = await cdp.send("WebAuthn.addVirtualAuthenticator", { options });
-  return { verified: (on) => cdp.send("WebAuthn.setUserVerified", { authenticatorId: id, isUserVerified: on }), off: () => cdp.send("WebAuthn.removeVirtualAuthenticator", { authenticatorId: id }) };
-}
-async function signInStore(page, who) {
-  await svc.mocks.asMastodon(who);
-  await page.goto(`${store.base}/?beta=1#profile`);
-  await page.evaluate(() => openSignIn());
-  await page.fill("#si-instance", svc.mocks.mastodon);
-  await page.click("#si-fedi button");
-  await expect(page.locator("#signin-card")).toHaveClass(/signed-in/);
-}
+const signInStore = (page, who) => inStore(page, svc, store, who);
 const signInHere = (page, who, next) => signInMastodon(page, { base: SVC, mocks: svc.mocks }, who, next);
 const session = async (page) => (await page.context().cookies(SVC)).find((c) => c.name === "xs_session")?.value;
-/** The status of a request, without the page's own answer to a missing passkey. */
-const status = (page, url, method = "GET") => page.evaluate(([url, method]) => new Promise((done) => {
-  const x = new XMLHttpRequest();
-  x.open(method, url);
-  x.setRequestHeader("x-xdcstore", "1");
-  x.onload = () => done(x.status);
-  x.send();
-}), [url, method]);
 const queue = (page) => status(page, "/api/submissions");
-/** Nothing wrong for axe, and nothing to scroll sideways. */
-async function fine(page) {
-  expect(await axe(page)).toEqual([]);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
-}
 /** From a fresh sign-in to the team pages, with a first passkey. Returns the backup code. */
 async function firstPasskey(page) {
   await page.getByRole("button", { name: "Add passkey" }).click();
@@ -277,6 +249,37 @@ test.describe("one sign-in and passkeys", () => {
     await page.getByRole("button", { name: /^Remove/ }).first().click();
     await expect(page.locator(".keys li")).toHaveCount(1);
     expect(await queue(page)).toBe(200);
+  });
+
+  test("adding another passkey long after the last check asks for one first, then adds it", async ({ page }) => {
+    reset("fedi:@rey@127.0.0.1:8352");
+    const first = await device(page);
+    await signInHere(page, REY, "/passkey");
+    await firstPasskey(page);
+    const sql = (q) => execFileSync("python3", ["-c", "import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute(sys.argv[2]); c.commit()", path.join(svc.dir, "data", "xdcstore.sqlite"), q]);
+    sql("UPDATE sessions SET passkey_at = passkey_at - 700, created_at = created_at - 700");
+    const add = page.getByRole("button", { name: "Add another passkey" });
+    await add.click();
+    await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await add.click();
+    await expect(page.getByRole("dialog")).toContainText("Changing your passkeys needs one you already have");
+    await page.getByRole("button", { name: "Use passkey" }).click();
+    await expect(page.getByRole("dialog")).toContainText("Now the new passkey");
+    await fine(page);
+    await first.off(); // the new one goes on another device
+    await device(page);
+    const now = page.getByRole("dialog").getByRole("button", { name: "Add passkey" });
+    // somebody closes the browser's window first, then tries again
+    await page.evaluate(() => {
+      const real = navigator.credentials.create;
+      navigator.credentials.create = async () => { navigator.credentials.create = real; throw new DOMException("no", "NotAllowedError"); };
+    });
+    await now.click();
+    await expect(page.getByRole("dialog").locator(".err")).toBeVisible();
+    await now.click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(page.locator(".keys li")).toHaveCount(2);
   });
 
   test("roles need a passkey from just now, asked for in place", async ({ page }) => {
