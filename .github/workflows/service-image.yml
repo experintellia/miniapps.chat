@@ -4,7 +4,8 @@ name: Service image
 # container registry tagged with the full commit SHA and tells the server to deploy that tag
 # (docs/SERVER.md, "Container image"). It starts in two ways:
 #   - by itself, when a push to main changes something that goes into the image and DEPLOY_HOST is set.
-#     It runs the tests for that commit first; if they fail, it publishes and deploys nothing.
+#     It runs the tests for that commit at the same time as the build. Only when they pass, the image gets
+#     its tags and is deployed; if they fail, it stays in the registry without a tag, and nothing uses it.
 #   - by hand, from any branch and without the tests. It deploys only from main and with "deploy" ticked.
 #
 # The deploy is one SSH call that sends only the tag. The server decides what to do with it: the key
@@ -45,10 +46,8 @@ jobs:
     if: github.event_name == 'push' && vars.DEPLOY_HOST != ''
     uses: ./.github/workflows/test.yml
 
-  build:
-    needs: tests
-    # a run by hand skips the tests, and without !cancelled() GitHub would then skip the jobs below too
-    if: ${{ !cancelled() && (needs.tests.result == 'success' || github.event_name == 'workflow_dispatch') }}
+  build: # doesn't wait for the tests, the merge job does
+    if: github.event_name == 'workflow_dispatch' || vars.DEPLOY_HOST != ''
     strategy:
       matrix:
         include:
@@ -99,8 +98,11 @@ jobs:
           retention-days: 1
 
   merge:
-    needs: build
-    if: ${{ !cancelled() && needs.build.result == 'success' }}
+    needs: [tests, build]
+    # a run by hand skips the tests, and without !cancelled() GitHub would then skip the jobs below too
+    if: >-
+      ${{ !cancelled() && needs.build.result == 'success'
+      && (needs.tests.result == 'success' || github.event_name == 'workflow_dispatch') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
