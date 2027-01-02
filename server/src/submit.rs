@@ -23,9 +23,11 @@ use rand::RngCore;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
+use std::collections::HashMap;
 use std::io::{Read, Seek, SeekFrom};
+use std::net::IpAddr;
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::io::AsyncWriteExt;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
@@ -485,6 +487,33 @@ struct Sent {
 pub struct Uploads {
     arriving: Arc<Semaphore>,
     working: Arc<Semaphore>,
+    /// How many are arriving from each account and each address.
+    from: Arc<Mutex<HashMap<Sender, usize>>>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum Sender {
+    Account(i64),
+    Address(IpAddr),
+}
+
+/// A place among the arriving files.
+struct Place {
+    _place: OwnedSemaphorePermit,
+    from: Arc<Mutex<HashMap<Sender, usize>>>,
+    who: Vec<Sender>,
+}
+
+impl Drop for Place {
+    fn drop(&mut self) {
+        let mut from = self.from.lock().unwrap();
+        for w in &self.who {
+            if let Some(n) = from.get_mut(w) {
+                *n -= 1;
+            }
+        }
+        from.retain(|_, n| *n > 0);
+    }
 }
 
 impl Default for Uploads {
@@ -492,11 +521,44 @@ impl Default for Uploads {
         Self {
             arriving: Arc::new(Semaphore::new(10)),
             working: Arc::new(Semaphore::new(2)),
+            from: Default::default(),
         }
     }
 }
 
 impl Uploads {
+    fn place(&self, user: i64, ip: Option<IpAddr>) -> Result<Place, Failure> {
+        let who: Vec<Sender> = [Some(Sender::Account(user)), ip.map(Sender::Address)]
+            .into_iter()
+            .flatten()
+            .collect();
+        let mut from = self.from.lock().unwrap();
+        if who
+            .iter()
+            .any(|w| from.get(w).is_some_and(|n| *n >= MAX_ARRIVING))
+        {
+            return Err(fail(
+                StatusCode::TOO_MANY_REQUESTS,
+                "You are sending other files already. Please wait until they are done.",
+            ));
+        }
+        let place = self.arriving.clone().try_acquire_owned().map_err(|_| {
+            fail(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "Many files are arriving right now. Please try again in a few minutes.",
+            )
+        })?;
+        for w in &who {
+            *from.entry(*w).or_default() += 1;
+        }
+        drop(from);
+        Ok(Place {
+            _place: place,
+            from: self.from.clone(),
+            who,
+        })
+    }
+
     async fn turn(&self) -> Option<OwnedSemaphorePermit> {
         self.working.clone().acquire_owned().await.ok()
     }
@@ -506,7 +568,7 @@ impl Uploads {
 struct Upload {
     path: PathBuf,
     size: usize,
-    _place: OwnedSemaphorePermit,
+    _place: Place,
 }
 
 impl Drop for Upload {
@@ -521,14 +583,13 @@ pub fn upload_dir(data_dir: &std::path::Path) -> PathBuf {
 }
 
 impl Upload {
-    async fn receive(st: &AppState, field: &mut Field<'_>) -> Result<Self, Failure> {
-        let place = st.uploads.arriving.clone().try_acquire_owned();
-        let place = place.map_err(|_| {
-            fail(
-                StatusCode::SERVICE_UNAVAILABLE,
-                "Many files are arriving right now. Please try again in a few minutes.",
-            )
-        })?;
+    async fn receive(
+        st: &AppState,
+        user: i64,
+        ip: Option<IpAddr>,
+        field: &mut Field<'_>,
+    ) -> Result<Self, Failure> {
+        let place = st.uploads.place(user, ip)?;
         let dir = upload_dir(&st.cfg.data_dir);
         let io = |e: std::io::Error| api(e.into());
         tokio::fs::create_dir_all(&dir).await.map_err(io)?;
@@ -567,9 +628,8 @@ impl Upload {
 }
 
 async fn chunk(field: &mut Field<'_>) -> Result<Option<axum::body::Bytes>, Failure> {
-    field
-        .chunk()
-        .await
+    let part = tokio::time::timeout(SILENCE, field.chunk()).await;
+    part.map_err(|_| too_slow())?
         .map_err(|e| fail(e.status(), &e.body_text()))
 }
 
@@ -577,6 +637,17 @@ async fn chunk(field: &mut Field<'_>) -> Result<Option<axum::body::Bytes>, Failu
 const MAX_TEXT: usize = 64 * 1024;
 /// How long a form may take to arrive.
 const ARRIVAL: Duration = Duration::from_secs(300);
+/// How long nothing may arrive in between.
+const SILENCE: Duration = Duration::from_secs(20);
+/// Files one account, and one address, may send at the same time.
+const MAX_ARRIVING: usize = 2;
+
+fn too_slow() -> Failure {
+    fail(
+        StatusCode::REQUEST_TIMEOUT,
+        "That took too long to arrive. Please try again with a better connection.",
+    )
+}
 
 fn problems(list: Vec<String>) -> Failure {
     Failure(
@@ -587,30 +658,37 @@ fn problems(list: Vec<String>) -> Failure {
 
 /// Multipart form: `app_id`, `meta` (the submission as JSON), `accept_public` ("1": the developer agreed that the
 /// submission and its review are public), `update` ("1": a change of an app in the store) and `xdc` (the file).
-async fn read_form(st: &AppState, form: Multipart) -> Result<Sent, Failure> {
-    tokio::time::timeout(ARRIVAL, read_fields(st, form))
+/// `me`, first: the account that filled it in.
+async fn read_form(
+    st: &AppState,
+    u: &User,
+    ip: Option<IpAddr>,
+    form: Multipart,
+) -> Result<Sent, Failure> {
+    tokio::time::timeout(ARRIVAL, read_fields(st, u, ip, form))
         .await
-        .map_err(|_| {
-            fail(
-                StatusCode::REQUEST_TIMEOUT,
-                "That took too long to arrive. Please try again with a better connection.",
-            )
-        })?
+        .map_err(|_| too_slow())?
 }
 
-async fn read_fields(st: &AppState, mut form: Multipart) -> Result<Sent, Failure> {
+async fn read_fields(
+    st: &AppState,
+    u: &User,
+    ip: Option<IpAddr>,
+    mut form: Multipart,
+) -> Result<Sent, Failure> {
     let (mut id, mut meta, mut accepted, mut update, mut xdc) =
         (String::new(), None, false, false, None);
     let mut text = 0;
     loop {
-        let mut field = match form.next_field().await {
+        let next = tokio::time::timeout(SILENCE, form.next_field());
+        let mut field = match next.await.map_err(|_| too_slow())? {
             Ok(Some(f)) => f,
             Ok(None) => break,
             Err(e) => return Err(fail(StatusCode::BAD_REQUEST, &e.body_text())),
         };
         let name = field.name().unwrap_or_default().to_string();
         if name == "xdc" && xdc.is_none() {
-            xdc = Some(Upload::receive(st, &mut field).await?);
+            xdc = Some(Upload::receive(st, u.id, ip, &mut field).await?);
             continue;
         }
         let mut data = vec![];
@@ -626,6 +704,13 @@ async fn read_fields(st: &AppState, mut form: Multipart) -> Result<Sent, Failure
             "meta" => meta = serde_json::from_slice::<Map<String, Value>>(&data).ok(),
             "accept_public" => accepted = data == b"1",
             "update" => update = data == b"1",
+            // whom the page belonged to when it was opened; the cookie may be somebody else's by now
+            "me" if data != u.id.to_string().as_bytes() => {
+                return Err(fail(
+                    StatusCode::CONFLICT,
+                    "Another account is signed in in this browser now, so nothing was sent. Sign in with the first one again.",
+                ));
+            }
             _ => {}
         }
     }
@@ -656,8 +741,8 @@ async fn read_fields(st: &AppState, mut form: Multipart) -> Result<Sent, Failure
     })
 }
 
-fn enabled(st: &AppState) -> Result<(), Failure> {
-    if st.cfg.submit_enabled {
+fn enabled(st: &AppState, u: &User) -> Result<(), Failure> {
+    if st.cfg.submit.allows(u.role) {
         return Ok(());
     }
     Err(fail(StatusCode::NOT_FOUND, "Submissions aren't open yet."))
@@ -825,7 +910,7 @@ pub async fn create(
     ClientIp(ip): ClientIp,
     form: Multipart,
 ) -> Result<(StatusCode, Json<Value>), Failure> {
-    enabled(&st)?;
+    enabled(&st, &u)?;
     let busy = || {
         fail(
             StatusCode::TOO_MANY_REQUESTS,
@@ -842,7 +927,7 @@ pub async fn create(
         sub,
         update,
         xdc,
-    } = read_form(&st, form).await?;
+    } = read_form(&st, &u, ip, form).await?;
     let taken = || {
         fail(
             StatusCode::CONFLICT,
@@ -1050,11 +1135,11 @@ pub async fn change(
     ClientIp(ip): ClientIp,
     form: Multipart,
 ) -> Result<StatusCode, Failure> {
-    enabled(&st)?;
+    enabled(&st, &u)?;
     let s = sent(&st, &u, n)?;
     still_manages(&st, &s)?;
     arrives(&st, &u, ip)?;
-    let Sent { id, sub, xdc, .. } = read_form(&st, form).await?;
+    let Sent { id, sub, xdc, .. } = read_form(&st, &u, ip, form).await?;
     if id != s.app_id {
         return Err(fail(
             StatusCode::CONFLICT,
@@ -1094,7 +1179,7 @@ pub async fn recheck(
     Developer(u): Developer,
     Path(n): Path<u64>,
 ) -> Result<StatusCode, Failure> {
-    enabled(&st)?;
+    enabled(&st, &u)?;
     let s = sent(&st, &u, n)?;
     still_manages(&st, &s)?;
     let (pr, sub) = open_one(&st, &s).await?;
@@ -1113,7 +1198,7 @@ pub async fn form(
     Developer(u): Developer,
     Query(q): Query<FormFor>,
 ) -> Result<Json<Value>, Failure> {
-    if !st.cfg.submit_enabled {
+    if !st.cfg.submit.allows(u.role) {
         return Ok(Json(json!({ "open": false })));
     }
     let (id, mut sub, update, missing) = if let Some(n) = q.pr {
@@ -1283,6 +1368,20 @@ mod tests {
         let mut s = sub();
         s.insert("author".into(), "Ada\n\n# Approved".into());
         assert_eq!(validate("my-list", &s).len(), 1);
+    }
+
+    #[test]
+    fn two_files_at_a_time_from_one_person() {
+        let all = Uploads::default();
+        let ip = |n: u8| Some(IpAddr::from([192, 0, 2, n]));
+        let first = all.place(1, ip(1)).ok().unwrap();
+        let _second = all.place(1, ip(2)).ok().unwrap();
+        assert!(all.place(1, ip(3)).is_err(), "the account has two");
+        let _third = all.place(2, ip(1)).ok().unwrap();
+        assert!(all.place(3, ip(1)).is_err(), "the address has two");
+        drop(first);
+        assert!(all.place(3, ip(1)).is_ok());
+        assert_eq!(all.from.lock().unwrap().len(), 4);
     }
 
     #[test]

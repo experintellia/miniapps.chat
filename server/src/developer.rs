@@ -124,6 +124,17 @@ pub struct Recent {
     open: Mutex<OpenList>,
     /// When the forge last didn't answer.
     trouble: Mutex<Option<Instant>>,
+    /// Pull requests whose review results are being fetched, and since when.
+    fetching: Mutex<HashMap<u64, Instant>>,
+}
+
+/// Takes a pull request off the list when its results are there, or the fetching broke off.
+struct Fetching(Arc<AppState>, u64);
+
+impl Drop for Fetching {
+    fn drop(&mut self) {
+        self.0.recent.fetching.lock().unwrap().remove(&self.1);
+    }
 }
 
 type Answer = Option<Result<Vec<PullRequest>, ()>>;
@@ -157,15 +168,29 @@ impl Recent {
         if self.paused() {
             anyhow::bail!("the forge didn't answer a moment ago");
         }
+        let since = self.fetching.lock().unwrap().get(&n).copied();
+        if since.is_some_and(|t| t.elapsed() > PATIENCE) {
+            anyhow::bail!("its review results are still on their way");
+        }
         if look(st, viewer).is_err() {
             anyhow::bail!("account {viewer} asked too often");
         }
         // on its own, so that it isn't lost when the page doesn't wait for it
         let app = st.clone();
+        let (tell, mut answered) = tokio::sync::watch::channel(false);
         let asked = tokio::spawn(async move {
             let pr = app.forge.pull_request(n).await?;
+            tell.send_replace(true);
             let mut dir = None;
             if pr.state == "open" {
+                let _on_its_way = {
+                    let mut all = app.recent.fetching.lock().unwrap();
+                    // the first one stays responsible for the entry
+                    (!all.contains_key(&n)).then(|| {
+                        all.insert(n, Instant::now());
+                        Fetching(app.clone(), n)
+                    })
+                };
                 dir = bundles::ensure(app.forge.as_ref(), &app.cfg.data_dir, &pr, true)
                     .await
                     .unwrap_or_else(|e| {
@@ -182,6 +207,10 @@ impl Recent {
         });
         match tokio::time::timeout(PATIENCE, asked).await {
             Ok(done) => done?,
+            // it does answer, only these results are big: no reason to stop asking about the others
+            Err(_) if *answered.borrow_and_update() => {
+                anyhow::bail!("its review results take a while")
+            }
             Err(_) => {
                 self.failed();
                 anyhow::bail!("the forge is slow")
@@ -397,7 +426,7 @@ pub async fn overview(
         .collect();
     Ok(Json(json!({
         "name": u.name, "apps": mine, "submissions": subs, "requests": requests,
-        "open": st.cfg.submit_enabled, "counting": st.cfg.apps_source.is_some(),
+        "open": st.cfg.submit.allows(u.role), "counting": st.cfg.apps_source.is_some(),
         "store": st.cfg.store_origins.first(),
     })))
 }
@@ -512,7 +541,7 @@ pub async fn app(
         "rating": st.db.summaries().map_err(api)?.into_iter().find(|(a, _)| *a == id).map(|(_, s)| s),
         "reviews": reviews,
         "polished": missing(&review, &a.data["polished"]),
-        "open": st.cfg.submit_enabled,
+        "open": st.cfg.submit.allows(u.role),
     })))
 }
 
