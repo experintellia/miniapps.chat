@@ -9,6 +9,8 @@ import path from "node:path";
 import zlib from "node:zlib";
 import { readZip, safeName } from "../scripts/review/zip.mjs";
 import { inspect, parseManifest, checkSubmission, diffFiles, provenance, curatedIds, listingChanges, oddManifestLines } from "../scripts/review/check.mjs";
+import { forgejoServers } from "../scripts/data.mjs";
+import { versionOf } from "../scripts/review/listed.mjs";
 import { validate } from "../site/submit/schema.js";
 import { parseJson, aiConfig, refreshIdentityToken, FEDERATION_AUDIENCE } from "../scripts/review/ai.mjs";
 import { comment, plain } from "../scripts/review/ai-comment.mjs";
@@ -504,6 +506,39 @@ test("Codeberg releases are read through the Forgejo API", async () => {
     assert.equal(seen[0], "https://codeberg.org/api/v1/repos/ada/app/releases?limit=20");
     assert.deepEqual([r[0].tag, r[0].assets[0].url], ["v3", "https://codeberg.org/ada/app/releases/download/v3/app.xdc"]);
   } finally { globalThis.fetch = real; }
+});
+
+test("releases are read only from the store's Forgejo servers, and only files they have themselves", async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "srv-"));
+  const set = (servers) => fs.writeFileSync(path.join(root, "store.json"), JSON.stringify({ format: 1, forgejo_servers: servers }));
+  assert.deepEqual(forgejoServers(path.join(root, "missing")), ["codeberg.org"]);
+  set(undefined);
+  assert.deepEqual(forgejoServers(root), ["codeberg.org"]);
+  set(["forge.example"]);
+  assert.deepEqual(forgejoServers(root), ["forge.example"]);
+
+  const run = (forge) => spawnSync(process.execPath, ["--input-type=module", "-e", `
+    const asked = [];
+    globalThis.fetch = async (u) => { asked.push(String(u)); return new Response(JSON.stringify([{ tag_name: "v1", assets: [
+      { name: "a.xdc", browser_download_url: "https://forge.example/ada/app/releases/download/v1/a.xdc" },
+      { name: "b.xdc", browser_download_url: "https://elsewhere.example/b.xdc" }] }])); };
+    const { releasesOf } = await import(${JSON.stringify(new URL("../scripts/review/check.mjs", import.meta.url).href)});
+    const got = await releasesOf({ repo: "ada/app", forge: ${JSON.stringify(forge)} }).then((r) => r[0].assets.map((a) => a.name), (e) => e.message);
+    console.log(JSON.stringify({ asked, got }));`], { env: { ...process.env, STORE_DATA: root }, encoding: "utf8" });
+  assert.deepEqual(JSON.parse(run("forge.example").stdout), { asked: ["https://forge.example/api/v1/repos/ada/app/releases?limit=20"], got: ["a.xdc"] });
+  const other = JSON.parse(run("git.example").stdout);
+  assert.deepEqual(other.asked, []);
+  assert.match(other.got, /git\.example is not one of the store's Forgejo servers/);
+
+  const pin = { version: "v1", sha256: "a".repeat(64), urls: ["https://forge.example/ada/app/releases/download/v1/a.xdc"] };
+  assert.equal(versionOf(pin, ["codeberg.org"]), null);
+  assert.equal(versionOf(pin, ["forge.example"]).forge, "forge.example");
+  const sub = { repo: "ada/app", forge: "forge.example", subtitle: "x", description: "x", category: "tool", license: "MIT", rights_confirmed: true };
+  assert.deepEqual(validate(sub, "my-app", ["forge.example"]), []);
+  assert.match(validate(sub, "my-app", ["codeberg.org"]).join(), /is on forge\.example, but this store reads releases only from github\.com, codeberg\.org/);
+  const listed = { repo: "ada/app", forge: "forge.example", asset: "a.xdc", version: "v1", listed: true };
+  assert.deepEqual(validate(listed, "my-app", ["forge.example"]), []);
+  assert.match(validate(listed, "my-app", ["codeberg.org"]).join(), /one of the store's Forgejo servers/);
 });
 
 test("schema: forge and author_url", () => {

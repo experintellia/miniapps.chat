@@ -9,6 +9,8 @@ The links to the app data (review results, "look again" requests, submissions) g
 DATA_REPO (owner/name), the one the store is built from. If it is on a Forgejo server instead of GitHub,
 DATA_SERVER_URL has that server's address.
 
+The submit page also gets the Forgejo servers the store reads releases from, "forgejo_servers" in the data's store.json.
+
 The link preview tags also need full addresses, so with STORE_BASE_URL (the public URL of site/) it
 fills those in, with the picture that app_pages.py made if there is one.
 
@@ -23,6 +25,9 @@ import os
 import pathlib
 import re
 import sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import store_data
 
 DEFAULT = "xdc store"
 DEFAULT_DATA_REPO = "experintellia/miniapps.chat-data"
@@ -54,6 +59,15 @@ if data_repo:
             old = old.replace(DEFAULT_DATA_REPO, data_repo)
         file.write_text(old, encoding="utf-8")
     print(f"app data: {server and server + '/'}{data_repo}")
+
+servers = '<meta name="xdcstore-forgejo-servers" content="{}">'
+submit = site / "submit" / "index.html"
+if submit.exists():  # it is left out while submissions are closed
+    old, hosts = submit.read_text(encoding="utf-8"), store_data.forgejo_servers()
+    if servers.format("codeberg.org") not in old:
+        sys.exit(f"{submit}: no {servers.format('codeberg.org')} found")
+    submit.write_text(old.replace(servers.format("codeberg.org"), servers.format(html.escape(" ".join(hosts)))), encoding="utf-8")
+    print(f"Forgejo servers: {', '.join(hosts) or 'none'}")
 
 page = site / "index.html"
 text = page.read_text(encoding="utf-8")

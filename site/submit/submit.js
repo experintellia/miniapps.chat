@@ -9,6 +9,7 @@ const form = $("#form");
 const REPO = document.querySelector('meta[name="xdcstore-repo"]').content;
 const BRANCH = document.querySelector('meta[name="xdcstore-branch"]').content;
 const SERVICE = (document.querySelector('meta[name="xdcstore-service"]')?.content || "").replace(/\/+$/, "");
+const FORGEJO = document.querySelector('meta[name="xdcstore-forgejo-servers"]').content.split(/\s+/).filter(Boolean);
 const ON_SERVICE = document.querySelector('meta[name="xdcstore-mode"]')?.content === "service";
 // only GitHub has a page that takes the finished file; with the data on another server, people send the app on the service
 const ON_GITHUB = !REPO.includes("://");
@@ -69,6 +70,36 @@ function focusStep(step) {
 }
 if (ON_SERVICE) $("#source-upload").hidden = false;
 
+// ---------- the Forgejo servers this store reads releases from ----------
+const list = (words, or) => (words.length < 2 ? words.join("") : `${words.slice(0, -1).join(", ")} ${or} ${words.at(-1)}`);
+const serverName = (host) => (host === "codeberg.org" ? "Codeberg" : host);
+$("#forgejo-title").textContent = `${FORGEJO.length === 1 ? serverName(FORGEJO[0]) : "Forgejo"} releases`;
+$("#forgejo-hint").textContent = `The same for ${list(FORGEJO.map(serverName), "and")}. On another Forgejo server? Choose this to see what you can do.`;
+$("#forgejo-repo").textContent = FORGEJO.length === 1 ? serverName(FORGEJO[0]) : "Forgejo";
+$("#forge-list").textContent = list(FORGEJO, "and");
+form.elements.namedItem("forge").append(...FORGEJO.map((h) => el("option", { value: h }, h)));
+$("#forge-row").hidden = FORGEJO.length === 1;
+$("#ask-server").href = `${new URL(REPO, "https://github.com/").href}/issues/new?${new URLSearchParams({ title: "Add a Forgejo server: ",
+  body: "Address of the server:\nApp I want to submit:\n" })}`;
+form.querySelector('.source-card:has([value="codeberg"])').hidden = !FORGEJO.length; // a store can leave them out
+const pickSource = (source) => { form.elements.namedItem("source").value = source; update(); };
+$("#use-link").addEventListener("click", () => { pickSource("url"); form.elements.namedItem("xdc_url").focus(); });
+/** The server in a pasted repository link, or "" for just owner/name. */
+const hostIn = (repo) => /^https?:\/\/([^/]+)\//i.exec(repo)?.[1].toLowerCase().replace(/^www\./, "") || "";
+// a pasted link says which server it is, so the form follows it
+form.elements.namedItem("repo").addEventListener("change", (e) => {
+  const host = hostIn(e.target.value.trim());
+  if (FORGEJO.includes(host)) form.elements.namedItem("forge").value = host;
+  if (host) pickSource(host === "github.com" || !FORGEJO.length ? "repo" : "codeberg");
+});
+// and choosing another server by hand drops the one in the link
+const repoPath = (repo) => repo.replace(/^https?:\/\/[^/]+\//i, "").replace(/\/releases(\/.*)?$/, "").replace(/\/+$/, "").replace(/\.git$/, "");
+form.addEventListener("change", (e) => {
+  if (e.target.name !== "source" && e.target.name !== "forge") return;
+  const repo = form.elements.namedItem("repo");
+  repo.value = repoPath(repo.value.trim());
+});
+
 function el(tag, attrs = {}, ...kids) {
   const e = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs)) if (v != null && v !== false) e.setAttribute(k, v === true ? "" : v);
@@ -124,8 +155,8 @@ function collect() {
   const sub = { subtitle: get("subtitle"), description: get("description"), category: get("category") };
   const source = f.get("source");
   if (source === "repo" || source === "codeberg") {
-    const host = source === "codeberg" ? (get("forge") || "codeberg.org").toLowerCase().replace(/^https?:\/\//, "").replace(/\/.*$/, "") : "github.com";
-    sub.repo = get("repo").replace(/^https?:\/\/[^/]+\//, "").replace(/\/+$/, "").replace(/\.git$/, "");
+    const host = hostIn(get("repo")) || (source === "codeberg" ? get("forge") : "github.com");
+    sub.repo = repoPath(get("repo"));
     if (host !== "github.com") sub.forge = host;
     if (get("asset")) sub.asset = get("asset");
   } else if (source === "upload") {
@@ -212,7 +243,7 @@ function update() {
   const source = form.elements.namedItem("source").value;
   for (const d of form.querySelectorAll("[data-source]")) d.hidden = !d.dataset.source.split(" ").includes(source);
   const { id, sub } = collect();
-  problems = validate(sub, id || undefined).map(explain);
+  problems = validate(sub, id || undefined, FORGEJO).map(explain);
   if (!id) problems.unshift({ text: "Choose an app id.", field: control("app_id") });
   const upload = source === "upload";
   if (upload) {
@@ -248,13 +279,14 @@ function fillIn(d) {
   const field = (k) => form.elements.namedItem(k);
   field("app_id").value = d.id || "";
   field("source").value = d.source || "repo";
-  if (d.sub?.forge) field("forge").value = d.sub.forge;
   const s = d.sub || {};
+  if (FORGEJO.includes(s.forge)) field("forge").value = s.forge;
   field("app_name").value = s.name || "";
   if (s.upload && s.source_code_url) field("upload_source_code_url").value = s.source_code_url;
   if (d.source === "upload" && !ON_SERVICE) field("source").value = "repo";
   for (const k of ["repo", "asset", "xdc_url", "source_code_url", "subtitle", "description", "before_you_start", "category", "license", "contact_note"])
     if (field(k)) field(k).value = s[k] || "";
+  if (s.forge && !FORGEJO.includes(s.forge) && s.repo) field("repo").value = `https://${s.forge}/${s.repo}`; // a server the store doesn't read (any more)
   field("screenshot_urls").value = (s.screenshot_urls || []).join("\n");
   field("rights_confirmed").checked = s.rights_confirmed === true;
   drawTags();
