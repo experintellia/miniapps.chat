@@ -416,10 +416,9 @@ body { padding-bottom: calc(env(safe-area-inset-bottom) + 96px); }
 .menu .muted { display: block; font-size: calc(13px + var(--grow)); }
 .menu .chev { font-size: 22px; color: var(--muted); }
 .profile .block-head { margin-top: 6px; }
-.fav-note { margin: -2px 0 10px; padding: 0 var(--pad); font-size: calc(14px + var(--grow)); line-height: 1.4; }
-.fav-note .linklike { color: var(--accent); }
-.fav-note .linklike::after { content: none; } /* in running text */
-#fav-sync { margin: 0 var(--pad) 12px; }
+#fav-where .linklike { color: var(--accent); text-decoration: none; }
+#fav-where .linklike.state { color: inherit; }
+#account #fav-sync ~ .menu { margin-top: 12px; }
 
 /* favourite and share buttons in detail view */
 .fav-btn, .share-btn { border: 0; background: var(--get-bg); color: var(--accent); width: 36px; height: 36px; border-radius: 50%;

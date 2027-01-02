@@ -26,6 +26,14 @@ async function heart(page, id) {
   await page.click("#detail-back");
   await idle(page);
 }
+// the switch is in "Your account"; the words next to the favourites lead there
+async function toggleSync(page) {
+  await page.click("#fav-where button");
+  await page.click("#fav-sync");
+  await idle(page);
+  await page.click("#account [data-close]");
+  await expect(page.locator("#account")).toBeHidden();
+}
 // what the service has for the account that is signed in here
 const saved = (page) => page.evaluate(() => svc("/api/favourites"));
 // each one with its own address, or all these sign-ins would hit the limit per address
@@ -50,13 +58,13 @@ test.describe("favourites in the account", () => {
   test("signing in merges them, and changes reach the other device", async ({ browser }) => {
     const a = await device(browser), b = await device(browser);
     await open(a);
-    await expect(a.locator("#fav-where")).toHaveText("Only saved on this device");
-    await expect(a.locator("#fav-note")).toContainText("Sign in to keep them");
+    await expect(a.locator("#fav-where")).toHaveText(/^Only on this device/);
+    await expect(a.locator("#fav-where")).toHaveText("Only on this device · Sign in");
     await expect(a.locator("#fav-sync")).toBeHidden();
     await heart(a, "md-docs");
     await signIn(a, "merge");
-    await expect(a.locator("#fav-where")).toHaveText("Synced");
-    await expect(a.locator("#fav-note")).toContainText("Saved with your account");
+    await expect(a.locator("#fav-where")).toHaveText("Synced ›");
+    await expect(a.locator("#fav-sync")).toContainText("Saved with your account");
     await expect(a.locator("#fav-sync input")).toBeChecked();
 
     await open(b);
@@ -81,12 +89,12 @@ test.describe("favourites in the account", () => {
     await expect.poll(() => favs(b)).toEqual(["md-docs"]);
     await b.route("**/api/favourites", (r) => r.abort());
     await heart(b, "md-docs");
-    await expect(b.locator("#fav-where")).toHaveText("Not synced right now");
+    await expect(b.locator("#fav-where")).toHaveText(/^Not synced right now/);
     expect(await favs(b)).toEqual([]);
     await heart(a, "test-game-8");
     await b.unroute("**/api/favourites");
     await b.evaluate(() => window.dispatchEvent(new Event("online")));
-    await expect(b.locator("#fav-where")).toHaveText("Synced");
+    await expect(b.locator("#fav-where")).toHaveText("Synced ›");
     expect(await favs(b)).toEqual(["test-game-8"]);
     expect((await saved(b)).apps).toEqual(["test-game-8"]);
   });
@@ -111,8 +119,8 @@ test.describe("favourites in the account", () => {
     await heart(a, "md-docs");
     await b.reload();
     await expect.poll(() => favs(b)).toEqual(["md-docs"]);
-    await a.click("#fav-sync");
-    await expect(a.locator("#fav-where")).toHaveText("Only saved on this device");
+    await toggleSync(a);
+    await expect(a.locator("#fav-where")).toHaveText(/^Only on this device/);
     await expect(a.locator("#status")).toContainText("deleted from our server");
     expect(await saved(a)).toEqual({ sync: false, apps: [] });
     await heart(a, "test-tool-5");
@@ -120,15 +128,15 @@ test.describe("favourites in the account", () => {
     // the other device notices, and keeps its list too
     await b.reload();
     await expect(b.locator("#fav-sync input")).not.toBeChecked();
-    await expect(b.locator("#fav-where")).toHaveText("Only saved on this device");
+    await expect(b.locator("#fav-where")).toHaveText(/^Only on this device/);
     expect(await favs(b)).toEqual(["md-docs"]);
     // on again: what is on this device goes into the account
-    await a.click("#fav-sync");
-    await expect(a.locator("#fav-where")).toHaveText("Synced");
+    await toggleSync(a);
+    await expect(a.locator("#fav-where")).toHaveText("Synced ›");
     await expect.poll(async () => (await saved(a)).apps).toEqual(["md-docs", "test-tool-5"]);
     // turned off, signing out leaves the only copy alone
-    await a.click("#fav-sync");
-    await expect(a.locator("#fav-where")).toHaveText("Only saved on this device");
+    await toggleSync(a);
+    await expect(a.locator("#fav-where")).toHaveText(/^Only on this device/);
     await a.evaluate(() => signOut());
     expect(await favs(a)).toEqual(["md-docs", "test-tool-5"]);
   });
@@ -141,7 +149,7 @@ test.describe("favourites in the account", () => {
     await a.evaluate(() => signOut());
     expect(await favs(a)).toEqual([]);
     expect(await a.evaluate(() => [favAccount(), localStorage.getItem("xs_fav_pending")])).toEqual([null, null]);
-    await expect(a.locator("#fav-note")).toContainText("Sign in");
+    await expect(a.locator("#fav-where")).toContainText("Sign in");
     await signIn(a, "second");
     expect(await saved(a)).toEqual({ sync: true, apps: [] });
     await a.evaluate(() => signOut());
@@ -156,9 +164,9 @@ test.describe("favourites in the account", () => {
     await signIn(a, "elsewhere");
     await open(b);
     await signIn(b, "elsewhere");
-    await a.click("#fav-sync");
-    await expect(a.locator("#fav-where")).toHaveText("Only saved on this device");
-    await expect(b.locator("#fav-where")).toHaveText("Synced"); // doesn't know yet
+    await toggleSync(a);
+    await expect(a.locator("#fav-where")).toHaveText(/^Only on this device/);
+    await expect(b.locator("#fav-where")).toHaveText("Synced ›"); // doesn't know yet
     await b.evaluate(() => signOut());
     expect(await favs(b)).toEqual(["md-docs"]);
   });
@@ -169,7 +177,7 @@ test.describe("favourites in the account", () => {
     await heart(a, "md-docs");
     await signIn(a, online ? "lost1" : "lost2");
     await a.route("**/api/favourites", async (r) => { if (r.request().method() === "PUT") await r.fetch(); await r.abort(); });
-    await a.click("#fav-sync");
+    await toggleSync(a);
     await expect(a.locator("#fav-sync + .inline-error")).toContainText("Not changed");
     if (online) await a.unroute("**/api/favourites");
     await a.evaluate(() => signOut());
@@ -183,13 +191,13 @@ test.describe("favourites in the account", () => {
     await signIn(a, "tabone");
     const b = await a.context().newPage();
     await open(b);
-    await expect(b.locator("#fav-where")).toHaveText("Synced");
+    await expect(b.locator("#fav-where")).toHaveText("Synced ›");
     await b.evaluate(() => signOut());
-    await expect(a.locator("#fav-note")).toContainText("Sign in");
+    await expect(a.locator("#fav-where")).toContainText("Sign in");
     expect(await a.evaluate(() => me)).toBe(null);
     await signIn(b, "tabtwo");
     await expect.poll(() => a.evaluate(() => me?.name)).toBe("tabtwo");
-    await expect(a.locator("#fav-where")).toHaveText("Synced");
+    await expect(a.locator("#fav-where")).toHaveText("Synced ›");
     await heart(a, "test-tool-5");
     expect(await saved(b)).toEqual({ sync: true, apps: ["test-tool-5"] });
     expect(await a.evaluate(() => favAccount() === String(me.id))).toBe(true);
@@ -228,13 +236,13 @@ test.describe("favourites in the account", () => {
     await endSession();
     await open(a);
     await a.reload();
-    await expect(a.locator("#fav-note")).toContainText("Sign in again");
+    await expect(a.locator("#fav-where")).toHaveText("Only on this device · Sign in again");
     expect(await favs(a)).toEqual(["md-docs"]); // until the next sign-in
     await signIn(a, "shared1");
     expect(await favs(a)).toEqual(["md-docs"]);
     await endSession();
     await a.reload();
-    await expect(a.locator("#fav-note")).toContainText("Sign in again");
+    await expect(a.locator("#fav-where")).toHaveText("Only on this device · Sign in again");
     await signIn(a, "shared2");
     expect(await favs(a)).toEqual([]);
     expect(await saved(a)).toEqual({ sync: true, apps: [] });
@@ -245,11 +253,11 @@ test.describe("favourites in the account", () => {
     await open(a);
     await heart(a, "md-docs");
     await signIn(a, "halfway");
-    await a.click("#fav-sync");
+    await toggleSync(a);
     await expect(a.locator("#status")).toContainText("Syncing is off");
     await a.route("**/api/favourites", (r) => (r.request().method() === "POST" ? r.abort() : r.continue()));
-    await a.click("#fav-sync");
-    await expect(a.locator("#fav-where")).toHaveText("Not synced right now");
+    await toggleSync(a);
+    await expect(a.locator("#fav-where")).toHaveText(/^Not synced right now/);
     await idle(a);
     await expect(a.locator("#status")).not.toContainText("are synced");
   });
@@ -261,7 +269,7 @@ test.describe("favourites in the account", () => {
     await signIn(a, "expired");
     await a.evaluate(async () => { const t = storeToken(); await svc("/api/logout", { method: "POST" }); localStorage.setItem("xs_token", t); });
     await heart(a, "test-tool-5");
-    await expect(a.locator("#fav-note")).toContainText("Sign in again");
+    await expect(a.locator("#fav-where")).toHaveText("Only on this device · Sign in again");
     await heart(a, "md-docs");
     expect(await favs(a)).toEqual(["test-tool-5"]);
     await signIn(a, "expired");
@@ -278,7 +286,7 @@ test.describe("favourites in the account", () => {
     await expect(a.locator("#p-signout-sum")).toContainText("Synced favourites go off this device");
     await a.click("#p-delete");
     await a.click("#p-delete-yes");
-    await expect(a.locator("#fav-where")).toHaveText("Only saved on this device");
+    await expect(a.locator("#fav-where")).toHaveText(/^Only on this device/);
     expect(await favs(a)).toEqual(["md-docs"]);
     const b = await device(browser);
     await open(b);
@@ -291,8 +299,8 @@ test.describe("favourites in the account", () => {
     try {
       const a = await device(browser);
       await a.goto(`${beta.base}/#profile`);
-      await expect(a.locator("#fav-note")).toBeHidden(); // nothing to sign in to
-      await expect(a.locator("#fav-where")).toHaveText("Only saved on this device");
+      await expect(a.locator("#fav-where button")).toHaveCount(0); // nothing to sign in to
+      await expect(a.locator("#fav-where")).toHaveText(/^Only on this device/);
       await a.evaluate(() => { localStorage.setItem("favourites", '["md-docs"]'); localStorage.setItem("xs_token", "x"); localStorage.setItem("xs_fav_account", "1"); });
       await a.goto(`${beta.base}/?beta=0#profile`);
       expect(await a.evaluate(() => [getFavs(), favAccount()])).toEqual([["md-docs"], null]);
@@ -306,7 +314,7 @@ test.describe("favourites in the account", () => {
     await b.fill("#si-instance", svc.mocks.mastodon);
     await b.click("#si-fedi button");
     await b.waitForFunction(() => typeof me !== "undefined" && me);
-    await expect(b.locator("#fav-where")).toHaveText("Only saved on this device");
+    await expect(b.locator("#fav-where")).toHaveText(/^Only on this device/);
     await expect(b.locator("#fav-sync")).toBeHidden();
     expect(await favs(b)).toEqual(["md-docs"]);
   });
