@@ -1759,7 +1759,7 @@ function renderAccount() {
     const todo = [waiting && `${waiting} waiting`, reported && `${reported} reported`].filter(Boolean).join(" · ");
     $("#p-staff-list").replaceChildren(...[
       me.role === "reviewer" ? row("/review", tileIcon("blue", "i-check"), "Review submissions", "New apps and updates waiting for a reviewer") : null,
-      row("/moderate", tileIcon("red", "i-flag"), "Moderate reviews", todo || "Nothing waiting right now", waiting + reported)].filter(Boolean));
+      row("/moderate", tileIcon("red", "i-flag"), "Moderate reviews", todo || (me.queue ? "Nothing waiting right now" : "Written reviews waiting to be checked"), waiting + reported)].filter(Boolean));
   }
 }
 // ---------- the name on your reviews ----------
