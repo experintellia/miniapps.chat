@@ -1,6 +1,6 @@
 # The service (`server/`)
 
-> Status: first version. It runs login (Delta Chat, Fediverse), the review UI and download counts; ratings and reviews come next (issue #24).
+> Status: first version. It runs login (Delta Chat, Fediverse), star ratings, written reviews with moderation, the review UI and download counts (issue #24).
 
 One binary (Rust) with an SQLite file. Everything people *read* in the store stays static, so if the
 service is down, browsing still works. Nothing in the code
@@ -31,6 +31,11 @@ GITHUB_WEBHOOK_SECRET=... XDCSTORE_DATA=/var/lib/xdcstore \
 | `XDCSTORE_MODERATORS` | | the same for the moderator role |
 | `XDCSTORE_DELTACHAT_URL` | | base URL of a deltachat-loginbot; with `_CLIENT_ID` and `_CLIENT_SECRET` turns on Delta Chat login |
 | `XDCSTORE_FEDIVERSE` | on | `0` turns Fediverse login off |
+| `XDCSTORE_EXPORT_DIR` | `<data>/public` | where the static JSON (rating averages, published reviews) is written |
+| `XDCSTORE_EXPORT_SECS` | `300` | how often to write it, when something changed |
+| `XDCSTORE_EXPORT_HOOK` | | shell command run in the export folder after each export, e.g. an rsync or CDN upload; retried next round if it fails |
+| `XDCSTORE_DELETE_UNUSED_DAYS` | `730` | accounts nobody signed in to for this many days are deleted, once a day, as if their owner had deleted them; `0` keeps them |
+| `XDCSTORE_APPS` | `<first store origin>/apps.json` | the store's `apps.json` (URL or file path); only apps listed there can be rated, and it turns on [download counts](#download-counts). Unset with no store origin: any app id can be rated, no downloads are counted |
 | `XDCSTORE_INSECURE_FEDIVERSE` | | tests only: Fediverse login over plain http to local mock servers |
 | `XDCSTORE_FORGE` | `github` | which forge adapter: `github` or `local` |
 | `XDCSTORE_MONACO_DIR` | | serve the code editor from here (`monaco-editor/min`) instead of the copy the service fetches from jsDelivr once and checks against known hashes |
@@ -38,7 +43,6 @@ GITHUB_WEBHOOK_SECRET=... XDCSTORE_DATA=/var/lib/xdcstore \
 | `XDCSTORE_SUBMIT` | | `1` turns on `POST /api/submit` (uploads; the service opens the pull request) |
 | `XDCSTORE_SUBMIT_ORIGINS` | store origins | comma-separated origins of store pages that may call it, e.g. `https://store.example` |
 | `XDCSTORE_SANDBOX_DOMAIN` | | optional, e.g. `sandbox.example.net`: run each emulator member on its own subdomain of this **separate** domain, so apps get real storage (see [The emulator's sandbox domain](#the-emulators-sandbox-domain)) |
-| `XDCSTORE_APPS` | | the store's `apps.json` (address or file), e.g. `https://store.example/apps.json`; turns on [download counts](#download-counts) |
 | `XDCSTORE_TRUST_PROXY` | | `1` behind a reverse proxy: take the client address for rate limits from `X-Forwarded-For` |
 | `GITHUB_REPO`, `GITHUB_BRANCH` | `main` | the repository with the app data |
 | `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY` or `_FILE` | | the GitHub App |
@@ -147,8 +151,8 @@ and commits are written to `/tmp/forge/actions.jsonl` instead, committed files t
 ones to `main/`.
 
 Rate limits (in memory only, nothing is stored): starting a sign-in, 20 per client and 2000 overall per
-15 minutes; registering the app on a Fediverse server we haven't seen, 5 per client, 3 per domain and 500 overall per hour; uploads, 5 per
-client per hour and 50 overall per day.
+15 minutes; registering the app on a Fediverse server we haven't seen, 5 per client, 3 per domain and 500
+overall per hour; uploads, 5 per client per hour and 50 overall per day.
 
 ## Login and roles
 
@@ -208,6 +212,84 @@ afterwards (`next`) must be a plain path on this service. Answers from Fediverse
 
 The store shows sign-in when its `<meta name="xdcstore-service">` names this service.
 
+## Ratings and the static export
+
+One star rating (1 to 5) per account per app of the store's `apps.json` (reloaded every 10 minutes);
+rating again replaces it. Each vote also keeps what was known about the account when it voted: its
+server, and when it was made and its post count as of its latest sign-in (they are read at sign-in, not
+at each vote). No IP addresses.
+Every vote counts the same for now; weighting and caps per server come later and only change
+`Db::summaries`. Moderators can read the raw votes at `GET /api/moderation/votes`.
+
+The store never asks the service for averages. Every few minutes, when something changed, the service
+writes `ratings.json` into the export folder (`generated_at` only changes when the numbers do):
+
+```json
+{ "generated_at": 1797600000, "apps": { "md-docs": { "count": 2, "average": 3.0, "histogram": [0, 1, 0, 1, 0] } } }
+```
+
+Put that folder on the CDN (with `XDCSTORE_EXPORT_HOOK`), or let the CDN fetch it from `/public/` on the
+service (served with `Access-Control-Allow-Origin: *`). The store reads it from
+`<meta name="xdcstore-public">`, or from `<service>/public` when that meta tag is empty. If the service
+is down, the store still shows the last averages; only rating stops working.
+
+API for the store (bearer token): `GET /api/ratings/mine`, `PUT /api/ratings/{app}` with
+`{"stars": 1..5}` (404 for an app that isn't in the store), `DELETE /api/ratings/{app}`. 200 rating
+changes (including removals) per person per hour.
+
+## Written reviews and moderation
+
+Someone writes a review together with their stars (`PUT /api/reviews/{app}` with `{"stars", "body"}`,
+up to 2000 characters, 20 per person per day). Nothing is public until a moderator published it; editing
+sends it back to the queue and off the store. Readers can report a published review
+(`POST /api/reviews/{id}/report`, reasons spam / abusive / off-topic / personal-data / other), which puts
+it in front of a moderator again (not your own review; reporting again after a moderator kept it doesn't
+reopen it, an edit clears its reports). Authors see the status of their reviews (`GET /api/reviews/mine`) and,
+when one wasn't published, the reason and the moderator's note.
+
+Published reviews go into the export as `reviews/<app>.json` (name, stars, text, date, helpful count),
+most helpful first, and `ratings.json` gets a `reviews` count per app so the store only fetches files
+that exist. The Fediverse handle is only exported when its owner turned on "Show my handle on my
+reviews" in the store's profile (`PUT /api/me {"show_handle": true}`, off by default); moderators always
+see it. Delta Chat accounts have no handle, only a name, and the key fingerprint is never shown.
+
+Readers can mark a published review as helpful, once each and not their own
+(`POST /api/reviews/{id}/helpful {"on": bool}`, `GET /api/helpful/mine`). Each vote is kept with who and
+when; moderators see how many helpful votes an author gave, as one more sign of a real person.
+Replies from developers are an idea for later and not built.
+
+People can delete their account in the store's profile ("Delete my account…", then a second tap;
+`DELETE /api/me`). That removes their ratings, reviews (with the helpful votes and reports on them),
+the helpful votes and reports they gave, their "show my handle" choice and all their sessions. The
+public files are written again in the next export round, so the store and CDN copies lose them within
+`XDCSTORE_EXPORT_SECS` plus the CDN's cache time. Reviews they moderated stay, without their name. The
+account row itself stays as "Deleted account" with nothing that identifies the person, so its number is
+never given to someone else (the log and the record of who approved an app name accounts by number).
+Review numbers are never reused either. Signing in again later starts a new account.
+
+A published review shows the name its author had when they wrote or last edited it. Names come from the
+Fediverse server or Delta Chat at every sign-in, so a new name only reaches the store with a new version of
+the review, which waits for a moderator again.
+
+The service's log names accounts by their number only (sign-ins, moderation decisions, role changes), never
+by name, handle or key fingerprint. How long the log is kept is up to the host: with Docker or Dokku, set the
+log driver's rotation (for example `max-size` and `max-file`) to match the privacy policy.
+
+The moderation page is `/moderate` (moderators and reviewers, cookie sign-in):
+- **Waiting**: new and edited reviews, oldest first. Each shows the stars, the app, the text and the
+  author: server, account age, post count and their earlier reviews here, with young accounts, few posts
+  and earlier rejections highlighted. Publish, or don't publish with a reason and an optional note.
+- **Reported**: published reviews with open reports. Keep published (closes the reports) or take down.
+- **Decided**: everything decided, newest first, to change a decision.
+- Decisions (`POST /api/moderation/reviews/{id}` with `{"action": "approve"|"reject"|"reopen",
+  "updated_at", "reason"?, "note"?}`) carry the review's `updated_at` as the moderator saw it and fail
+  with 409 if the author edited it since. Nobody decides on their own review (403). `reopen` is Undo:
+  it reopens the reports the moderator's last decision closed and publishes the review again, or else
+  puts it back in Waiting. `GET /api/moderation/queue?limit=0` returns just the counts.
+- **Votes**: the newest star ratings with what was known about each account, and votes per server.
+- **People** (reviewers only): give and take the moderator and reviewer roles. Nobody can change their
+  own role. A role from `XDCSTORE_REVIEWERS` / `XDCSTORE_MODERATORS` comes back at the next sign-in; the
+  answer then has `configured_role` and the page says so.
 ## Download counts
 
 When someone taps **Get**, the store calls `GET /api/downloads/<app>/count`, and the service adds one to that
@@ -216,7 +298,8 @@ app's number for the day. Reviewers see the list at `/downloads`: the last 30 da
 
 To turn it on, in this order:
 
-1. Set `XDCSTORE_APPS` on the server. Only apps in that list are counted; without it, none are.
+1. Set `XDCSTORE_APPS` on the server, or `XDCSTORE_STORE_ORIGINS` (then it is `<first origin>/apps.json`).
+   Only apps in that list are counted; with neither, none are.
 2. Make sure that nothing in front of the service saves visitors' addresses, because the privacy policy says they
    are forgotten after an hour. Do this before step 3, and look at the running server, not only at its settings:
    - **Error logs:** Caddy writes the visitor's full address into its log when a request fails, for example while the

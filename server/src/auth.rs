@@ -191,14 +191,78 @@ pub async fn store_logout(State(state): State<Arc<AppState>>, headers: HeaderMap
 }
 
 /// GET /api/me: who is signed in. The store shows the name and the handle.
-pub async fn me(SignedIn(u): SignedIn) -> axum::Json<serde_json::Value> {
+pub async fn me(
+    State(st): State<Arc<AppState>>,
+    SignedIn(u): SignedIn,
+) -> axum::Json<serde_json::Value> {
     axum::Json(json!({
+        "show_handle": st.db.show_handle(u.id).unwrap_or(false),
+        "id": u.id,
         "name": u.name,
         "handle": handle(&u.identity),
         "identity": u.identity,
         "instance": u.instance,
         "role": u.role,
     }))
+}
+
+/// DELETE /api/me: delete the signed-in account and everything it made (see `Db::delete_account`).
+/// The published files are written again in the next export round, within XDCSTORE_EXPORT_SECS.
+pub async fn delete_me(State(st): State<Arc<AppState>>, SignedIn(u): SignedIn) -> Response {
+    match st.db.delete_account(u.id) {
+        Ok(published) => {
+            if published {
+                st.export.dirty();
+            }
+            tracing::info!("account {} deleted", u.id);
+            let gone = format!("{COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0");
+            ([(header::SET_COOKIE, gone)], StatusCode::NO_CONTENT).into_response()
+        }
+        Err(e) => {
+            tracing::error!("deleting account {}: {e:#}", u.id);
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                axum::Json(json!({ "error": "Couldn't delete the account. Please try again." })),
+            )
+                .into_response()
+        }
+    }
+}
+
+/// Once a day: delete accounts nobody signed in to for `delete_unused_days` (see `Db::delete_account`).
+pub async fn delete_unused_accounts(st: Arc<AppState>) {
+    if st.cfg.delete_unused_days == 0 {
+        return;
+    }
+    loop {
+        let before = crate::db::now() - (st.cfg.delete_unused_days * 86_400) as i64;
+        let db = st.clone();
+        let done = tokio::task::spawn_blocking(move || -> anyhow::Result<(usize, bool)> {
+            let mut published = false;
+            let ids = db.db.unused_accounts(before)?;
+            for id in &ids {
+                published |= db.db.delete_account(*id)?;
+            }
+            Ok((ids.len(), published))
+        })
+        .await;
+        match done {
+            Ok(Ok((n, published))) => {
+                if published {
+                    st.export.dirty();
+                }
+                if n > 0 {
+                    tracing::info!(
+                        "deleted {n} account(s) unused for {} days",
+                        st.cfg.delete_unused_days
+                    );
+                }
+            }
+            Ok(Err(e)) => tracing::error!("deleting unused accounts: {e:#}"),
+            Err(e) => tracing::error!("deleting unused accounts: {e}"),
+        }
+        tokio::time::sleep(std::time::Duration::from_secs(86_400)).await;
+    }
 }
 
 /// The handle next to someone's name: `@name@instance` for the Fediverse. Delta Chat has no handle,

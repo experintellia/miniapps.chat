@@ -1,6 +1,8 @@
-//! The store's app list, so only real apps can be counted (and made-up ids can't fill the database). It is the
-//! store's own `apps.json`, read from XDCSTORE_APPS (a URL or a file path). It is reloaded every 10 minutes
-//! when it is used. Without it, downloads are not counted.
+//! The store's app list, so only real apps can be rated (and a made-up id can't grow the public
+//! `ratings.json`). It is the store's own `apps.json`, read from XDCSTORE_APPS (a URL or a file path),
+//! by default `<first XDCSTORE_STORE_ORIGINS>/apps.json`. It is reloaded every 10 minutes when it is
+//! used. Downloads are counted only for apps in it. With neither set (local runs), any well-formed app
+//! id can be rated, and no downloads are counted.
 
 use anyhow::{Context, Result};
 use std::collections::HashSet;
@@ -29,7 +31,7 @@ struct Loaded {
 pub enum Known {
     Yes,
     No,
-    /// No app list is configured.
+    /// No app list is configured: every well-formed id can be rated; downloads aren't counted.
     NoList,
     /// The list is configured but couldn't be loaded yet.
     Unavailable,

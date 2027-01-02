@@ -24,6 +24,8 @@ async fn main() -> Result<()> {
     let listen = cfg.listen.clone();
     tracing::info!("forge: {}, data: {}", forge.name(), cfg.data_dir.display());
     let state = Arc::new(AppState::new(cfg, db, forge));
+    tokio::spawn(xdcstore::export::run(state.clone()));
+    tokio::spawn(xdcstore::auth::delete_unused_accounts(state.clone()));
     tokio::spawn(downloads::forget_clients(state.clone()));
     let listener = tokio::net::TcpListener::bind(&listen).await?;
     tracing::info!("listening on http://{listen}");
