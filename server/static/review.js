@@ -1067,9 +1067,12 @@ function differ(pane, labels) {
       const monaco = await loadMonaco();
       const dark = matchMedia("(prefers-color-scheme: dark)").matches;
       if (!editor) { pane.replaceChildren(); editor = monaco.editor.createDiffEditor(pane, { readOnly: true, originalEditable: false, automaticLayout: true, theme: dark ? "dark" : "vs", renderSideBySide: pane.clientWidth > 700, diffWordWrap: "on", wordWrap: "on", scrollBeyondLastLine: false, ...slim() }); }
-      editor.getOriginalEditor().updateOptions({ ariaLabel: `${name}, ${labels[0]}` });
-      editor.getModifiedEditor().updateOptions({ ariaLabel: `${name}, ${labels[1]}` });
       const old = editor.getModel();
+      // in one column Monaco draws all of a removed line at once, which takes many seconds for a minified file
+      const long = before.split("\n").some((line) => line.length > 20000);
+      editor.setModel(null);
+      editor.updateOptions({ renderSideBySide: long || pane.clientWidth > 700, useInlineViewWhenSpaceIsLimited: !long,
+        originalAriaLabel: `${name}, ${labels[0]}`, modifiedAriaLabel: `${name}, ${labels[1]}` });
       editor.setModel({ original: monaco.editor.createModel(before, lang), modified: monaco.editor.createModel(after, lang) });
       old?.original.dispose(); old?.modified.dispose();
       // open where the first change is (Monaco's folding of unchanged lines draws its bars over the code
