@@ -1,0 +1,264 @@
+From 53679df54662427bdd6d4683f6c0aa22524d4dfa Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 2 Jan 2027 11:24:32 +0000
+Subject: [PATCH] Keep one QR code per login page, and tidy up sessions
+
+Loading the login page again within ten minutes shows the same QR code, as
+long as nobody used it. Sessions that ran out are dropped from memory, and
+there can be at most 50000. Groups nobody joined are deleted after an hour.
+A state of more than 512 characters is refused.
+---
+ Cargo.lock          |   1 +
+ Cargo.toml          |   1 +
+ src/lib.rs          |  29 ++++++++++---
+ src/sessions.rs     | 101 ++++++++++++++++++++++++++++++++++++++++++++
+ tests/login_flow.rs |   4 +-
+ 5 files changed, 129 insertions(+), 7 deletions(-)
+ create mode 100644 src/sessions.rs
+
+diff --git a/Cargo.lock b/Cargo.lock
+index c52d168..40a074b 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -1251,6 +1251,7 @@ name = "deltachat-loginbot"
+ version = "0.5.0"
+ dependencies = [
+  "anyhow",
++ "async-trait",
+  "axum",
+  "axum-extra",
+  "data-encoding",
+diff --git a/Cargo.toml b/Cargo.toml
+index f22d10d..bc13e03 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -5,6 +5,7 @@ edition = "2021"
+ license = "MPL-2.0-or-later"
+ 
+ [dependencies]
++async-trait = "0.1"
+ anyhow = "1.0.70"
+ deltachat = { git = "https://github.com/chatmail/core", tag = "v2.48.0" }
+ rusqlite = "0.37" # the version of deltachat
+diff --git a/src/lib.rs b/src/lib.rs
+index 3176f0c..178430f 100644
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -30,6 +30,8 @@
+ //!
+ //! Exposes [`build_router`] which wires up all HTTP handlers.
+ 
++mod sessions;
++
+ use serde::Deserialize;
+ 
+ use std::collections::HashMap;
+@@ -69,7 +71,7 @@ use mime::Mime;
+ use tokio::sync::Mutex;
+ use tower::ServiceBuilder;
+ use tower_http::{services::ServeDir, trace::TraceLayer};
+-use tower_sessions::{MemoryStore, Session, SessionManagerLayer};
++use tower_sessions::{Session, SessionManagerLayer};
+ 
+ pub use deltachat;
+ 
+@@ -161,6 +163,12 @@ const ATTEMPT_LIFETIME: Duration = Duration::from_secs(15 * 60);
+ /// How many attempts can be open at once.
+ const MAX_ATTEMPTS: usize = 1000;
+ 
++/// A page that is loaded again gets the same QR code, unless it is older than this.
++const REUSE: Duration = Duration::from_secs(10 * 60);
++
++/// How long the `state` of a login may be.
++const MAX_STATE: usize = 512;
++
+ /// How many confirmation codes can be tried per attempt.
+ const MAX_TRIES: u8 = 5;
+ 
+@@ -415,14 +423,14 @@ async fn watch_joins(state: AppState) {
+ }
+ 
+ /// Forgets people who have not been in touch for `days`: their chats with
+-/// the bot, name, address and key. Groups nobody has joined go after a day.
++/// the bot, name, address and key. Groups nobody has joined go after an hour.
+ ///
+ /// Signing in again works as before, because the identity is the key of the
+ /// person, which they bring along.
+ pub async fn forget_inactive(context: &Context, days: NonZeroU32) -> Result<(), Error> {
+     let cutoff = now()?.saturating_sub(u64::from(days.get()).saturating_mul(24 * 60 * 60));
+     let cutoff = i64::try_from(cutoff)?;
+-    let yesterday = i64::try_from(now()?.saturating_sub(24 * 60 * 60))?;
++    let unused = i64::try_from(now()?.saturating_sub(60 * 60))?;
+     let path = context.get_dbfile().to_path_buf();
+ 
+     let chats: Vec<u32> = with_db(path.clone(), move |db| {
+@@ -433,7 +441,7 @@ pub async fn forget_inactive(context: &Context, days: NonZeroU32) -> Result<(),
+              OR id>9 AND type=120 AND created_timestamp<?2 AND NOT EXISTS
+                (SELECT 1 FROM chats_contacts WHERE chat_id=chats.id AND contact_id!=1)",
+         )?
+-        .query_map([cutoff, yesterday], |row| row.get(0))?
++        .query_map([cutoff, unused], |row| row.get(0))?
+         .collect()
+     })
+     .await?;
+@@ -508,7 +516,7 @@ pub fn build_router(state: AppState, static_dir: PathBuf) -> Router {
+     if let Some(days) = state.config.forget_after_days {
+         tokio::spawn(forget_regularly(state.dc_context.clone(), days));
+     }
+-    let store = MemoryStore::default();
++    let store = sessions::Sessions::default();
+     let session_layer =
+         SessionManagerLayer::new(store).with_expiry(tower_sessions::Expiry::OnInactivity(
+             time::Duration::seconds(SESSION_EXPIRY_IN_SECONDS as i64),
+@@ -542,6 +550,13 @@ async fn get_requestqr(
+         attempts.retain(|_, attempt| attempt.started.elapsed() <= ATTEMPT_LIFETIME);
+         // A browser has one attempt at a time.
+         if let Some(previous) = session.get::<u32>("group_id").await? {
++            // Nobody has used it yet, so there is no need for another group.
++            let unused = |a: &Attempt| a.scan.is_none() && a.started.elapsed() <= REUSE;
++            if attempts.get(&previous).is_some_and(unused) {
++                let group = ChatId::new(previous);
++                let link = get_securejoin_qr(&state.dc_context, Some(group)).await?;
++                return Ok((StatusCode::OK, Json(json!({ "link": link }))));
++            }
+             attempts.remove(&previous);
+         }
+         if attempts.len() >= MAX_ATTEMPTS {
+@@ -706,6 +721,10 @@ async fn get_authorize(
+         log::info!("/authorize Invalid redirect_uri: {}", queries.redirect_uri);
+         return Ok(StatusCode::BAD_REQUEST.into_response());
+     }
++    if queries.state.len() > MAX_STATE {
++        log::info!("/authorize The state is too long");
++        return Ok(StatusCode::BAD_REQUEST.into_response());
++    }
+     let auth_code: String = uuid::Uuid::new_v4().simple().to_string();
+     let tree = state.db.open_tree("default")?;
+     // A scan only counts for the login attempt whose page it was made on. Without this, somebody who
+diff --git a/src/sessions.rs b/src/sessions.rs
+new file mode 100644
+index 0000000..27ef386
+--- /dev/null
++++ b/src/sessions.rs
+@@ -0,0 +1,101 @@
++//! The browsers that are signing in, in memory. Unlike `tower_sessions::MemoryStore` it drops the ones that ran
++//! out, and doesn't grow without end.
++
++use std::collections::HashMap;
++use std::sync::{Arc, Mutex, MutexGuard};
++use std::time::{Duration, Instant};
++
++use time::OffsetDateTime;
++use tower_sessions::cookie::time;
++use tower_sessions::session::{Id, Record};
++use tower_sessions::session_store::{Error, Result};
++use tower_sessions::SessionStore;
++
++/// How many there can be at once. Each is less than 2 KB.
++const MAX: usize = 50_000;
++/// How often the ones that ran out are dropped.
++const TIDY: Duration = Duration::from_secs(60);
++
++#[derive(Debug, Default)]
++struct All {
++    records: HashMap<Id, Record>,
++    tidied: Option<Instant>,
++}
++
++#[derive(Clone, Debug, Default)]
++pub struct Sessions(Arc<Mutex<All>>);
++
++impl Sessions {
++    fn all(&self) -> MutexGuard<'_, All> {
++        let mut all = self.0.lock().unwrap_or_else(|e| e.into_inner());
++        if all.tidied.is_none_or(|at| at.elapsed() >= TIDY) {
++            let now = OffsetDateTime::now_utc();
++            all.records.retain(|_, r| r.expiry_date > now);
++            all.tidied = Some(Instant::now());
++        }
++        all
++    }
++}
++
++#[async_trait::async_trait]
++impl SessionStore for Sessions {
++    async fn create(&self, record: &mut Record) -> Result<()> {
++        let mut all = self.all();
++        if all.records.len() >= MAX {
++            return Err(Error::Backend("too many sessions".into()));
++        }
++        while all.records.contains_key(&record.id) {
++            record.id = Id::default();
++        }
++        all.records.insert(record.id, record.clone());
++        Ok(())
++    }
++
++    async fn save(&self, record: &Record) -> Result<()> {
++        self.all().records.insert(record.id, record.clone());
++        Ok(())
++    }
++
++    async fn load(&self, id: &Id) -> Result<Option<Record>> {
++        let now = OffsetDateTime::now_utc();
++        let all = self.all();
++        Ok(all.records.get(id).filter(|r| r.expiry_date > now).cloned())
++    }
++
++    async fn delete(&self, id: &Id) -> Result<()> {
++        self.all().records.remove(id);
++        Ok(())
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    fn record(seconds: i64) -> Record {
++        Record {
++            id: Id::default(),
++            data: HashMap::default(),
++            expiry_date: OffsetDateTime::now_utc() + time::Duration::seconds(seconds),
++        }
++    }
++
++    #[tokio::test]
++    async fn drops_old_ones_and_has_a_limit() {
++        let store = Sessions::default();
++        let (mut old, mut new) = (record(-1), record(60));
++        store.create(&mut old).await.unwrap();
++        store.create(&mut new).await.unwrap();
++        assert!(store.load(&old.id).await.unwrap().is_none());
++        assert!(store.load(&new.id).await.unwrap().is_some());
++        store.0.lock().unwrap().tidied = None;
++        store.load(&new.id).await.unwrap();
++        assert_eq!(store.0.lock().unwrap().records.len(), 1);
++        for _ in 1..MAX {
++            store.create(&mut record(60)).await.unwrap();
++        }
++        assert!(store.create(&mut record(60)).await.is_err());
++        store.delete(&new.id).await.unwrap();
++        store.create(&mut record(60)).await.unwrap();
++    }
++}
+diff --git a/tests/login_flow.rs b/tests/login_flow.rs
+index e4f69ab..f0a6020 100644
+--- a/tests/login_flow.rs
++++ b/tests/login_flow.rs
+@@ -296,10 +296,10 @@ async fn test_full_login_flow() -> Result<()> {
+     let invite_link = invite_link.to_string();
+     let resp = client.get(format!("{base_url}/requestQr")).send().await?;
+     let json: serde_json::Value = resp.json().await?;
+-    assert_ne!(
++    assert_eq!(
+         Some(invite_link.as_str()),
+         json["link"].as_str(),
+-        "second invocation returned identical QR code"
++        "a page loaded again got another QR code"
+     );
+ 
+     // GET /checkStatus — should be waiting (no one joined yet)
+-- 
+2.43.0
+
