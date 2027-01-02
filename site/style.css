@@ -644,7 +644,7 @@ button.info-link { border: 0; background: none; padding: 0; font: inherit; color
 .signin.signed-in .nickname:not([hidden]) { display: block; }
 .nickname label b { display: block; font-size: 15px; font-weight: 600; margin-bottom: 6px; }
 .nick-row { display: flex; gap: 8px; }
-.nick-row input { flex: 1; min-width: 0; font: inherit; font-size: 16px; padding: 9px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--field); color: inherit; }
+.nick-row input { flex: 1; min-width: 0; font: inherit; font-size: 16px; padding: 10px 14px; border-radius: 14px; border: 1px solid var(--field); background: var(--surface); color: var(--fg); }
 .nick-row .si-btn { width: auto; margin: 0; padding: 9px 16px; }
 .nickname .muted { font-size: 13px; margin: 6px 0 0; }
 .show-handle > span { flex: 1; min-width: 0; }
