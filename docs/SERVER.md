@@ -64,6 +64,13 @@ image's defaults; set `XDCSTORE_TRUST_PROXY=1`, `XDCSTORE_PUBLIC_URL` and `GITHU
 (the GitHub App's ID, private key and webhook secret, the reviewer token) only on the server. The private
 key can be one line with `\n` for the line breaks.
 
+With `XDCSTORE_TRUST_PROXY=1` the service takes the **last** address in `X-Forwarded-For`, the one the
+proxy in front of it added. With two proxies (Caddy in front of Dokku's nginx), nginx by default puts
+its own view there, `127.0.0.1`, and every visitor would share one rate limit. Let nginx pass on what
+Caddy sent: `dokku nginx:set --global x-forwarded-for-value '$http_x_forwarded_for'` (then
+`dokku proxy:build-config --all`), and make sure the outer proxy sets the header itself rather than
+passing on a client's.
+
 Try it without GitHub: make a bundle with `node scripts/review/run.mjs --out /tmp/forge/1 --xdc app.xdc
 catalog/app.json`, then run with `XDCSTORE_FORGE=local XDCSTORE_LOCAL_DIR=/tmp/forge`. Merges, comments
 and commits are written to `/tmp/forge/actions.jsonl` instead, committed files to `branches/`, merged
