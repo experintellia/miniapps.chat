@@ -366,7 +366,7 @@ async function waiting(id) {
     el("section", { class: "card" }, el("div", { class: "ch" }, el("h2", {}, "Where it is"), badge(no ? "rejected" : "first")),
       el("ol", { class: "steps", role: "list" }, no ? [
         step("–", "", "A reviewer didn't accept it", el("p", { class: "sm" }, date(w.created_at * 1000)), w.note ? el("p", { class: "say" }, w.note) : null,
-          el("p", { class: "sm" }, "It was never public. We deleted the texts and files you sent."))] : [
+          el("p", { class: "sm" }, "It was never public. We deleted your texts and the files."))] : [
         step("✓", "ok", "Sent", el("p", { class: "sm" }, date(w.created_at * 1000))),
         step("2", "now", "First look by a reviewer", el("p", { class: "sm" }, "Until then only our reviewers can see it. You can still change it or take it back.")),
         step("3", "", "Automatic checks and review", el("p", { class: "sm" }, "From here on it is public."))]),

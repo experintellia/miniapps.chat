@@ -372,8 +372,8 @@ table.counts tbody th { font-weight: 600; }
 #app-files .files button { gap: 10px; }
 #app-files .files span { overflow-wrap: anywhere; }
 #app-files .files small { flex: none; text-align: right; }
-#app-files .code { height: 60vh; }
-@media (max-width: 800px) { #app-files .code { height: auto; } #app-files .editor { height: auto; min-height: 120px; max-height: 60vh; } }
+#app-files .code { height: 60vh; grid-template-columns: 340px minmax(0, 1fr); }
+@media (max-width: 800px) { #app-files .code { height: auto; grid-template-columns: minmax(0, 1fr); } #app-files .editor { height: auto; min-height: 120px; max-height: 60vh; } }
 .looking { padding: 12px; overflow: auto; background: var(--surface); }
 .looking pre { height: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 #look-for, #elsewhere { margin-bottom: 16px; }
