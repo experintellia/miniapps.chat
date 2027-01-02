@@ -29,8 +29,8 @@ pub async fn start(st: S, ip: ClientIp, headers: HeaderMap, q: Q) -> Response {
     if !super::allowed(&st, ip) {
         return super::too_many();
     }
-    // The loginbot sends the same browser back (its page waits for the scan and then redirects), so
-    // the login can be tied to this browser like a Fediverse one.
+    // The loginbot sends the same browser back (its page waits for the scan and then redirects). That
+    // ties the callback to this browser, but not the scan to this person: see `callback`.
     let browser = Browser::of(&headers);
     let state = st.logins.put(Flow::DeltaChat, ret, &browser);
     browser.redirect(
@@ -62,6 +62,16 @@ pub async fn callback(st: S, headers: HeaderMap, Query(cb): Query<Callback>) -> 
     let Some(code) = cb.code else {
         return fail(&p.ret, "Sign-in was cancelled.");
     };
+    // The bot keeps its codes and takes them again and again, so one seen in an old address (history, a
+    // proxy log) would sign in that person once more. Each code works here once.
+    match st
+        .db
+        .use_code(&format!("deltachat:{}", crate::auth::hash(&code)))
+    {
+        Ok(true) => {}
+        Ok(false) => return fail(&p.ret, "This sign-in was already used. Please start again."),
+        Err(e) => return fail(&p.ret, &format!("Delta Chat sign-in didn't work: {e}")),
+    }
     match fingerprint(&st, &code).await {
         Ok((fpr, name)) => {
             let identity = format!("dc:{fpr}");
@@ -75,7 +85,10 @@ pub async fn callback(st: S, headers: HeaderMap, Query(cb): Query<Callback>) -> 
                     post_count: None,
                 },
                 &p.ret,
-                true,
+                // Not bound to this browser: the bot's invite link can be passed on, and whoever opens it
+                // signs in the browser that started the login. So Delta Chat accounts can rate and review
+                // but never open the staff tools, like MiAuth ones.
+                false,
             )
         }
         Err(e) => fail(&p.ret, &format!("Delta Chat sign-in didn't work: {e}")),
@@ -121,7 +134,7 @@ pub fn parse_token(v: &Value) -> Result<(String, String)> {
         .as_str()
         .unwrap_or("")
         .chars()
-        .filter(|c| !c.is_control())
+        .filter(|c| crate::shown_char(*c))
         .take(80)
         .collect();
     let name = if name.trim().is_empty() {

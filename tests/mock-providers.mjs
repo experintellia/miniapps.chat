@@ -23,7 +23,7 @@ export async function startMocks({ mastodon = 8191, misskey = 8192, loginbot = 8
     mastodon: { username: "ann", display_name: "Ann Example", created_at: "2019-04-02T00:00:00.000Z", statuses_count: 812 },
     misskey: { username: "kai", name: "Kai", createdAt: "2023-01-10T00:00:00.000Z", notesCount: 40 },
     loginbot: { id: "8A1D2C3B4E5F60718293A4B5C6D7E8F901234567", username: "Simon" },
-    apps: 0, revoked: 0, codes: new Map(),
+    apps: 0, revoked: 0, codes: new Map(), forgotten: new Set(),
   };
   const servers = [];
 
@@ -31,6 +31,8 @@ export async function startMocks({ mastodon = 8191, misskey = 8192, loginbot = 8
     const p = url.pathname;
     if (p === "/_as") return (Object.assign(state.mastodon, JSON.parse(body)), send(204, ""));
     if (p === "/_stats") return send(200, { apps: state.apps, revoked: state.revoked });
+    // the server loses every app registered so far (reset, moved, admin cleanup)
+    if (p === "/_forget") { for (let i = 1; i <= state.apps; i++) state.forgotten.add(`cid${i}`); return send(204, ""); }
     if (p === "/.well-known/nodeinfo") return send(200, { links: [{ rel: "http://nodeinfo.diaspora.software/ns/schema/2.0", href: `http://127.0.0.1:${mastodon}/nodeinfo/2.0` }] });
     if (p === "/nodeinfo/2.0") return send(200, { software: { name: "mastodon", version: "4.3.0" } });
     if (p === "/api/v1/apps" && req.method === "POST") {
@@ -49,6 +51,7 @@ export async function startMocks({ mastodon = 8191, misskey = 8192, loginbot = 8
     }
     if (p === "/oauth/token") {
       const f = form(body);
+      if (state.forgotten.has(f.client_id)) return send(401, { error: "invalid_client" });
       const acct = state.codes.get(f.code);
       if (!acct || f.client_secret !== "csecret") return send(400, { error: "invalid_grant" });
       state.codes.delete(f.code);

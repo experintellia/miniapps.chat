@@ -120,6 +120,11 @@ CREATE TABLE IF NOT EXISTS fedi_apps (
   created_at INTEGER NOT NULL,
   PRIMARY KEY (instance, redirect_uri)
 );
+-- Hashes of login codes already taken (the Delta Chat bot would accept them again).
+CREATE TABLE IF NOT EXISTS used_codes (
+  hash TEXT PRIMARY KEY,
+  used_at INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS decisions (
   id INTEGER PRIMARY KEY,
   pr INTEGER NOT NULL,
@@ -150,7 +155,9 @@ CREATE INDEX IF NOT EXISTS ratings_app ON ratings(app_id);
 -- Written reviews, one per account per app. Nothing is public until a moderator approved it; editing
 -- sends it back to the queue.
 CREATE TABLE IF NOT EXISTS reviews (
-  id INTEGER PRIMARY KEY,
+  -- AUTOINCREMENT: an id is never given out twice, so a page opened before a delete can't mark, report or
+  -- moderate another review that got the old id
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   app_id TEXT NOT NULL,
   body TEXT NOT NULL,
@@ -358,14 +365,39 @@ impl Db {
         Ok(changed)
     }
 
-    pub fn fedi_app(&self, instance: &str, redirect_uri: &str) -> Result<Option<(String, String)>> {
+    /// True the first time a code is seen, false after that.
+    pub fn use_code(&self, hash: &str) -> Result<bool> {
+        let n = self.0.lock().unwrap().execute(
+            "INSERT OR IGNORE INTO used_codes (hash, used_at) VALUES (?1, ?2)",
+            params![hash, now()],
+        )?;
+        Ok(n == 1)
+    }
+
+    /// The app registered on a server, unless it is older than `max_age` seconds: servers may forget
+    /// apps, so they are registered again now and then.
+    pub fn fedi_app(
+        &self,
+        instance: &str,
+        redirect_uri: &str,
+        max_age: i64,
+    ) -> Result<Option<(String, String)>> {
         let c = self.0.lock().unwrap();
         Ok(c.query_row(
-            "SELECT client_id, client_secret FROM fedi_apps WHERE instance = ?1 AND redirect_uri = ?2",
-            params![instance, redirect_uri],
+            "SELECT client_id, client_secret FROM fedi_apps WHERE instance = ?1 AND redirect_uri = ?2 AND created_at > ?3",
+            params![instance, redirect_uri, now() - max_age],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )
         .optional()?)
+    }
+
+    /// After the server said it doesn't know the app: the next login registers a new one.
+    pub fn forget_fedi_app(&self, instance: &str, client_id: &str) -> Result<()> {
+        self.0.lock().unwrap().execute(
+            "DELETE FROM fedi_apps WHERE instance = ?1 AND client_id = ?2",
+            params![instance, client_id],
+        )?;
+        Ok(())
     }
 
     pub fn save_fedi_app(
@@ -667,7 +699,7 @@ pub fn clean_text(s: &str, max: usize) -> String {
     let t: String = s
         .replace("\r\n", "\n")
         .chars()
-        .filter(|c| !c.is_control() || *c == '\n')
+        .filter(|c| *c == '\n' || crate::shown_char(*c))
         .collect();
     // at most one empty line in a row
     let mut out = String::new();
@@ -983,21 +1015,14 @@ impl Db {
             "UPDATE reviews SET moderated_by = NULL WHERE moderated_by = ?1",
             [user_id],
         )?;
-        let decided: i64 = tx.query_row(
-            "SELECT COUNT(*) FROM decisions WHERE user_id = ?1",
-            [user_id],
-            |r| r.get(0),
-        )?;
-        if decided > 0 {
-            tx.execute(
+        // The row itself stays, with nothing that identifies the person: account numbers are never given
+        // out twice (the log and moderation decisions name accounts by number).
+        tx.execute(
                 "UPDATE users SET identity = 'deleted:' || id, name = 'Deleted account', role = 'user',
                    instance = '', account_created_at = NULL, post_count = NULL, last_login_at = NULL,
                    role_from_config = 0, show_handle = 0 WHERE id = ?1",
                 [user_id],
             )?;
-        } else {
-            tx.execute("DELETE FROM users WHERE id = ?1", [user_id])?;
-        }
         tx.commit()?;
         Ok(published > 0)
     }
@@ -1097,6 +1122,31 @@ impl Db {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn login_codes_work_once() {
+        let db = Db::memory().unwrap();
+        assert!(db.use_code("deltachat:abc").unwrap());
+        assert!(!db.use_code("deltachat:abc").unwrap());
+        assert!(db.use_code("deltachat:def").unwrap());
+    }
+
+    #[test]
+    fn old_app_registrations_are_renewed() {
+        let db = Db::memory().unwrap();
+        db.save_fedi_app("social.example", "cb", "id1", "s1")
+            .unwrap();
+        assert!(db.fedi_app("social.example", "cb", 3600).unwrap().is_some());
+        db.0.lock()
+            .unwrap()
+            .execute("UPDATE fedi_apps SET created_at = created_at - 7200", [])
+            .unwrap();
+        assert!(db.fedi_app("social.example", "cb", 3600).unwrap().is_none());
+        db.save_fedi_app("social.example", "cb", "id2", "s2")
+            .unwrap();
+        db.forget_fedi_app("social.example", "id2").unwrap();
+        assert!(db.fedi_app("social.example", "cb", 3600).unwrap().is_none());
+    }
 
     #[test]
     fn roles_are_kept_on_login() {
@@ -1352,6 +1402,21 @@ mod tests {
     }
 
     #[test]
+    fn review_numbers_are_never_reused() {
+        let db = Db::memory().unwrap();
+        let ann = db.upsert_user("dc:AAAA", "Ann", Role::User).unwrap();
+        let bo = db.upsert_user("dc:BBBB", "Bo", Role::User).unwrap();
+        let first = db.save_review(ann.id, "md-docs", "Nice").unwrap();
+        db.delete_review(ann.id, "md-docs").unwrap();
+        let second = db.save_review(bo.id, "md-docs", "Fine").unwrap();
+        assert!(second > first);
+        db.delete_account(bo.id).unwrap();
+        let carl = db.upsert_user("dc:CCCC", "Carl", Role::User).unwrap();
+        assert!(carl.id > bo.id);
+        assert_eq!(clean_text("a\u{202E}b\nc", 10), "ab\nc");
+    }
+
+    #[test]
     fn unused_accounts_are_found_by_their_last_sign_in() {
         let db = Db::memory().unwrap();
         let old = db.upsert_user("dc:OLD", "Old", Role::User).unwrap();
@@ -1404,7 +1469,12 @@ mod tests {
             .unwrap();
 
         assert!(db.delete_account(ann.id).unwrap());
-        assert!(db.user(ann.id).unwrap().is_none());
+        // the row stays, so the number is never reused, but nothing in it points to Ann
+        let left = db.user(ann.id).unwrap().unwrap();
+        assert_eq!(
+            (left.name.as_str(), left.identity.starts_with("deleted:")),
+            ("Deleted account", true)
+        );
         assert!(db.session_user("h", SessionKind::Store).unwrap().is_none());
         let summary = &db.summaries().unwrap()[0].1;
         assert_eq!(summary.count, 1);
