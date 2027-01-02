@@ -99,7 +99,7 @@ export async function startMocks({ mastodon = 8191, misskey = 8192, loginbot = 8
       if (req.headers.authorization !== `Basic ${Buffer.from("store:s3cret").toString("base64")}`) return send(401, { error: "incorrect client secret" });
       const who = state.codes.get(form(body).code);
       if (!who) return send(401, { error: "no auth header" });
-      return send(200, { access_token: "x", token_type: "bearer", expires_in: 1, info: { id: who.id, username: who.username, email: `${who.id}@shadow.invalid` } });
+      return send(200, { access_token: "x", token_type: "bearer", expires_in: 1, info: { id: who.id, username: who.username, email: `${who.id}@shadow.invalid`, ...(who.confirmed == null ? {} : { confirmed: who.confirmed }) } });
     }
     send(404, { error: "not found" });
   }));

@@ -210,6 +210,19 @@ test.describe("login", () => {
       await svc.mocks.asDeltaChat({ id: "8A1D2C3B4E5F60718293A4B5C6D7E8F901234567", username: "Simon" });
     });
 
+    test("a Delta Chat login the bot confirmed in this browser opens the staff tools", async ({ request }) => {
+      // the bot had the code from the chat typed into this browser, and says so in its answer
+      await svc.mocks.asDeltaChat({ id: "C".repeat(40), username: "Rey on Delta Chat", confirmed: true });
+      await request.get(`${svc.base}/auth/deltachat?next=/review`);
+      expect((await request.get(`${svc.base}/api/submissions`)).status()).toBe(200);
+      await request.post(`${svc.base}/logout`);
+      // anything but exactly true is not a confirmation
+      await svc.mocks.asDeltaChat({ confirmed: "true" });
+      const res = await request.get(`${svc.base}/auth/deltachat?next=/review`);
+      expect(await res.text()).toContain("can't use this kind of sign-in");
+      await svc.mocks.asDeltaChat({ id: "8A1D2C3B4E5F60718293A4B5C6D7E8F901234567", username: "Simon", confirmed: null });
+    });
+
     test("a Delta Chat code works only once", async ({ request }) => {
       // the owner signs in; the callback address (with the code) ends up somewhere others can read it
       const owner = await newRequest.newContext();

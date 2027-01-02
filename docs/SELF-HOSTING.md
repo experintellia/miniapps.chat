@@ -164,9 +164,10 @@ Then, with the settings in a file `server.env` that only you can read:
 ```sh
 XDCSTORE_PUBLIC_URL=https://review.store.example
 XDCSTORE_TRUST_PROXY=1
-# you sign in as reviewer with this Fediverse account (a Mastodon-type server: Mastodon, Pleroma,
-# Akkoma, GoToSocial, Pixelfed); several are separated by commas
-XDCSTORE_REVIEWERS=fedi:@you@fediverse.example
+# who signs in as reviewer, separated by commas: a Delta Chat profile by its key fingerprint (with the
+# login bot from loginbot/), or a Fediverse account on a Mastodon-type server (Mastodon, Pleroma,
+# Akkoma, GoToSocial, Pixelfed)
+XDCSTORE_REVIEWERS=dc:0123456789ABCDEF0123456789ABCDEF01234567,fedi:@you@fediverse.example
 # and the four GITHUB_ settings from above
 ```
 
@@ -177,8 +178,9 @@ docker run -d --name my-store --restart unless-stopped --env-file server.env \
 ```
 
 Let the proxy send `review.store.example` to `127.0.0.1:8080`. `https://review.store.example/healthz` answers when it runs, and you
-sign in there with the Fediverse account from `XDCSTORE_REVIEWERS`; nobody has a password. Delta Chat and
-Misskey-type accounts can sign in for ratings and reviews, but can't open the reviewer tools (see
+sign in there with an account from `XDCSTORE_REVIEWERS`; nobody has a password. Delta Chat shows your key
+fingerprint in any chat's encryption info. Delta Chat opens the reviewer tools only with a login bot that
+confirms the sign-in in the browser, like the one in `loginbot/`; Misskey-type accounts never do (see
 [SERVER.md](SERVER.md#login-and-roles)). In the app's settings on GitHub, *Advanced → Recent Deliveries* shows whether
 the webhooks arrive.
 

@@ -27,7 +27,7 @@ GITHUB_WEBHOOK_SECRET=... XDCSTORE_DATA=/var/lib/xdcstore \
 | `XDCSTORE_PUBLIC_URL` | | e.g. `https://review.store.example`; with https, cookies are `Secure` |
 | `XDCSTORE_DATA` | `data` | SQLite database and cached review bundles |
 | `XDCSTORE_STORE_ORIGINS` | | comma-separated origins of the store; a login started there returns there with a store token |
-| `XDCSTORE_REVIEWERS` | | comma-separated login identities that get the reviewer role, e.g. `fedi:@simon@fediverse.example`; use an account on a Mastodon-type server, because only those can open the staff tools (see below) |
+| `XDCSTORE_REVIEWERS` | | comma-separated login identities that get the reviewer role: `dc:<key fingerprint>` for Delta Chat (with a bot that confirms the sign-in, see below) or `fedi:@simon@fediverse.example` for an account on a Mastodon-type server |
 | `XDCSTORE_MODERATORS` | | the same for the moderator role |
 | `XDCSTORE_DELTACHAT_URL` | | base URL of a deltachat-loginbot; with `_CLIENT_ID` and `_CLIENT_SECRET` turns on Delta Chat login |
 | `XDCSTORE_FEDIVERSE` | on | `0` turns Fediverse login off |
@@ -161,10 +161,11 @@ Nobody has a password here. People sign in with:
   `redirect_uri = <XDCSTORE_PUBLIC_URL>/auth/deltachat/callback`, and its `client_id` / `client_secret`
   go into `XDCSTORE_DELTACHAT_CLIENT_ID` / `_SECRET`. The identity is the OpenPGP key fingerprint
   (`dc:<fingerprint>`, from the bot's `info.id`), not an email address, so a profile with several relays
-  is one person. Each code the bot hands out is taken once; the bot itself would accept it again.
-  The bot's invite link can be passed on, and whoever opens it signs in the browser that started the
-  login, so a tricked person could confirm somebody else's login. Like MiAuth ones below, these logins
-  can rate and review but never open the staff tools.
+  is one person. Each code the bot hands out is taken once here.
+  Delta Chat accounts can be reviewers and moderators when the bot also confirms the sign-in in the
+  browser: this repository's bot has the person type a code from the chat into the sign-in page and then
+  answers with `info.confirmed: true`. With a bot that doesn't (the original deltachat-loginbot), Delta Chat
+  logins can rate and review but never open the staff tools; list a Fediverse account for staff then.
 - **a Fediverse account**. The service asks the server what it runs (NodeInfo), then:
   - Mastodon, Pleroma/Akkoma, GoToSocial, Pixelfed and other Mastodon-API servers: OAuth. The app is
     registered on that server the first time someone from there signs in (`POST /api/v1/apps`, scope
@@ -173,8 +174,8 @@ Nobody has a password here. People sign in with:
     account, then revoked.
   - Misskey, Sharkey, Firefish, Iceshrimp and other forks: MiAuth with `read:account`. MiAuth can't tell
     whether the person who confirmed is the one whose browser gets signed in, so a tricked person could
-    confirm somebody else's login. These logins can rate and review but never open the staff tools; use an
-    account on a Mastodon-type server for `XDCSTORE_REVIEWERS` and `XDCSTORE_MODERATORS`.
+    confirm somebody else's login. These logins can rate and review but never open the staff tools; use
+    Delta Chat or an account on a Mastodon-type server for `XDCSTORE_REVIEWERS` and `XDCSTORE_MODERATORS`.
   - Every server has its own callback address (`/auth/fediverse/callback/<server>`), so a hostile server
     can't get hold of a code that another server issued.
   - Identity `fedi:@name@server`. The server name people type is checked: a public host name only,
