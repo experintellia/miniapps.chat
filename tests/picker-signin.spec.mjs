@@ -60,6 +60,7 @@ test.describe("signing in inside Delta Chat", () => {
     await expect(page.locator("#signin-error")).toContainText("not the right code");
     svc.mocks.state.joined = true;
     await page.close();
+    await svc.restart(); // an update of the service meanwhile
     const again = await context.newPage();
     await again.goto(store.base);
     await expect(again.locator("#si-code")).toBeVisible();
@@ -70,6 +71,12 @@ test.describe("signing in inside Delta Chat", () => {
       document.querySelector("#si-digits").dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
     });
     await expect(again.locator("#si-digits")).toHaveValue("246810");
+    // the bot is away for a moment: that doesn't end the sign-in
+    svc.mocks.state.botAway = true;
+    await again.click("#si-code-send");
+    await expect(again.locator("#signin-error")).toContainText("Please try again");
+    await expect(again.locator("#si-digits")).toHaveValue("246810");
+    svc.mocks.state.botAway = false;
     await again.click("#si-code-send");
     // signed in, back on the app, and the rating that was started is there
     await expect(again.locator('#ratings .r-stars [aria-label="4 stars"]')).toHaveAttribute("aria-pressed", "true");
@@ -90,6 +97,7 @@ test.describe("signing in inside Delta Chat", () => {
     await expect(tab.locator("h1")).toHaveText("Sign in inside Delta Chat?");
     await expect(tab.locator("#code")).toHaveCount(0);
     expect(await axe(tab)).toEqual([]);
+    await svc.restart();
     await tab.click("text=Show my code");
     await expect(tab.locator("#code")).toHaveText(/^\d{3} \d{3}$/);
     expect(await axe(tab)).toEqual([]);
@@ -97,6 +105,7 @@ test.describe("signing in inside Delta Chat", () => {
     await tab.reload();
     await expect(tab.locator("#code")).toHaveText(`${code.slice(0, 3)} ${code.slice(3)}`);
     expect(tab.url()).toBe(`${svc.base}/auth/code`);
+    await svc.restart();
     await tab.click("#copy");
     await expect(tab.locator("#copy")).toHaveText("Copied");
     expect(await tab.evaluate(() => navigator.clipboard.readText())).toBe(code);

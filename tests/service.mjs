@@ -11,19 +11,30 @@ export const BIN = process.env.XDCSTORE_BIN;
 export async function startService({ port, mockPorts, env = {}, dir = fs.mkdtempSync(path.join(os.tmpdir(), "xs-")) }) {
   const mocks = await startMocks(mockPorts);
   const base = `http://127.0.0.1:${port}`;
-  const proc = spawn(BIN, [], { stdio: "inherit", env: { ...process.env,
+  const run = () => spawn(BIN, [], { stdio: "inherit", env: { ...process.env,
     XDCSTORE_FORGE: "local", XDCSTORE_LOCAL_DIR: path.join(dir, "forge"), XDCSTORE_DATA: path.join(dir, "data"),
     XDCSTORE_LISTEN: `127.0.0.1:${port}`, XDCSTORE_PUBLIC_URL: base, XDCSTORE_INSECURE_FEDIVERSE: "1",
     XDCSTORE_STAFF_PASSKEYS: "0", // passkeys.spec.mjs turns them on
     XDCSTORE_DELTACHAT_URL: mocks.loginbot, XDCSTORE_DELTACHAT_CLIENT_ID: "store", XDCSTORE_DELTACHAT_CLIENT_SECRET: "s3cret",
     ...env } });
+  let proc = run();
   fs.mkdirSync(path.join(dir, "forge"), { recursive: true });
-  for (let i = 0; i < 80; i++) {
-    if (await fetch(`${base}/healthz`).then((r) => r.ok, () => false)) {
-      return { base, dir, mocks, stop: async () => { proc.kill(); await mocks.close(); } };
+  const up = async () => {
+    for (let i = 0; i < 80; i++) {
+      if (await fetch(`${base}/healthz`).then((r) => r.ok, () => false)) return true;
+      await new Promise((r) => setTimeout(r, 100));
     }
-    await new Promise((r) => setTimeout(r, 100));
-  }
+    return false;
+  };
+  // like an update: a new process with the same data
+  const restart = async () => {
+    const gone = new Promise((r) => proc.once("exit", r));
+    proc.kill();
+    await gone;
+    proc = run();
+    if (!await up()) throw new Error("service did not start again");
+  };
+  if (await up()) return { base, dir, mocks, restart, stop: async () => { proc.kill(); await mocks.close(); } };
   proc.kill();
   await mocks.close();
   throw new Error("service did not start");

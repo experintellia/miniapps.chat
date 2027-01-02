@@ -352,6 +352,21 @@ CREATE TABLE IF NOT EXISTS developer_links (
   declined_at INTEGER,
   PRIMARY KEY (user_id, account)
 );
+-- Sign-ins that wait for a code typed into the store (login/handoff.rs), for some minutes. Here and not in memory,
+-- so that an update of the service doesn't end them. `secret`, `link` and `view` are hashes.
+CREATE TABLE IF NOT EXISTS handoffs (
+  secret TEXT PRIMARY KEY,
+  until INTEGER NOT NULL,
+  tries INTEGER NOT NULL DEFAULT 0,
+  -- in the browser: waits for somebody to open the link, then has who did and the code they were shown
+  link TEXT,
+  view TEXT,
+  user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+  code TEXT,
+  -- with the login bot: our session there
+  bot_cookie TEXT,
+  bot_state TEXT
+) WITHOUT ROWID;
 -- What developers sent and no reviewer has looked at yet (waiting.rs). Nothing of it is public.
 CREATE TABLE IF NOT EXISTS waiting (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -391,6 +406,16 @@ pub fn now() -> i64 {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs() as i64)
         .unwrap_or(0)
+}
+
+/// A code was typed for a sign-in (login/handoff.rs).
+pub struct HandoffTry {
+    /// This one included.
+    pub tries: u8,
+    /// Who signed in in the browser, and the right code.
+    pub code: Option<(i64, String)>,
+    /// Our cookie and state at the login bot, which knows the code.
+    pub bot: Option<(String, String)>,
 }
 
 #[derive(Serialize)]
@@ -856,6 +881,116 @@ impl Db {
         self.0.lock().unwrap().execute(
             "DELETE FROM sessions WHERE browser = ?1 AND user_id != ?2",
             params![browser, user_id],
+        )?;
+        Ok(())
+    }
+
+    // ---------- sign-ins with a typed code (login/handoff.rs) ----------
+
+    /// How many are open.
+    pub fn handoffs(&self) -> Result<usize> {
+        let c = self.0.lock().unwrap();
+        c.execute("DELETE FROM handoffs WHERE until <= ?1", [now()])?;
+        Ok(c.query_row("SELECT COUNT(*) FROM handoffs", [], |r| r.get(0))?)
+    }
+
+    /// A new one: for the browser with the hash of its link's id, or for the login bot with our cookie and state there.
+    pub fn open_handoff(
+        &self,
+        secret: &str,
+        ttl_secs: i64,
+        link: Option<&str>,
+        bot: Option<(&str, &str)>,
+    ) -> Result<()> {
+        self.0.lock().unwrap().execute(
+            "INSERT INTO handoffs (secret, until, link, bot_cookie, bot_state) VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![secret, now() + ttl_secs, link, bot.map(|b| b.0), bot.map(|b| b.1)],
+        )?;
+        Ok(())
+    }
+
+    /// Whether one waits for somebody to sign in with this link.
+    pub fn handoff_waits(&self, link: &str) -> Result<bool> {
+        Ok(self.0.lock().unwrap().query_row(
+            "SELECT EXISTS (SELECT 1 FROM handoffs WHERE link = ?1 AND user_id IS NULL AND until > ?2)",
+            params![link, now()],
+            |r| r.get(0),
+        )?)
+    }
+
+    /// Somebody signed in with the link. Only the first one counts.
+    pub fn handoff_signed_in(&self, link: &str, user_id: i64, view: &str) -> Result<bool> {
+        let n = self.0.lock().unwrap().execute(
+            "UPDATE handoffs SET user_id = ?2, view = ?3 WHERE link = ?1 AND user_id IS NULL AND until > ?4",
+            params![link, user_id, view, now()],
+        )?;
+        Ok(n == 1)
+    }
+
+    /// Sets the code, if there is none yet, and how long it is good for.
+    pub fn handoff_code(&self, view: &str, code: &str, ttl_secs: i64) -> Result<()> {
+        self.0.lock().unwrap().execute(
+            "UPDATE handoffs SET code = ?2, until = ?3 WHERE view = ?1 AND code IS NULL AND until > ?4",
+            params![view, code, now() + ttl_secs, now()],
+        )?;
+        Ok(())
+    }
+
+    /// Who signed in, and the code if they asked for it.
+    pub fn handoff_seen_by(&self, view: &str) -> Result<Option<(User, Option<String>)>> {
+        let c = self.0.lock().unwrap();
+        Ok(c.query_row(
+            &format!(
+                "SELECT {USER_COLS}, h.code FROM handoffs h JOIN users u ON u.id = h.user_id
+                 WHERE h.view = ?1 AND h.until > ?2"
+            ),
+            params![view, now()],
+            |r| Ok((user_row(r)?, r.get(7)?)),
+        )
+        .optional()?)
+    }
+
+    pub fn cancel_handoff(&self, view: &str) -> Result<()> {
+        self.0
+            .lock()
+            .unwrap()
+            .execute("DELETE FROM handoffs WHERE view = ?1", [view])?;
+        Ok(())
+    }
+
+    /// Counts a try before anything is compared. None if there is no such sign-in, or no try left.
+    pub fn handoff_try(&self, secret: &str, max_tries: u8) -> Result<Option<HandoffTry>> {
+        let c = self.0.lock().unwrap();
+        Ok(c.query_row(
+            "UPDATE handoffs SET tries = tries + 1 WHERE secret = ?1 AND until > ?2 AND tries < ?3
+             RETURNING tries, user_id, code, bot_cookie, bot_state",
+            params![secret, now(), max_tries],
+            |r| {
+                let (cookie, state): (Option<String>, Option<String>) = (r.get(3)?, r.get(4)?);
+                Ok(HandoffTry {
+                    tries: r.get(0)?,
+                    code: r.get::<_, Option<i64>>(1)?.zip(r.get(2)?),
+                    bot: cookie.zip(state),
+                })
+            },
+        )
+        .optional()?)
+    }
+
+    /// Ends one. True only for the first caller.
+    pub fn close_handoff(&self, secret: &str) -> Result<bool> {
+        let n = self
+            .0
+            .lock()
+            .unwrap()
+            .execute("DELETE FROM handoffs WHERE secret = ?1", [secret])?;
+        Ok(n == 1)
+    }
+
+    pub fn keep_handoff_cookie(&self, secret: &str, cookie: &str) -> Result<()> {
+        self.0.lock().unwrap().execute(
+            "UPDATE handoffs SET bot_cookie = ?2 WHERE secret = ?1",
+            params![secret, cookie],
         )?;
         Ok(())
     }
@@ -3388,6 +3523,7 @@ impl Db {
         tx.execute("DELETE FROM lists WHERE user_id = ?1", [user_id])?;
         tx.execute("DELETE FROM sessions WHERE user_id = ?1", [user_id])?;
         tx.execute("DELETE FROM passkeys WHERE user_id = ?1", [user_id])?;
+        tx.execute("DELETE FROM handoffs WHERE user_id = ?1", [user_id])?;
         tx.execute(
             "UPDATE reviews SET moderated_by = NULL WHERE moderated_by = ?1",
             [user_id],

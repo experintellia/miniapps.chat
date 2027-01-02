@@ -107,6 +107,7 @@ export async function startMocks({ mastodon = 8191, misskey = 8192, loginbot = 8
       return send(302, "", { location: to.href });
     }
     if (p === "/requestQr") return send(200, session() ? { link: "https://i.delta.chat/#0123&g=sign-in" } : {});
+    if (state.botAway && ["/checkStatus", "/confirm"].includes(p)) return send(502, {});
     if (p === "/checkStatus") return send(200, state.joined ? { code_sent: true } : { waiting: true });
     if (p === "/confirm") {
       const s = session();
