@@ -162,6 +162,7 @@ test.describe("reviews and moderation", () => {
     await page.evaluate(() => openSignIn());
     await storeSignIn(page, { username: "ann", display_name: "Ann Example" });
     await page.click(".tabbar [data-tab=profile]");
+    await page.click("#p-name-row");
     await expect(page.locator("#p-show-handle input")).not.toBeChecked();
     await page.locator("#p-show-handle").click();
     await expect(page.locator("#p-show-handle input")).toBeChecked();
@@ -181,12 +182,12 @@ test.describe("reviews and moderation", () => {
     await expect(page.locator(".rv .inline-error")).toContainText("Not saved");
     await page.unroute("**/helpful");
     await page.locator(".rv-helpful").press("Enter");
-    await expect(page.locator(".rv-helpful")).toHaveText("👍Helpful · 1");
+    await expect(page.locator(".rv-helpful")).toHaveText("Helpful · 1");
     await expect(page.locator(".rv-helpful")).toHaveAttribute("aria-pressed", "true");
     await expect(page.locator(".rv-helpful")).toBeFocused();
     await waitFor(async () => (await published("md-docs"))[0]?.helpful === 1);
     await page.reload();
-    await expect(page.locator(".rv-helpful")).toHaveText("👍Helpful · 1"); // counted once, not twice
+    await expect(page.locator(".rv-helpful")).toHaveText("Helpful · 1"); // counted once, not twice
   });
 
   test("a reader reports it, a moderator takes it down, the author sees why", async ({ page, browser }) => {
@@ -283,6 +284,7 @@ test.describe("reviews and moderation", () => {
     await expect(mod.locator(".mcard", { hasText: "Dee wrote this" })).toHaveCount(1);
 
     await page.click(".tabbar [data-tab=profile]");
+    await page.click("#p-account-row");
     await page.click("#p-delete");
     await expect(page.locator("#p-delete-confirm")).toBeVisible();
     await page.click("#p-delete-no"); // changed their mind
@@ -308,20 +310,30 @@ test.describe("reviews and moderation", () => {
     await page.evaluate(() => openSignIn());
     await storeSignIn(page, { username: "gus", display_name: "Gus Realname" });
     await page.click(".tabbar [data-tab=profile]");
+    await page.click("#p-name-row");
     await page.locator("#p-show-handle").click(); // link my Fediverse profile
     await expect(page.locator("#p-show-handle input")).toBeChecked();
     // prefilled with the account's name, and it says what visitors see
     await expect(page.locator("#p-nick")).toHaveValue("Gus Realname");
-    await expect(page.locator("#p-nick-hint")).toContainText("links to your Fediverse profile, so visitors can see your account");
+    await expect(page.locator("#p-nick-hint")).toContainText("can open your Fediverse profile from it");
     await page.fill("#p-nick", "");
-    await expect(page.locator("#p-nick-hint")).toContainText("appear as Anonymous");
-    await expect(page.locator("#p-nick-hint")).toContainText("Other visitors can't see your account, but the store's moderators can.");
+    await expect(page.locator("#p-nick-hint")).toContainText("Visitors see “Anonymous”. They can't see your account.");
+    await expect(page.locator("#p-nick-hint")).toContainText("The store's moderators can always see your account.");
     await page.fill("#p-nick", "Moderator Gus");
+    await expect(page.locator("#p-nick-preview")).toHaveText("Moderator Gus");
     await page.click("#p-nick-save");
-    await expect(page.locator("#p-nick-save")).toHaveText("Saved");
+    // back in the profile, which shows the new name
+    await expect(page.locator("#name")).toBeHidden();
+    await expect(page.locator("#p-name-sum")).toHaveText("Moderator Gus, links to your profile");
     await page.goto(`${store.base}/#app/halvsies`);
     await page.click("#ratings .r-write");
     await expect(page.locator("#w-who")).toContainText("“Moderator Gus” with a link to your Fediverse profile");
+    // changing the name from here comes back to the review, with its text
+    await page.fill("#w-body", "Not sent yet");
+    await page.click("#w-who button");
+    await page.click("#p-nick-save");
+    await expect(page.locator("#write")).toBeVisible();
+    await expect(page.locator("#w-body")).toHaveValue("Not sent yet");
     await page.evaluate(() => svc("/api/reviews/halvsies", { method: "PUT", body: { stars: 4, body: "Gus likes splitting bills." } }));
 
     // moderators see the account behind the name, and that the name looks official
@@ -339,9 +351,10 @@ test.describe("reviews and moderation", () => {
     // Anonymous: no link to the account, whatever the switch says
     await page.goto(`${store.base}/`);
     await page.click(".tabbar [data-tab=profile]");
+    await page.click("#p-name-row");
     await page.fill("#p-nick", "");
     await page.click("#p-nick-save");
-    await expect(page.locator("#p-nick-save")).toHaveText("Saved");
+    await expect(page.locator("#p-name-sum")).toHaveText("Anonymous");
     await page.evaluate(() => svc("/api/reviews/halvsies", { method: "PUT", body: { stars: 4, body: "Gus still likes splitting bills." } }));
     await mod.reload();
     const again = mod.locator(".mcard", { hasText: "Gus still likes" });

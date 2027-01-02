@@ -274,6 +274,8 @@ test.describe("favourites in the account", () => {
     await heart(a, "md-docs");
     await signIn(a, "gone");
     await expect(a.locator("#p-delete-text")).toContainText("favourites");
+    await a.click("#p-account-row");
+    await expect(a.locator("#p-signout-sum")).toContainText("Synced favourites go off this device");
     await a.click("#p-delete");
     await a.click("#p-delete-yes");
     await expect(a.locator("#fav-where")).toHaveText("Only saved on this device");

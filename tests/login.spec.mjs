@@ -89,6 +89,7 @@ test.describe("login", () => {
     await page.click(".tabbar [data-tab=profile]");
     await expect(page.locator("#signin-card .signin-text")).toContainText("@ann@127.0.0.1:8202");
     expect(svc.mocks.state.revoked).toBeGreaterThan(0); // the server's token was given back
+    await page.click("#p-account-row");
     await page.click("#p-signout");
     await expect(page.locator("#signin-card")).not.toHaveClass(/signed-in/);
     expect(await page.evaluate(() => localStorage.getItem("xs_token"))).toBeNull();

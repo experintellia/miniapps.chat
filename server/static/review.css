@@ -90,20 +90,29 @@ dialog { border: 0; border-radius: 16px; padding: 18px; width: min(520px, 92vw);
 dialog::backdrop { background: rgba(0,0,0,.4); }
 .toast { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); background: var(--fg); color: var(--bg); padding: 10px 16px; border-radius: 12px; z-index: 20; }
 .toast button { font: inherit; font-weight: 700; margin-left: 12px; padding: 0; border: 0; background: none; color: inherit; text-decoration: underline; cursor: pointer; }
-/* sign-in pages */
-body.auth main.narrow { padding-top: 8vh; max-width: 440px; }
-.auth-card { background: var(--surface); border: 1px solid var(--line); border-radius: 22px; padding: 26px 24px 22px; display: grid; gap: 10px; }
-.auth-card h1 { font-size: 28px; font-weight: 800; margin: 4px 0 0; }
-.auth-card > p { margin: 0 0 6px; }
-.auth-logo { width: 56px; height: 56px; border-radius: 16px; background: color-mix(in srgb, var(--accent) 14%, transparent); display: grid; place-items: center; }
-.auth-logo svg { width: 30px; height: 30px; fill: var(--accent); }
-.btn.big { width: 100%; padding: 12px 16px; font-size: 16px; display: flex; gap: 10px; align-items: center; justify-content: center; }
-.btn.big svg { width: 20px; height: 20px; fill: currentColor; }
+/* sign-in pages, in the look of the store's sign-in sheet */
+body.auth main.narrow { padding-top: 9vh; max-width: 480px; }
+body.auth h1 { font-size: 30px; font-weight: 800; letter-spacing: -.01em; margin: 0 0 4px; }
+body.auth main > .muted { margin: 0 0 18px; font-size: 16px; }
+.auth-card { background: var(--surface); border-radius: 22px; padding: 18px; display: grid; gap: 14px; }
+.auth-card + .auth-card { margin-top: 12px; }
+.auth-card > p { margin: 0; }
+.auth-card label { font-weight: 600; font-size: 14px; }
+.auth-head { display: flex; align-items: center; gap: 12px; }
+.auth-head > div { flex: 1; min-width: 0; }
+.auth-head h2 { margin: 0; font-size: 17px; }
+.auth-logo { flex: none; width: 40px; height: 40px; border-radius: 10px; background: var(--solid); display: grid; place-items: center; }
+.auth-logo.fedi { background: #7c3aed; }
+.auth-logo svg { width: 26px; height: 26px; fill: #fff; }
+.auth-row { display: flex; gap: 8px; }
+.auth-row input { flex: 1; min-width: 0; font-size: 16px; padding: 12px 14px; border-radius: 14px; }
+.auth .btn { padding: 12px 18px; border: 0; border-radius: 14px; background: color-mix(in srgb, var(--fg) 8%, var(--surface)); }
+.auth .btn.primary { background: var(--solid); }
+.btn.big { width: 100%; padding: 13px 18px; font-size: 16px; display: flex; gap: 10px; align-items: center; justify-content: center; }
+.auth-row .btn.big { width: auto; }
 .fine { font-size: 13px; color: var(--muted); margin: 0; }
-.fine.center { text-align: center; margin: 16px 12px; }
-.or { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 13px; margin: 8px 0 2px; }
-.or::before, .or::after { content: ""; flex: 1; border-top: 1px solid var(--line); }
-.notice { padding: 10px 12px; border-radius: 12px; margin: 0; }
+.fine.after { margin: 18px 4px; }
+.notice { padding: 10px 12px; border-radius: 12px; margin: 0 0 14px; }
 .notice.bad { background: color-mix(in srgb, var(--bad) 14%, transparent); color: var(--bad); }
 .top nav { display: flex; gap: 14px; }
 .top nav a { color: var(--muted); text-decoration: none; font-weight: 600; }
@@ -244,5 +253,8 @@ table.counts thead th { border-top: 0; }
 table.counts .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 table.counts tbody th { font-weight: 600; }
 .bar { display: block; height: 6px; margin-top: 4px; border-radius: 3px; background: var(--accent); }
-.auth-card .identity { display: block; overflow-wrap: anywhere; user-select: all; padding: 8px 10px; border-radius: 8px; background: var(--bg); border: 1px solid var(--line); }
-.auth-card a.btn { text-decoration: none; display: inline-flex; align-items: center; }
+.auth-card .identity { display: block; overflow-wrap: anywhere; user-select: all; padding: 12px 14px; border-radius: 14px; background: var(--bg); }
+.auth-acts { display: flex; flex-wrap: wrap; gap: 8px; }
+.auth-acts > :only-child, .auth-acts a.btn { flex: 1 1 auto; }
+.auth-acts > :only-child .btn { width: 100%; }
+.auth-card a.btn { text-decoration: none; display: inline-flex; align-items: center; justify-content: center; }
