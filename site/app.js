@@ -288,7 +288,8 @@ function getButton(app, extraClass = "") {
 
 // ---------- home ----------
 let allApps = [];
-let developers = {}; // name -> { donate }
+let developers = {}; // name -> { donate }, from the store's operator (catalog.json)
+let devLinks = {}; // "github.com/name" -> { website, donate }, set by developers themselves (the service's developers.json)
 let criteria = null; // polished.json: what the Polished badge stands for
 
 // Tiles and cards open the app wherever they are tapped: the name is a button that covers the whole
@@ -637,10 +638,10 @@ function detailView(app) {
     reviewSlot(app),
     ratingSection(app),
     info.children.length ? el("section", { class: "d-section" }, el("h3", {}, "Information"), info) : null,
-    donateUrl(app.author, app)
+    donateUrl(app)
       ? el("section", { class: "d-section support" },
-        el("div", {}, el("b", {}, `Support ${developers[app.author]?.donate ? app.author : app.name}`), el("span", { class: "muted" }, "Like this app? Chip in so the developer can keep building it.")),
-        donateLink(app.author, app))
+        el("div", {}, el("b", {}, `Support ${ownDonateUrl(app.author, accountOf(app)) ? app.author : app.name}`), el("span", { class: "muted" }, "Like this app? Chip in so the developer can keep building it.")),
+        donateLink(app.author, donateUrl(app)))
       : null,
     el("p", { class: "report-app", ...(canReport() ? {} : { hidden: "" }) },
       el("button", { class: "linklike", onclick: () => go({ tab: nav.tab, cat: nav.cat, sheet: "problem", app: app.edition || app.id }) }, "Report a problem with this app")),
@@ -660,23 +661,37 @@ function catLink(cat, ...children) {
 function authorLink(name, cls = "") {
   return el("button", { class: `author-link ${cls}`.trim(), onclick: () => openAuthor(name) }, name, el("span", { class: "chev", "aria-hidden": "true" }, "›"));
 }
-function authorProfileUrl(name) {
-  const app = allApps.find((a) => a.author === name && httpsLink(a.source_code_url));
-  if (!app) return null;
-  const u = new URL(app.source_code_url);
-  return `${u.origin}/${encodeURIComponent(name)}`;
+/** One row of buttons for each account the apps come from, so links never stand for somebody with the same name elsewhere. */
+function authorActions(name, apps) {
+  const accounts = [...new Set(apps.map(accountOf))].filter(Boolean);
+  // the operator's donation link is only for the name: it shows once, and not beside a developer's own
+  const operators = accounts.some((a) => httpsLink(devLinks[a]?.donate)) ? null : httpsLink(developers[name]?.donate);
+  return accounts.map((account, i) => {
+    const own = devLinks[account] || {}, website = httpsLink(own.website);
+    const donate = httpsLink(own.donate) || (i === 0 ? operators : null);
+    const host = account.split("/")[0];
+    return el("div", { class: "a-actions" }, donateLink(name, donate),
+      website ? el("a", { class: "pill-btn ghost", href: website, target: "_blank", rel: "noopener", title: new URL(website).hostname }, "Website") : null,
+      el("a", { class: "pill-btn ghost", href: `https://${host}/${encodeURIComponent(name)}` }, host.replace(/^www\./, "")));
+  });
 }
 const DONATE_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.5s-7.5-4.6-9.2-9.1C1.6 8 3.6 4.5 7.1 4.5c2 0 3.5 1.1 4.9 2.8 1.4-1.7 2.9-2.8 4.9-2.8 3.5 0 5.5 3.5 4.3 6.9-1.7 4.5-9.2 9.1-9.2 9.1Z"/></svg>';
 /** The link if it is https, else null: apps.json holds data from submissions, and a javascript: link would run here. */
 function httpsLink(url) {
   try { return new URL(url).protocol === "https:" ? url : null; } catch { return null; }
 }
-/** The developer's own donation link, else (on an app's page) the one that came with the app. */
-function donateUrl(name, app) {
-  return httpsLink(developers[name]?.donate) || httpsLink(app?.donate);
+/** The account an app's source is in, such as github.com/name. The same name on another host can be somebody else. */
+function accountOf(app) {
+  const link = httpsLink(app.source_code_url);
+  if (!link) return "";
+  const u = new URL(link), [owner, repo] = u.pathname.slice(1).split("/");
+  return owner && repo && !u.port ? `${u.hostname}/${owner}`.toLowerCase() : "";
 }
-function donateLink(name, app) {
-  const url = donateUrl(name, app);
+/** The developer's own donation link, set by themselves or by the store's operator. */
+const ownDonateUrl = (name, account) => httpsLink(devLinks[account]?.donate) || httpsLink(developers[name]?.donate);
+/** For an app's page: the developer's own link, else the one that came with the app. */
+const donateUrl = (app) => ownDonateUrl(app.author, accountOf(app)) || httpsLink(app.donate);
+function donateLink(name, url) {
   if (!url) return null;
   const a = el("a", { class: "donate-btn", href: url, target: "_blank", rel: "noopener" });
   a.innerHTML = DONATE_ICON;
@@ -687,13 +702,11 @@ function donateLink(name, app) {
 function authorView(name) {
   const apps = allApps.filter((a) => a.author === name);
   const cats = [...new Set(apps.map((a) => a.category))]; // primary only, so each app is listed once
-  const profile = authorProfileUrl(name);
   return [
     el("div", { class: "a-head" },
       el("div", {}, el("small", { class: "muted" }, "Developer"), el("h1", { id: "a-name" }, name),
         el("p", { class: "muted" }, `${apps.length} app${apps.length === 1 ? "" : "s"}`),
-        el("div", { class: "a-actions" }, donateLink(name),
-          profile ? el("a", { class: "pill-btn ghost", href: profile }, new URL(profile).hostname.replace(/^www\./, "")) : null))),
+        ...authorActions(name, apps))),
     ...cats.map((cat) => el("section", { class: "block" },
       el("div", { class: "block-head" }, el("h2", {}, catLink(cat, catIcon(cat, 30), CATEGORY_LABEL[cat] || capitalize(cat)))),
       el("ol", { class: "chart plain", role: "list" }, ...apps.filter((a) => a.category === cat).map((a) => tile(a))))),
@@ -1828,11 +1841,11 @@ function renderAccount() {
   if (staff) {
     const row = (path, tile, title, text, n) => el("li", {}, el("a", { href: `${SERVICE}${path}` }, tile,
       el("span", {}, el("b", {}, title), el("span", { class: "muted" }, text)), n ? el("span", { class: "count", "aria-hidden": "true" }, n) : null, chevron()));
-    const { waiting = 0, reported = 0, claims = 0 } = me.queue || {};
+    const { waiting = 0, reported = 0, claims = 0, links = 0 } = me.queue || {};
     const todo = [waiting && `${waiting} waiting`, reported && `${reported} reported`].filter(Boolean).join(" · ");
     $("#p-staff-list").replaceChildren(...[
       me.role === "reviewer" ? row("/review", tileIcon("blue", "i-check"), "Review submissions", "New apps and updates waiting for a reviewer") : null,
-      claims ? row("/claims", tileIcon("violet", "i-shield"), "Claims", `${claims} waiting: developers who say an app is theirs`, claims) : null,
+      claims + links ? row("/claims", tileIcon("violet", "i-shield"), "Claims and links", [claims && `${claims} waiting: developers who say an app is theirs`, links && `${plural(links, "developer")} with new links for their page`].filter(Boolean).join(" · "), claims + links) : null,
       row("/moderate", tileIcon("red", "i-flag"), "Moderate reviews", todo || (me.queue ? "Nothing waiting right now" : "Written reviews waiting to be checked"), waiting + reported)].filter(Boolean));
   }
 }
@@ -2267,6 +2280,17 @@ accountHooks.push(async () => {
   } catch (e) { note(`my ratings: ${e.message}`); }
 });
 loadRatings();
+(async () => {
+  if (!PUBLIC) return;
+  try {
+    const res = await fetch(`${PUBLIC}/developers.json`, { cache: "no-cache" });
+    if (!res.ok) return; // a service from before these links
+    devLinks = (await res.json()).developers || {};
+    await appsLoaded;
+    if (nav.sheet === "author") keepFocus($("#author-body"), () => fillAuthor(nav.author));
+    if (nav.sheet === "detail" && findApp(nav.app)) renderDetail(findApp(nav.app));
+  } catch (e) { note(`developers.json: ${e}`); }
+})();
 
 // ---------- written reviews: published ones from the static export, your own through the service ----------
 let myReviews = {};      // app id -> { id, body, stars, status, reason, note }

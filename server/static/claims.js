@@ -78,11 +78,40 @@ function claim(c) {
   } }, "Take away"));
   return row;
 }
+// ---------- links on developers' pages ----------
+/** A link in full, so nothing about it is hidden. */
+const link = (label, u, now) => el("li", {}, `${label}: `, https(u) ? el("a", { href: u, target: "_blank", rel: "noopener noreferrer" }, u) : "none",
+  now === undefined || now === u ? null : now ? ` (now ${now})` : u ? " (new)" : null);
+const decideLinks = (l, action, note = "") => api("/api/claims/links", { method: "POST", body: { user_id: l.user_id, account: l.account, website: l.website, donate: l.donate, action, note } });
+function newLinks(l) {
+  const id = `note-${l.user_id}-${l.account.replace(/[^a-z0-9]/g, "-")}`;
+  const note = el("textarea", { id, rows: 2, maxlength: 500 });
+  const card = el("article", { class: "card mcard links" },
+    el("div", { class: "mhead" }, el("div", {}, el("h3", { class: "app" }, l.account), el("span", { class: "muted small" }, `${who(l)} · ${day(l.at)}`))),
+    el("ul", { class: "facts small" }, link("Website", l.website, l.now?.website || ""), link("Donation link", l.donate, l.now?.donate || "")),
+    el("label", { for: id }, "What is wrong with them? (only if you decline)"), note,
+    el("p", { class: "warn", role: "alert" }),
+    el("div", { class: "mactions" },
+      el("button", { class: "btn", onclick: () => run(card, "Declined", () => decideLinks(l, "decline", note.value)) }, "Decline"),
+      el("button", { class: "btn primary", onclick: () => run(card, "Accepted", () => decideLinks(l, "accept")) }, "Accept")));
+  return card;
+}
+function publicLinks(l) {
+  const row = el("li", { class: "person" }, el("div", {}, el("b", {}, l.account), el("p", { class: "muted small" }, `${who(l)} · ${day(l.at)}`),
+    el("ul", { class: "facts small" }, l.website ? link("Website", l.website) : null, l.donate ? link("Donation link", l.donate) : null), el("p", { class: "warn", role: "alert" })),
+  el("button", { class: "btn danger", "aria-label": `Remove the links of ${l.account}`, onclick: async () => {
+    if (!await sure(`Remove the links of ${l.account}?`, "They disappear from the store within a few minutes. The developer sees that, and can send new ones.", "Remove")) return;
+    run(row, "Removed", () => decideLinks(l, "remove"));
+  } }, "Remove"));
+  return row;
+}
 async function show() {
-  const { requests, claims } = await api("/api/claims");
+  const { requests, claims, links } = await api("/api/claims");
   main.replaceChildren(el("h1", { tabindex: "-1" }, "Claims"),
     el("p", { class: "muted intro" }, "Who manages which app. They see its numbers and can send changes of its store page, which you review like any other."),
-    ...(requests.length ? requests.map(request) : [el("p", { class: "muted empty" }, "Nobody is waiting for an answer.")]),
+    ...(requests.length ? requests.map(request) : links.waiting.length ? [] : [el("p", { class: "muted empty" }, "Nobody is waiting for an answer.")]),
+    ...(links.waiting.length ? [el("h2", { class: "sub" }, "New links"), el("p", { class: "muted intro" }, "For developers' pages in the store. Open them and look: are they really about this developer, and is the donation page theirs?"), ...links.waiting.map(newLinks)] : []),
+    ...(links.public.length ? [el("h2", { class: "sub" }, "Links in the store"), el("ul", { class: "card rows" }, links.public.map(publicLinks))] : []),
     ...(claims.length ? [el("h2", { class: "sub" }, "Managed apps"), el("ul", { class: "card rows" }, claims.map(claim))] : []));
 }
 (async () => {

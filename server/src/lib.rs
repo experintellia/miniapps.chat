@@ -16,6 +16,7 @@ pub mod export;
 pub mod favourites;
 pub mod forge;
 pub mod limits;
+pub mod links;
 pub mod login;
 pub mod polished;
 pub mod ratings;
@@ -105,6 +106,8 @@ pub struct Limits {
     /// Requests to a reviewer for an app: 10 per person, 20 per address per day.
     pub asks: limits::Limiter<i64>,
     pub asks_ip: limits::Limiter,
+    /// Changes of the links on a developer's page: 30 per person per day.
+    pub links: limits::Limiter<i64>,
     /// Questions to the forge for the developer pages (each is up to five calls of an hourly quota that
     /// approvals need, too): 120 per person, 600 overall per hour.
     pub looks: limits::Limiter<i64>,
@@ -134,6 +137,7 @@ impl Default for Limits {
             claims_ip: limits::Limiter::new(40, usize::MAX, HOUR),
             asks: limits::Limiter::new(10, usize::MAX, DAY),
             asks_ip: limits::Limiter::new(20, usize::MAX, DAY),
+            links: limits::Limiter::new(30, usize::MAX, DAY),
             looks: limits::Limiter::new(120, 600, HOUR),
             developer_ip: limits::Limiter::new(600, usize::MAX, HOUR),
         }
@@ -340,6 +344,7 @@ fn developer_pages() -> Router<Arc<AppState>> {
         )
         .route("/api/dev/claim", get(claims::start).post(claims::claim))
         .route("/api/dev/claim/ask", post(claims::ask))
+        .route("/api/dev/links", get(links::get).put(links::put))
         .route("/api/dev/form", get(submit::form))
         .route("/api/dev/submissions", post(submit::create).layer(big()))
         .route(
@@ -352,6 +357,7 @@ fn developer_pages() -> Router<Arc<AppState>> {
         .route("/api/dev/submissions/{n}/recheck", post(submit::recheck))
         .route("/api/claims", get(claims::list))
         .route("/api/claims/requests/{id}", post(claims::decide))
+        .route("/api/claims/links", post(links::decide))
         .route(
             "/api/claims/{user}/{app}",
             axum::routing::delete(claims::remove),
@@ -360,6 +366,7 @@ fn developer_pages() -> Router<Arc<AppState>> {
         "/developer",
         "/developer/app/{id}",
         "/developer/claim",
+        "/developer/links",
         "/developer/submission/{n}",
     ] {
         r = r.route(path, get(developer_page));

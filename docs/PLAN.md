@@ -125,12 +125,12 @@ Counterpoints raised there, worth keeping in mind:
   server are shown as "coming soon" until it exists.
 - **Developer pages**: every author has a page with all their apps, reachable from the app
   detail view. Authors can add a **donation link** (Liberapay, Open Collective, Ko-fi, GitHub
-  Sponsors, ...) that shows as a Donate button on their page and on each of their apps. For now
-  the store operator sets it in `catalog.json` (`developers.<name>.donate`, https only). A link that comes
-  with a submission shows on that one app only, because nothing proves who sent it. Once
-  accounts exist, signed-in authors edit their own profile (display name, bio, links,
-  donation link); changes to links go through the moderation queue so a hijacked or swapped
-  donation link can be caught.
+  Sponsors, ...) that shows as a Donate button on their page and on each of their apps. Developers
+  who proved their account set it, and a website, [on the developer pages](SERVER.md#website-and-donation-link); a reviewer
+  accepts new links, so a hijacked or swapped donation link can be caught. The store operator can set a donation link in
+  `catalog.json` (`developers.<name>.donate`, https only). A link that comes
+  with a submission shows on that one app only, because nothing proves who sent it. A display name and a bio are
+  ideas for later.
 - **Review results for developers**: [how the apps did](https://github.com/experintellia/miniapps.chat-data/blob/main/APP-REVIEWS.md) is a public list for now, linked from the
   store. Once submissions exist, it can become feedback inside the submission system, for apps that a developer
   has claimed. Apps that were only imported have no contact, so they stay on the list.

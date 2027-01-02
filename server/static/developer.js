@@ -85,6 +85,7 @@ const https = (u) => (typeof u === "string" && u.startsWith("https://") ? u : nu
 const STATUS = {
   checking: ["Being checked", "info"], failed: ["Needs a fix", "error"], changes: ["Changes asked for", "warn"],
   waiting: ["Waiting for review", "info"], approved: ["Approved", "ok"], listed: ["In the store", "ok"],
+  links: ["Waiting for a reviewer", "info"],
   closed: ["Not accepted", ""], withdrawn: ["Withdrawn", ""], unknown: ["Can't be read right now", ""],
 };
 const badge = (status) => { const [text, cls] = STATUS[status] || STATUS.unknown; return el("span", { class: `badge ${cls}` }, text); };
@@ -115,7 +116,56 @@ async function home() {
       ? row(null, icon(), el("b", {}, a.name), el("p", { class: "sm" }, "Not in the store anymore, or not yet"))
       : row(`/developer/app/${encodeURIComponent(a.id)}`, icon(a.icon), el("b", {}, a.name),
         el("p", { class: "sm" }, [a.version && `Version ${a.version.replace(/^v/, "")}`, a.rating ? `★ ${a.rating.average.toFixed(1)} (${many(a.rating.count, "rating")})` : "No ratings yet"].filter(Boolean).join(" · ")),
-        d.counting ? el("p", { class: "sm" }, `${many(a.downloads.month, "download")} in 30 days`) : null))))] : null);
+        d.counting ? el("p", { class: "sm" }, `${many(a.downloads.month, "download")} in 30 days`) : null))))] : null,
+    d.links.length ? [el("h2", { class: "sect" }, "Your page in the store"), el("ul", { class: "card rows", role: "list" }, row("/developer/links", linkIcon(),
+      el("b", {}, "Website and donation link"), ...linksState(d.links)))] : null);
+}
+
+// ---------- the links on your page in the store ----------
+const linkIcon = () => el("span", { class: "ico blank", "aria-hidden": "true" }, svg("svg", { viewBox: "0 0 24 24" },
+  svg("path", { d: "M17 7h-4v2h4a3 3 0 0 1 0 6h-4v2h4a5 5 0 0 0 0-10Zm-6 8H7a3 3 0 0 1 0-6h4V7H7a5 5 0 0 0 0 10h4v-2Zm-3-4h8v2H8v-2Z" })));
+function linksState(accounts) {
+  const has = accounts.filter((a) => a.website || a.donate);
+  const hosts = has.flatMap((a) => [a.website, a.donate]).filter(Boolean).map((u) => new URL(u).hostname);
+  return [el("p", { class: "sm" }, hosts.length ? [...new Set(hosts)].join(", ") : "Visitors see them above your apps."),
+    accounts.some((a) => a.waiting) ? badge("links") : accounts.some((a) => a.declined) ? badge("rejected") : null];
+}
+function linksCard(a) {
+  const id = a.account.replace(/[^a-z0-9]/g, "-"), from = a.waiting || a;
+  const head = el("div", { class: "ch" }, el("h2", { tabindex: "-1" }, a.name), a.waiting ? badge("links") : null);
+  const where = el("p", { class: "sm" }, a.account);
+  if (!a.proven) return el("section", { class: "card", id }, head, where,
+    el("p", {}, `You manage an app from here, but the store doesn't know yet that the whole account “${a.name}” is yours. Show it with a code in the account's description, then you can set its links.`),
+    el("a", { class: "btn wide", href: `/developer/claim?app=${encodeURIComponent(a.app)}` }, "Show that it's yours"));
+  const field = (name, label, hint) => {
+    const input = el("input", { id: `${id}-${name}`, type: "url", inputmode: "url", autocomplete: "off", autocapitalize: "none", spellcheck: "false", maxlength: 300, placeholder: "https://", value: from[name], "aria-describedby": `${id}-${name}-hint` });
+    return [input, el("div", { class: "lfield" }, el("label", { for: input.id }, label), input, el("p", { class: "sm", id: `${id}-${name}-hint` }, hint))];
+  };
+  const [website, w] = field("website", "Website", "Your homepage, blog or profile.");
+  const [donate, g] = field("donate", "Donation link", "For example Liberapay, Ko-fi or Open Collective. It shows on your page and with each of your apps.");
+  // "ada.example" is what people type
+  const full = (input) => { const v = input.value.trim(); return !v || /^[a-z][a-z0-9+.-]*:/i.test(v) ? v : `https://${v}`; };
+  const send = async (links, said) => {
+    const { waiting } = await api("/api/dev/links", { method: "PUT", body: { account: a.account, ...links } });
+    await linksPage();
+    $(`#${id} h2`).focus();
+    say(waiting ? "Sent to a reviewer" : said);
+  };
+  return el("section", { class: "card", id }, head,
+    el("p", { class: "sm" }, a.account, https(a.page) ? [" · ", el("a", { href: a.page, target: "_blank", rel: "noopener" }, "See your page")] : null),
+    a.declined ? el("div", { class: "say" }, el("b", {}, "A reviewer didn't accept your links."), a.declined.note ? `\n${a.declined.note}` : "") : null,
+    a.waiting ? el("p", { class: "say" }, "A reviewer looks at your new links first. Until then, your page stays as it is.") : null,
+    w, g,
+    el("div", { class: "row" },
+      action(a.waiting ? "Send again" : "Save", "btn primary", () => send({ website: full(website), donate: full(donate) }, "Saved")),
+      a.waiting ? action("Take back", "btn", () => send({ website: a.website, donate: a.donate }, "Taken back")) : null));
+}
+async function linksPage() {
+  const { accounts } = await api("/api/dev/links");
+  show("Website and donation link", back(), el("h1", {}, "Website and donation link"),
+    el("p", { class: "lead" }, "Visitors see these on your page in the store. A reviewer looks at new links before they show. Removing one counts at once."),
+    accounts.length ? accounts.map(linksCard) : el("section", { class: "card" }, el("p", {}, "You need an app in the store first. If one is yours already, claim it."),
+      el("a", { class: "btn wide", href: "/developer/claim" }, "Claim an app")));
 }
 
 // ---------- one app ----------
@@ -223,7 +273,7 @@ async function claim() {
   const list = el("ul", { class: "card rows", role: "list" });
   const draw = (q) => {
     const words = q.toLowerCase().split(/[\s/]+/).filter((w) => w && !/^(https?:|github\.com|codeberg\.org)$/.test(w));
-    const hits = d.apps.filter((a) => words.every((w) => `${a.name} ${a.id} ${a.source || ""}`.toLowerCase().includes(w)));
+    const hits = d.apps.filter((a) => !a.mine && words.every((w) => `${a.name} ${a.id} ${a.source || ""}`.toLowerCase().includes(w)));
     list.replaceChildren(...hits.slice(0, 30).map((a) => el("li", {}, el("a", { class: "arow", href: `?app=${encodeURIComponent(a.id)}` }, icon(a.icon),
       el("div", {}, el("b", {}, a.name), el("p", { class: "sm" }, (a.source || "No public source code").replace("https://", ""))), chevron()))));
     if (!hits.length) list.append(el("li", { class: "none" }, "No app in the store matches."));
@@ -349,7 +399,7 @@ async function submission(n) {
 }
 
 const [, , page, arg] = location.pathname.split("/");
-const route = { app: async () => oneApp(decodeURIComponent(arg)), claim, submission: () => submission(Number(arg)) }[page] || home;
+const route = { app: async () => oneApp(decodeURIComponent(arg)), claim, links: linksPage, submission: () => submission(Number(arg)) }[page] || home;
 $(`#nav-${page === "claim" ? "claim" : "apps"}`).setAttribute("aria-current", "page");
 // Back shows a page as it was; what is on it may have changed since
 addEventListener("pageshow", (e) => { if (e.persisted) location.reload(); });

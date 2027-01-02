@@ -412,6 +412,22 @@ without one an address may only ask 60 times an hour.
 What a claim allows: seeing the numbers, and proposing a new store page. It never changes the store by itself. A change is a pull
 request that a reviewer approves, see [SUBMISSIONS.md](SUBMISSIONS.md#changes-by-an-apps-developer).
 
+### Website and donation link
+
+On `/developer/links`, developers set a website and a donation link for their page in the store (`#developer/<name>`). The donation
+link also shows with each of their apps.
+
+- **Who:** only accounts that proved the whole GitHub or Codeberg account with its description, or that a reviewer confirmed. A file in
+  one repository isn't enough, because others can have access to it; the page then offers the other proof.
+- **Review:** new links wait in the database and nobody but reviewers sees them, at `/claims`. Accepting publishes them, declining deletes them, and
+  the developer sees the note. Removing a link needs no review. Reviewers can also take public links off a page.
+- **Same name elsewhere:** links belong to the account, such as `github.com/example`. If a developer's page has apps of two accounts with the same name,
+  each has its own row of buttons. If several people prove the same account, the links accepted last count.
+- **End:** when the claim ends, or the store account is deleted (also after `XDCSTORE_DELETE_UNUSED_DAYS` without a sign-in), the links go too.
+
+The store reads the accepted links from the export file `developers.json`. `developers.<name>.donate` in `catalog.json` still works, and
+shows as long as the developer set no donation link. Links are https only.
+
 ## Download counts
 
 When someone taps **Get**, the store calls `GET /api/downloads/<app>/count`, and the service adds one to that

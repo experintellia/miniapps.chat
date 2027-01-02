@@ -457,9 +457,10 @@ body { padding-bottom: calc(env(safe-area-inset-bottom) + 96px); }
 .a-head small { text-transform: uppercase; letter-spacing: .04em; font-size: calc(12px + var(--grow)); font-weight: 600; }
 .a-head .pill-btn { display: inline-block; text-decoration: none; }
 .a-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.a-actions + .a-actions { margin-top: 8px; }
 .pill-btn.ghost { background: var(--surface); color: var(--accent); }
 .donate-btn { display: inline-flex; align-items: center; gap: 6px; padding: 8px 16px; border-radius: 999px;
-  background: #e5376b; color: #fff; font-weight: 700; font-size: calc(15px + var(--grow)); text-decoration: none; flex: none; }
+  background: #d92b60; color: #fff; font-weight: 700; font-size: calc(15px + var(--grow)); text-decoration: none; flex: none; }
 .donate-btn svg { width: 16px; height: 16px; fill: currentColor; }
 .support { display: flex; align-items: center; gap: 14px; justify-content: space-between; }
 .support b { display: block; }

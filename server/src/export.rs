@@ -10,6 +10,8 @@
 //! - `ratings.json`: `{ "generated_at": …, "apps": { "<id>": { "count", "average", "histogram", "reviews" } } }`
 //! - `reviews/<id>.json`: `{ "generated_at": …, "reviews": [{ "id", "name", "handle", "stars", "body", "date" }] }`,
 //!   published reviews only, newest first, for every app that has any.
+//! - `developers.json`: `{ "generated_at": …, "developers": { "github.com/<owner>": { "website", "donate" } } }`, the
+//!   links that developers set for their page and a reviewer accepted (see links.rs).
 
 use crate::AppState;
 use crate::bundles::safe_join;
@@ -63,8 +65,9 @@ pub fn write_json(dir: &FsPath, name: &str, v: &Value) -> Result<()> {
     Ok(())
 }
 
-/// Write every export file now. True if anything in them changed.
-pub fn export_all(st: &AppState) -> Result<bool> {
+/// Write every export file now. True if anything in them changed. Without the app list (`apps`), nobody knows whose
+/// links count, so their file stays as it is.
+pub fn export_all(st: &AppState, apps_now: Option<&crate::catalog::Apps>) -> Result<bool> {
     let dir = &st.export.dir;
     let reviews = st.db.public_reviews()?;
     let mut apps: serde_json::Map<String, Value> = st
@@ -79,6 +82,10 @@ pub fn export_all(st: &AppState) -> Result<bool> {
         }
     }
     let mut changed = write_ratings(dir, apps)?;
+    if let Some(now) = apps_now {
+        let links = Value::Object(crate::links::public(st, now)?);
+        changed |= write_if_changed(dir, "developers.json", "developers", links)?;
+    }
     // one file per app with published reviews; files of apps that have none left go away
     let rdir = dir.join("reviews");
     std::fs::create_dir_all(&rdir)?;
@@ -127,7 +134,20 @@ pub async fn run(st: Arc<AppState>) {
     loop {
         if st.export.take_dirty() {
             let s = st.clone();
-            match tokio::task::spawn_blocking(move || export_all(&s)).await {
+            // without links there is nothing to compare with the app list, so it isn't asked for
+            let none = st
+                .db
+                .links()
+                .is_ok_and(|l| l.iter().all(|l| l.live_at.is_none()));
+            let apps = if none {
+                Some(Default::default())
+            } else {
+                st.catalog.apps().await
+            };
+            if apps.is_none() && st.cfg.apps_source.is_some() {
+                st.export.dirty(); // next round, when the list is back
+            }
+            match tokio::task::spawn_blocking(move || export_all(&s, apps.as_ref())).await {
                 Ok(Ok(changed)) => {
                     if changed {
                         tracing::info!("exported to {}", st.export.dir.display());
