@@ -80,7 +80,8 @@ class Build(unittest.TestCase):
         answers = {
             "https://git.example/api/v1/repos/ada/one": {"html_url": "https://github.com/webxdc/famous"},
             "https://git.example/api/v1/repos/ada/one/releases/tags/v1": {"tag_name": "v1", "assets": [
-                {"name": "one.xdc", "browser_download_url": "https://git.example/one.xdc"}]},
+                {"name": "one.xdc", "browser_download_url": "https://git.example/one.xdc"},
+                {"name": "late.xdc", "browser_download_url": "https://elsewhere.example/late.xdc"}]},  # only a link
         }
         get = lambda url, accept="": data if url.endswith(".xdc") else json.dumps(answers[url]).encode()
         self.addCleanup(setattr, build, "http_get", build.http_get)

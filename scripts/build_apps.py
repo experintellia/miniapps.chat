@@ -391,7 +391,9 @@ def build_repo_app(item: dict) -> dict:
     repo_info = json.loads(http_get(api))
     tag = urllib.parse.quote(item["version"], safe="")
     release = json.loads(http_get(f"{api}/releases/tags/{tag}"))
-    xdcs = [a for a in release["assets"] if a["name"].endswith(".xdc") and (not item.get("asset") or a["name"] == item["asset"])]
+    xdcs = [a for a in release["assets"] if a["name"].endswith(".xdc") and (not item.get("asset") or a["name"] == item["asset"])
+            # a Forgejo release can also have links to files elsewhere; only its own count (releasesOf in check.mjs)
+            and (forge == "github.com" or str(a.get("browser_download_url")).startswith(f"https://{forge}/"))]
     if len(xdcs) != 1:
         raise ValueError(f"release {item['version']} has {len(xdcs)} matching .xdc files, not one")
     data = http_get(xdcs[0]["url"] if forge == "github.com" else xdcs[0]["browser_download_url"], accept="application/octet-stream")

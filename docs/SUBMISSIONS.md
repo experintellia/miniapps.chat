@@ -105,8 +105,9 @@ ask it every day, and its answers decide which files are offered for review. Wha
 the checksum of the reviewed file.
 
 The list counts everywhere: the submit page names these servers and follows a pasted repository link, the checks refuse a
-`forge` that isn't on it, and the release watcher, the build and the xdcget import read no others. Before you take a
-server off the list, move its apps to another source; `check_data.py` names them.
+`forge` that isn't on it, and the release watcher and the xdcget import read no others. If you take a server off the list,
+its approved apps stay in the store at their reviewed version, so the build still downloads them from there, but they
+get no updates. `check_data.py` names them, so that you can move them to another source or remove them.
 
 Someone whose app is on another server has two ways, and the submit page says so: send a direct link to the `.xdc`
 (`xdc_url`, and each update by hand), or open an issue in the data repository and ask for the server to be added.
