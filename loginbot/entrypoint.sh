@@ -13,12 +13,14 @@ quoted() {
 
 : "${LOGINBOT_CLIENT_ID:=store}"
 : "${LOGINBOT_LOG_LEVEL:=warn}"
+: "${LOGINBOT_SITE_NAME:=$(printf '%s' "${LOGINBOT_REDIRECT_URI:-}" | cut -d/ -f3)}"
 email=$(quoted LOGINBOT_EMAIL)
 password=$(quoted LOGINBOT_PASSWORD)
 client_id=$(quoted LOGINBOT_CLIENT_ID)
 client_secret=$(quoted LOGINBOT_CLIENT_SECRET)
 redirect_uri=$(quoted LOGINBOT_REDIRECT_URI)
 log_level=$(quoted LOGINBOT_LOG_LEVEL)
+site_name=$(quoted LOGINBOT_SITE_NAME)
 
 umask 077
 # shadow_domain only ends up in made-up email addresses, which the store ignores. ".invalid" can never exist.
@@ -31,6 +33,7 @@ listen_addr = "0.0.0.0:8080"
 shadow_domain = "loginbot.invalid"
 static_dir = "/static"
 log_level = $log_level
+site_name = $site_name
 
 [oauth]
 client_id = $client_id

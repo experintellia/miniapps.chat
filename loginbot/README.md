@@ -8,11 +8,13 @@ person's key. One bot serves one site, so every store needs its own.
 This folder builds a container image of it:
 
 - `Dockerfile` takes a fixed upstream version (`LOGINBOT_COMMIT`) and applies `patches/`.
-- `patches/` has two changes:
+- `patches/` has three changes:
   1. Upstream, somebody who scans the code but closes the page before it goes on is signed in without a scan
      on the next try in that browser, for up to 15 minutes. Now a scan only counts for the page it was made
      on. Each login code also works only once.
   2. Upstream always returns an empty name. Now it returns the name people gave their profile.
+  3. After the scan, the bot sends a 6-digit code into the chat, which has to be typed on the sign-in page.
+     The bot then adds `confirmed: true` to what it tells the store.
 - `static/` is our sign-in page.
 - `entrypoint.sh` writes the bot's config file from environment variables.
 
@@ -26,6 +28,7 @@ The bot is licensed under MPL-2.0 or later, and so are the changes in `patches/`
 | `LOGINBOT_REDIRECT_URI` | | `<XDCSTORE_PUBLIC_URL>/auth/deltachat/callback` |
 | `LOGINBOT_CLIENT_SECRET` | | a long random value, the same as `XDCSTORE_DELTACHAT_CLIENT_SECRET` |
 | `LOGINBOT_CLIENT_ID` | `store` | the same as `XDCSTORE_DELTACHAT_CLIENT_ID` |
+| `LOGINBOT_SITE_NAME` | host of the redirect address | what the bot calls the store in the chat, e.g. `store.example.org` |
 | `LOGINBOT_LOG_LEVEL` | `warn` | `info` logs the key fingerprint of everyone who signs in |
 
 It listens on port 8080 and needs its own hostname with TLS, which goes into `XDCSTORE_DELTACHAT_URL`.

@@ -1,0 +1,688 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 2 Jan 2027 04:11:33 +0000
+Subject: [PATCH 3/3] Ask for a code from the chat on the login page
+
+As soon as somebody has joined the group, the bot sends a 6-digit code there,
+which has to be typed on the login page. There are 5 tries within 15 minutes.
+/token then returns info.confirmed = true. The invite is withdrawn once it was
+used, the group is named after the site, and authorization codes expire after
+5 minutes.
+---
+ example_config.toml |   2 +
+ src/lib.rs          | 335 +++++++++++++++++++++++++++++++++++++-------
+ src/main.rs         |   3 +-
+ tests/login_flow.rs |  85 ++++++++++-
+ 4 files changed, 366 insertions(+), 59 deletions(-)
+
+diff --git a/example_config.toml b/example_config.toml
+index c226ddb..cc703fa 100644
+--- a/example_config.toml
++++ b/example_config.toml
+@@ -8,6 +8,8 @@ listen_addr = "0.0.0.0:3000"
+ shadow_domain = "loginbot-no-mx.testrun.org"
+ static_dir = "./static/"
+ log_level = "warn"
++# name of the site people sign in to, shown in the chat
++# site_name = "forum.example.org"
+ 
+ [oauth]
+ 
+diff --git a/src/lib.rs b/src/lib.rs
+index d401f01..15315be 100644
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -32,18 +32,23 @@
+ 
+ use serde::Deserialize;
+ 
++use std::collections::HashMap;
+ use std::net::SocketAddr;
+ use std::path::PathBuf;
+ use std::str::from_utf8;
++use std::sync::Arc;
++use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+ 
+ use anyhow::{Context as _, Error};
+-use deltachat::chat::{create_group, get_chat_contacts, send_msg, ChatId};
++use deltachat::chat::{create_group, get_chat_contacts, get_past_chat_contacts, send_msg, ChatId};
+ use deltachat::config::get_all_ui_config_keys;
+ use deltachat::contact::{Contact, ContactId};
+ use deltachat::context::Context;
+ use deltachat::message::{Message, Viewtype};
++use deltachat::qr::set_config_from_qr;
+ use deltachat::qr_code_generator::get_securejoin_qr_svg;
+ use deltachat::securejoin::get_securejoin_qr;
++use deltachat::EventType;
+ use serde_json::{json, Value};
+ 
+ use axum::{
+@@ -59,6 +64,7 @@ use axum_extra::{
+     TypedHeader,
+ };
+ use mime::Mime;
++use tokio::sync::Mutex;
+ use tower::ServiceBuilder;
+ use tower_http::{services::ServeDir, trace::TraceLayer};
+ use tower_sessions::{MemoryStore, Session, SessionManagerLayer};
+@@ -84,10 +90,24 @@ pub struct BotConfig {
+     pub oauth: OAuthConfig,
+     /// Directory from which static files (login.html, …) are served.
+     pub static_dir: Option<PathBuf>,
++    /// Name of the site people sign in to, shown in the chat. Defaults to
++    /// the host of the redirect URI.
++    pub site_name: Option<String>,
+     /// Tracing log level string (e.g. `"info"`). Defaults to `WARN`.
+     pub log_level: Option<String>,
+ }
+ 
++impl BotConfig {
++    fn site(&self) -> String {
++        self.site_name.clone().unwrap_or_else(|| {
++            url::Url::parse(&self.oauth.redirect_uri)
++                .ok()
++                .and_then(|url| url.host_str().map(str::to_owned))
++                .unwrap_or_default()
++        })
++    }
++}
++
+ /// OAuth2 client credentials and callback URI.
+ #[derive(Deserialize, Clone, Debug)]
+ pub struct OAuthConfig {
+@@ -110,6 +130,13 @@ pub struct AuthorizeQuery {
+     pub state: String,
+ }
+ 
++/// Form parameters expected on the `/confirm` endpoint.
++#[derive(Debug, Deserialize)]
++pub struct ConfirmForm {
++    /// The confirmation code the bot sent into the chat.
++    pub code: String,
++}
++
+ /// Form/query parameters expected on the `/token` endpoint.
+ #[derive(Debug, Deserialize)]
+ pub struct TokenQuery {
+@@ -120,6 +147,15 @@ pub struct TokenQuery {
+ // Short expiry: no logout button, so reuse would skip the QR scan.
+ const SESSION_EXPIRY_IN_SECONDS: u64 = 15 * 60;
+ 
++/// How long the QR code and the confirmation code of an attempt are good for.
++const ATTEMPT_LIFETIME: Duration = Duration::from_secs(15 * 60);
++
++/// How many confirmation codes can be tried per attempt.
++const MAX_TRIES: u8 = 5;
++
++/// How long an authorization code can be exchanged at `/token`.
++const AUTH_CODE_LIFETIME_IN_SECONDS: u64 = 5 * 60;
++
+ /// Config key prefix of the legacy map, followed by a fingerprint.
+ ///
+ /// The map lives in the account, where it cannot be separated from the
+@@ -137,6 +173,28 @@ const IDENTITIES_TREE: &str = "identities";
+ /// Refusal shown when a contact cannot be a login identity.
+ const NO_KEY: &str = "login requires a verified Delta Chat profile";
+ 
++/// Answer when a login attempt has to be started again.
++const EXPIRED: &str = "this login has expired";
++
++/// A QR code that was handed out, and who used it.
++#[derive(Debug)]
++struct Attempt {
++    started: Instant,
++    scan: Option<Scan>,
++}
++
++#[derive(Debug)]
++struct Scan {
++    member: ContactId,
++    /// The code sent into the chat.
++    code: String,
++    tries: u8,
++}
++
++/// The running login attempts by the id of their group.
++#[derive(Clone, Debug, Default)]
++pub struct Attempts(Arc<Mutex<HashMap<u32, Attempt>>>);
++
+ /// Shared state cloned into every Axum handler.
+ #[derive(Clone, Debug)]
+ pub struct AppState {
+@@ -146,6 +204,8 @@ pub struct AppState {
+     pub dc_context: Context,
+     /// Parsed configuration from `config.toml`.
+     pub config: BotConfig,
++    /// The running login attempts.
++    pub attempts: Attempts,
+     /// Contents of `login.html`, served when a user needs to scan the QR.
+     pub login_html: String,
+ }
+@@ -249,10 +309,100 @@ pub async fn seal_legacy_map(context: &Context, db: &sled::Db) -> Result<usize,
+     legacy_map_len(context).await
+ }
+ 
++/// What became of a QR code that was handed out.
++enum Progress {
++    Waiting,
++    CodeSent,
++    /// Who scanned has no verified key.
++    Refused,
++    /// Too old, or somebody else was in the group.
++    Expired,
++}
++
++/// Returns the one person who joined `group`, `None` if nobody did, and an
++/// error if it is or was not just one.
++async fn sole_member(context: &Context, group: ChatId) -> Result<Option<ContactId>, Error> {
++    let past = get_past_chat_contacts(context, group).await?;
++    let mut members = get_chat_contacts(context, group).await?;
++    members.retain(|&c| c != ContactId::SELF);
++    anyhow::ensure!(
++        past.is_empty() && members.len() <= 1,
++        "not exactly one person in group {group}"
++    );
++    Ok(members.pop())
++}
++
++/// Sends the confirmation code once somebody has joined `group`.
++///
++/// Typing it on the login page connects the person in the chat to the browser.
++async fn check_attempt(state: &AppState, group: ChatId) -> Result<Progress, Error> {
++    let context = &state.dc_context;
++    // Held until the code is sent, so that there is only one per attempt.
++    let mut attempts = state.attempts.0.lock().await;
++    let Some(attempt) = attempts.get_mut(&group.to_u32()) else {
++        return Ok(Progress::Expired);
++    };
++    if attempt.started.elapsed() > ATTEMPT_LIFETIME {
++        return Ok(Progress::Expired);
++    }
++    if attempt.scan.is_some() {
++        return Ok(Progress::CodeSent);
++    }
++    let Ok(joined) = sole_member(context, group).await else {
++        return Ok(Progress::Expired);
++    };
++    let Some(member) = joined else {
++        return Ok(Progress::Waiting);
++    };
++    let Some((_, fingerprint)) = login_identity(context, member).await? else {
++        log::warn!("Refusing contact {member}, no verified key.");
++        return Ok(Progress::Refused);
++    };
++    // Withdraw the invite, so that nobody else joins and reads along.
++    let invite = get_securejoin_qr(context, Some(group)).await?;
++    set_config_from_qr(context, &invite).await?;
++    if sole_member(context, group).await.ok().flatten() != Some(member) {
++        return Ok(Progress::Expired);
++    }
++
++    let code = format!("{:06}", uuid::Uuid::new_v4().as_u128() % 1_000_000);
++    let site = state.config.site();
++    let mut msg = Message::new(Viewtype::Text);
++    msg.set_text(format!(
++        "{code} is your code to sign in to {site}.\n\n\
++         Type it on the page that showed you the QR code or the link. \
++         If somebody else sent you here, don't give them the code: they could sign in as you.\n\n\
++         You can delete this chat afterwards."
++    ));
++    send_msg(context, group, &mut msg).await?;
++    log::info!("Contact {member} joined as {fingerprint}, sent the code.");
++    attempt.scan = Some(Scan {
++        member,
++        code,
++        tries: 0,
++    });
++    Ok(Progress::CodeSent)
++}
++
++/// Sends the codes as soon as people join. The login page can't ask for it
++/// while Delta Chat is in front of it on a phone.
++async fn watch_joins(state: AppState) {
++    let events = state.dc_context.get_event_emitter();
++    while let Some(event) = events.recv().await {
++        if let EventType::SecurejoinInviterProgress { chat_id, .. } = event.typ {
++            if let Err(err) = check_attempt(&state, chat_id).await {
++                log::error!("Could not send the code: {err:#}");
++            }
++        }
++    }
++}
++
+ /// Build the Axum [`Router`] with all loginbot HTTP handlers attached.
+ ///
+ /// `static_dir` is the filesystem path served at `/` for static assets.
++/// Must be called in a Tokio runtime, where it also starts [`watch_joins`].
+ pub fn build_router(state: AppState, static_dir: PathBuf) -> Router {
++    tokio::spawn(watch_joins(state.clone()));
+     let store = MemoryStore::default();
+     let session_layer =
+         SessionManagerLayer::new(store).with_expiry(tower_sessions::Expiry::OnInactivity(
+@@ -270,6 +420,8 @@ pub fn build_router(state: AppState, static_dir: PathBuf) -> Router {
+         .route("/requestQrSvg", head(head_requestqr_svg))
+         // Polled by the login page to detect when the user joined the group
+         .route("/checkStatus", get(get_checkstatus))
++        // Takes the code from the chat, typed on the login page
++        .route("/confirm", post(post_confirm))
+         .nest_service("/", ServeDir::new(static_dir))
+         .with_state(state)
+         .layer(ServiceBuilder::new().layer(TraceLayer::new_for_http()))
+@@ -282,16 +434,23 @@ async fn get_requestqr(
+ ) -> Result<(StatusCode, Json<Value>), AppError> {
+     let mut uuid = uuid::Uuid::new_v4().simple().to_string();
+     uuid.truncate(5);
+-    let group = create_group(&state.dc_context, &format!("LoginBot group {uuid}")).await?;
++    let name = format!("{} sign-in {uuid}", state.config.site());
++    let group = create_group(&state.dc_context, &name).await?;
++    let link = get_securejoin_qr(&state.dc_context, Some(group)).await?;
++    {
++        let mut attempts = state.attempts.0.lock().await;
++        attempts.retain(|_, attempt| attempt.started.elapsed() <= ATTEMPT_LIFETIME);
++        let attempt = Attempt {
++            started: Instant::now(),
++            scan: None,
++        };
++        attempts.insert(group.to_u32(), attempt);
++    }
+     // Reset per-login state so that a second login attempt from the same
+-    // browser session starts fresh (old `sent` flag must not carry over).
++    // browser session starts fresh.
+     session.insert("group_id", group.to_u32()).await?;
+-    session.remove::<bool>("sent").await?;
+     session.remove::<u32>("contact_id").await?;
+-    Ok((
+-        StatusCode::OK,
+-        Json(json!({ "link": get_securejoin_qr(&state.dc_context, Some(group)).await? })),
+-    ))
++    Ok((StatusCode::OK, Json(json!({ "link": link }))))
+ }
+ 
+ async fn head_requestqr_svg(session: Session) -> StatusCode {
+@@ -308,11 +467,22 @@ async fn head_requestqr_svg(session: Session) -> StatusCode {
+     }
+ }
+ 
++/// Returns the group of this browser's attempt while nobody has joined it.
++/// Asking core for the invite after that would bring it back to life.
++async fn open_group(state: &AppState, session: &Session) -> Result<Option<u32>, Error> {
++    let Some(group_id) = session.get::<u32>("group_id").await? else {
++        return Ok(None);
++    };
++    let attempts = state.attempts.0.lock().await;
++    let open = attempts.get(&group_id).is_some_and(|a| a.scan.is_none());
++    Ok(open.then_some(group_id))
++}
++
+ async fn get_requestqr_svg(
+     State(state): State<AppState>,
+     session: Session,
+ ) -> Result<(StatusCode, TypedHeader<ContentType>, Bytes), AppError> {
+-    if let Some(group_id) = session.get::<u32>("group_id").await? {
++    if let Some(group_id) = open_group(&state, &session).await? {
+         let qr = get_securejoin_qr_svg(&state.dc_context, Some(ChatId::new(group_id))).await?;
+         Ok((
+             StatusCode::OK,
+@@ -333,43 +503,12 @@ async fn get_checkstatus(
+     session: Session,
+ ) -> Result<(StatusCode, Json<Value>), AppError> {
+     if let Some(group_id) = session.get::<u32>("group_id").await? {
+-        let dc_context = &state.dc_context;
+-        log::info!("/checkStatus Getting chat members for group {group_id}");
+-        let chat_members = get_chat_contacts(dc_context, ChatId::new(group_id)).await?;
+-        match chat_members.len() {
+-            1 => Ok((StatusCode::OK, Json(json!({ "waiting": true })))),
+-            2 => {
+-                let member_id = chat_members
+-                    .into_iter()
+-                    .find(|&c| c != deltachat::contact::ContactId::SELF)
+-                    .context("could not find user member")?
+-                    .to_u32();
+-
+-                if !session.get::<bool>("sent").await?.unwrap_or(false) {
+-                    let Some((_, fingerprint)) =
+-                        login_identity(dc_context, ContactId::new(member_id)).await?
+-                    else {
+-                        log::warn!("/checkStatus Refusing contact {member_id}, no verified key.");
+-                        return Ok((StatusCode::FORBIDDEN, Json(json!({ "error": NO_KEY }))));
+-                    };
+-                    log::info!("/checkStatus Contact {member_id} authenticated as {fingerprint}.");
+-
+-                    let mut msg = Message::new(Viewtype::Text);
+-                    msg.set_text("This chat is a vehicle to connect you with me, the loginbot. You can leave this chat and delete it now.".to_string());
+-                    send_msg(dc_context, ChatId::new(group_id), &mut msg).await?;
+-
+-                    session.insert("contact_id", member_id).await?;
+-                    session.insert("sent", true).await?;
+-                }
+-                Ok((StatusCode::OK, Json(json!({ "success": true }))))
+-            }
+-            number_of_members => {
+-                log::error!("/checkStatus This must not happen. There is/are {number_of_members} in the group {group_id}");
+-                Err(AppError(Error::msg(format!(
+-                    "Error! number of chat member {group_id} is not 1 or 2"
+-                ))))
+-            }
+-        }
++        Ok(match check_attempt(&state, ChatId::new(group_id)).await? {
++            Progress::Waiting => (StatusCode::OK, Json(json!({ "waiting": true }))),
++            Progress::CodeSent => (StatusCode::OK, Json(json!({ "code_sent": true }))),
++            Progress::Refused => (StatusCode::FORBIDDEN, Json(json!({ "error": NO_KEY }))),
++            Progress::Expired => (StatusCode::GONE, Json(json!({ "error": EXPIRED }))),
++        })
+     } else {
+         Ok((
+             StatusCode::OK,
+@@ -380,6 +519,68 @@ async fn get_checkstatus(
+     }
+ }
+ 
++async fn post_confirm(
++    State(state): State<AppState>,
++    session: Session,
++    Form(form): Form<ConfirmForm>,
++) -> Result<(StatusCode, Json<Value>), AppError> {
++    let expired = (StatusCode::GONE, Json(json!({ "error": EXPIRED })));
++    let Some(group_id) = session.get::<u32>("group_id").await? else {
++        return Ok(expired);
++    };
++    let mut attempts = state.attempts.0.lock().await;
++    let Some(attempt) = attempts.get_mut(&group_id) else {
++        return Ok(expired);
++    };
++    let started = attempt.started;
++    let Some(scan) = attempt.scan.as_mut() else {
++        return Ok(expired);
++    };
++    if started.elapsed() > ATTEMPT_LIFETIME || scan.tries >= MAX_TRIES {
++        return Ok(expired);
++    }
++    scan.tries = scan.tries.saturating_add(1);
++    let typed: String = form.code.chars().filter(char::is_ascii_digit).collect();
++    if typed != scan.code {
++        let left = MAX_TRIES.saturating_sub(scan.tries);
++        return Ok((
++            StatusCode::FORBIDDEN,
++            Json(json!({ "error": "wrong code", "tries_left": left })),
++        ));
++    }
++    let member = scan.member;
++    attempts.remove(&group_id);
++    session.insert("contact_id", member.to_u32()).await?;
++    Ok((StatusCode::OK, Json(json!({ "success": true }))))
++}
++
++/// Seconds since the Unix epoch.
++fn now() -> Result<u64, Error> {
++    Ok(SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs())
++}
++
++/// Returns the contact and the age in seconds of a stored authorization code.
++fn read_auth_code(data: &[u8]) -> Result<Option<(ContactId, u64)>, Error> {
++    // Older versions stored the contact alone, and never removed it.
++    let Some((contact, issued)) = data.split_at_checked(4).filter(|(_, i)| i.len() == 8) else {
++        return Ok(None);
++    };
++    let contact_id = ContactId::new(u32::from_le_bytes(contact.try_into()?));
++    let issued = u64::from_le_bytes(issued.try_into()?);
++    Ok(Some((contact_id, now()?.saturating_sub(issued))))
++}
++
++/// Forgets authorization codes nobody has exchanged in time.
++fn remove_old_auth_codes(tree: &sled::Tree) -> Result<(), Error> {
++    for item in tree {
++        let (code, data) = item?;
++        if !read_auth_code(&data)?.is_some_and(|(_, age)| age <= AUTH_CODE_LIFETIME_IN_SECONDS) {
++            tree.remove(code)?;
++        }
++    }
++    Ok(())
++}
++
+ async fn get_authorize(
+     Query(queries): Query<AuthorizeQuery>,
+     State(state): State<AppState>,
+@@ -401,7 +602,9 @@ async fn get_authorize(
+     let same_attempt = session.get::<String>("state").await?.as_ref() == Some(&queries.state);
+     let contact_id = session.get::<u32>("contact_id").await?;
+     if let (true, Some(contact_id)) = (same_attempt, contact_id) {
+-        tree.insert(&auth_code, &contact_id.to_le_bytes())?;
++        remove_old_auth_codes(&tree)?;
++        let data = [&contact_id.to_le_bytes()[..], &now()?.to_le_bytes()[..]].concat();
++        tree.insert(&auth_code, data)?;
+         log::info!("/authorize Redirected. Clearing session state.");
+         // Flush the whole session so the next login starts completely fresh.
+         // (group_id and sent must not carry over to a second login attempt.)
+@@ -415,8 +618,12 @@ async fn get_authorize(
+         Ok(Redirect::temporary(url.as_str()).into_response())
+     } else {
+         log::info!("/authorize showing login screen");
+-        session.flush().await?;
+-        session.insert("state", &queries.state).await?;
++        // Keep the attempt if its page is only loaded again, as phones do
++        // when the browser was in the background.
++        if !same_attempt {
++            session.flush().await?;
++            session.insert("state", &queries.state).await?;
++        }
+         Ok(Html::from(state.login_html).into_response())
+     }
+ }
+@@ -445,10 +652,10 @@ async fn post_token(
+         }
+         let tree = state.db.open_tree("default")?;
+         log::debug!("/token Opened default tree in sled");
+-        // A code works only once.
+-        if let Some(data) = tree.remove(code)? {
+-            let bytes = <[u8; 4]>::try_from(&*data)?;
+-            let contact_id = ContactId::new(u32::from_le_bytes(bytes));
++        // A code works only once, and not for long.
++        let data = tree.remove(code)?;
++        let code = data.map(|d| read_auth_code(&d)).transpose()?.flatten();
++        if let Some((contact_id, 0..=AUTH_CODE_LIFETIME_IN_SECONDS)) = code {
+             let Some((contact, fingerprint)) =
+                 login_identity(&state.dc_context, contact_id).await?
+             else {
+@@ -468,6 +675,8 @@ async fn post_token(
+                         "id": fingerprint,
+                         "username": contact.get_authname(),
+                         "email": addr,
++                        // The code from the chat was typed in this browser.
++                        "confirmed": true,
+                     }
+                 })),
+             ));
+@@ -512,4 +721,24 @@ mod tests {
+         assert_eq!(legacy_map_len(&context).await?, 1);
+         Ok(())
+     }
++
++    #[test]
++    fn test_old_auth_codes_are_removed() -> Result<(), Error> {
++        let dir = tempfile::tempdir()?;
++        let tree = sled::open(dir.path())?.open_tree("default")?;
++        let entry = |age: u64| {
++            [
++                &7u32.to_le_bytes()[..],
++                &(now().unwrap() - age).to_le_bytes(),
++            ]
++            .concat()
++        };
++        tree.insert("fresh", entry(10))?;
++        tree.insert("old", entry(AUTH_CODE_LIFETIME_IN_SECONDS + 10))?;
++        tree.insert("older version", &7u32.to_le_bytes())?;
++        remove_old_auth_codes(&tree)?;
++        assert_eq!(tree.len(), 1);
++        assert!(tree.contains_key("fresh")?);
++        Ok(())
++    }
+ }
+diff --git a/src/main.rs b/src/main.rs
+index b2763a9..41ac792 100644
+--- a/src/main.rs
++++ b/src/main.rs
+@@ -9,7 +9,7 @@ use anyhow::Context as _;
+ use deltachat::config::Config;
+ use deltachat::context::ContextBuilder;
+ use deltachat::EventType;
+-use deltachat_loginbot::{build_router, seal_legacy_map, AppState, BotConfig};
++use deltachat_loginbot::{build_router, seal_legacy_map, AppState, Attempts, BotConfig};
+ 
+ #[tokio::main]
+ async fn main() -> anyhow::Result<()> {
+@@ -55,6 +55,7 @@ async fn main() -> anyhow::Result<()> {
+         db,
+         dc_context: ctx.clone(),
+         config: botconfig.clone(),
++        attempts: Attempts::default(),
+         login_html: String::from_utf8(read(static_dir.join("login.html"))?)?,
+     };
+     let backend = build_router(state, static_dir);
+diff --git a/tests/login_flow.rs b/tests/login_flow.rs
+index 095a7ec..54ab5a9 100644
+--- a/tests/login_flow.rs
++++ b/tests/login_flow.rs
+@@ -13,10 +13,14 @@
+ use std::time::Duration;
+ 
+ use anyhow::{Context as _, Result};
++use deltachat::chat::{get_chat_msgs, ChatItem};
+ use deltachat::config::Config;
+ use deltachat::context::ContextBuilder;
++use deltachat::message::Message;
+ use deltachat::securejoin::{get_securejoin_qr, join_securejoin};
+-use deltachat_loginbot::{build_router, seal_legacy_map, AppState, BotConfig, OAuthConfig};
++use deltachat_loginbot::{
++    build_router, seal_legacy_map, AppState, Attempts, BotConfig, OAuthConfig,
++};
+ use reqwest::redirect::Policy;
+ 
+ const CHATMAIL_DOMAIN: &str = match option_env!("CHATMAIL_DOMAIN") {
+@@ -79,8 +83,42 @@ async fn authorize(
+         .await?)
+ }
+ 
+-/// Opens the login page and scans its QR code, up to the point where the
+-/// page knows about the scan, but has not gone back to `/authorize` yet.
++/// Joins the group of an invite link and returns the code the bot sends there.
++async fn join(ctx: &deltachat::context::Context, link: &str) -> Result<String> {
++    let chat = join_securejoin(ctx, link).await?;
++    for _ in 0..120 {
++        tokio::time::sleep(Duration::from_millis(500)).await;
++        for item in get_chat_msgs(ctx, chat).await? {
++            let ChatItem::Message { msg_id } = item else {
++                continue;
++            };
++            let text = Message::load_from_db(ctx, msg_id).await?.get_text();
++            if let Some((code, _)) =
++                text.split_once(" is your code to sign in to forum.example.org.")
++            {
++                return Ok(code.to_string());
++            }
++        }
++    }
++    anyhow::bail!("no code in the chat within 60s")
++}
++
++/// Types a code on the login page.
++async fn confirm(
++    base_url: &str,
++    client: &reqwest::Client,
++    code: &str,
++) -> Result<reqwest::StatusCode> {
++    Ok(client
++        .post(format!("{base_url}/confirm"))
++        .form(&[("code", code)])
++        .send()
++        .await?
++        .status())
++}
++
++/// Opens the login page, scans its QR code and types the code from the chat,
++/// up to the point where the page would go back to `/authorize`.
+ async fn scan(
+     base_url: &str,
+     client: &reqwest::Client,
+@@ -93,7 +131,8 @@ async fn scan(
+     assert_eq!(resp.status(), 200, "requestQr failed");
+     let json: serde_json::Value = resp.json().await?;
+     let invite_link = json["link"].as_str().context("No invite link")?.to_string();
+-    join_securejoin(user_ctx, &invite_link).await?;
++    // The bot sends the code without the page asking for it.
++    let code = join(user_ctx, &invite_link).await?;
+ 
+     let mut joined = false;
+     for _ in 0..60 {
+@@ -103,12 +142,29 @@ async fn scan(
+         if let Some(error) = json.get("error") {
+             anyhow::bail!("Login refused by /checkStatus: {error}");
+         }
+-        if json.get("success").is_some() {
++        if json.get("code_sent").is_some() {
+             joined = true;
+             break;
+         }
+     }
+     assert!(joined, "user was not detected within 60s");
++
++    // Joining is not enough, the code has to be typed.
++    let resp = authorize(base_url, client, state).await?;
++    assert_eq!(resp.status(), 200, "signed in without the code");
++    let svg = client
++        .get(format!("{base_url}/requestQrSvg"))
++        .send()
++        .await?;
++    assert_eq!(svg.status(), 400, "the invite must be gone after a scan");
++    let wrong = if code == "000000" { "000001" } else { "000000" };
++    assert_eq!(confirm(base_url, client, wrong).await?, 403);
++    assert_eq!(confirm(base_url, client, &code).await?, 200);
++    assert_eq!(
++        confirm(base_url, client, &code).await?,
++        410,
++        "code used twice"
++    );
+     Ok(())
+ }
+ 
+@@ -203,8 +259,10 @@ async fn test_full_login_flow() -> Result<()> {
+                 redirect_uri: REDIRECT_URI.into(),
+             },
+             static_dir: Some(static_dir.clone()),
++            site_name: Some("forum.example.org".into()),
+             log_level: None,
+         },
++        attempts: Attempts::default(),
+         login_html: "<html>login</html>".into(),
+     };
+     let router = build_router(state, static_dir.clone());
+@@ -251,6 +309,7 @@ async fn test_full_login_flow() -> Result<()> {
+     let user_addr = user_ctx.get_config(Config::Addr).await?.unwrap_or_default();
+     let fingerprint = self_fingerprint(&user_ctx).await?;
+     assert_eq!(info["id"], fingerprint, "id is not the fingerprint");
++    assert_eq!(info["confirmed"], true);
+     assert_eq!(info["username"], "Test person", "profile name not returned");
+     assert_eq!(email, format!("{fingerprint}@{SHADOW_DOMAIN}"));
+     assert_ne!(email, user_addr, "real address leaked");
+@@ -273,6 +332,22 @@ async fn test_full_login_flow() -> Result<()> {
+         assert_eq!(resp.status(), 200, "signed in without a scan");
+     }
+ 
++    // Guessing ends the attempt, even with the right code in the end.
++    log::info!("--- Too many wrong codes ---");
++    authorize(&base_url, &client, "guess").await?;
++    let resp = client.get(format!("{base_url}/requestQr")).send().await?;
++    let json: serde_json::Value = resp.json().await?;
++    let link = json["link"].as_str().context("No invite link")?;
++    assert_eq!(confirm(&base_url, &client, "123456").await?, 410);
++    let code = join(&user_ctx, link).await?;
++    let wrong = if code == "000000" { "000001" } else { "000000" };
++    for _ in 0..5 {
++        assert_eq!(confirm(&base_url, &client, wrong).await?, 403);
++    }
++    assert_eq!(confirm(&base_url, &client, &code).await?, 410);
++    let resp = authorize(&base_url, &client, "guess").await?;
++    assert_eq!(resp.status(), 200, "signed in after too many wrong codes");
++
+     // Sealing, as the first start on an existing database does: the
+     // user is known to the bot by now, so they keep the address the
+     // relying party has their account under.
