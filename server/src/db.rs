@@ -833,7 +833,7 @@ pub struct Author {
     pub instance: String,
     pub account_created_at: Option<i64>,
     pub post_count: Option<i64>,
-    /// Their reviews here: all, published, not published.
+    /// Their reviews here: all, in the store now (also while an edit waits), not published.
     pub reviews: i64,
     pub approved: i64,
     pub rejected: i64,
@@ -1009,7 +1009,7 @@ impl Db {
                CASE WHEN m.id IS NULL THEN NULL WHEN m.name = '' THEN 'Unnamed account' ELSE m.name END, v.moderated_at,
                u.id, v.author_name, u.identity, u.instance, u.account_created_at, u.post_count,
                (SELECT COUNT(*) FROM reviews x WHERE x.user_id = u.id),
-               (SELECT COUNT(*) FROM reviews x WHERE x.user_id = u.id AND x.status = 'approved'),
+               (SELECT COUNT(*) FROM reviews x WHERE x.user_id = u.id AND x.pub_body IS NOT NULL),
                (SELECT COUNT(*) FROM reviews x WHERE x.user_id = u.id AND x.status = 'rejected'),
                (SELECT COUNT(*) FROM helpful h WHERE h.user_id = u.id),
                (SELECT COUNT(*) FROM helpful h WHERE h.review_id = v.id), u.name,
@@ -1680,7 +1680,7 @@ mod tests {
         db.save_review(a.id, "md-docs", "Great, but").unwrap();
         assert_eq!(db.public_reviews().unwrap()[0].1[0].body, before);
         let w = db.queue(Queue::Waiting, 10, 0).unwrap();
-        assert_eq!((w[0].author.reviews, w[0].author.approved), (1, 0));
+        assert_eq!((w[0].author.reviews, w[0].author.approved), (1, 1));
         db.moderate(
             id,
             m.id,

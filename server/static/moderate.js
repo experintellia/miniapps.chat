@@ -142,13 +142,26 @@ function changes(from, to) {
   const n = b.length, L = Array.from({ length: a.length + 1 }, () => new Uint16Array(n + 1));
   for (let i = a.length - 1; i >= 0; i--) for (let j = n - 1; j >= 0; j--) L[i][j] = a[i] === b[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
   const out = [];
-  let i = 0, j = 0;
-  const push = (tag, t) => { const last = out[out.length - 1]; if (last?.tagName === tag.toUpperCase()) last.append(t); else out.push(tag === "span" ? el("span", {}, t) : el(tag, {}, t)); };
+  let i = 0, j = 0, same = "", gone = "", added = "";
+  // words changed in a row stay together: first what goes, then what comes, not word by word in turn
+  const flush = () => {
+    const end = /\s$/.test(gone) && /\s$/.test(added) ? added.match(/\s+$/)[0] : "";
+    if (same) out.push(el("span", {}, same));
+    if (gone.trim()) out.push(el("del", {}, end ? gone.trimEnd() : gone));
+    if (gone.trim() && added.trim()) out.push(" ");
+    if (added.trim()) out.push(el("ins", {}, end ? added.trimEnd() : added));
+    if (end) out.push(end);
+    same = gone = added = "";
+  };
   while (i < a.length || j < n) {
-    if (i < a.length && j < n && a[i] === b[j]) { push("span", a[i]); i++; j++; }
-    else if (j < n && (i === a.length || L[i][j + 1] >= L[i + 1][j])) push("ins", b[j++]);
-    else push("del", a[i++]);
+    if (i < a.length && j < n && a[i] === b[j]) {
+      if (!a[i].trim() && (gone || added)) { gone += a[i]; added += a[i]; } // a space between two changed words
+      else { if (gone || added) flush(); same += a[i]; }
+      i++; j++;
+    } else if (j < n && (i === a.length || L[i][j + 1] >= L[i + 1][j])) added += b[j++];
+    else gone += a[i++];
   }
+  flush();
   return out;
 }
 /** The edit with its changes marked. When little of the old text is left, both versions one after the other. */
@@ -230,7 +243,8 @@ function reviewCard(r) {
   card.append(title, ...[
     el("div", { class: "mhead" }, appIcon(r.app_id), el("div", {},
       store ? el("a", { class: "app", href: `${store}/#app/${encodeURIComponent(r.app_id)}`, target: "_blank", rel: "noopener" }, name) : el("b", { class: "app" }, name),
-      el("p", { class: "muted" }, stars(r.stars), " ", ago(r.updated_at))), own ? el("span", { class: "badge own-mark" }, "Your own review") : null, statusBadge(r)),
+      el("p", { class: "muted" }, stars(r.stars), " ", ago(r.updated_at))), statusBadge(r)),
+    own ? el("p", { class: "badge own-mark" }, "Your own review") : null,
     reported ? el("div", { class: "reports" }, symbol(FLAG), el("span", {}, "Reported: ", r.reports.map(([why, n]) => `${n}× ${REASON[why] || why}`).join(", "))) : null,
     edit ? el("p", { class: "edit-note" }, symbol(PEN), el("span", {}, r.status === "rejected" ? "Edit of a published review. The store still shows the earlier version."
       : "Edit of a published review. The store shows the earlier version until this one is published.")) : null,
