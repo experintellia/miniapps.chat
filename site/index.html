@@ -503,8 +503,9 @@
            The periods in them are promises: docs/PRIVACY.md lists what has to be true first. -->
       <section data-policy="accounts" hidden>
         <h3>Our own server</h3>
-        <p>Signing in, rating, reviewing and uploading an app use a small server that we run ourselves, at
-          <span id="policy-host">a hosting provider that processes data on our behalf</span>. When your browser connects to it, the server
+        <p>Signing in, rating, reviewing and uploading an app use a small server that we run ourselves. That includes the sign-in
+          bot for Delta Chat, which is ours too. The server stands at
+          <span id="policy-host">a hosting company, which only processes data on our behalf</span>. When your browser connects to it, the server
           receives your IP address and technical details such as the time and the requested page. It uses the address to answer you, and
           keeps it in memory for up to a day where it limits how often something can be tried. We don't save IP addresses with
           your account, ratings, reviews or uploads. If something goes wrong, the address can end up in an error log.</p>
@@ -519,8 +520,11 @@
           <li>for a Fediverse account, its server, when it was created and how many posts it has, if the server says so;</li>
           <li>when you first and last signed in, your settings, and your role if you help run the store.</li>
         </ul>
-        <p>With Delta Chat, you write to a sign-in bot, which sees your profile name and your chat address. The store
-          itself doesn't receive the address. With a Fediverse account, your server learns that you sign in here; we read your
+        <p>With Delta Chat, you scan a code and your app exchanges a few messages with our own sign-in bot on our server. The bot
+          sees your profile name, your chat address and your key, and forgets them after 30 days. We don't save the address with your
+          account. Like all Delta Chat messages, these travel through mail servers (relays): yours and
+          <span id="policy-relay">the one our bot uses, which someone else may run</span>. The relays see both chat addresses and the time.</p>
+        <p>With a Fediverse account, your server learns that you sign in here; we read your
           profile once and never post.</p>
         <p>We need this to give you an account (Art. 6(1)(b) GDPR). The age of a Fediverse account and its number of posts help us
           notice fake ratings, which is our legitimate interest (Art. 6(1)(f) GDPR).</p>

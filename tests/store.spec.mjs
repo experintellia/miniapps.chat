@@ -860,10 +860,11 @@ test.describe("Privacy policy", () => {
 
   test("covers accounts once the service is set, and names the companies from operator.json", async ({ page }) => {
     await withMeta(page, { "xdcstore-service": "https://api.store.example", "xdcstore-submissions": "open" });
-    await page.route("**/operator.json", (r) => r.fulfill({ json: { service_host: "Example Hosting GmbH (Germany)", ai_provider: "Example AI Inc. (USA)" } }));
+    await page.route("**/operator.json", (r) => r.fulfill({ json: { service_host: "Example Hosting GmbH (Germany)", login_relay: "relay.example", ai_provider: "Example AI Inc. (USA)" } }));
     await open(page, "#privacy");
     await expect(policy(page)).toContainText("Delete my account", { useInnerText: true });
-    await expect(policy(page)).toContainText("at Example Hosting GmbH (Germany), which processes data on our behalf", { useInnerText: true });
+    await expect(policy(page)).toContainText("at Example Hosting GmbH (Germany), which only processes data on our behalf", { useInnerText: true });
+    await expect(policy(page)).toContainText("yours and the one our bot uses, relay.example.", { useInnerText: true });
     await expect(policy(page)).toContainText("The model is run by Example AI Inc. (USA).", { useInnerText: true });
     await expect(policy(page)).not.toContainText("No accounts, no cookies", { useInnerText: true });
   });

@@ -6,7 +6,7 @@ hidden until the feature is switched on, so the page never describes something t
 | Part | Shown when |
 | --- | --- |
 | Our own server, accounts, ratings and reviews | `<meta name="xdcstore-service">` in `site/index.html` is set |
-| Submissions | `<meta name="xdcstore-submissions" content="open">` in `site/index.html` |
+| Submissions | `<meta name="xdcstore-submissions" content="open">` in `site/index.html`; the Pages workflow sets it when the repository variable `SUBMISSIONS_OPEN` is `true` |
 
 `showPolicyParts()` in `site/app.js` does this. This is a draft written from the code, not legal advice.
 
@@ -19,6 +19,7 @@ into the policy of an open store if something really enforces it.
 | --- | --- | --- |
 | Accounts nobody signs in to | deleted after 24 months | **missing**: the service has `last_login_at`, but no clean-up yet |
 | Logs of the service and the web server in front of it | 14 days | **missing**: set it on the server. The service logs the account with sign-ins and moderation decisions |
+| What the Delta Chat sign-in bot knows (name, chat address, key, messages) | 30 days | **missing**: the bot keeps them in its `/data` for good, also after somebody deletes their store account |
 | Backups of the server | 7 days | the backup settings of the server. Longer backups need a longer period in the policy |
 | Sign-ins | 180 days (store), 30 days (staff pages) | the service (`auth.rs`) |
 | IP addresses for rate limits | up to a day, in memory only | the service (`limits.rs`) |
@@ -27,7 +28,8 @@ After restoring a backup, delete the accounts again that were deleted since it w
 
 ## Before you open submissions
 
-1. Link the submit page from Profile and set `xdcstore-submissions` to `open`.
+1. Link the submit page from Profile and set the repository variable `SUBMISSIONS_OPEN` to `true`, which publishes the page
+   and the policy's part about it.
 2. If the AI checks are on, set the repository variable `STORE_AI_PROVIDER` (company and country).
 3. Uploads need the service: do the next list too.
 4. Put the date of that day under "Last updated" in the policy.
@@ -36,8 +38,8 @@ After restoring a backup, delete the accounts again that were deleted since it w
 
 1. Make the periods above true, or change them in the policy.
 2. Set the repository variable `STORE_SERVICE_HOST` (company and country).
-3. Check what your Delta Chat sign-in bot keeps, and for how long. The policy only says what it sees. If somebody
-   else runs the bot, name them.
+3. Delta Chat: set the repository variable `STORE_LOGIN_RELAY` to the relay the sign-in bot has its address on. The policy
+   says that you run the bot yourself, on your own server. Change that if somebody else runs yours.
 4. Link the policy from both sign-in pages: the store's sign-in sheet and the service's `/login`.
 5. Set `xdcstore-service`, and the date under "Last updated".
 

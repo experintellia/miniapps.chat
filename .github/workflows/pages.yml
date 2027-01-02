@@ -65,6 +65,7 @@ jobs:
           STORE_DMCA_URL: ${{ vars.STORE_DMCA_URL }}
           STORE_DMCA_EMAIL: ${{ vars.STORE_DMCA_EMAIL }}
           STORE_SERVICE_HOST: ${{ vars.STORE_SERVICE_HOST }}
+          STORE_LOGIN_RELAY: ${{ vars.STORE_LOGIN_RELAY }}
           STORE_AI_PROVIDER: ${{ vars.STORE_AI_PROVIDER }}
       - name: Let Chromium use its sandbox (Ubuntu blocks the user namespaces it needs)
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
@@ -80,6 +81,11 @@ jobs:
       - name: Leave out the submit page while submissions are closed
         if: vars.SUBMISSIONS_OPEN != 'true'
         run: rm -r site/submit
+      - name: Show the privacy policy's part about submissions while they are open
+        if: vars.SUBMISSIONS_OPEN == 'true'
+        run: |
+          sed -i 's/<meta name="xdcstore-submissions" content="">/<meta name="xdcstore-submissions" content="open">/' site/index.html
+          grep -q '<meta name="xdcstore-submissions" content="open">' site/index.html
       - uses: actions/upload-pages-artifact@v5
         with:
           path: site
