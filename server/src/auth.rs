@@ -7,10 +7,11 @@
 //!   to rate and review. The store is on another origin, so a cookie wouldn't reach us from there.
 //!
 //! Staff tools (reviewer, moderator) only accept the cookie, so a store token that leaked out of a
-//! browser can rate and review but never moderate or merge.
+//! browser can rate and review but never moderate or merge. They also need a passkey, used in that session
+//! within the last hours (passkeys.rs).
 
 use crate::AppState;
-use crate::db::{Role, SessionKind, User};
+use crate::db::{Role, Session, SessionKind, User, now};
 use axum::extract::{FromRequestParts, Request, State};
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header, request::Parts};
 use axum::middleware::Next;
@@ -22,6 +23,10 @@ use std::sync::Arc;
 
 pub const COOKIE: &str = "xs_session";
 const COOKIE_TTL: i64 = 30 * 24 * 3600;
+/// How long the team pages stay open after a passkey was used.
+const PASSKEY_TTL: i64 = 12 * 3600;
+/// How recent the passkey, or the sign-in, must be for what changes who gets in.
+pub const RECENT: i64 = 10 * 60;
 const STORE_TTL: i64 = 180 * 24 * 3600;
 
 pub fn hash(token: &str) -> String {
@@ -95,14 +100,123 @@ pub fn start_session(
     state
         .db
         .create_session_in(&hash(&token), user.id, kind, COOKIE_TTL, Some(browser))?;
+    session_cookie(state, &token, COOKIE_TTL)
+}
+
+/// Like `start_session`, for someone who came from the store (login/open.rs).
+pub fn start_from_store(
+    state: &AppState,
+    user: &User,
+    browser: &str,
+) -> anyhow::Result<HeaderValue> {
+    let token = random_token();
+    let h = hash(&token);
+    let kind = SessionKind::LimitedCookie;
+    state
+        .db
+        .create_session_in(&h, user.id, kind, COOKIE_TTL, Some(browser))?;
+    state.db.mark_from_store(&h)?;
+    session_cookie(state, &token, COOKIE_TTL)
+}
+
+pub fn session_cookie(state: &AppState, token: &str, ttl: i64) -> anyhow::Result<HeaderValue> {
     let secure = if state.cfg.secure_cookies() {
         "; Secure"
     } else {
         ""
     };
     Ok(HeaderValue::from_str(&format!(
-        "{COOKIE}={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={COOKIE_TTL}{secure}"
+        "{COOKIE}={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={ttl}{secure}"
     ))?)
+}
+
+/// The store session of a request with a store token.
+pub fn store_session(state: &AppState, headers: &HeaderMap) -> Option<Session> {
+    let s = state.db.session(&hash(&bearer_token(headers)?)).ok()??;
+    (s.kind == SessionKind::Store).then_some(s)
+}
+
+/// The cookie session of a request, of either kind.
+pub fn cookie_session(state: &AppState, headers: &HeaderMap) -> Option<Session> {
+    let s = state.db.session(&hash(&cookie_token(headers)?)).ok()??;
+    (s.kind != SessionKind::Store).then_some(s)
+}
+
+fn within(at: Option<i64>, secs: i64) -> bool {
+    at.is_some_and(|t| now() - t < secs)
+}
+
+impl Session {
+    /// A passkey was used in this session in the last few minutes.
+    pub fn passkey_recent(&self) -> bool {
+        within(self.passkey_at, RECENT)
+    }
+    pub fn passkey_ok(&self) -> bool {
+        within(self.passkey_at, PASSKEY_TTL)
+    }
+    /// A full sign-in on this service's own pages, in the last few minutes: not one that came from the store,
+    /// and not one that can't prove which browser it belongs to.
+    pub fn just_signed_in(&self, extra: i64) -> bool {
+        self.kind == SessionKind::Cookie && now() - self.created_at < RECENT + extra
+    }
+    pub fn backup_recent(&self, extra: i64) -> bool {
+        within(self.backup_at, RECENT + extra)
+    }
+    /// The role this session shows and uses outside the team pages. One that came from the store has what the
+    /// store's token has.
+    fn plain_role(&self) -> Role {
+        let limited = self.kind == SessionKind::LimitedCookie;
+        if limited && !self.from_store && !self.passkey_ok() {
+            Role::User
+        } else {
+            self.user.role
+        }
+    }
+}
+
+/// What a browser still needs for the team pages.
+pub enum Team {
+    SignedOut,
+    NoRole,
+    /// It has a passkey and has to use it (again).
+    Confirm,
+    /// It has no passkey yet.
+    Add,
+    In(Box<Session>),
+}
+
+pub fn team(state: &AppState, headers: &HeaderMap) -> Team {
+    let Some(s) = cookie_session(state, headers) else {
+        return Team::SignedOut;
+    };
+    if !state.cfg.staff_passkeys {
+        return match (s.user.role, s.kind, s.from_store) {
+            (Role::User, ..) | (_, SessionKind::LimitedCookie, false) => Team::NoRole,
+            (_, SessionKind::Cookie, _) => Team::In(Box::new(s)),
+            // from the store: it needs the sign-in of these pages
+            _ => Team::SignedOut,
+        };
+    }
+    if s.user.role == Role::User {
+        return Team::NoRole;
+    }
+    if s.passkey_ok() {
+        return Team::In(Box::new(s));
+    }
+    match state.db.passkeys(s.user.id) {
+        Ok(p) if p.is_empty() => Team::Add,
+        _ => Team::Confirm,
+    }
+}
+
+/// 403 with a header that tells our pages (static/passkey.js) what to do about it: `confirm` or `add`.
+pub fn needs_passkey(what: &'static str) -> Response {
+    (
+        StatusCode::FORBIDDEN,
+        [("x-passkey", what)],
+        axum::Json(json!({ "error": "Please confirm with your passkey first.", "passkey": what })),
+    )
+        .into_response()
 }
 
 /// Start a store session and return its token. Only the hash is stored.
@@ -134,18 +248,12 @@ impl FromRequestParts<Arc<AppState>> for SignedIn {
             if parts.method != Method::GET && !has_csrf_header(&parts.headers) {
                 return Err((StatusCode::FORBIDDEN, "missing x-xdcstore header").into_response());
             }
-            match state.db.session_user(&hash(&t), SessionKind::Cookie) {
-                Ok(None) => state
-                    .db
-                    .session_user(&hash(&t), SessionKind::LimitedCookie)
-                    .map(|u| {
-                        u.map(|u| User {
-                            role: Role::User,
-                            ..u
-                        })
-                    }),
-                found => found,
-            }
+            state.db.session(&hash(&t)).map(|s| {
+                s.filter(|s| s.kind != SessionKind::Store).map(|s| User {
+                    role: s.plain_role(),
+                    ..s.user
+                })
+            })
         } else {
             Ok(None)
         };
@@ -160,38 +268,55 @@ impl FromRequestParts<Arc<AppState>> for SignedIn {
     }
 }
 
-fn has_csrf_header(h: &HeaderMap) -> bool {
+pub fn has_csrf_header(h: &HeaderMap) -> bool {
     h.get("x-xdcstore").is_some_and(|v| v == "1")
 }
 
 /// Someone with a staff role, signed in on this service's own pages (cookie only).
 /// Every state-changing request must also carry the `x-xdcstore: 1` header, which a cross-site form
 /// can't set, as a second guard next to the SameSite cookie.
-async fn staff(parts: &Parts, state: &AppState, ok: fn(Role) -> bool) -> Result<User, Response> {
-    let token =
-        cookie_token(&parts.headers).ok_or_else(|| StatusCode::UNAUTHORIZED.into_response())?;
-    let u = match state.db.session_user(&hash(&token), SessionKind::Cookie) {
-        Ok(Some(u)) => u,
-        _ => return Err(StatusCode::UNAUTHORIZED.into_response()),
+async fn staff(parts: &Parts, state: &AppState, ok: fn(Role) -> bool) -> Result<Session, Response> {
+    let s = match team(state, &parts.headers) {
+        Team::In(s) => s,
+        Team::SignedOut => return Err(StatusCode::UNAUTHORIZED.into_response()),
+        Team::NoRole => {
+            return Err((StatusCode::FORBIDDEN, "not allowed for your role").into_response());
+        }
+        Team::Confirm => return Err(needs_passkey("confirm")),
+        Team::Add => return Err(needs_passkey("add")),
     };
-    if !ok(u.role) {
+    if !ok(s.user.role) {
         return Err((StatusCode::FORBIDDEN, "not allowed for your role").into_response());
     }
     if parts.method != Method::GET && !has_csrf_header(&parts.headers) {
         return Err((StatusCode::FORBIDDEN, "missing x-xdcstore header").into_response());
     }
-    Ok(u)
+    Ok(*s)
 }
 
 /// Reviews app submissions (and can do everything a moderator can).
 pub struct Reviewer(pub User);
+/// The same, with a passkey used in the last few minutes: for what changes who gets in.
+pub struct RecentReviewer(pub User);
 /// Moderates written reviews. Reviewers count as moderators too.
 pub struct Moderator(pub User);
 
 impl FromRequestParts<Arc<AppState>> for Reviewer {
     type Rejection = Response;
     async fn from_request_parts(p: &mut Parts, s: &Arc<AppState>) -> Result<Self, Response> {
-        staff(p, s, |r| r == Role::Reviewer).await.map(Reviewer)
+        let r = staff(p, s, |r| r == Role::Reviewer).await?;
+        Ok(Reviewer(r.user))
+    }
+}
+
+impl FromRequestParts<Arc<AppState>> for RecentReviewer {
+    type Rejection = Response;
+    async fn from_request_parts(p: &mut Parts, s: &Arc<AppState>) -> Result<Self, Response> {
+        let r = staff(p, s, |r| r == Role::Reviewer).await?;
+        if s.cfg.staff_passkeys && !r.passkey_recent() {
+            return Err(needs_passkey("confirm"));
+        }
+        Ok(RecentReviewer(r.user))
     }
 }
 
@@ -200,7 +325,7 @@ impl FromRequestParts<Arc<AppState>> for Moderator {
     async fn from_request_parts(p: &mut Parts, s: &Arc<AppState>) -> Result<Self, Response> {
         staff(p, s, |r| matches!(r, Role::Moderator | Role::Reviewer))
             .await
-            .map(Moderator)
+            .map(|s| Moderator(s.user))
     }
 }
 
@@ -265,7 +390,20 @@ pub async fn me(
 
 /// DELETE /api/me: delete the signed-in account and everything it made (see `Db::delete_account`).
 /// The published files are written again in the next export round, within XDCSTORE_EXPORT_SECS.
-pub async fn delete_me(State(st): State<Arc<AppState>>, SignedIn(u): SignedIn) -> Response {
+/// An account with passkeys needs one of them for this. Otherwise a role from the configuration would come back at
+/// the next sign-in without them.
+pub async fn delete_me(
+    State(st): State<Arc<AppState>>,
+    headers: HeaderMap,
+    SignedIn(u): SignedIn,
+) -> Response {
+    if st.cfg.staff_passkeys
+        && st.db.passkeys(u.id).map_or(true, |p| !p.is_empty())
+        && !(bearer_token(&headers).is_none()
+            && cookie_session(&st, &headers).is_some_and(|s| s.passkey_recent()))
+    {
+        return needs_passkey("confirm");
+    }
     // not while a reviewer's decision about something they sent is being carried out
     let _turn = st.deciding.lock().await;
     let sent = st.db.my_waiting(u.id).unwrap_or_default();

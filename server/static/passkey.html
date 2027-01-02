@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Passkeys · __STORE_NAME__</title>
+<link rel="stylesheet" href="/static/review.css">
+</head>
+<body class="auth">
+<header class="top">
+  __STORE__
+  <a href="/moderate" class="brand">__STORE_NAME__ <span>team</span></a>
+  <div class="who"><form method="post" action="/logout"><button class="link">Sign out</button></form></div>
+</header>
+<main class="narrow" id="main"><p class="muted">Loading…</p></main>
+<div id="status" class="visually-hidden" role="status"></div>
+<script src="/static/passkey.js"></script>
+<script src="/static/passkey-page.js"></script>
+</body>
+</html>

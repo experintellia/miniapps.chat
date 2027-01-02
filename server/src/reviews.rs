@@ -6,7 +6,7 @@
 //! count and review history next to each review.
 
 use crate::AppState;
-use crate::auth::{Moderator, Reviewer, SignedIn};
+use crate::auth::{Moderator, RecentReviewer, Reviewer, SignedIn};
 use crate::db::{Moderated, Queue, REJECT_REASONS, REPORT_REASONS, Role, clean_text};
 use crate::ratings::{err, not_in_store, valid_app_id};
 use axum::Json;
@@ -444,7 +444,12 @@ pub async fn users(
     Query(q): Query<UsersQuery>,
 ) -> Response {
     match st.db.users(q.q.trim(), 50) {
-        Ok(u) => Json(json!({ "users": u })).into_response(),
+        Ok(u) => {
+            // who still has to add a passkey: until then, their sign-in alone is enough to add one
+            let since = st.cfg.staff_passkeys.then(|| st.db.passkeys_since());
+            let since = since.and_then(Result::ok);
+            Json(json!({ "users": u, "passkeys": since })).into_response()
+        }
         Err(e) => err(StatusCode::INTERNAL_SERVER_ERROR, e),
     }
 }
@@ -458,7 +463,7 @@ pub struct SetRole {
 /// not for themselves (so nobody locks the last reviewer out by accident).
 pub async fn set_role(
     State(st): State<Arc<AppState>>,
-    Reviewer(r): Reviewer,
+    RecentReviewer(r): RecentReviewer,
     Path(id): Path<i64>,
     Json(s): Json<SetRole>,
 ) -> Response {

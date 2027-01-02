@@ -28,6 +28,7 @@ tokio = { version = "1", features = ["full"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 zip = { version = "9", default-features = false, features = ["deflate"] }
+webauthn-rs = "0.6"
 
 [dev-dependencies]
 aws-lc-rs = "1"

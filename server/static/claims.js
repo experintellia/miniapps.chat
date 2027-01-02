@@ -22,7 +22,7 @@ const trouble = (status) => (status ? "The store didn't answer properly. Please 
 async function api(path, { method = "GET", body } = {}) {
   const res = await fetch(path, { method, headers: { "x-xdcstore": "1", ...(body ? { "content-type": "application/json" } : {}) }, body: body && JSON.stringify(body) }).catch(() => { throw new Error(trouble()); });
   if (res.status === 401) { location.href = "/login?next=/claims"; throw new Error("signed out"); }
-  if (res.status === 403) throw new Error("Only reviewers can see this.");
+  if (res.status === 403 && !res.headers.get("x-passkey")) throw new Error("Only reviewers can see this.");
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || trouble(res.status));
   return data;

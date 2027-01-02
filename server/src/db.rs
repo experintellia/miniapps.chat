@@ -72,6 +72,27 @@ pub enum SessionKind {
     Store,
 }
 
+/// A session with everything that decides what it may do (see auth.rs).
+pub struct Session {
+    pub hash: String,
+    pub user: User,
+    pub kind: SessionKind,
+    pub from_store: bool,
+    pub created_at: i64,
+    pub expires_at: i64,
+    pub passkey_at: Option<i64>,
+    pub backup_at: Option<i64>,
+    pub browser: Option<String>,
+}
+
+pub struct PasskeyRow {
+    pub id: i64,
+    pub name: String,
+    pub created_at: i64,
+    pub used_at: Option<i64>,
+    pub data: String,
+}
+
 const USER_COLS: &str =
     "u.id, u.identity, u.name, u.role, u.instance, u.account_created_at, u.post_count";
 
@@ -129,6 +150,15 @@ CREATE TABLE IF NOT EXISTS fedi_apps (
   PRIMARY KEY (instance, redirect_uri)
 );
 -- Hashes of login codes already taken (the Delta Chat bot would accept them again).
+CREATE TABLE IF NOT EXISTS passkeys (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  cred_id TEXT NOT NULL UNIQUE,
+  data TEXT NOT NULL,
+  name TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  used_at INTEGER
+);
 CREATE TABLE IF NOT EXISTS used_codes (
   hash TEXT PRIMARY KEY,
   used_at INTEGER NOT NULL
@@ -353,6 +383,14 @@ const ADDED_COLUMNS: &[(&str, &str, &str)] = &[
     ("sessions", "kind", "TEXT NOT NULL DEFAULT 'cookie'"),
     // the browser a session was started in (auth::BROWSER), so signing out on one side ends the other too
     ("sessions", "browser", "TEXT"),
+    // opened from the store with a one-time code (login/open.rs)
+    ("sessions", "from_store", "INTEGER NOT NULL DEFAULT 0"),
+    // when a passkey, or the backup code, was last used in this session (passkeys.rs)
+    ("sessions", "passkey_at", "INTEGER"),
+    ("sessions", "backup_at", "INTEGER"),
+    // the account's number for passkeys, which says nothing about it, and the hash of its backup code
+    ("users", "passkey_handle", "TEXT"),
+    ("users", "backup_hash", "TEXT"),
     // the version the store shows (NULL: nothing), and what it was before the last decision, for Undo
     ("reviews", "pub_body", "TEXT"),
     ("reviews", "pub_name", "TEXT"),
@@ -686,6 +724,227 @@ impl Db {
             user_row,
         )
         .optional()?)
+    }
+
+    /// Everything about a session of any kind, or None if it ran out.
+    pub fn session(&self, token_hash: &str) -> Result<Option<Session>> {
+        let c = self.0.lock().unwrap();
+        Ok(c.query_row(
+            &format!(
+                "SELECT {USER_COLS}, s.kind, s.from_store, s.created_at, s.expires_at, s.passkey_at, s.backup_at, s.browser
+                 FROM sessions s JOIN users u ON u.id = s.user_id
+                 WHERE s.token_hash = ?1 AND s.expires_at >= ?2 AND u.identity NOT LIKE 'deleted:%'"
+            ),
+            params![token_hash, now()],
+            |r| {
+                Ok(Session {
+                    hash: token_hash.to_string(),
+                    user: user_row(r)?,
+                    kind: match r.get::<_, String>(7)?.as_str() {
+                        "cookie" => SessionKind::Cookie,
+                        "store" => SessionKind::Store,
+                        _ => SessionKind::LimitedCookie,
+                    },
+                    from_store: r.get(8)?,
+                    created_at: r.get(9)?,
+                    expires_at: r.get(10)?,
+                    passkey_at: r.get(11)?,
+                    backup_at: r.get(12)?,
+                    browser: r.get(13)?,
+                })
+            },
+        )
+        .optional()?)
+    }
+
+    /// Notes that this cookie session came from the store.
+    pub fn mark_from_store(&self, token_hash: &str) -> Result<()> {
+        self.0.lock().unwrap().execute(
+            "UPDATE sessions SET from_store = 1 WHERE token_hash = ?1",
+            [token_hash],
+        )?;
+        Ok(())
+    }
+
+    /// Ties a session to this browser value, so signing out in the store ends it too. Sessions from before
+    /// these values have none.
+    pub fn set_browser(&self, token_hash: &str, browser: &str) -> Result<()> {
+        self.0.lock().unwrap().execute(
+            "UPDATE sessions SET browser = ?2 WHERE token_hash = ?1",
+            params![token_hash, browser],
+        )?;
+        Ok(())
+    }
+
+    /// Whether somebody is signed in in the store with this browser value.
+    pub fn store_session_in(&self, browser: &str) -> Result<bool> {
+        let c = self.0.lock().unwrap();
+        Ok(c.query_row(
+            "SELECT EXISTS (SELECT 1 FROM sessions WHERE browser = ?1 AND kind = 'store' AND expires_at >= ?2)",
+            params![browser, now()],
+            |r| r.get(0),
+        )?)
+    }
+
+    /// After a sign-in as `user_id`: nobody else stays signed in in this browser.
+    pub fn end_others_in(&self, browser: &str, user_id: i64) -> Result<()> {
+        self.0.lock().unwrap().execute(
+            "DELETE FROM sessions WHERE browser = ?1 AND user_id != ?2",
+            params![browser, user_id],
+        )?;
+        Ok(())
+    }
+
+    // ---------- passkeys (passkeys.rs) ----------
+
+    /// A passkey was used in this session. It gets a new token, so whoever else knows the old one gets nothing
+    /// from it. False if the session ended meanwhile.
+    pub fn passkey_used(&self, old_hash: &str, new_hash: &str) -> Result<bool> {
+        let n = self.0.lock().unwrap().execute(
+            "UPDATE sessions SET token_hash = ?2, passkey_at = ?3, backup_at = NULL WHERE token_hash = ?1",
+            params![old_hash, new_hash, now()],
+        )?;
+        Ok(n == 1)
+    }
+
+    pub fn passkeys(&self, user_id: i64) -> Result<Vec<PasskeyRow>> {
+        let c = self.0.lock().unwrap();
+        let mut st = c.prepare(
+            "SELECT id, name, created_at, used_at, data FROM passkeys WHERE user_id = ?1 ORDER BY id",
+        )?;
+        let rows = st.query_map([user_id], |r| {
+            Ok(PasskeyRow {
+                id: r.get(0)?,
+                name: r.get(1)?,
+                created_at: r.get(2)?,
+                used_at: r.get(3)?,
+                data: r.get(4)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// When each account got its oldest passkey.
+    pub fn passkeys_since(&self) -> Result<std::collections::HashMap<i64, i64>> {
+        let c = self.0.lock().unwrap();
+        let mut st = c.prepare("SELECT user_id, MIN(created_at) FROM passkeys GROUP BY user_id")?;
+        let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// The account's random number for passkeys; `new` if it has none yet.
+    pub fn passkey_handle(&self, user_id: i64, new: &str) -> Result<String> {
+        let c = self.0.lock().unwrap();
+        c.execute(
+            "UPDATE users SET passkey_handle = ?2 WHERE id = ?1 AND passkey_handle IS NULL",
+            params![user_id, new],
+        )?;
+        Ok(c.query_row(
+            "SELECT passkey_handle FROM users WHERE id = ?1",
+            [user_id],
+            |r| r.get(0),
+        )?)
+    }
+
+    /// Adds a passkey. With `first`, only if the account has none yet, checked and written in one go. False if
+    /// it wasn't added.
+    pub fn add_passkey(
+        &self,
+        user_id: i64,
+        cred_id: &str,
+        data: &str,
+        name: &str,
+        first: bool,
+    ) -> Result<bool> {
+        let n = self.0.lock().unwrap().execute(
+            "INSERT OR IGNORE INTO passkeys (user_id, cred_id, data, name, created_at, used_at)
+             SELECT ?1, ?2, ?3, ?4, ?5, ?5
+             WHERE ?6 = 0 OR NOT EXISTS (SELECT 1 FROM passkeys WHERE user_id = ?1)",
+            params![user_id, cred_id, data, name, now(), first],
+        )?;
+        Ok(n == 1)
+    }
+
+    pub fn save_passkey_use(&self, id: i64, data: &str) -> Result<()> {
+        self.0.lock().unwrap().execute(
+            "UPDATE passkeys SET data = ?2, used_at = ?3 WHERE id = ?1",
+            params![id, data, now()],
+        )?;
+        Ok(())
+    }
+
+    /// Removes a passkey, but never the last one. The account's other sessions need a passkey again.
+    pub fn remove_passkey(&self, user_id: i64, id: i64, session: &str) -> Result<bool> {
+        let mut c = self.0.lock().unwrap();
+        let tx = c.transaction()?;
+        let n = tx.execute(
+            "DELETE FROM passkeys WHERE id = ?2 AND user_id = ?1
+               AND (SELECT COUNT(*) FROM passkeys WHERE user_id = ?1) > 1",
+            params![user_id, id],
+        )?;
+        if n == 1 {
+            tx.execute(
+                "UPDATE sessions SET passkey_at = NULL WHERE user_id = ?1 AND token_hash != ?2",
+                params![user_id, session],
+            )?;
+        }
+        tx.commit()?;
+        Ok(n == 1)
+    }
+
+    pub fn has_backup_code(&self, user_id: i64) -> Result<bool> {
+        let c = self.0.lock().unwrap();
+        Ok(c.query_row(
+            "SELECT backup_hash IS NOT NULL FROM users WHERE id = ?1",
+            [user_id],
+            |r| r.get(0),
+        )?)
+    }
+
+    pub fn set_backup_code(&self, user_id: i64, hash: &str) -> Result<()> {
+        self.0.lock().unwrap().execute(
+            "UPDATE users SET backup_hash = ?2 WHERE id = ?1",
+            params![user_id, hash],
+        )?;
+        Ok(())
+    }
+
+    /// Uses up the backup code: this session may then add a passkey. False if the code is wrong.
+    pub fn use_backup_code(&self, user_id: i64, hash: &str, session: &str) -> Result<bool> {
+        let mut c = self.0.lock().unwrap();
+        let tx = c.transaction()?;
+        let n = tx.execute(
+            "UPDATE users SET backup_hash = NULL WHERE id = ?1 AND backup_hash = ?2",
+            params![user_id, hash],
+        )?;
+        if n == 1 {
+            tx.execute(
+                "UPDATE sessions SET backup_at = ?2 WHERE token_hash = ?1",
+                params![session, now()],
+            )?;
+        }
+        tx.commit()?;
+        Ok(n == 1)
+    }
+
+    /// For the server's operator (`xdcstore reset-passkeys`): takes away an account's passkeys and backup code,
+    /// and signs it out everywhere. How many passkeys it had, or None if there is no such account.
+    pub fn reset_passkeys(&self, identity: &str) -> Result<Option<usize>> {
+        let mut c = self.0.lock().unwrap();
+        let tx = c.transaction()?;
+        let id: Option<i64> = tx
+            .query_row(
+                "SELECT id FROM users WHERE identity = ?1",
+                [identity],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let Some(id) = id else { return Ok(None) };
+        let n = tx.execute("DELETE FROM passkeys WHERE user_id = ?1", [id])?;
+        tx.execute("UPDATE users SET backup_hash = NULL WHERE id = ?1", [id])?;
+        tx.execute("DELETE FROM sessions WHERE user_id = ?1", [id])?;
+        tx.commit()?;
+        Ok(Some(n))
     }
 
     pub fn delete_session(&self, token_hash: &str) -> Result<()> {
@@ -2637,6 +2896,7 @@ impl Db {
         }
         tx.execute("DELETE FROM favourites WHERE user_id = ?1", [user_id])?;
         tx.execute("DELETE FROM sessions WHERE user_id = ?1", [user_id])?;
+        tx.execute("DELETE FROM passkeys WHERE user_id = ?1", [user_id])?;
         tx.execute(
             "UPDATE reviews SET moderated_by = NULL WHERE moderated_by = ?1",
             [user_id],
@@ -2646,7 +2906,8 @@ impl Db {
         tx.execute(
                 "UPDATE users SET identity = 'deleted:' || id, name = 'Deleted account', role = 'user',
                    instance = '', account_created_at = NULL, post_count = NULL, last_login_at = NULL,
-                   role_from_config = 0, show_handle = 0, nickname = NULL, favourites_sync = 1 WHERE id = ?1",
+                   role_from_config = 0, show_handle = 0, nickname = NULL, favourites_sync = 1,
+                   passkey_handle = NULL, backup_hash = NULL WHERE id = ?1",
                 [user_id],
             )?;
         tx.commit()?;
@@ -2654,11 +2915,12 @@ impl Db {
     }
 
     /// Accounts with no sign-in (and, for old rows, no creation) since `before` (unix seconds).
-    /// Accounts already reduced to "Deleted account" are left out.
+    /// Accounts already reduced to "Deleted account" are left out, and accounts with a role: a role from the
+    /// configuration would come back at the next sign-in, but without the passkeys that protect it.
     pub fn unused_accounts(&self, before: i64) -> Result<Vec<i64>> {
         let c = self.0.lock().unwrap();
         let mut st = c.prepare(
-            "SELECT id FROM users WHERE COALESCE(last_login_at, created_at) < ?1 AND identity NOT LIKE 'deleted:%'",
+            "SELECT id FROM users WHERE COALESCE(last_login_at, created_at) < ?1 AND role = 'user' AND identity NOT LIKE 'deleted:%'",
         )?;
         let ids = st
             .query_map([before], |r| r.get(0))?
