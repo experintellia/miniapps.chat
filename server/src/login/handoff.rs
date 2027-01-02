@@ -6,7 +6,7 @@
 //!   the bot sends its code into the chat, and we pass on what the person types.
 //! - **Fediverse**: the login runs in the browser as usual and ends on `/auth/code`, which shows a code of ours.
 //!
-//! A link of such a login can be passed on, like any other. So what it gives away is only the code, never the
+//! A link of such a login can be passed on. So what it gives away is only the code, never the
 //! sign-in: the code counts only together with the `secret`, which never leaves the store that started. To get
 //! into somebody's account, a stranger would need to be told that code, which the page and the chat warn about.
 //! Until the code is right, the answers don't tell whether anybody used the link.

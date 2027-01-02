@@ -115,6 +115,12 @@ test.describe("reviewer UI", () => {
         await page.click(`.tabs [data-key="${key}"]`);
         await expect(page.locator(`.tabs [data-key="${key}"]`)).toHaveAttribute("aria-selected", "true");
         await fits(`#${n} ${key}`);
+        if (!["changes", "code"].includes(key)) continue;
+        await page.locator(".files button[data-file]").first().click(); // opens over the whole screen
+        await expect(page.locator(".file-sheet .editor > *").first()).toBeVisible();
+        await fits(`#${n} ${key}, a file`);
+        await page.click("text=‹ Files");
+        await expect(page.locator(".file-sheet")).toHaveCount(0);
       }
     }
   });

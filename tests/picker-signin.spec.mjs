@@ -6,7 +6,7 @@ import { BIN, startService, startStore } from "./service.mjs";
 import fs from "node:fs";
 import { axe as check } from "./axe.mjs";
 
-const PORT = 8261, STORE = 4189, MASTODON = 8262;
+const PORT = 8331, STORE = 4189, MASTODON = 8332;
 const IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148";
 const ANDROID = "Mozilla/5.0 (Linux; Android 15; Pixel 9; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/140.0 Mobile Safari/537.36";
 const phone = { ...devices["iPhone 14"], defaultBrowserType: undefined, serviceWorkers: "block" };
@@ -36,7 +36,7 @@ test.describe("signing in inside Delta Chat", () => {
   test.skip(!BIN, "set XDCSTORE_BIN to the xdcstore binary");
   test.describe.configure({ mode: "serial" });
   test.beforeAll(async () => {
-    svc = await startService({ port: PORT, mockPorts: { mastodon: MASTODON, misskey: 8263, loginbot: 8264 },
+    svc = await startService({ port: PORT, mockPorts: { mastodon: MASTODON, misskey: 8333, loginbot: 8334 },
       env: { XDCSTORE_STORE_ORIGINS: `http://127.0.0.1:${STORE}`, XDCSTORE_TRUST_PROXY: "1", XDCSTORE_REVIEWERS: `fedi:@ann@127.0.0.1:${MASTODON}` } });
     store = await startStore({ port: STORE, service: svc.base });
   });

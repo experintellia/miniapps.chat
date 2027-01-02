@@ -6,6 +6,7 @@ use crate::AppState;
 use crate::login::net::is_public;
 use anyhow::{Context, Result, bail};
 use reqwest::{Response, Url};
+use serde::Deserialize;
 use serde_json::{Map, Value};
 use std::net::SocketAddr;
 use std::time::Duration;
@@ -15,6 +16,25 @@ pub struct Found {
     url: Url,
     /// The release's tag; empty for a direct link.
     pub version: String,
+}
+
+/// Only what is needed of the forge's answer, so that a long one doesn't fill the memory.
+#[derive(Deserialize)]
+struct Release {
+    tag_name: String,
+    #[serde(default)]
+    draft: bool,
+    #[serde(default)]
+    assets: Vec<Asset>,
+}
+
+#[derive(Deserialize)]
+struct Asset {
+    name: String,
+    #[serde(default)]
+    url: String,
+    #[serde(default)]
+    browser_download_url: String,
 }
 
 fn str_of<'a>(sub: &'a Map<String, Value>, k: &str) -> Option<&'a str> {
@@ -40,10 +60,20 @@ pub async fn find(st: &AppState, sub: &Map<String, Value>) -> Result<Found, Stri
     }
     let forge = str_of(sub, "forge").unwrap_or("github.com");
     let repo = str_of(sub, "repo").unwrap_or_default();
+    if forge != "github.com"
+        && !st
+            .catalog
+            .forgejo_servers()
+            .await
+            .iter()
+            .any(|s| s == forge)
+    {
+        return Err(format!("This store doesn't take releases from {forge}."));
+    }
     let asked = async {
         let mut res = get(st, repo_url(forge, repo)?, "application/json").await?;
         let body = read(&mut res, 4 * 1024 * 1024).await?;
-        Ok::<Value, anyhow::Error>(serde_json::from_slice(&body)?)
+        Ok::<Vec<Release>, anyhow::Error>(serde_json::from_slice(&body)?)
     };
     let releases = asked.await.map_err(|e| {
         tracing::info!("releases of a submission: {e:#}");
@@ -58,34 +88,30 @@ pub async fn find(st: &AppState, sub: &Map<String, Value>) -> Result<Found, Stri
 }
 
 /// The newest release with one .xdc (or with `asset`). Drafts don't count.
-fn pick(releases: &Value, forge: &str, asset: Option<&str>) -> Option<Found> {
-    releases.as_array()?.iter().find_map(|r| {
-        if r["draft"] == true {
+fn pick(releases: &[Release], forge: &str, asset: Option<&str>) -> Option<Found> {
+    releases.iter().find_map(|r| {
+        if r.draft {
             return None;
         }
-        let files = r["assets"].as_array()?.iter();
-        let mut xdcs = files.filter(|a| {
-            let name = a["name"].as_str().unwrap_or_default();
-            name.ends_with(".xdc") && asset.is_none_or(|x| x == name)
-        });
+        let named = |a: &&Asset| a.name.ends_with(".xdc") && asset.is_none_or(|x| x == a.name);
+        let mut xdcs = r.assets.iter().filter(named);
         let (one, None) = (xdcs.next()?, xdcs.next()) else {
             return None;
         };
         // GitHub's own address of the file also works with a token; a Forgejo release may link to other servers
         let github = forge == "github.com";
-        let url = one[if github {
-            "url"
+        let url = if github {
+            &one.url
         } else {
-            "browser_download_url"
-        }]
-        .as_str()?;
+            &one.browser_download_url
+        };
         let from = if github { "api.github.com" } else { forge };
         let url = Url::parse(url)
             .ok()
             .filter(|u| u.scheme() == "https" && u.host_str() == Some(from))?;
         Some(Found {
             url,
-            version: r["tag_name"].as_str()?.to_string(),
+            version: r.tag_name.clone(),
         })
     })
 }
@@ -226,6 +252,7 @@ mod tests {
             { "tag_name": "v2", "assets": [file("a.xdc", "elsewhere.example"), file("notes.txt", "git.example")] },
             { "tag_name": "v1", "assets": [file("a.xdc", "git.example")] },
         ]);
+        let all: Vec<Release> = serde_json::from_value(all).unwrap();
         let tag = |forge: &str, asset: Option<&str>| pick(&all, forge, asset).map(|f| f.version);
         assert_eq!(tag("github.com", None).unwrap(), "v2");
         assert_eq!(tag("github.com", Some("b.xdc")).unwrap(), "v3");

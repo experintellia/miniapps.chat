@@ -104,6 +104,15 @@ fn network(ip: IpAddr) -> IpAddr {
     }
 }
 
+/// The /48 an IPv6 address is in: one customer can have all of it.
+pub fn site(ip: IpAddr) -> Option<IpAddr> {
+    let IpAddr::V6(v6) = ip else {
+        return None;
+    };
+    let [a, b, c, ..] = v6.segments();
+    Some(std::net::Ipv6Addr::new(a, b, c, 0, 0, 0, 0, 0).into())
+}
+
 impl<S: Send + Sync> FromRequestParts<S> for ClientIp {
     type Rejection = Infallible;
     async fn from_request_parts(parts: &mut Parts, _: &S) -> Result<Self, Self::Rejection> {
@@ -130,6 +139,13 @@ impl<S: Send + Sync> FromRequestParts<S> for ClientIp {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_site_is_the_first_48_bits() {
+        let ip = |s: &str| s.parse::<IpAddr>().unwrap();
+        assert_eq!(site(ip("2001:db8:1:2::3")), Some(ip("2001:db8:1::")));
+        assert_eq!(site(ip("192.0.2.1")), None);
+    }
 
     #[test]
     fn ipv6_counts_by_network() {
