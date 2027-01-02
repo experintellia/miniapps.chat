@@ -425,18 +425,21 @@ function renderHome() {
   $("#show-all").replaceChildren(`Show all ${allApps.length} apps `, el("span", { class: "chev", "aria-hidden": "true" }, "›"));
 }
 
+function searchApps(q) {
+  const words = q.trim().toLowerCase().split(/\s+/);
+  return allApps.filter((app) => {
+    const hay = [app.name, app.polished ? "polished" : "", app.subtitle, app.description, app.before_you_start, app.category, CATEGORY_LABEL[app.category], app.author, ...app.tags.map(tagLabel), ...behaviourOf(app).map((b) => BEHAVIOUR[b][2]),
+      ...(app.editions || []).flatMap((e) => [e.app.name, e.label])].join(" ").toLowerCase();
+    return words.every((w) => hay.includes(w));
+  });
+}
 function renderSearch() {
   const q = $("#search").value.trim().toLowerCase();
   $("#browse").hidden = q !== "";
   $("#results").hidden = q === "";
   $("#discover-title").textContent = q ? "Search" : "Discover";
   if (!q) return;
-  const words = q.split(/\s+/);
-  const hits = allApps.filter((app) => {
-    const hay = [app.name, app.polished ? "polished" : "", app.subtitle, app.description, app.before_you_start, app.category, CATEGORY_LABEL[app.category], app.author, ...app.tags.map(tagLabel), ...behaviourOf(app).map((b) => BEHAVIOUR[b][2]),
-      ...(app.editions || []).flatMap((e) => [e.app.name, e.label])].join(" ").toLowerCase();
-    return words.every((w) => hay.includes(w));
-  });
+  const hits = searchApps(q);
   $("#results-title").textContent = `${hits.length} result${hits.length === 1 ? "" : "s"}`;
   say($("#results-title").textContent, 600); // once typing pauses
   $("#results-list").replaceChildren(...(hits.length ? hits.map((a) => tile(a)) : [el("li", { class: "empty" }, "No apps match your search.")]));
@@ -629,7 +632,7 @@ function detailView(app) {
     el("div", { class: "d-head" }, bigIcon(app, 118),
       el("div", { class: "d-title" }, el("h1", { id: "d-name" }, app.name), el("p", {}, subtitleOf(app)), polishedBadge(app),
         app.author ? authorLink(app.author, "d-dev") : null,
-        el("div", { class: "d-actions" }, getButton(app, "solid"), favButton(app), shareButton(app)))),
+        el("div", { class: "d-actions" }, getButton(app, "solid"), favButton(app), listButton(app), shareButton(app)))),
     editionPicker(app),
     stats,
     startNote(app),
@@ -776,10 +779,13 @@ let my = null;
     const mine = key || sessionStorage.getItem(MY_KEY); // after a reload
     if (!mine) return;
     const last = JSON.parse(localStorage.getItem(MY_KEY));
-    my = { key: mine, apps: last?.key === mine ? last.apps : [], state: "loading" };
-  } catch { if (key) my = { key, apps: [], state: "loading" }; }
+    my = { key: mine, apps: last?.key === mine ? last.apps : [], lists: last?.key === mine ? listsIn(last) : [], state: "loading" };
+  } catch { if (key) my = { key, apps: [], lists: [], state: "loading" }; }
   if (key) history.replaceState(null, "", location.pathname + location.search);
 })();
+// what an address or the browser's storage says, as far as it looks like lists
+function listsIn(x) { return Array.isArray(x?.lists) ? x.lists.filter((l) => Number.isInteger(l?.id) && typeof l.name === "string" && Array.isArray(l.apps)) : []; }
+const myLists = () => (my && !storeToken() ? my.lists : []);
 const myFavs = () => (my && !storeToken() ? my.apps : []);
 const shownFavs = () => [...new Set([...getFavs(), ...myFavs()])];
 const HEART = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.5s-7.5-4.6-9.2-9.1C1.6 8 3.6 4.5 7.1 4.5c2 0 3.5 1.1 4.9 2.8 1.4-1.7 2.9-2.8 4.9-2.8 3.5 0 5.5 3.5 4.3 6.9-1.7 4.5-9.2 9.1-9.2 9.1Z"/></svg>';
@@ -915,6 +921,8 @@ function drawProfile() {
   const first = favs.length || !SERVICE ? $("#p-favs") : $("#signin-card");
   const second = first.id === "p-favs" ? $("#signin-card") : $("#p-favs");
   if (second.compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING) second.before(first);
+  if ($("#p-favs").nextElementSibling.id !== "p-mylists") $("#p-favs").after($("#p-mylists"));
+  drawMyLists();
 }
 const FAVS_SHOWN = 4;
 // as tall as tile(), whatever the text size
@@ -939,13 +947,15 @@ for (const sh of document.querySelectorAll(".sheet")) {
   sh.append(scroll);
 }
 const scrollBox = (id) => $(`#${id} .sheet-scroll`);
-const SHEET_HASH = { setup: "#setup", test: "#test", allapps: "#all", webxdc: "#webxdc", about: "#about", imprint: "#imprint", problem: "#report", terms: "#terms", privacy: "#privacy", polished: "#polished", polishedapps: "#polished-apps", signin: "#signin", write: "#write", myratings: "#my-ratings", favourites: "#favourites", account: "#account", name: "#name", address: "#address" };
+const SHEET_HASH = { setup: "#setup", test: "#test", allapps: "#all", webxdc: "#webxdc", about: "#about", imprint: "#imprint", problem: "#report", terms: "#terms", privacy: "#privacy", polished: "#polished", polishedapps: "#polished-apps", signin: "#signin", write: "#write", myratings: "#my-ratings", favourites: "#favourites", account: "#account", name: "#name", address: "#address", lists: "#lists" };
+const LIST_SHEETS = { list: "", listedit: "/edit", listadd: "/add" };
 let nav = { tab: "discover", cat: null, sheet: null, d: 0 };
 let openSheet = null;
 function hashOf(s) {
   if (s.sheet === "detail") return `#app/${encodeURIComponent(s.app)}`;
   if (s.sheet === "author") return `#developer/${encodeURIComponent(s.author)}`;
   if (s.sheet === "license") return `#license/${encodeURIComponent(s.app)}`;
+  if (s.sheet in LIST_SHEETS) return `#list/${encodeURIComponent(s.list)}${LIST_SHEETS[s.sheet]}`;
   if (s.sheet === "problem" && s.app) return `#report/${encodeURIComponent(s.app)}`;
   if (s.sheet) return SHEET_HASH[s.sheet] || `#${s.sheet}`;
   if (s.cat) return `#category/${encodeURIComponent(s.cat)}`;
@@ -961,6 +971,7 @@ function stateFromHash() {
   if ((m = h.match(/^#license\/(.+)$/))) return { tab: "discover", sheet: "license", app: decodeHash(m[1]) };
   if ((m = h.match(/^#category\/(.+)$/))) return { tab: "categories", cat: decodeHash(m[1]) };
   if ((m = h.match(/^#report\/(.+)$/))) return { tab: "discover", sheet: "problem", app: decodeHash(m[1]) };
+  if ((m = h.match(/^#list\/((?:my-)?\d+)(\/edit|\/add)?$/))) return { tab: "profile", sheet: { "/edit": "listedit", "/add": "listadd" }[m[2]] || "list", list: m[1] };
   if (h === "#copyright") return { tab: "discover", sheet: "problem", topic: "copyright" }; // the old copyright page
   if (h === "#categories" || h === "#profile") return { tab: h.slice(1) };
   for (const [id, hh] of Object.entries(SHEET_HASH)) if (h === hh) return { tab: "discover", sheet: id };
@@ -1029,12 +1040,15 @@ function showSheets(id, goingBack) {
 const scrollerOf = (s) => (s.sheet ? scrollBox(s.sheet) : document.scrollingElement);
 function render(s, y = 0, first = false) {
   hideViewer();
-  $("#w2g").close();
+  for (const d of document.querySelectorAll("dialog[open]")) d.close();
+  if (nav.sheet === "listedit") saveListTexts();
   const full = { tab: "discover", cat: null, sheet: null, d: 0, ...s };
   if (full.sheet === "copyright") Object.assign(full, { sheet: "problem", topic: "copyright" }); // history from before that page was replaced
   if (full.sheet === "detail" && !fillDetail(full.app)) full.sheet = null;
   if (full.sheet === "author" && !fillAuthor(full.author)) full.sheet = null;
   if (full.sheet === "license" && !fillLicense(full.app)) full.sheet = null;
+  if (full.sheet in LIST_SHEETS && !fillList(full)) full.sheet = String(full.list).startsWith("my-") ? null : "lists";
+  leavingList = false;
   if (full.sheet === "problem") {
     fillReport(full.app, full.topic);
     delete full.topic; // only the first time, so a topic chosen since then stays
@@ -1083,6 +1097,11 @@ window.addEventListener("popstate", (e) => {
     nav = st;
     return returnToShots();
   }
+  // the page of a list that was deleted: on to the one before it
+  if (st.sheet in LIST_SHEETS && lists && st.d > 0 && st.d < nav.d && !listOf(st.list)) {
+    nav = { ...nav, d: st.d };
+    return history.back();
+  }
   render(st, st.y || 0);
 });
 // links like …/#app/md-docs pasted into an already open store
@@ -1094,7 +1113,7 @@ window.addEventListener("hashchange", () => {
 });
 document.addEventListener("keydown", (e) => {
   if (e.key !== "Escape" || e.defaultPrevented) return;
-  if ($("#w2g").open) return; // the browser closes the dialog, the page under it stays
+  if ($("dialog[open]")) return; // the browser closes the dialog, the page under it stays
   if ($("#dock").classList.contains("searching")) return closeSearch();
   if (nav.sheet || nav.cat || nav.d > 0) back();
 });
@@ -1790,11 +1809,19 @@ let me = seen?.me ?? null; // { name, handle, instance, role } once signed in; f
 let meToken = null; // the token `me` was loaded with, null until the service has answered; another tab can sign in as somebody else
 let loginError = null;
 let signinFrom = "";
+// the account's app lists: [{ id, name, note, apps }], null while they aren't known (see "your own app lists")
+let lists = seen?.lists ?? null;
+let listsKnown = null; // as the service last said
+let listsVersion = null, listsAt = 0;
+let listsOff = false; // a service from before this feature
+let listsSending = 0; // changes on their way: only the answer to the last one is drawn
+let pickApp = null; // the app the "Add to a list" popup is about
+let leavingList = false; // on the way back from a list that is gone
 function storeToken() { try { return localStorage.getItem(TOKEN_KEY); } catch { return null; } }
 function setStoreToken(t) {
   try { t ? localStorage.setItem(TOKEN_KEY, t) : localStorage.removeItem(TOKEN_KEY); } catch {}
   forgetSeen();
-  me = meToken = null;
+  me = meToken = lists = null;
   if (!t) { renderAccount(); drawFavNote(); updateLive(); }
 }
 async function svc(path, { method = "GET", body, token } = {}) {
@@ -1878,7 +1905,7 @@ function openSignIn(why, after = null) {
   if (!SERVICE) return;
   afterSignIn = after;
   signinFrom = location.hash.startsWith("#signin") ? signinFrom : location.hash;
-  $("#signin-why").textContent = why || "To rate and review apps and sync your favourites. No password and no email.";
+  $("#signin-why").textContent = why || "To rate and review apps, sync your favourites and make lists. No password and no email.";
   $("#signin-error").hidden = !loginError;
   $("#signin-error").textContent = loginError || "";
   loginError = null;
@@ -2042,8 +2069,8 @@ function renderAccount() {
   const on = !!SERVICE;
   $("#p-signin-dc").disabled = !on;
   $("#p-signin-fedi").disabled = !on;
-  for (const s of ["#p-signin-soon", "#p-soon-ratings", "#p-soon-reviews"]) $(s).hidden = on;
-  for (const s of ["#signin-card", "#account", "#name", "#address"]) $(s).classList.toggle("signed-in", !!me);
+  for (const s of ["#p-signin-soon", "#p-soon-ratings", "#p-soon-reviews", "#p-soon-lists"]) $(s).hidden = on;
+  for (const s of ["#signin-card", "#account", "#name", "#address", "#lists"]) $(s).classList.toggle("signed-in", !!me);
   $("#p-signin").hidden = !!me;
   $("#p-account").hidden = !me;
   const submissions = on && SUBMIT_SHOWN;
@@ -2051,6 +2078,8 @@ function renderAccount() {
   if (on) $("#p-dev-link").href = `${SERVICE}/developer`;
   if (submissions) $("#p-dev-text").textContent = "Submit new ones, claim apps you made, and see their downloads and reviews.";
   $("#p-soon-submit").hidden = submissions;
+  $("#p-soon").hidden = submissions; // nothing is left in it
+  drawLists();
   const staff = me?.role === "reviewer" || me?.role === "moderator";
   $("#p-staff").hidden = !staff;
   if (!me) return;
@@ -2211,7 +2240,7 @@ async function loadMe() {
 window.addEventListener("storage", (e) => {
   if (e.key !== TOKEN_KEY || (meToken && e.newValue === meToken)) return;
   forgetSeen();
-  me = meToken = favSync = null;
+  me = meToken = favSync = lists = null;
   favError = false;
   if (!e.newValue) forgetMy();
   drawFavNote();
@@ -2427,7 +2456,7 @@ function drawFavNote() {
     : `${favError ? "Not synced right now. Your changes are saved on this device and sent as soon as that works again." : "Saved with your account. Only you can see them in the store."} Turning this off deletes them from our server. They stay on this device.`;
   $("#p-address").parentElement.hidden = !settings;
   // what signing out does to them
-  $("#p-signout-sum").textContent = `Your ratings and reviews stay. ${favAccount() ? "Synced favourites go off this device." : "Your favourites stay on this device."}`;
+  $("#p-signout-sum").textContent = `Your ratings, reviews and lists stay. ${favAccount() ? "Synced favourites go off this device." : "Your favourites stay on this device."}`;
 }
 $("#fav-sync input").addEventListener("change", (e) => {
   const on = e.target.checked, row = $("#fav-sync");
@@ -2454,6 +2483,291 @@ $("#fav-sync input").addEventListener("change", (e) => {
 });
 accountHooks.push(() => queueFavSync());
 
+// ---------- your own app lists (server/src/lists.rs) ----------
+// They need an account. Each change shows at once and is sent as what was done (add, remove, a new order), so two
+// devices don't undo each other. If the service says no, the lists are again what it last said.
+let listWork = Promise.resolve(); // one request after the other
+function appCount(n) { return `${n} ${n === 1 ? "app" : "apps"}`; }
+function canList() { return !!SERVICE && !listsOff && !(env.androidWebView && !storeToken()); } // nobody can sign in there
+/** A list by what the address says: "3" is one of the account, "my-3" came with a personal store address. */
+function listOf(key) {
+  const mine = String(key).match(/^my-(.*)$/)?.[1];
+  return (mine ? myLists() : lists || []).find((l) => String(l.id) === (mine ?? String(key)));
+}
+function appOf(id) { return allApps.find((a) => a.id === id || a.editions?.some((e) => e.id === id)); }
+
+function takeLists(res) {
+  listsKnown = res.lists;
+  listsVersion = res.version;
+  listsAt = Date.now();
+  if (listsSending) return;
+  lists = structuredClone(listsKnown);
+  remember({ lists });
+  drawLists();
+}
+function queueLists(work) {
+  listWork = listWork.then(work).catch((e) => note(`lists: ${e.message}`)).finally(updateLive);
+  return listWork;
+}
+async function loadLists() {
+  if (!me || storeToken() !== meToken || listsOff) return;
+  const token = meToken;
+  try {
+    const res = await svc("/api/lists");
+    if (storeToken() === token) { listError(""); takeLists(res); }
+  } catch (e) {
+    note(`lists: ${e.message}`);
+    if (e.status === 404) { listsOff = true; drawLists(); }
+    else if (!lists) listError("Your lists can't be loaded right now.");
+  }
+}
+function listError(text) {
+  for (const p of document.querySelectorAll(".list-error")) { p.textContent = text; p.hidden = !text; }
+  if (text) say(text);
+}
+/** Send a change; `now` makes it in `lists` right away. Resolves to the service's answer, or null if it didn't work. */
+function sendList(path, options, now) {
+  listError("");
+  if (now) { now(); drawLists(); }
+  listsSending++;
+  return queueLists(async () => {
+    const token = meToken;
+    let res = null;
+    try { res = await svc(path, options); } catch (e) {
+      listsSending--;
+      if (storeToken() !== token) return null; // signed out meanwhile
+      if (e.status === 404) await loadLists(); // deleted on another device
+      else if (!listsSending) { lists = structuredClone(listsKnown); drawLists(); }
+      listError(`Not saved: ${e.status ? e.message : "please check your connection and try again."}`);
+      return null;
+    }
+    listsSending--;
+    if (storeToken() !== token) return null;
+    takeLists(res);
+    return res;
+  });
+}
+function changeList(id, change) {
+  const l = listOf(id);
+  return sendList(`/api/lists/${l.id}`, { method: "PUT", body: change }, () => {
+    for (const k of ["name", "note"]) if (k in change) l[k] = change[k];
+    // like ListEdit::apply in db.rs
+    l.apps = [...new Set([...l.apps, ...(change.add || [])])].filter((a) => !change.remove?.includes(a));
+    if (change.order) l.apps = [...change.order.filter((a) => l.apps.includes(a)), ...l.apps.filter((a) => !change.order.includes(a))];
+  });
+}
+// Apps saved before they got editions are in a list under an edition's id, so taking one out removes every id it has
+const idsIn = (l, app) => l.apps.filter((id) => appOf(id) === app);
+function toggleInList(l, app) {
+  const there = idsIn(l, app);
+  return changeList(l.id, there.length ? { remove: there } : { add: [app.id] });
+}
+
+// ----- drawing -----
+function listRow(l, key) {
+  const apps = appsOf(l.apps);
+  return el("li", {}, el("button", { onclick: () => go({ tab: "profile", sheet: "list", list: key }) },
+    apps.length ? el("span", { class: "list-icons", "aria-hidden": "true" }, ...apps.slice(0, 3).map((a) => icon(a, 34))) : tileIcon("grey", "i-list"),
+    el("span", {}, el("b", {}, l.name), el("span", { class: "muted" }, appCount(apps.length))), chevron()));
+}
+function drawMyLists() {
+  const shown = myLists();
+  $("#p-mylists").hidden = !shown.length;
+  $("#p-mylists-list").replaceChildren(...shown.map((l) => listRow(l, `my-${l.id}`)));
+}
+// Everything that shows the account's lists
+function drawLists() {
+  $("#p-lists").hidden = !canList();
+  $("#p-lists-sum").textContent = lists?.length ? lists.map((l) => l.name).join(", ") : "Put apps together in your own order";
+  for (const b of document.querySelectorAll(".list-btn")) b.hidden = !canList();
+  keepFocus($("#lists-all"), () => $("#lists-all").replaceChildren(...(lists || []).map((l) => listRow(l, String(l.id)))));
+  $("#lists-all").hidden = !lists?.length;
+  $("#lists-new").hidden = lists === null;
+  drawListPick();
+  if (!(nav.sheet in LIST_SHEETS)) return;
+  // deleted on another device, or signed out
+  if (!fillList(nav)) {
+    if (!leavingList && nav.d > 0) history.back(); // see popstate
+    else if (!leavingList) go({ tab: nav.tab, sheet: "lists" }, { replace: true });
+    leavingList = nav.d > 0;
+    return;
+  }
+  document.title = `${headingOf(nav).textContent} · ${STORE_NAME}`;
+}
+/** Draw the page of a list (`s` is a screen, see "navigation"). False: there is no such list. */
+function fillList(s) {
+  const l = listOf(s.list), own = !String(s.list).startsWith("my-");
+  if (!l || (!own && s.sheet !== "list")) return own && lists === null && !!storeToken() && !listsOff && drawNoList();
+  if (s.sheet === "list") {
+    $("#list-title").textContent = l.name;
+    $("#list-note").textContent = l.note || "";
+    $("#list-note").hidden = !l.note;
+    $("#list-edit").hidden = $("#list-add").hidden = !own;
+    const apps = appsOf(l.apps), gone = own && allApps.length ? l.apps.filter((id) => !appOf(id)) : [];
+    keepFocus($("#list-apps"), () => $("#list-apps").replaceChildren(...apps.map((a) => tile(a)),
+      ...(gone.length ? [el("li", { class: "list-gone muted" }, `${gone.length === 1 ? "One app isn't" : `${gone.length} apps aren't`} in the store anymore.`)] : []),
+      ...(!l.apps.length ? [el("li", { class: "empty-card" }, useIcon("i-list"), el("span", {}, el("b", {}, "No apps yet"),
+        own ? el("span", { class: "muted" }, "Add them here, or with the list button on an app's page.") : null))] : [])));
+  }
+  if (s.sheet === "listedit") drawListEdit(l, nav.sheet !== "listedit" || nav.list !== s.list);
+  if (s.sheet === "listadd") {
+    if (nav.sheet !== "listadd") $("#la-search").value = "";
+    drawListAdd(l);
+  }
+  return true;
+}
+// reloaded on a list's page, and the lists aren't here yet
+function drawNoList() {
+  $("#list-title").textContent = "Your list";
+  $("#list-note").hidden = $("#list-edit").hidden = $("#list-add").hidden = true;
+  $("#list-apps").replaceChildren();
+  return true;
+}
+const ROUND = { up: "m6 15 6-6 6 6", down: "m6 9 6 6 6-6", remove: "m7 7 10 10M17 7 7 17", add: "M12 5v14M5 12h14", added: "m5 12.5 4.5 4.5L19 7.5" };
+function roundButton(kind, label, onclick, props = {}) {
+  const b = el("button", { type: "button", class: `round-btn ${kind}`, "aria-label": label, onclick, ...props });
+  b.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ROUND[kind]}"/></svg>`;
+  return b;
+}
+function drawListEdit(l, opening) {
+  if (opening) { $("#le-confirm").hidden = true; showError($("#le-name"), ""); }
+  // what is being typed stays
+  for (const [field, text] of [[$("#le-name"), l.name], [$("#le-note"), l.note]]) if (opening || (document.activeElement !== field && !listTextsLeft)) field.value = text;
+  if (opening) listTextsLeft = false;
+  const move = (i, by) => {
+    const order = [...l.apps], to = i + by;
+    if (to < 0 || to >= order.length) return;
+    [order[i], order[to]] = [order[to], order[i]];
+    changeList(l.id, { order });
+    say(`Now number ${to + 1} of ${order.length}.`);
+  };
+  keepFocus($("#le-apps"), () => $("#le-apps").replaceChildren(...l.apps.map((id, i) => {
+    const app = appOf(id), name = app?.name || id;
+    return el("li", app || !allApps.length ? {} : { class: "gone" }, app ? icon(app, 46) : el("span", { class: "icon" }),
+      el("span", { class: "list-name" }, el("b", {}, name), app || !allApps.length ? null : el("span", { class: "muted" }, "Not in the store anymore")),
+      // not `disabled`: the focus stays on the button when its app reaches the end
+      roundButton("up", `Move ${name} up`, () => move(i, -1), { "aria-disabled": String(i === 0) }),
+      roundButton("down", `Move ${name} down`, () => move(i, 1), { "aria-disabled": String(i === l.apps.length - 1) }),
+      roundButton("remove", `Remove ${name}`, () => { changeList(l.id, { remove: [id] }); say(`${name} removed.`); }));
+  })));
+}
+// The name and the note are saved when their field is left, and when the page is
+let listTextsLeft = false; // they couldn't be saved: don't put the old ones back into the fields
+async function saveListTexts() {
+  const l = listOf(nav.list), name = $("#le-name").value.trim(), noted = $("#le-note").value.trim();
+  if (!l || nav.sheet !== "listedit") return;
+  const change = { ...(name && name !== l.name && { name }), ...(noted !== l.note && { note: noted }) };
+  if (!Object.keys(change).length) return;
+  listTextsLeft = false;
+  const saving = changeList(l.id, change);
+  listTextsLeft = true;
+  listTextsLeft = !(await saving);
+}
+for (const id of ["#le-name", "#le-note"]) $(id).addEventListener("change", () => {
+  showError($("#le-name"), $("#le-name").value.trim() ? "" : "Please give the list a name.");
+  saveListTexts();
+});
+$("#le-delete").addEventListener("click", () => {
+  $("#le-confirm").hidden = false;
+  $("#le-confirm").scrollIntoView({ block: "nearest", behavior: scrollBehavior() });
+  $("#le-no").focus({ preventScroll: true });
+});
+$("#le-no").addEventListener("click", () => { $("#le-confirm").hidden = true; focusOn($("#le-delete")); });
+$("#le-yes").addEventListener("click", async () => {
+  const id = nav.list;
+  if (!listOf(id)) return;
+  if (!(await sendList(`/api/lists/${id}`, { method: "DELETE" }))) return;
+  say("List deleted.");
+});
+
+function drawListAdd(l) {
+  $("#la-to").textContent = `To “${l.name}” · ${appCount(appsOf(l.apps).length)}`;
+  const q = $("#la-search").value.trim();
+  const found = (q ? searchApps(q) : [...allApps]).sort((a, b) => a.name.localeCompare(b.name));
+  keepFocus($("#la-apps"), () => $("#la-apps").replaceChildren(...found.map((app) => {
+    const there = idsIn(l, app).length > 0;
+    return el("li", {}, icon(app, 46), el("span", { class: "list-name" }, el("b", {}, app.name), el("span", { class: "muted" }, subtitleOf(app))),
+      roundButton(there ? "added" : "add", `${app.name} in this list`, () => toggleInList(l, app), { "aria-pressed": String(there) }));
+  }), ...(found.length ? [] : [el("li", { class: "muted" }, "No apps match your search.")])));
+}
+$("#la-search").addEventListener("input", () => {
+  const l = listOf(nav.list);
+  if (!l) return;
+  drawListAdd(l);
+  say(`${appCount($("#la-apps").querySelectorAll("button").length)} found`, 600);
+});
+$("#p-lists-row").addEventListener("click", () => { showSheet("lists"); if (!lists) queueLists(loadLists); });
+for (const b of document.querySelectorAll("[data-done]")) b.addEventListener("click", back);
+$("#list-edit").addEventListener("click", () => go({ tab: nav.tab, sheet: "listedit", list: nav.list }));
+$("#list-add").addEventListener("click", () => go({ tab: nav.tab, sheet: "listadd", list: nav.list }));
+
+// On an app's page: put the app into lists, or take it out
+function listButton(app) {
+  const b = el("button", { class: "list-btn", "aria-label": `Add ${app.name} to a list`, "aria-haspopup": "dialog", onclick: () => openListPick(app), ...(canList() ? {} : { hidden: "" }) });
+  b.append(useIcon("i-list-add").firstChild);
+  return b;
+}
+function openListPick(app) {
+  if (!me) return openSignIn("To make your own app lists. No password and no email.");
+  listError("");
+  if (!lists) queueLists(loadLists);
+  else if (!lists.length) return openNewList(app);
+  pickApp = app;
+  drawListPick();
+  $("#list-pick").showModal();
+}
+function drawListPick() {
+  if (!pickApp) return;
+  $("#lp-title").textContent = `Add ${pickApp.name} to a list`;
+  $("#lp-new").hidden = !lists;
+  keepFocus($("#lp-lists"), () => $("#lp-lists").replaceChildren(...(lists || []).map((l) => {
+    const box = el("input", { type: "checkbox", onchange: () => toggleInList(l, pickApp) });
+    box.checked = idsIn(l, appOf(pickApp.id)).length > 0;
+    return el("li", {}, el("label", {}, box, el("span", {}, l.name)));
+  })));
+}
+$("#list-pick").addEventListener("close", () => { pickApp = null; });
+$("#lp-done").addEventListener("click", () => $("#list-pick").close());
+$("#lp-new").addEventListener("click", () => { const app = pickApp; $("#list-pick").close(); openNewList(app); });
+
+// A new list, empty or with the app it was made for
+let newListFor = null;
+function openNewList(app = null) {
+  newListFor = app;
+  $("#ln-title").textContent = app ? `New list with ${app.name}` : "New list";
+  $("#ln-name").value = "";
+  showError($("#ln-name"), "");
+  $("#list-new").showModal();
+}
+$("#lists-new").addEventListener("click", () => openNewList());
+$("#ln-cancel").addEventListener("click", () => $("#list-new").close());
+$("#ln-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const name = $("#ln-name").value.trim(), app = newListFor, send = e.submitter;
+  showError($("#ln-name"), name ? "" : "Please give the list a name.");
+  if (!name || send?.disabled) return;
+  if (send) send.disabled = true; // one tap, one list
+  const res = await sendList("/api/lists", { method: "POST", body: { name, add: app ? [app.id] : [] } });
+  if (send) send.disabled = false;
+  if (!$("#list-new").open) return; // cancelled meanwhile
+  if (!res) return showError($("#ln-name"), $(".list-error").textContent);
+  $("#list-new").close();
+  if (app) say(`${app.name} is in “${name}”.`);
+  else go({ tab: nav.tab, sheet: "list", list: String(res.made) });
+});
+
+accountHooks.push(() => queueLists(loadLists));
+liveLists.lists = {
+  wanted: () => listsVersion !== null,
+  check: () => refreshLists(),
+  changed: (version, first) => queueLists(() => (first ? version !== listsVersion : version > listsVersion) ? loadLists() : void (listsAt = Date.now())),
+};
+function refreshLists() {
+  if (!SERVICE || !meToken || document.hidden || Date.now() - listsAt < 60_000) return;
+  queueLists(loadLists);
+}
+drawLists();
+
 // ---------- the personal store address, for where signing in doesn't work (server/src/address.rs) ----------
 // Opened with one: get the favourites behind it
 async function loadMy() {
@@ -2462,17 +2776,18 @@ async function loadMy() {
   try {
     // Delta Chat on Android keeps an answer for an hour, and a changed address makes it ask again
     const res = await fetch(`${SERVICE}/my/${key}/favourites.json?${Math.floor(Date.now() / 60_000)}`, { cache: "no-store", referrerPolicy: "no-referrer" });
-    if (res.status === 404) Object.assign(my, { apps: [], state: "gone" });
+    if (res.status === 404) Object.assign(my, { apps: [], lists: [], state: "gone" });
     else {
       // on Android every answer looks like a good one, and what went wrong is plain text
       const text = await res.text();
       const gone = env.androidWebView && /response code: 404/.test(text);
-      const { apps } = gone ? { apps: [] } : JSON.parse(text);
+      const answer = gone ? { apps: [] } : JSON.parse(text), { apps } = answer;
       if (!Array.isArray(apps)) throw new Error(`HTTP ${res.status}`);
-      Object.assign(my, { apps, state: gone ? "gone" : "ok" });
+      Object.assign(my, { apps, lists: listsIn(answer), state: gone ? "gone" : "ok" });
     }
-    try { my.state === "ok" ? localStorage.setItem(MY_KEY, JSON.stringify({ key, apps: my.apps })) : localStorage.removeItem(MY_KEY); } catch {}
+    try { my.state === "ok" ? localStorage.setItem(MY_KEY, JSON.stringify({ key, apps: my.apps, lists: my.lists })) : localStorage.removeItem(MY_KEY); } catch {}
   } catch (e) { note(`store address: ${e.message}`); return; } // what it showed last time stays
+  if (nav.sheet === "list") fillList(nav);
   renderMyRow();
   renderProfile();
   drawHearts();
@@ -2554,7 +2869,7 @@ function refreshFavs() {
   if (!SERVICE || !storeToken() || document.hidden || Date.now() - favSyncedAt < 60_000) return;
   meToken ? queueFavSync() : (meLoading = loadMe());
 }
-document.addEventListener("visibilitychange", () => { updateLive(); if (!live) refreshFavs(); });
+document.addEventListener("visibilitychange", () => { updateLive(); if (!live) { refreshFavs(); refreshLists(); } });
 window.addEventListener("online", () => { favSyncedAt = 0; refreshFavs(); clearTimeout(liveTimer); liveTimer = null; updateLive(); });
 drawFavNote();
 

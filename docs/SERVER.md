@@ -1,6 +1,6 @@
 # The service (`server/`)
 
-It does sign-in (Delta Chat, Fediverse), star ratings, written reviews and their moderation, synced favourites, the review
+It does sign-in (Delta Chat, Fediverse), star ratings, written reviews and their moderation, synced favourites, app lists, the review
 of apps, and download counts.
 
 One binary (Rust) with an SQLite file. Everything people *read* in the store stays static, so if the
@@ -345,21 +345,37 @@ API for the store (bearer token); every call answers `{"sync": true, "version": 
 - **Another account on the same device:** the earlier account's favourites go off it and aren't added to the new one, also if the earlier
   sign-in had ended. Only changes that were never sent go to the new account, because they are saved nowhere else.
 
+## App lists
+
+People who are signed in make lists of apps: a name, a note and an order of their own (table `lists`). Only their owner can read them, and whoever
+has the owner's [store address](#personal-store-address). They are in no export and on no staff page. Without an account there are none.
+
+API for the store (bearer token); every call answers `{"version": 3, "lists": [{"id": 1, "name": "…", "note": "", "apps": ["md-docs", …]}]}`:
+- `GET /api/lists`
+- `POST /api/lists` with `{"name": "…", "note"?: "…", "add"?: [ids]}`. The answer also has the new list's number as `made`.
+- `PUT /api/lists/<id>` with any of `name`, `note`, `add`, `remove` and `order` (ids). Changes instead of the whole list, so two devices don't undo
+  each other: apps that a new order doesn't know go to the end.
+- `DELETE /api/lists/<id>`
+
+At most 20 lists per account, 100 apps per list, 60 characters in a name and 200 in a note; 600 changes per person per hour. Lists hold app ids only, so
+a new version shows by itself, and an app that leaves the store stays in the list, marked, until its owner removes it. Changes need a connection;
+the store says so when one wasn't saved. Signing out takes the lists off the device.
+
 ## Personal store address
 
 For Delta Chat on Android and desktop, where [signing in doesn't work](delta-chat-xdc-handling.md#signing-in-there): an address that people make
 in "Your account" and put into Delta Chat as the App Picker URL. It holds a random key (256 bits, `users.address_key`) that can only read the
-account's favourites. It says nothing about whose they are, and it is no sign-in.
+account's favourites and [lists](#app-lists). It says nothing about whose they are, and it is no sign-in.
 
 | For | Address | What happens |
 |---|---|---|
 | Phones | `<store>/#my=<key>` | the store takes the key out of its address, and asks for `GET /my/<key>/favourites.json` |
-| Desktop | `<service>/my/<key>` | Desktop adds `/xdcget-lock.json` and gets the store's list with the favourites on top, marked with a ♥ |
+| Desktop | `<service>/my/<key>` | Desktop adds `/xdcget-lock.json` and gets the store's list with the favourites on top, marked with a ♥. It knows no groups, so it can't show lists |
 
 API for the store (bearer token), each answers `{"key": "…"}` or `{"key": null}`: `GET /api/address`, `POST /api/address` for a new key, which ends
 the old one, and `DELETE /api/address`. 20 changes per person per day. Deleting the account ends the address too.
 
-- **Anyone with the address** can see the favourites until it is replaced. The page says so.
+- **Anyone with the address** can see the favourites and lists until it is replaced. The page says so.
 - **Logs:** Delta Chat Desktop can't send a header, so the key is in the path. The service leaves it out of its own log. Keep addresses out of the
   access logs in front of it, or turn them off (see [Download counts](#download-counts)).
 - **In the store** these favourites are never mixed into the device's own list or sent to an account, so nobody can change somebody's list with a link.
@@ -370,11 +386,11 @@ the old one, and `DELETE /api/address`. 20 changes per person per day. Deleting 
 ## Live connection
 
 `GET /api/live` (bearer token) stays open and says which of the account's lists changed, so a change on one device shows on
-the others right away. They are server-sent events with version numbers, never what is in a list: `data: {"favourites": 12}` at
-once, then after every change. The store compares them with what it has and fetches the list if it is newer. Favourites are the
-only list so far; the top of `live.rs` says what another one needs.
+the others right away. They are server-sent events with version numbers, never what is in a list: `data: {"favourites": 12, "lists": 3}` at
+once, then after every change. The store compares them with what it has and fetches the list if it is newer. It knows the
+favourites and the [app lists](#app-lists), all of them as one; the top of `live.rs` says what another one needs.
 
-- **When:** one connection for each store that is on the screen, signed in and syncing. It ends when the store is hidden or the person
+- **When:** one connection for each store that is on the screen, signed in. It ends when the store is hidden or the person
   signs out.
 - **Without it** (an older service, too many connections, a proxy in the way) the store tries again after 1 to 128 seconds, at a
   random time, and looks for changes when it comes back to the screen.
@@ -420,7 +436,7 @@ when; moderators see how many helpful votes an author gave, as one more sign of 
 Replies from developers are an idea for later and not built.
 
 People can delete their account in the store's profile ("Delete my account…", then a second tap;
-`DELETE /api/me`). That removes their favourites, ratings, reviews (with the helpful votes and reports on them),
+`DELETE /api/me`). That removes their favourites, lists, ratings, reviews (with the helpful votes and reports on them),
 the helpful votes and reports they gave, which apps they manage, their claims and which submissions they sent, their "link my profile" choice, their chosen name and all their sessions. The
 public files are written again in the next export round, so the store and CDN copies lose them within
 `XDCSTORE_EXPORT_SECS` plus the CDN's cache time. Reviews they moderated stay, without their name. The

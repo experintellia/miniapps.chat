@@ -1,8 +1,9 @@
 //! SQLite storage. One file, no server. People, sessions, review decisions and the OAuth apps this
 //! service registered on Fediverse servers; ratings and reviews join them (see issue #24 for the order).
 
+use crate::lists::List;
 use anyhow::Result;
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde::Serialize;
 use serde_json::{Map, Value};
 use std::collections::{HashMap, HashSet};
@@ -132,6 +133,8 @@ CREATE TABLE IF NOT EXISTS users (
   favourites_sync INTEGER NOT NULL DEFAULT 1,
   -- grows with every change of the favourites or that setting (see live.rs)
   favourites_version INTEGER NOT NULL DEFAULT 1,
+  -- grows with every change of the app lists (see live.rs)
+  lists_version INTEGER NOT NULL DEFAULT 1,
   -- the key of the personal store address (see address.rs), NULL: there is none
   address_key TEXT
 );
@@ -199,6 +202,16 @@ CREATE TABLE IF NOT EXISTS favourites (
   app_id TEXT NOT NULL,
   PRIMARY KEY (user_id, app_id)
 );
+-- App lists people make (lists.rs): `apps` is a JSON array of app ids in the owner's order. Numbers are never given
+-- out twice, so a page opened before a delete can't change another list.
+CREATE TABLE IF NOT EXISTS lists (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  note TEXT NOT NULL DEFAULT '',
+  apps TEXT NOT NULL DEFAULT '[]'
+);
+CREATE INDEX IF NOT EXISTS lists_user ON lists(user_id);
 -- Written reviews, one per account per app. Nothing is public until a moderator approved it; editing
 -- sends it back to the queue, and until the edit is approved the store keeps showing the approved version
 -- (pub_*). body/status/author_name/updated_at are always the latest text and its moderation.
@@ -379,6 +392,7 @@ const ADDED_COLUMNS: &[(&str, &str, &str)] = &[
     ("users", "nickname", "TEXT"),
     ("users", "favourites_sync", "INTEGER NOT NULL DEFAULT 1"),
     ("users", "favourites_version", "INTEGER NOT NULL DEFAULT 1"),
+    ("users", "lists_version", "INTEGER NOT NULL DEFAULT 1"),
     ("users", "address_key", "TEXT"),
     ("reports", "resolved_at", "INTEGER"),
     // the name an app was registered under; '' (from before this column) means "register again"
@@ -478,11 +492,14 @@ fn migrate(c: &Connection) -> Result<()> {
             [],
         )?;
     }
-    for table in
-        DEVELOPER_TABLES
-            .iter()
-            .chain(&["helpful", "reports", "reviews", "ratings", "favourites"])
-    {
+    for table in DEVELOPER_TABLES.iter().chain(&[
+        "helpful",
+        "reports",
+        "reviews",
+        "ratings",
+        "favourites",
+        "lists",
+    ]) {
         c.execute(
             &format!("DELETE FROM {table} WHERE user_id IN (SELECT id FROM users WHERE identity LIKE 'deleted:%')"),
             [],
@@ -1894,7 +1911,7 @@ impl Db {
     pub fn versions(&self, token_hash: &str) -> Result<Option<crate::live::Versions>> {
         let c = self.0.lock().unwrap();
         let mut st = c.prepare_cached(
-            "SELECT u.favourites_version FROM sessions s JOIN users u ON u.id = s.user_id
+            "SELECT u.favourites_version, u.lists_version FROM sessions s JOIN users u ON u.id = s.user_id
              WHERE s.token_hash = ?1 AND s.kind = ?2 AND s.expires_at >= ?3 AND u.identity NOT LIKE 'deleted:%'",
         )?;
         let kind = kind_str(SessionKind::Store);
@@ -1902,6 +1919,7 @@ impl Db {
             .query_row(params![token_hash, kind, now()], |r| {
                 Ok(crate::live::Versions {
                     favourites: r.get(0)?,
+                    lists: r.get(1)?,
                 })
             })
             .optional()?)
@@ -1923,8 +1941,8 @@ impl Db {
         Ok(())
     }
 
-    /// The favourites a store address shows, oldest first. None: no account has this key.
-    pub fn address_favourites(&self, key: &str) -> Result<Option<Vec<String>>> {
+    /// The favourites (oldest first) and lists a store address shows. None: no account has this key.
+    pub fn address_shows(&self, key: &str) -> Result<Option<(Vec<String>, Vec<List>)>> {
         let c = self.0.lock().unwrap();
         let sql = "SELECT id FROM users WHERE address_key = ?1";
         let user: Option<i64> = c.query_row(sql, [key], |r| r.get(0)).optional()?;
@@ -1934,7 +1952,7 @@ impl Db {
         let apps = st
             .query_map([user], |r| r.get(0))?
             .collect::<rusqlite::Result<_>>()?;
-        Ok(Some(apps))
+        Ok(Some((apps, lists_of(&c, user)?)))
     }
 
     /// Add and remove favourites. Does nothing while syncing is off. False, with nothing changed, if there
@@ -1978,6 +1996,77 @@ impl Db {
         }
         tx.commit()?;
         Ok(true)
+    }
+
+    /// The version of this person's lists, and the lists, oldest first.
+    pub fn lists(&self, user_id: i64) -> Result<(i64, Vec<List>)> {
+        let c = self.0.lock().unwrap();
+        let sql = "SELECT lists_version FROM users WHERE id = ?1";
+        let version = c.query_row(sql, [user_id], |r| r.get(0))?;
+        Ok((version, lists_of(&c, user_id)?))
+    }
+
+    /// Make a list and say its number. None: there are `max` already.
+    pub fn make_list(&self, user_id: i64, e: &ListEdit, max: usize) -> Result<Option<i64>> {
+        let mut c = self.0.lock().unwrap();
+        let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        if lists_of(&tx, user_id)?.len() >= max {
+            return Ok(None);
+        }
+        let apps = serde_json::to_string(&e.apply(&[]))?;
+        let n = tx.execute(
+            &format!("INSERT INTO lists (user_id, name, note, apps) SELECT ?1, ?2, ?3, ?4 {ACCOUNT_EXISTS}"),
+            params![user_id, e.name, e.note.as_deref().unwrap_or(""), apps],
+        )?;
+        anyhow::ensure!(n == 1, "no such account");
+        let id = tx.last_insert_rowid();
+        lists_changed(&tx, user_id)?;
+        tx.commit()?;
+        Ok(Some(id))
+    }
+
+    /// Change a list. None: this person has no such list. False, with nothing changed: it would have more than `max` apps.
+    pub fn change_list(
+        &self,
+        user_id: i64,
+        id: i64,
+        e: &ListEdit,
+        max: usize,
+    ) -> Result<Option<bool>> {
+        let mut c = self.0.lock().unwrap();
+        let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let Some(old) = lists_of(&tx, user_id)?.into_iter().find(|l| l.id == id) else {
+            return Ok(None);
+        };
+        let new = List {
+            id,
+            name: e.name.clone().unwrap_or_else(|| old.name.clone()),
+            note: e.note.clone().unwrap_or_else(|| old.note.clone()),
+            apps: e.apply(&old.apps),
+        };
+        if new.apps.len() > max {
+            return Ok(Some(false));
+        }
+        if new != old {
+            tx.execute(
+                "UPDATE lists SET name = ?2, note = ?3, apps = ?4 WHERE id = ?1",
+                params![id, new.name, new.note, serde_json::to_string(&new.apps)?],
+            )?;
+            lists_changed(&tx, user_id)?;
+        }
+        tx.commit()?;
+        Ok(Some(true))
+    }
+
+    pub fn delete_list(&self, user_id: i64, id: i64) -> Result<()> {
+        let mut c = self.0.lock().unwrap();
+        let tx = c.transaction()?;
+        let sql = "DELETE FROM lists WHERE id = ?1 AND user_id = ?2";
+        if tx.execute(sql, [id, user_id])? > 0 {
+            lists_changed(&tx, user_id)?;
+        }
+        tx.commit()?;
+        Ok(())
     }
 
     /// Turn syncing favourites on or off. Off deletes the ones saved here.
@@ -2287,6 +2376,52 @@ pub enum Queue {
     Waiting,
     Reported,
     Decided,
+}
+
+/// A checked change of an app list (lists.rs).
+#[derive(Default)]
+pub struct ListEdit {
+    pub name: Option<String>,
+    pub note: Option<String>,
+    pub add: Vec<String>,
+    pub remove: Vec<String>,
+    pub order: Vec<String>,
+}
+
+impl ListEdit {
+    /// The apps after this change, each one once.
+    fn apply(&self, old: &[String]) -> Vec<String> {
+        let mut apps: Vec<String> = Vec::new();
+        for a in old.iter().chain(&self.add) {
+            if !self.remove.contains(a) && !apps.contains(a) {
+                apps.push(a.clone());
+            }
+        }
+        // stable: what the new order doesn't know stays as it was, at the end
+        apps.sort_by_key(|a| self.order.iter().position(|o| o == a).unwrap_or(usize::MAX));
+        apps
+    }
+}
+
+fn lists_of(c: &Connection, user_id: i64) -> Result<Vec<List>> {
+    let mut st =
+        c.prepare_cached("SELECT id, name, note, apps FROM lists WHERE user_id = ?1 ORDER BY id")?;
+    let lists = st.query_map([user_id], |r| {
+        let apps: String = r.get(3)?;
+        Ok(List {
+            id: r.get(0)?,
+            name: r.get(1)?,
+            note: r.get(2)?,
+            apps: serde_json::from_str(&apps).unwrap_or_default(),
+        })
+    })?;
+    Ok(lists.collect::<rusqlite::Result<_>>()?)
+}
+
+fn lists_changed(c: &Connection, user_id: i64) -> Result<()> {
+    let sql = "UPDATE users SET lists_version = lists_version + 1 WHERE id = ?1";
+    c.execute(sql, [user_id])?;
+    Ok(())
 }
 
 pub fn clean_text(s: &str, max: usize) -> String {
@@ -2897,7 +3032,7 @@ impl Db {
         )?)
     }
 
-    /// Delete an account and everything it made: favourites, ratings, reviews (with the helpful votes and reports
+    /// Delete an account and everything it made: favourites, lists, ratings, reviews (with the helpful votes and reports
     /// on them), the helpful votes and reports it gave, and its sessions. Reviews it moderated stay,
     /// without its name. If it made review decisions on app submissions, those are the store's record
     /// of who approved an app, so the account row stays as "Deleted account" with nothing that
@@ -2935,6 +3070,7 @@ impl Db {
             )?;
         }
         tx.execute("DELETE FROM favourites WHERE user_id = ?1", [user_id])?;
+        tx.execute("DELETE FROM lists WHERE user_id = ?1", [user_id])?;
         tx.execute("DELETE FROM sessions WHERE user_id = ?1", [user_id])?;
         tx.execute("DELETE FROM passkeys WHERE user_id = ?1", [user_id])?;
         tx.execute(
@@ -3087,7 +3223,7 @@ mod tests {
             .unwrap();
         db.set_address_key(ann.id, Some("old")).unwrap();
         db.delete_account(ann.id).unwrap();
-        assert!(db.address_favourites("old").unwrap().is_none());
+        assert!(db.address_shows("old").unwrap().is_none());
         // requests that were let in just before
         assert!(db.rate(&ann, "md-docs", 5).is_err());
         assert!(db.save_review(ann.id, "md-docs", "Late").is_err());
@@ -3095,6 +3231,11 @@ mod tests {
         let _ = db.report(id, ann.id, "spam");
         let _ = db.change_favourites(ann.id, &["md-docs".to_string()], &[], 9);
         let _ = db.set_nickname(ann.id, "Ann");
+        let late = ListEdit {
+            name: Some("Late".into()),
+            ..Default::default()
+        };
+        assert!(db.make_list(ann.id, &late, 9).is_err());
         assert!(db.set_address_key(ann.id, Some("key")).is_err());
         db.create_session("hash", ann.id, SessionKind::Store, 60)
             .unwrap();
@@ -3105,7 +3246,14 @@ mod tests {
         );
         assert_eq!(db.nickname(ann.id).unwrap(), None);
         let c = db.0.lock().unwrap();
-        for t in ["ratings", "reviews", "helpful", "reports", "favourites"] {
+        for t in [
+            "ratings",
+            "reviews",
+            "helpful",
+            "reports",
+            "favourites",
+            "lists",
+        ] {
             let n: i64 = c
                 .query_row(
                     &format!("SELECT COUNT(*) FROM {t} WHERE user_id = ?1"),
@@ -3192,18 +3340,71 @@ mod tests {
         });
         db.change_favourites(ann.id, &["z".into(), "a".into()], &[], 9)
             .unwrap();
-        assert!(db.address_favourites("").unwrap().is_none());
+        assert!(db.address_shows("").unwrap().is_none());
         assert_eq!(db.address_key(ann.id).unwrap(), None);
         db.set_address_key(ann.id, Some("one")).unwrap();
         db.set_address_key(bo.id, Some("other")).unwrap();
-        assert_eq!(db.address_favourites("one").unwrap().unwrap(), ["z", "a"]);
-        assert!(db.address_favourites("other").unwrap().unwrap().is_empty());
+        assert_eq!(db.address_shows("one").unwrap().unwrap().0, ["z", "a"]);
+        assert!(db.address_shows("other").unwrap().unwrap().0.is_empty());
         db.set_address_key(ann.id, Some("two")).unwrap();
-        assert!(db.address_favourites("one").unwrap().is_none());
+        assert!(db.address_shows("one").unwrap().is_none());
         db.set_favourites_sync(ann.id, false).unwrap();
-        assert!(db.address_favourites("two").unwrap().unwrap().is_empty());
+        assert!(db.address_shows("two").unwrap().unwrap().0.is_empty());
         db.set_address_key(ann.id, None).unwrap();
-        assert!(db.address_favourites("two").unwrap().is_none());
+        assert!(db.address_shows("two").unwrap().is_none());
+    }
+
+    #[test]
+    fn lists() {
+        let db = Db::memory().unwrap();
+        let [ann, bo] = ["ann", "bo"].map(|n| {
+            let id = format!("fedi:@{n}@social.example");
+            db.upsert_user(&id, n, Role::User).unwrap().id
+        });
+        let ids = |l: &[&str]| l.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let apps = |db: &Db, u| db.lists(u).unwrap().1[0].apps.clone();
+        let new = ListEdit {
+            name: Some("Games".into()),
+            add: ids(&["a", "b", "a", "c"]),
+            ..Default::default()
+        };
+        assert_eq!(db.lists(ann).unwrap(), (1, vec![]));
+        let id = db.make_list(ann, &new, 1).unwrap().unwrap();
+        assert!(db.make_list(ann, &new, 1).unwrap().is_none(), "enough");
+        assert_eq!(apps(&db, ann), ids(&["a", "b", "c"]));
+        // another device added "d" meanwhile, and "x" was never there
+        let change = |f: fn(&mut ListEdit)| {
+            let mut e = ListEdit::default();
+            f(&mut e);
+            e
+        };
+        let add = change(|e| e.add = vec!["d".into()]);
+        assert_eq!(db.change_list(ann, id, &add, 3).unwrap(), Some(false));
+        assert_eq!(db.change_list(ann, id, &add, 4).unwrap(), Some(true));
+        let sort = change(|e| e.order = ["c", "x", "a", "b"].map(String::from).into());
+        db.change_list(ann, id, &sort, 4).unwrap();
+        assert_eq!(apps(&db, ann), ids(&["c", "a", "b", "d"]));
+        let remove = change(|e| e.remove = vec!["a".into()]);
+        db.change_list(ann, id, &remove, 4).unwrap();
+        db.change_list(ann, id, &remove, 4).unwrap(); // nothing new: the version stays
+        assert_eq!(apps(&db, ann), ids(&["c", "b", "d"]));
+        assert_eq!(db.lists(ann).unwrap().0, 5);
+        assert_eq!(db.lists(ann).unwrap().1[0].name, "Games");
+
+        // somebody else can't touch it
+        assert_eq!(db.change_list(bo, id, &remove, 4).unwrap(), None);
+        db.delete_list(bo, id).unwrap();
+        assert_eq!(db.lists(ann).unwrap().1.len(), 1);
+        db.set_address_key(ann, Some("key")).unwrap();
+        let (favs, shown) = db.address_shows("key").unwrap().unwrap();
+        assert!(favs.is_empty() && shown.len() == 1);
+
+        db.make_list(bo, &new, 1).unwrap();
+        db.delete_list(ann, id).unwrap();
+        assert!(db.make_list(ann, &new, 1).unwrap().unwrap() > id);
+        db.delete_account(ann).unwrap();
+        assert!(db.lists(ann).unwrap().1.is_empty());
+        assert_eq!(db.lists(bo).unwrap().1.len(), 1);
     }
 
     #[test]

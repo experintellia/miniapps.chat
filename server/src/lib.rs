@@ -19,6 +19,7 @@ pub mod fetch;
 pub mod forge;
 pub mod limits;
 pub mod links;
+pub mod lists;
 pub mod live;
 pub mod login;
 pub mod passkeys;
@@ -109,6 +110,8 @@ pub struct Limits {
     /// Rating changes: 200 per person (by user id, no addresses) per hour.
     pub ratings: limits::Limiter<i64>,
     pub favourites: limits::Limiter<i64>,
+    /// Changes of app lists: 600 per person per hour (sorting a list takes many taps).
+    pub lists: limits::Limiter<i64>,
     /// New personal store addresses: 20 per person per day.
     pub addresses: limits::Limiter<i64>,
     /// Written reviews: 20 per person per day. Reports: 50 per person per day.
@@ -151,6 +154,7 @@ impl Default for Limits {
             fedi_app_domains: limits::Limiter::new(3, usize::MAX, Duration::from_secs(3600)),
             ratings: limits::Limiter::new(200, usize::MAX, Duration::from_secs(3600)),
             favourites: limits::Limiter::new(300, usize::MAX, Duration::from_secs(3600)),
+            lists: limits::Limiter::new(600, usize::MAX, Duration::from_secs(3600)),
             addresses: limits::Limiter::new(20, usize::MAX, DAY),
             reviews: limits::Limiter::new(20, usize::MAX, Duration::from_secs(24 * 3600)),
             reports: limits::Limiter::new(50, usize::MAX, Duration::from_secs(24 * 3600)),
@@ -630,6 +634,16 @@ fn store_api(state: Arc<AppState>) -> Router<Arc<AppState>> {
             get(favourites::get)
                 .post(favourites::change)
                 .put(favourites::setting)
+                .options(|| async {}),
+        )
+        .route(
+            "/api/lists",
+            get(lists::get).post(lists::make).options(|| async {}),
+        )
+        .route(
+            "/api/lists/{id}",
+            axum::routing::put(lists::change)
+                .delete(lists::delete)
                 .options(|| async {}),
         )
         .route(

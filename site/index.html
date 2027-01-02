@@ -71,6 +71,7 @@
   <svg hidden aria-hidden="true">
     <symbol id="i-star" viewBox="0 0 24 24"><path d="m12 17.27 4.15 2.51c.76.46 1.69-.22 1.49-1.08l-1.1-4.72 3.67-3.18c.67-.58.31-1.68-.57-1.75l-4.83-.41-1.89-4.46c-.34-.81-1.5-.81-1.84 0L9.19 8.63l-4.83.41c-.88.07-1.24 1.17-.57 1.75l3.67 3.18-1.1 4.72c-.2.86.73 1.54 1.49 1.08l4.15-2.5z"/></symbol>
     <symbol id="i-chat" viewBox="0 0 24 24"><path d="M20 2H4c-1.1 0-1.99.9-1.99 2L2 22l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zM7 9h10c.55 0 1 .45 1 1s-.45 1-1 1H7c-.55 0-1-.45-1-1s.45-1 1-1zm6 5H7c-.55 0-1-.45-1-1s.45-1 1-1h6c.55 0 1 .45 1 1s-.45 1-1 1zm4-6H7c-.55 0-1-.45-1-1s.45-1 1-1h10c.55 0 1 .45 1 1s-.45 1-1 1z"/></symbol>
+    <symbol id="i-list-add" viewBox="0 0 24 24"><path d="M4 6h11v2H4zm0 5h11v2H4zm0 5h7v2H4zm13-3h2v3h3v2h-3v3h-2v-3h-3v-2h3z"/></symbol>
     <symbol id="i-list" viewBox="0 0 24 24"><path d="M4 10.5c-.83 0-1.5.67-1.5 1.5s.67 1.5 1.5 1.5 1.5-.67 1.5-1.5-.67-1.5-1.5-1.5zm0-6c-.83 0-1.5.67-1.5 1.5S3.17 7.5 4 7.5 5.5 6.83 5.5 6 4.83 4.5 4 4.5zm0 12c-.83 0-1.5.68-1.5 1.5s.68 1.5 1.5 1.5 1.5-.68 1.5-1.5-.67-1.5-1.5-1.5zM8 19h12c.55 0 1-.45 1-1s-.45-1-1-1H8c-.55 0-1 .45-1 1s.45 1 1 1zm0-6h12c.55 0 1-.45 1-1s-.45-1-1-1H8c-.55 0-1 .45-1 1s.45 1 1 1zM7 6c0 .55.45 1 1 1h12c.55 0 1-.45 1-1s-.45-1-1-1H8c-.55 0-1 .45-1 1z"/></symbol>
     <symbol id="i-upload" viewBox="0 0 24 24"><path d="M10 16h4c.55 0 1-.45 1-1v-5h1.59c.89 0 1.34-1.08.71-1.71L12.71 3.7a.996.996 0 0 0-1.41 0L6.71 8.29c-.63.63-.19 1.71.7 1.71H9v5c0 .55.45 1 1 1zm-4 2h12c.55 0 1 .45 1 1s-.45 1-1 1H6c-.55 0-1-.45-1-1s.45-1 1-1z"/></symbol>
     <symbol id="i-science" viewBox="0 0 24 24"><path d="M20.54 17.73 15 11V5h1c.55 0 1-.45 1-1s-.45-1-1-1H8c-.55 0-1 .45-1 1s.45 1 1 1h1v6l-5.54 6.73c-.32.39-.46.83-.46 1.27.01 1.03.82 2 2 2h14c1.19 0 2-.97 2-2 0-.44-.14-.88-.46-1.27z"/></symbol>
@@ -171,6 +172,12 @@
         <button id="p-favs-all" class="show-all" hidden></button>
       </section>
 
+      <!-- lists that came with a personal store address -->
+      <section class="block" id="p-mylists" hidden>
+        <div class="block-head"><h2>Your lists</h2><span class="sub">From your account</span></div>
+        <ul class="menu links" id="p-mylists-list" role="list"></ul>
+      </section>
+
       <!-- who is signed in: no avatars in this store, only the service they signed in with -->
       <section class="signin" id="signin-card">
         <div class="signin-intro" id="p-signin">
@@ -184,6 +191,7 @@
         </div>
         <ul class="menu links" id="p-account" role="list" hidden>
           <li><button id="p-account-row"><span id="p-account-icon" class="mi" aria-hidden="true"></span><span class="signin-text"></span><span class="chev" aria-hidden="true">›</span></button></li>
+          <li id="p-lists"><button id="p-lists-row"><span class="mi violet" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#i-list"/></svg></span><span><b>Your lists</b><span class="muted" id="p-lists-sum"></span></span><span class="chev" aria-hidden="true">›</span></button></li>
           <li><button id="p-name-row"><span class="mi teal" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#i-badge"/></svg></span><span><b>Name on your reviews</b><span class="muted" id="p-name-sum"></span></span><span class="chev" aria-hidden="true">›</span></button></li>
           <li id="p-ratings" hidden><button id="p-ratings-row"><span class="mi amber" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#i-star"/></svg></span><span><b>Your ratings and reviews</b><span class="muted" id="p-ratings-sum"></span></span><span class="chev" aria-hidden="true">›</span></button></li>
         </ul>
@@ -201,12 +209,12 @@
         <ul class="menu links" id="p-staff-list" role="list"></ul>
       </section>
 
-      <section class="block">
+      <section class="block" id="p-soon">
         <div class="block-head"><h2>Coming soon</h2></div>
         <ul class="menu">
           <li id="p-soon-ratings"><span class="mi amber" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#i-star"/></svg></span><span><b>Your ratings</b><span class="muted">Rate apps you've used.</span></span><span class="soon">Soon</span></li>
           <li id="p-soon-reviews"><span class="mi green" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#i-chat"/></svg></span><span><b>Your reviews</b><span class="muted">Write reviews, see replies and moderation status.</span></span><span class="soon">Soon</span></li>
-          <li><span class="mi teal" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#i-list"/></svg></span><span><b>Your lists</b><span class="muted">Collections you can share, synced across devices.</span></span><span class="soon">Soon</span></li>
+          <li id="p-soon-lists"><span class="mi teal" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#i-list"/></svg></span><span><b>Your lists</b><span class="muted">Apps you put together, the same on all your devices.</span></span><span class="soon">Soon</span></li>
           <li id="p-soon-submit"><span class="mi blue" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#i-upload"/></svg></span><span><b>Submit an app</b><span class="muted">Send your own mini app for review.</span></span><span class="soon">Soon</span></li>
         </ul>
       </section>
@@ -353,7 +361,7 @@
         <li>One address that puts the store inside Delta Chat's app picker</li>
       </ul>
       <p><span data-policy="no-accounts">Ratings, reviews and app submissions are planned.</span><span data-policy="accounts" hidden>Sign in
-        to rate and review apps, and to keep your favourites on all your devices. App submissions are planned.</span></p>
+        to rate and review apps, to keep your favourites on all your devices, and to make app lists. App submissions are planned.</span></p>
       <h3 class="about-sub">Still a prototype</h3>
       <p>Things may change or break.</p>
       <ul class="menu links">
@@ -490,17 +498,89 @@
         <ul class="menu" role="list"><li><span id="a-icon" class="mi" aria-hidden="true"></span><span id="a-text"></span></li></ul>
         <label class="switch-row" id="fav-sync" hidden><span><b>Sync favourites</b><span class="muted"></span></span><input type="checkbox" role="switch"></label>
         <ul class="menu links" role="list">
-          <li hidden><button id="p-address"><span class="mi blue" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#i-heart"/></svg></span><span><b>Your own store address</b><span class="muted">Your favourites in Delta Chat on Android and desktop</span></span><span class="chev" aria-hidden="true">›</span></button></li>
-          <li><button id="p-signout"><span class="mi grey" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#i-logout"/></svg></span><span><b>Sign out</b><span class="muted" id="p-signout-sum">Your ratings and reviews stay</span></span></button></li>
+          <li hidden><button id="p-address"><span class="mi blue" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#i-heart"/></svg></span><span><b>Your own store address</b><span class="muted">Your favourites and lists in Delta Chat where you can't sign in</span></span><span class="chev" aria-hidden="true">›</span></button></li>
+          <li><button id="p-signout"><span class="mi grey" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#i-logout"/></svg></span><span><b>Sign out</b><span class="muted" id="p-signout-sum">Your ratings, reviews and lists stay</span></span></button></li>
           <li><button id="p-delete" class="danger" aria-expanded="false" aria-controls="p-delete-confirm"><span class="mi red" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#i-delete"/></svg></span><span><b>Delete my account</b><span class="muted">Removes your ratings and reviews too</span></span></button></li>
         </ul>
         <div id="p-delete-confirm" class="confirm-card" role="group" aria-labelledby="p-delete-text" hidden>
-          <p id="p-delete-text"><b>Delete your account?</b> Your ratings, reviews and helpful votes are removed, also from the public store pages within a few minutes. Your favourites are deleted from our server and stay on this device. If you manage apps here, you stop managing them, and you can't withdraw submissions that are still open. This can't be undone.</p>
+          <p id="p-delete-text"><b>Delete your account?</b> Your ratings, reviews and helpful votes are removed, also from the public store pages within a few minutes. Your lists are deleted. Your favourites are deleted from our server and stay on this device. If you manage apps here, you stop managing them, and you can't withdraw submissions that are still open. This can't be undone.</p>
           <div class="row"><button type="button" class="si-btn" id="p-delete-no">Keep it</button><button type="button" class="si-btn bad" id="p-delete-yes">Delete account</button></div>
         </div>
       </div>
     </div>
   </div>
+
+  <!-- People's own app lists: all of them, one, changing it, and adding apps to it -->
+  <div id="lists" class="sheet" role="dialog" aria-modal="true" aria-labelledby="lists-title" hidden>
+    <div class="sheet-bar"><button class="back" data-close aria-label="Back">‹ Back</button></div>
+    <div class="sheet-body pad account-sheet">
+      <h2 id="lists-title" class="big">Your lists</h2>
+      <div class="signed-out">
+        <p class="muted">You're not signed in.</p>
+        <button type="button" class="si-btn primary" data-signin>Sign in</button>
+      </div>
+      <div class="signed-in-only">
+        <p class="muted">Put apps together in your own order. Only you can see your lists, on all your devices.</p>
+        <p class="si-error list-error" hidden></p>
+        <ul class="menu links" id="lists-all" role="list"></ul>
+        <button type="button" class="si-btn primary" id="lists-new">New list</button>
+      </div>
+    </div>
+  </div>
+  <div id="list" class="sheet" role="dialog" aria-modal="true" aria-labelledby="list-title" hidden>
+    <div class="sheet-bar"><button class="back" data-close aria-label="Back">‹ Back</button><button type="button" class="bar-btn" id="list-edit">Edit</button></div>
+    <div class="sheet-body">
+      <div class="list-head">
+        <h2 id="list-title" class="big"></h2>
+        <p class="muted" id="list-note"></p>
+        <p class="si-error list-error" hidden></p>
+        <button type="button" class="si-btn" id="list-add"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-list-add"/></svg>Add apps</button>
+      </div>
+      <ol id="list-apps" class="chart plain" role="list"></ol>
+    </div>
+  </div>
+  <div id="listedit" class="sheet" role="dialog" aria-modal="true" aria-labelledby="listedit-title" hidden>
+    <div class="sheet-bar"><button class="back" data-close aria-label="Back">‹ Back</button><button type="button" class="bar-btn" data-done>Done</button></div>
+    <div class="sheet-body pad account-sheet">
+      <h2 id="listedit-title" class="big">Edit list</h2>
+      <p class="si-error list-error" hidden></p>
+      <label for="le-name" class="w-label">Name</label>
+      <input id="le-name" class="text-field" maxlength="60" autocomplete="off">
+      <label for="le-note" class="w-label le-label">Note, if you like</label>
+      <textarea id="le-note" class="text-field" maxlength="200" rows="2"></textarea>
+      <ul id="le-apps" class="list-rows" role="list" aria-label="Apps in this list"></ul>
+      <button type="button" class="si-btn le-delete" id="le-delete">Delete this list</button>
+      <div id="le-confirm" class="confirm-card" role="group" aria-labelledby="le-confirm-text" hidden>
+        <p id="le-confirm-text"><b>Delete this list?</b> This can't be undone. The apps stay in the store and in your chats.</p>
+        <div class="row"><button type="button" class="si-btn" id="le-no">Keep it</button><button type="button" class="si-btn bad" id="le-yes">Delete list</button></div>
+      </div>
+    </div>
+  </div>
+  <div id="listadd" class="sheet" role="dialog" aria-modal="true" aria-labelledby="listadd-title" hidden>
+    <div class="sheet-bar"><button class="back" data-close aria-label="Back">‹ Back</button><button type="button" class="bar-btn" data-done>Done</button></div>
+    <div class="sheet-body pad account-sheet">
+      <h2 id="listadd-title" class="big">Add apps</h2>
+      <p class="muted" id="la-to"></p>
+      <p class="si-error list-error" hidden></p>
+      <input id="la-search" class="text-field" type="search" autocomplete="off" placeholder="Search all apps" aria-label="Search all apps">
+      <ul id="la-apps" class="list-rows" role="list"></ul>
+    </div>
+  </div>
+  <dialog id="list-pick" class="popup" aria-labelledby="lp-title">
+    <h2 id="lp-title" tabindex="-1" autofocus></h2>
+    <p class="si-error list-error" hidden></p>
+    <ul id="lp-lists" role="list"></ul>
+    <button type="button" class="linklike lp-new" id="lp-new">New list</button>
+    <div class="popup-buttons"><button type="button" class="get solid" id="lp-done">Done</button></div>
+  </dialog>
+  <dialog id="list-new" class="popup" aria-labelledby="ln-title">
+    <form id="ln-form" novalidate>
+      <h2 id="ln-title">New list</h2>
+      <label for="ln-name" class="w-label">Name</label>
+      <input id="ln-name" class="text-field" maxlength="60" autocomplete="off" autofocus>
+      <div class="popup-buttons"><button type="button" class="get" id="ln-cancel">Cancel</button><button class="get solid">Create</button></div>
+    </form>
+  </dialog>
 
   <!-- The personal store address -->
   <div id="address" class="sheet" role="dialog" aria-modal="true" aria-labelledby="address-title" hidden>
@@ -512,14 +592,14 @@
         <button type="button" class="si-btn primary" data-signin>Sign in</button>
       </div>
       <div class="signed-in-only">
-        <p class="muted">Put it into Delta Chat under <b>Settings → Advanced → App Picker URL</b>. The store there then shows your favourites, also where you can't sign in.</p>
+        <p class="muted">Put it into Delta Chat under <b>Settings → Advanced → App Picker URL</b>. The store there then shows your favourites and lists, also where you can't sign in.</p>
         <div id="ad-have" hidden>
           <section class="si-card"><h3>Phone or tablet</h3><code id="ad-phone" class="ad-url"></code><button type="button" class="si-btn primary" id="ad-copy-phone">Copy phone address</button></section>
-          <section class="si-card"><h3>Computer</h3><p class="muted">Delta Chat there lists your favourites first, with a ♥ and a made-up date. Changes can take more than an hour to show up.</p><code id="ad-desktop" class="ad-url"></code><button type="button" class="si-btn primary" id="ad-copy-desktop">Copy computer address</button></section>
+          <section class="si-card"><h3>Computer</h3><p class="muted">Delta Chat there lists your favourites first, with a ♥ and a made-up date. It can't show your lists. Changes can take more than an hour to show up.</p><code id="ad-desktop" class="ad-url"></code><button type="button" class="si-btn primary" id="ad-copy-desktop">Copy computer address</button></section>
         </div>
         <ul class="menu" role="list" id="ad-facts">
-          <li><span class="mi green" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#i-eye"/></svg></span><span><b>Can only read</b><span class="muted">It shows your favourites. It can't change them, rate or review.</span></span></li>
-          <li><span class="mi amber" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#i-lock"/></svg></span><span><b>Keep it to yourself</b><span class="muted">Anyone with this address can see your favourites, but not your name.</span></span></li>
+          <li><span class="mi green" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#i-eye"/></svg></span><span><b>Can only read</b><span class="muted">It shows your favourites and lists. It can't change them, rate or review.</span></span></li>
+          <li><span class="mi amber" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#i-lock"/></svg></span><span><b>Keep it to yourself</b><span class="muted">Anyone with this address can see your favourites and lists, with their names and notes, but not your name.</span></span></li>
         </ul>
         <div id="ad-actions" class="ad-actions">
           <button type="button" class="si-btn primary" id="ad-make" hidden>Make my address</button>
@@ -567,11 +647,11 @@
     <div class="sheet-bar"><button class="back" data-close aria-label="Back">‹ Back</button></div>
     <div class="sheet-body pad signin-sheet">
       <h2 id="signin-title" class="big">Sign in</h2>
-      <p class="muted" id="signin-why">To rate and review apps and sync your favourites. No password and no email.</p>
+      <p class="muted" id="signin-why">To rate and review apps, sync your favourites and make lists. No password and no email.</p>
       <p id="signin-error" class="si-error" role="alert" hidden></p>
       <!-- inside Delta Chat on Android nothing can be sent to the service (docs/delta-chat-xdc-handling.md) -->
       <section id="si-android" class="si-card" hidden>
-        <p>Signing in doesn't work inside Delta Chat on Android yet. Open the store in your browser to sign in, rate and review. There you can also make <b>your own store address</b>, which shows your favourites here.</p>
+        <p>Signing in doesn't work inside Delta Chat on Android yet. Open the store in your browser to sign in, rate and review. There you can also make <b>your own store address</b>, which shows your favourites and lists here.</p>
         <p><a class="si-btn primary" id="si-browser" href="./">Open in the browser</a></p>
       </section>
       <!-- inside Delta Chat on iPhone the sign-in can't come back here by itself, so it ends with a code -->
@@ -597,8 +677,8 @@
           </div>
         </form>
       </section>
-      <p class="si-keep"><b>What the store keeps:</b> your name, your Fediverse handle or the key of your Delta Chat profile, when your account was made and how many posts it has (to spot fake ratings), your ratings and reviews, and your favourites, so they are the same on all your devices.
-         Only you can see your favourites in the store, and you can turn that off in your account.
+      <p class="si-keep"><b>What the store keeps:</b> your name, your Fediverse handle or the key of your Delta Chat profile, when your account was made and how many posts it has (to spot fake ratings), your ratings and reviews, and your favourites and lists, so they are the same on all your devices.
+         Only you can see your favourites and lists in the store, and you can turn syncing favourites off in your account.
         You choose the name on your reviews, or stay Anonymous. No email address and no IP addresses. More in the <a href="#privacy">privacy policy</a>.</p>
       </div>
     </div>
@@ -700,7 +780,7 @@
         <ul>
           <li><span data-policy="no-accounts">No accounts, no cookies,</span><span data-policy="accounts" hidden>No tracking cookies,</span>
             <span data-downloads="off">no analytics,</span> no ads, no trackers.</li>
-          <li data-policy="accounts" hidden>You only need an account to rate, to review, to sync your favourites and to manage an app you made. You can delete it, with your ratings
+          <li data-policy="accounts" hidden>You only need an account to rate, to review, to sync your favourites, to make app lists and to manage an app you made. You can delete it, with your ratings
             and reviews, at any time in Profile.</li>
           <li data-downloads="counted" hidden>We count how often each app is downloaded, but don't save who downloaded it.</li>
           <li data-policy="submissions" hidden><b class="inline">App submissions become public and stay public.</b> What you send while signed in
@@ -745,13 +825,13 @@
            The periods in them are promises: docs/PRIVACY.md lists what has to be true first. -->
       <section data-policy="accounts" hidden>
         <h3>Our own server</h3>
-        <p>Signing in, rating, reviewing, syncing favourites and managing your own apps use a small server that we run ourselves. Every visitor's
+        <p>Signing in, rating, reviewing, syncing favourites, making app lists and managing your own apps use a small server that we run ourselves. Every visitor's
           browser also asks it for the ratings and the developers' links when the store opens, and for an app's reviews when its page opens, whether they sign in or not. That includes the sign-in
           bot for Delta Chat, which is ours too. The server stands at
           <span id="policy-host">a hosting company, which only processes data on our behalf</span>. When your browser connects to it, the server
           receives your IP address and technical details such as the time and the requested page. It uses the address to answer you, and
           keeps it in memory for up to a day, or as long as your device stays connected, where it limits how often something can be used. We don't save IP addresses with
-          your account, ratings, reviews, favourites or apps. If something goes wrong, the address can end up in an error log.</p>
+          your account, ratings, reviews, favourites, lists or apps. If something goes wrong, the address can end up in an error log.</p>
         <p>The server's logs also note sign-ins and moderation decisions, but only with an account number, never with your name, handle or key. Logs are deleted after
           14 days. The legal basis is our legitimate interest in running the service securely (Art. 6(1)(f) GDPR).</p>
 
@@ -814,13 +894,18 @@
           connected to our server, so that a change on one device shows on your others right away. We don't save when you are connected.</p>
         <p>You can turn this off with “Sync favourites” in Profile, under “Your account”. We then delete your favourites from our server and don't save new
           ones; they stay on the devices that have them. The legal basis is providing this feature to you (Art. 6(1)(b) GDPR).</p>
-        <p>If you make your own store address in “Your account”, anyone who has it can see your favourites, but not whose they are. We save
-          it with your account until you replace or stop it, or delete your account. The device that opens it remembers it and the favourites it showed.</p>
+        <p>If you make your own store address in “Your account”, anyone who has it can see your favourites and your app lists with their names and notes, but not whose they are. We save
+          it with your account until you replace or stop it, or delete your account. The device that opens it remembers it and what it showed.</p>
+
+        <h3>Your app lists</h3>
+        <p>If you make app lists, we save each list's name, note and apps with your account, so you have them on every device you sign in on. Nobody else
+          can see them in the store, our moderators can't either, and we don't use them for anything else. The connection described under “Favourites” also shows changes to your lists on your other devices. A list stays until you delete it or your account.
+          The legal basis is providing this feature to you (Art. 6(1)(b) GDPR). Please keep private details about other people out of names and notes.</p>
 
         <h3>How long we keep it, and deleting your account</h3>
         <ul>
-          <li>You can delete single ratings, reviews and favourites at any time. “Delete my account” in Profile deletes your account with its
-            ratings, reviews, favourites, helpful votes, reports, sign-ins, what we saved about the apps you manage, and the links on your page as a developer. The apps themselves stay in the store. The public pages follow within a few minutes. Only an empty entry with the account's number and the date it was created stays, so that no number is given out twice.</li>
+          <li>You can delete single ratings, reviews, favourites and lists at any time. “Delete my account” in Profile deletes your account with its
+            ratings, reviews, favourites, lists, helpful votes, reports, sign-ins, what we saved about the apps you manage, and the links on your page as a developer. The apps themselves stay in the store. The public pages follow within a few minutes. Only an empty entry with the account's number and the date it was created stays, so that no number is given out twice.</li>
           <li>If you don't sign in for 24 months, we delete your account in the same way. We have no address to warn you at. Accounts of the store's team are kept while they have a role.</li>
           <li>Backups of the server are overwritten after 7 days. Deleted data can still be in them until then.</li>
           <li>A sign-in ends after 180 days, or after 30 days on the pages for reviewers and moderators.</li>
@@ -871,7 +956,7 @@
         and catalog so the store also works offline. This is needed for features you use<span data-policy="no-accounts"> and is never sent anywhere</span>
         (§ 25(2) TDDDG).<span data-policy="accounts" hidden> None of it is sent anywhere, except your favourites while you are signed in and sync them.</span> Clearing this site's data in your browser removes it. The Platform test report stays on your device
         unless you copy it yourself.</p>
-      <p data-policy="accounts" hidden>If you sign in, your browser also keeps a sign-in key, the name of your Fediverse server, your account's number, what your profile page shows about you (such as your name and how many apps you rated) and the changes to your favourites that weren't sent yet, and until
+      <p data-policy="accounts" hidden>If you sign in, your browser also keeps a sign-in key, the name of your Fediverse server, your account's number, what your profile page shows about you (such as your name, how many apps you rated and your app lists) and the changes to your favourites that weren't sent yet, and until
         you close the tab a rating or review you started. While you sign in inside Delta Chat, it also keeps a random key for that sign-in, and the
         rating you started, for up to 25 minutes. The sign-in pages on our own server use cookies that are needed for
         signing in and out and nothing else. One of them holds a random value that ties the sign-ins of this browser together,
@@ -1006,7 +1091,7 @@
 
       <section data-policy="accounts" hidden>
         <h3>Your account</h3>
-        <p>You can sign in with Delta Chat or a Fediverse account to rate and review apps, keep your favourites on all your devices
+        <p>You can sign in with Delta Chat or a Fediverse account to rate and review apps, keep your favourites on all your devices, make app lists
           and manage apps you made. You don't have to, and you can delete your account at any time under “Your account” in Profile.
           What we save about you is in the <a href="#privacy">privacy policy</a>.</p>
         <p>Please sign in only with accounts that are yours, and only claim apps that you made or look after.</p>

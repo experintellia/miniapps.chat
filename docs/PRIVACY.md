@@ -5,7 +5,7 @@ hidden until the feature is switched on, so the page never describes something t
 
 | Part | Shown when |
 | --- | --- |
-| Our own server, accounts, ratings, reviews, synced favourites and managing your own apps | `<meta name="xdcstore-service">` in `site/index.html` is set, for everyone |
+| Our own server, accounts, ratings, reviews, synced favourites, app lists and managing your own apps | `<meta name="xdcstore-service">` in `site/index.html` is set, for everyone |
 | Submissions | `<meta name="xdcstore-submissions" content="open">` in `site/index.html`; the Pages workflow sets it when the repository variable `SUBMISSIONS_OPEN` is `true`. It shows for everyone, also while `<meta name="xdcstore-beta" content="on">` keeps the way to submit for browsers that opened the store with `?beta=1`, because the submit page can be reached without it |
 
 `showPolicyParts()` in `site/app.js` does this. This is a draft written from the code, not legal advice.
@@ -23,6 +23,7 @@ into the policy of an open store if something really enforces it.
 | What the Delta Chat sign-in bot knows (name, chat address, key, messages) | 30 days after the last contact | the bot of `loginbot/` (`LOGINBOT_FORGET_AFTER_DAYS`). Deleting a store account doesn't tell the bot, so it forgets that person after the same 30 days |
 | Backups of the server | 7 days | the backup settings of the server. Longer backups need a longer period in the policy |
 | Synced favourites | until the person removes them, turns off “Sync favourites” or deletes the account (also after 24 months unused) | the service (`favourites.rs`) |
+| App lists (name, note, apps) | until the person deletes them or the account (also after 24 months unused) | the service (`lists.rs`) |
 | What developers send, until a reviewer lets it through | until the decision, or until the sender takes it back or deletes the account. If it is turned down: texts, file and screenshots at once, the app's id, name and the reason after 30 days | the service (`waiting.rs`) |
 | Sign-ins | 180 days (store), 30 days (staff pages) | the service (`auth.rs`) |
 | The `xs_browser` cookie of the service (a random value that links the store's and the staff pages' sign-ins of one browser, so signing out on either side ends both) | 180 days after the last sign-in in that browser; signing out on the staff pages removes it, signing out in the store can't | the cookie's expiry (`auth.rs`) |
@@ -53,7 +54,7 @@ After restoring a backup, delete the accounts again that were deleted since it w
 
 - **A copy of their data:** there is no download button. Answer by email, within a month. Make sure that the person
   owns the account first, for example with a message from that account.
-- **Synced favourites:** part of a copy of someone's data. They are only in the database (table `favourites`); moderators
+- **Synced favourites and app lists:** part of a copy of someone's data. They are only in the database (tables `favourites` and `lists`); moderators
   have no page that shows them, and the policy promises that.
 - **Deleting an account:** the button in Profile does it. By email, check the same way who is asking.
 - **Who manages an app:** reviewers see it at `/claims` on the service and can end it there. "Delete my account" removes an

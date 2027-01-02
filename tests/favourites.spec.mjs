@@ -113,11 +113,11 @@ test.describe("favourites in the account", () => {
     expect(asked).toEqual([]);
     expect(await b.evaluate(() => !!live)).toBe(true);
 
-    // turned off on one device: the other one knows, keeps its list and doesn't stay connected
+    // turned off on one device: the other one knows and keeps its list
     await toggleSync(a);
     await expect(b.locator("#fav-where")).toHaveText(/^Only on this device/);
     expect(await favs(b)).toEqual(["test-tool-5"]);
-    expect(await b.evaluate(() => live)).toBe(null);
+    expect(await b.evaluate(() => !!live)).toBe(true); // for the app lists
   });
 
   test("the live connection comes back by itself, and ends with the sign-in", async ({ browser }) => {
