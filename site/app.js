@@ -1672,8 +1672,13 @@ if (location.hash === "#xs_continue") {
   // also with a token already here: it may have run out, and the service's session is the newer sign-in
   if (SERVICE) { signinFrom = "#profile"; startLogin("session"); }
 }
-function openSignIn(why) {
+// What to do after signing in (rate, or open the review sheet), for this opening of the sign-in sheet only: it is
+// kept for the way back from the service only when a sign-in really starts (startLogin), so leaving the sheet, with
+// its back button or the browser's, forgets it.
+let afterSignIn = null;
+function openSignIn(why, after = null) {
   if (!SERVICE) return;
+  afterSignIn = after;
   signinFrom = location.hash.startsWith("#signin") ? signinFrom : location.hash;
   $("#signin-why").textContent = why || "To rate and review apps. No password and no email.";
   $("#signin-error").hidden = !loginError;
@@ -1687,6 +1692,11 @@ function startLogin(kind, instance) {
   try {
     sessionStorage.setItem("xs_nonce", nonce);
     sessionStorage.setItem("xs_back", signinFrom);
+    const after = openSheet === "signin" ? afterSignIn : null;
+    if (after?.rating) sessionStorage.setItem("xs_pending_rating", JSON.stringify(after.rating));
+    else sessionStorage.removeItem("xs_pending_rating");
+    if (after?.write) sessionStorage.setItem("xs_pending_write", after.write);
+    else sessionStorage.removeItem("xs_pending_write");
     if (instance) localStorage.setItem("xs_instance", instance);
   } catch {}
   const q = new URLSearchParams({ return_to: location.origin + location.pathname, nonce });
@@ -1932,8 +1942,7 @@ function ratingSection(app) {
 }
 async function rateApp(app, stars) {
   if (!me) {
-    try { sessionStorage.setItem("xs_pending_rating", JSON.stringify({ app: app.id, stars })); } catch {}
-    return openSignIn(`Sign in to rate ${app.name}. No password and no email.`);
+    return openSignIn(`Sign in to rate ${app.name}. No password and no email.`, { rating: { app: app.id, stars } });
   }
   const used = $("#ratings")?.contains(document.activeElement);
   let outcome;
@@ -2156,8 +2165,7 @@ function drawWriteName() {
 }
 function openWrite(app) {
   if (!me) {
-    try { sessionStorage.setItem("xs_pending_write", app.id); } catch {}
-    return openSignIn(`Sign in to review ${app.name}. No password and no email.`);
+    return openSignIn(`Sign in to review ${app.name}. No password and no email.`, { write: app.id });
   }
   writing = app;
   const mine = myReviews[app.id];
@@ -2178,8 +2186,7 @@ function openWrite(app) {
 $("#w-body").addEventListener("input", () => { drawCount(true); saveDraft(); });
 // signed out while writing: sign in again, then the sheet comes back with the text
 function writeAgainAfterSignIn() {
-  try { sessionStorage.setItem("xs_pending_write", writing.id); } catch {}
-  openSignIn("Please sign in again. Your text is kept.");
+  openSignIn("Please sign in again. Your text is kept.", { write: writing.id });
 }
 $("#w-form").addEventListener("submit", async (e) => {
   e.preventDefault();
