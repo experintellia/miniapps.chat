@@ -37,8 +37,8 @@ export async function signInMastodon(page, svc, who, next = "/") {
 }
 
 /** Serve the store (site/) on `port`, talking to the service at `service`. */
-export async function startStore({ port, service }) {
-  const proc = spawn("node", ["tests/serve.mjs"], { stdio: "ignore", env: { ...process.env, PORT: String(port), XDCSTORE_SERVICE: service } });
+export async function startStore({ port, service, beta = "" }) {
+  const proc = spawn("node", ["tests/serve.mjs"], { stdio: "ignore", env: { ...process.env, PORT: String(port), XDCSTORE_SERVICE: service, XDCSTORE_BETA: beta } });
   const base = `http://127.0.0.1:${port}`;
   for (let i = 0; i < 50; i++) {
     if (await fetch(base).then((r) => r.ok, () => false)) return { base, stop: () => proc.kill() };

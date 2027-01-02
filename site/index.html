@@ -57,6 +57,9 @@
   <link rel="stylesheet" href="style.css">
   <!-- the service (server/) for signing in, rating and reviewing; empty = those stay off -->
   <meta name="xdcstore-service" content="">
+  <!-- "on": sign-in, ratings and reviews (and the privacy policy's part about them) only show in a browser that
+       opened the store with ?beta=1, until ?beta=0. It only hides them; anyone can turn it on. Empty: for everyone. -->
+  <meta name="xdcstore-beta" content="on">
   <!-- where the service's static export (ratings.json) is served; empty = <service>/public -->
   <meta name="xdcstore-public" content="">
 </head>

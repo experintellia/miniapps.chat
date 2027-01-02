@@ -5,7 +5,7 @@ hidden until the feature is switched on, so the page never describes something t
 
 | Part | Shown when |
 | --- | --- |
-| Our own server, accounts, ratings and reviews | `<meta name="xdcstore-service">` in `site/index.html` is set |
+| Our own server, accounts, ratings and reviews | `<meta name="xdcstore-service">` in `site/index.html` is set; while `<meta name="xdcstore-beta" content="on">`, only in browsers that opened the store with `?beta=1` (the testers, who can sign in) |
 | Submissions | `<meta name="xdcstore-submissions" content="open">` in `site/index.html`; the Pages workflow sets it when the repository variable `SUBMISSIONS_OPEN` is `true` |
 
 `showPolicyParts()` in `site/app.js` does this. This is a draft written from the code, not legal advice.
