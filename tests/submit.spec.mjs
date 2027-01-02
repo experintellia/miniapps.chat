@@ -188,3 +188,27 @@ test("needs a licence and the promise that the developer may publish the app", a
   const file = JSON.parse((await page.locator("#preview").textContent()).replace(/^[^\n]*\n\n/, ""));
   expect(file).toMatchObject({ license: "GPL-3.0-or-later", rights_confirmed: true });
 });
+
+test("says that a submission stays public, before the form and at the button", async ({ page }) => {
+  await expect(page.locator("#permanent")).toContainText("public and stays public");
+  await expect(page.locator("#permanent a")).toHaveAttribute("href", "../#privacy");
+  await expect(page.locator("#permanent-hint")).toBeVisible();
+  await expect(page.locator("#accept-row")).toBeHidden();
+});
+
+test("an upload needs the confirmation that it stays public", async ({ page }) => {
+  await page.route((u) => u.pathname === "/submit/", async (r) => {
+    const res = await r.fetch();
+    await r.fulfill({ response: res, body: (await res.text()).replace('name="xdcstore-service" content=""', 'name="xdcstore-service" content="https://api.store.example"') });
+  });
+  await page.reload();
+  await fill(page);
+  await page.check('input[name="source"][value="upload"]');
+  await page.setInputFiles('input[name="xdc_file"]', "tests/fixtures/shared-list.xdc");
+  await expect(page.locator("#permanent-hint")).toBeHidden();
+  await expect(page.locator("#upload")).toHaveAttribute("aria-disabled", "true");
+  await expect(page.locator("#problems")).toContainText("stays public");
+  await page.getByLabel("stay in its history").check();
+  await expect(page.locator("#problems li")).toHaveCount(0);
+  await expect(page.locator("#upload")).toHaveAttribute("aria-disabled", "false");
+});

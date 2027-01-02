@@ -21,6 +21,8 @@ h1 { margin: 12px 0 6px; font-size: calc(32px + var(--grow)); letter-spacing: -.
 .lead { color: var(--muted); margin-top: 0; }
 .steps { padding-left: 22px; display: grid; gap: 8px; }
 .note, .hint { color: var(--muted); font-size: calc(14px + var(--grow)); }
+.permanent { background: var(--surface); border-left: 4px solid var(--accent); border-radius: 14px; padding: 14px 16px; margin: 18px 0; }
+.permanent p { margin: 6px 0 0; font-size: calc(15px + var(--grow)); }
 fieldset { border: 0; background: var(--surface); border-radius: 18px; padding: 18px; margin: 18px 0; display: grid; gap: 14px; }
 legend { font-weight: 700; font-size: calc(19px + var(--grow)); padding: 0; float: left; width: 100%; margin-bottom: 4px; }
 label { display: grid; gap: 4px; font-weight: 600; }

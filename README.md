@@ -134,6 +134,8 @@ one, or the operator fields:
 | `STORE_CONTACT_LANGUAGES` | Languages people can write to you in, e.g. `English or German`; shown in the terms of use |
 | `STORE_DMCA_EMAIL` | Address for copyright (DMCA) notices; used for all reports if `STORE_REPORT_EMAIL` is empty |
 | `STORE_DMCA_URL` | Link to a copyright policy elsewhere (https); the report page links to it |
+| `STORE_SERVICE_HOST` | Only with the store's service: the company that hosts it and its country, for the privacy policy |
+| `STORE_AI_PROVIDER` | Only with AI checks of submissions: the company that runs the model and its country, for the privacy policy |
 
 They end up on the public site, so they are variables, not secrets. Forks don't copy them: with none
 set, the store shows no imprint link and no way to report a problem. `STORE_IMPRINT_URL` alone doesn't give people a way

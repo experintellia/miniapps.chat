@@ -810,6 +810,42 @@ test.describe("Privacy policy", () => {
     await open(page, "#privacy");
     await expect(page.locator('#operator a[href="https://example.org/impressum"]')).toBeVisible();
   });
+
+  // the features are switched on in the page itself
+  const withMeta = (page, metas) => page.route((u) => u.pathname === "/", async (r) => {
+    const res = await r.fetch();
+    let body = (await res.text()).replace(/<meta name="xdcstore-(service|submissions)"[^>]*>/g, "");
+    for (const [name, content] of Object.entries(metas)) body = body.replace('<meta name="theme-color"', `<meta name="${name}" content="${content}"><meta name="theme-color"`);
+    await r.fulfill({ response: res, body });
+  });
+  const policy = (page) => page.locator("#privacy");
+
+  test("says nothing about accounts and submissions while they are off", async ({ page }) => {
+    await open(page, "#privacy");
+    await expect(policy(page)).toContainText("don't exist yet", { useInnerText: true });
+    await expect(policy(page)).toContainText("No accounts, no cookies", { useInnerText: true });
+    for (const text of ["Your account", "When you submit an app", "Our own server", "24 months", "stay public"])
+      await expect(policy(page)).not.toContainText(text, { useInnerText: true });
+  });
+
+  test("covers submissions once they are open, without accounts", async ({ page }) => {
+    await withMeta(page, { "xdcstore-submissions": "open" });
+    await open(page, "#privacy");
+    await expect(policy(page)).toContainText("This stays public, also if your app is turned down or removed later.", { useInnerText: true });
+    await expect(policy(page)).toContainText("No accounts, no cookies", { useInnerText: true });
+    await expect(policy(page)).not.toContainText("don't exist yet", { useInnerText: true });
+    await expect(policy(page)).not.toContainText("Your account\n", { useInnerText: true });
+  });
+
+  test("covers accounts once the service is set, and names the companies from operator.json", async ({ page }) => {
+    await withMeta(page, { "xdcstore-service": "https://api.store.example", "xdcstore-submissions": "open" });
+    await page.route("**/operator.json", (r) => r.fulfill({ json: { service_host: "Example Hosting GmbH (Germany)", ai_provider: "Example AI Inc. (USA)" } }));
+    await open(page, "#privacy");
+    await expect(policy(page)).toContainText("Delete my account", { useInnerText: true });
+    await expect(policy(page)).toContainText("at Example Hosting GmbH (Germany), which processes data on our behalf", { useInnerText: true });
+    await expect(policy(page)).toContainText("The model is run by Example AI Inc. (USA).", { useInnerText: true });
+    await expect(policy(page)).not.toContainText("No accounts, no cookies", { useInnerText: true });
+  });
 });
 
 test("the platform test opens from the About page, and Back returns there", async ({ page }) => {

@@ -15,6 +15,9 @@ never from the repository, so a fork shows no one's name until its owner sets th
   STORE_CONTACT_LANGUAGES languages people can write in, e.g. "English or German"
   STORE_DMCA_URL          link to a copyright / DMCA policy elsewhere (https only)
   STORE_DMCA_EMAIL        address for copyright (DMCA) notices, used if STORE_REPORT_EMAIL is empty
+  STORE_SERVICE_HOST      company that hosts the store's service (server/), with its country, for the
+                          privacy policy, e.g. "Example Hosting GmbH (Germany)"
+  STORE_AI_PROVIDER       company that runs the AI model for reviews, with its country, likewise
   GITHUB_REPOSITORY       set by GitHub Actions: owner/name of the repository
 
 Empty values are left out. With STORE_IMPRINT_URL the store links there; otherwise it shows the
@@ -29,7 +32,9 @@ FIELDS = [("imprint_url", "STORE_IMPRINT_URL"), ("name", "STORE_OPERATOR_NAME"),
           ("address", "STORE_OPERATOR_ADDRESS"), ("email", "STORE_OPERATOR_EMAIL"),
           ("phone", "STORE_OPERATOR_PHONE"), ("dmca_url", "STORE_DMCA_URL"),
           ("dmca_email", "STORE_DMCA_EMAIL"), ("report_email", "STORE_REPORT_EMAIL"),
-          ("languages", "STORE_CONTACT_LANGUAGES"), ("repository", "GITHUB_REPOSITORY")]
+          ("languages", "STORE_CONTACT_LANGUAGES"),
+          ("service_host", "STORE_SERVICE_HOST"), ("ai_provider", "STORE_AI_PROVIDER"),
+          ("repository", "GITHUB_REPOSITORY")]
 
 out = {}
 for key, env in FIELDS:

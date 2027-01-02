@@ -31,7 +31,13 @@
     <li><b>A reviewer</b> tries the app with two people in a simulated chat, picks the screenshots and merges it.
       Your app is in the store with the next build.</li>
   </ol>
-  <p class="note">Pull requests are public: everything you write here, and your GitHub name, can be seen by anyone.</p>
+  <div class="permanent" id="permanent">
+    <b>What you submit is public and stays public</b>
+    <p>The pull request shows everything you write here, the app and its review to anyone, and your GitHub account if you open it
+      yourself. It stays in the public history on GitHub, even if the app is turned down or you remove it later. We can take an
+      app out of the store, but we can't fully delete its history. So leave out anything you might want deleted one day.</p>
+    <p><a href="../#privacy">Privacy policy</a></p>
+  </div>
 
   <!-- Step 1, once: the developer profile. Kept in this browser for now; with store accounts it
        becomes part of the account (login, issue #24). -->
@@ -141,9 +147,12 @@
       <p id="problems-count" class="visually-hidden" role="status"></p>
       <pre id="preview" class="preview"></pre>
       <label class="radio" id="accept-row" hidden><input type="checkbox" name="accept_public" value="1">
-        I agree that the submission, the app and its review are public on GitHub.</label>
+        <span>I understand that the submission, the app and its review are public on GitHub and stay in its history, even if the app is
+          removed later.</span></label>
+      <p class="hint" id="permanent-hint">The pull request is public and can't be fully deleted later. GitHub may show the email address of your account in it, unless you
+        <a href="https://docs.github.com/en/account-and-profile/how-tos/email-preferences/setting-your-commit-email-address" target="_blank" rel="noopener">keep it private</a>.</p>
       <div class="actions">
-        <a id="open-pr" class="btn primary" role="link" tabindex="0" target="_blank" rel="noopener" aria-disabled="true" aria-describedby="problems">Open the pull request on GitHub</a>
+        <a id="open-pr" class="btn primary" role="link" tabindex="0" target="_blank" rel="noopener" aria-disabled="true" aria-describedby="problems permanent-hint">Open the pull request on GitHub</a>
         <button type="button" id="upload" class="btn primary" hidden aria-disabled="true" aria-describedby="problems">Send to the store</button>
         <button type="button" id="copy" class="btn">Copy the file</button>
       </div>

@@ -1365,11 +1365,23 @@ function fillImprint() {
       phone ? el("span", {}, "Phone: ", el("a", { href: `tel:${phone.replace(/[^+\d]/g, "")}` }, phone)) : null) : null,
   ] : [el("p", { class: "muted" }, "This copy of the store hasn't set its imprint details.")]));
 }
+// The privacy policy only describes what this copy of the store really does: the parts about accounts and about
+// submissions stay hidden until those are switched on in index.html (see docs/PRIVACY.md).
+function showPolicyParts() {
+  const set = (name) => !!document.querySelector(`meta[name="${name}"]`)?.content.trim();
+  const accounts = set("xdcstore-service"), submissions = set("xdcstore-submissions");
+  const on = { accounts, submissions, "no-accounts": !accounts, any: accounts || submissions, none: !accounts && !submissions };
+  for (const e of document.querySelectorAll("[data-policy]")) e.hidden = !on[e.dataset.policy];
+}
+showPolicyParts();
 // the privacy policy's "Who is responsible": the same variables as the imprint
 function fillPolicyOperator(imprintUrl) {
   const op = operator;
   if (op.repository && /^[\w.-]+\/[\w.-]+$/.test(op.repository))
     for (const a of document.querySelectorAll(".policy-history")) a.href = `https://github.com/${op.repository}/commits/main/site/index.html`;
+  // who processes data for the operator; without these the policy only says what kind of company it is
+  if (op.service_host) $("#policy-host").textContent = `${op.service_host}, which processes data on our behalf`;
+  if (op.ai_provider) $("#policy-ai").textContent = `The model is run by ${op.ai_provider}.`;
   const email = op.email && /^[^\s@<>]+@[^\s@<>]+$/.test(op.email) ? op.email : null;
   if (op.name) $("#operator").replaceChildren(
     el("b", {}, op.name),

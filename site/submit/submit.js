@@ -204,11 +204,12 @@ function update() {
     const file = form.elements.namedItem("xdc_file").files[0];
     if (!file) problems.push({ text: "Choose the .xdc file.", field: control("xdc_file") });
     else if (file.size > 20 * 1024 * 1024) problems.push({ text: "The .xdc is larger than 20 MB.", field: control("xdc_file") });
-    if (!form.elements.namedItem("accept_public").checked) problems.push({ text: "Agree that the submission is public.", field: control("accept_public") });
+    if (!form.elements.namedItem("accept_public").checked) problems.push({ text: "Confirm that the submission is public and stays public.", field: control("accept_public") });
   }
   $("#open-pr").hidden = upload;
   $("#upload").hidden = !upload;
   $("#accept-row").hidden = !upload;
+  $("#permanent-hint").hidden = upload; // uploads have the checkbox above instead
   $("#github-hint").hidden = upload;
   $("#upload").setAttribute("aria-disabled", String(problems.length > 0 || sending));
   showProblems();
