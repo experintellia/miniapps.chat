@@ -53,11 +53,14 @@ Two versions can't use `/data` at the same time, so turn zero-downtime deploys o
 `dokku checks:disable NAME`. Sign-in is then away for a few seconds during a deploy.
 
 The workflow **Login bot image** builds the image for amd64 and arm64. It only runs when started by hand, and
-it doesn't deploy. Make the package public after the first run.
+it doesn't deploy, unlike the one of the service. Make the package public after the first run.
 
 ## Update the bot
 
-Change `LOGINBOT_COMMIT` and run `docker build loginbot`. If a patch no longer applies, the build stops: check
+After a change in this folder, run **Login bot image** and start the image with the new tag on your server. `/healthz` answers
+once the bot has signed in to its mail account.
+
+For a newer upstream version, change `LOGINBOT_COMMIT` and run `docker build loginbot`. If a patch no longer applies, the build stops: check
 whether upstream has fixed the same thing, then drop or redo the patch. The patches also extend upstream's
 login test, which needs a chatmail relay: `cargo test --test login_flow -- --ignored`, with
 `CHATMAIL_DOMAIN` set to use another relay than theirs.

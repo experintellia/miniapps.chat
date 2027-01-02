@@ -33,8 +33,8 @@ Make a second, public repository, for example `you/my-store-data`. Either start 
   ```
 
   `xdcget` is an id from the [official collection](https://webxdc.org/apps/); `"repo": "owner/name"` takes an app from
-  its GitHub releases. All fields are explained at the top of
-  [our catalog.json](https://github.com/experintellia/miniapps.chat-data/blob/main/catalog.json).
+  its GitHub releases. All fields are explained in
+  [our data repository](https://github.com/experintellia/miniapps.chat-data/blob/main/catalog/README.md#fields-of-catalogjson).
 
 Or fork [miniapps.chat-data](https://github.com/experintellia/miniapps.chat-data) and remove what you don't want. Our texts,
 review results and badges are then yours to keep up to date, and so is the responsibility for what you list.
@@ -86,7 +86,7 @@ workflow again, because the list for Delta Chat Desktop contains full addresses.
 address under *Settings → Advanced → App Picker URL*.
 
 After a change in the data repository, "Catalog check" deploys the store within about an hour. To see it
-sooner, run the deploy workflow by hand.
+sooner, run the deploy workflow by hand. What else there is to do once the store runs: [RUNNING.md](RUNNING.md).
 
 The result is a folder of plain files. To publish it somewhere other than GitHub Pages, build it with the commands in
 the [README](../README.md#run-locally) and copy `site/` to any web server. Set `STORE_BASE_URL` to its address when you build.
@@ -98,7 +98,8 @@ python3 scripts/pin_apps.py --check       # which apps have a newer release?
 python3 scripts/pin_apps.py davidsm10-poll   # move this one
 ```
 
-Try the new version, then commit `data/`. To remove an app, delete it from `catalog.json`, `pins.json`, `reviews.json` and the
+Try the new version, then commit `data/`. With the workflows of [step 6](#6-submissions-optional), the data repository looks for new
+releases by itself once a day and opens a pull request for each. To remove an app, delete it from `catalog.json`, `pins.json`, `reviews.json` and the
 folders named after it, and run `check_data.py`.
 
 ## 6. Submissions (optional)
@@ -177,6 +178,10 @@ docker volume create my-store-data
 docker run -d --name my-store --restart unless-stopped --env-file server.env \
   -v my-store-data:/data -p 127.0.0.1:8080:8080 my-store-server
 ```
+
+For **signing in with Delta Chat**, also run the bot from [`loginbot/`](../loginbot/README.md) at an address of its own, and add
+`XDCSTORE_DELTACHAT_URL`, `XDCSTORE_DELTACHAT_CLIENT_ID` and `XDCSTORE_DELTACHAT_CLIENT_SECRET`. Signing in with the
+Fediverse needs no setup.
 
 Let the proxy send `review.store.example` to `127.0.0.1:8080`. `https://review.store.example/healthz` answers when it runs, and you
 sign in there with an account from `XDCSTORE_REVIEWERS`; nobody has a password. Delta Chat shows your key

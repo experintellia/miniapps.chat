@@ -1,13 +1,15 @@
 # The service (`server/`)
 
-> Status: first version. It runs login (Delta Chat, Fediverse), star ratings, written reviews with moderation, the review UI and download counts (issue #24).
+It does sign-in (Delta Chat, Fediverse), star ratings, written reviews and their moderation, synced favourites, the review
+of apps, and download counts.
 
 One binary (Rust) with an SQLite file. Everything people *read* in the store stays static, so if the
 service is down, browsing still works. Nothing in the code
 assumes a domain. The examples here use `store.example` for the store and `review.store.example` for this service;
 put in your own.
 
-Setting up a whole store, from the fork to this service: [SELF-HOSTING.md](SELF-HOSTING.md).
+Setting up a whole store, from the fork to this service: [SELF-HOSTING.md](SELF-HOSTING.md). Using the team pages:
+[RUNNING.md](RUNNING.md).
 
 ## Run it
 
@@ -154,12 +156,16 @@ Set up:
    only talk to, and may only be framed by, the review page's origin). Keep `Host` as it is in the proxy
    (Caddy does); the service tells the sandbox domain from its own by it.
 
-Try it without GitHub: make a bundle with `node scripts/review/run.mjs --out /tmp/forge/1 --xdc app.xdc
+## Try it without GitHub
+
+Make a bundle with `node scripts/review/run.mjs --out /tmp/forge/1 --xdc app.xdc
 catalog/app.json`, then run with `XDCSTORE_FORGE=local XDCSTORE_LOCAL_DIR=/tmp/forge`. Merges, comments
 and commits are written to `/tmp/forge/actions.jsonl` instead, committed files to `branches/`, merged
 ones to `main/`.
 
-Rate limits (in memory only, nothing is stored): starting a sign-in, 20 per client and 2000 overall per
+## Rate limits
+
+In memory only, nothing is stored: starting a sign-in, 20 per client and 2000 overall per
 15 minutes; registering the app on a Fediverse server we haven't seen, 5 per client, 3 per domain and 500
 overall per hour; uploads, 5 per client per hour and 50 overall per day.
 
@@ -177,9 +183,9 @@ Nobody has a password here. People sign in with:
   (`dc:<fingerprint>`, from the bot's `info.id`), not an email address, so a profile with several relays
   is one person. Each code the bot hands out is taken once here.
   Delta Chat accounts can be reviewers and moderators when the bot also confirms the sign-in in the
-  browser: this repository's bot has the person type a code from the chat into the sign-in page and then
-  answers with `info.confirmed: true`. With a bot that doesn't (the original deltachat-loginbot), Delta Chat
-  logins can rate and review but never open the staff tools; list a Fediverse account for staff then.
+  browser: this repository's bot asks for a code from the chat and then
+  answers with `info.confirmed: true`. With a bot that doesn't, such as the original one, Delta Chat
+  logins can rate and review but never open the staff tools.
 - **a Fediverse account**. The service asks the server what it runs (NodeInfo), then:
   - Mastodon, Pleroma/Akkoma, GoToSocial, Pixelfed and other Mastodon-API servers: OAuth. The app is
     registered on that server the first time someone from there signs in (`POST /api/v1/apps`, scope
@@ -214,14 +220,15 @@ by hand; configuration wins for anyone it lists. Entries are compared the way lo
 (fingerprints in capitals without spaces, Fediverse handles in lower case), so `dc:8a1d 2c3b …` or
 `fedi:@Simon@Fediverse.Example` work too; an entry that is neither is skipped with a warning in the log.
 
-Someone without a role who signs in on the service's own `/login` goes back to the store (the first of
-`XDCSTORE_STORE_ORIGINS`), and the store tab gets a token of that session from `GET /auth/session`,
-only for a store origin, next to the tab's own random value, and only for the service's cookie (never a store
-token). For someone without a role the service's session ends there, so signing out in the store is enough. Logins
-that end on the service's own pages only start from its `/login` (a value in its forms and in a `SameSite=Strict`
-cookie); any other link to `/auth/…` without `return_to` leads to `/login`. Sent to `/login` from a staff page, they land on
-`/account` instead, which says that the account has no role and shows the identity to put into `XDCSTORE_REVIEWERS`
-or `XDCSTORE_MODERATORS`. A sign-in from a store whose address isn't listed warns in the log with that address.
+Someone without a role who signs in on the service's own `/login` ends up in the store (the first of `XDCSTORE_STORE_ORIGINS`), signed
+in there: the store's tab gets its token from `GET /auth/session`, and the service's own session ends. If a staff page sent
+them to `/login`, they land on `/account` instead, which says that they have no role and shows the identity to put into
+`XDCSTORE_REVIEWERS` or `XDCSTORE_MODERATORS`. A sign-in from a store whose address isn't listed leaves a warning with that address in
+the log.
+
+Against links that sign somebody in without their wish, `/auth/session` only answers a listed store, next to the tab's own random value and only for
+the service's cookie. Logins that end on the service's own pages only start from its `/login` (a value in its forms and in a `SameSite=Strict`
+cookie); any other link to `/auth/…` without `return_to` leads to `/login`.
 
 Signing out on the service's pages (`POST /logout`) or in the store (`POST /api/logout`) signs that browser out of
 both, and no other device: every session notes a random value of the browser it started in (the `xs_browser` cookie,
@@ -278,12 +285,14 @@ API for the store (bearer token); every call answers `{"sync": true, "apps": ["m
 - `PUT /api/favourites` with `{"sync": bool}`, the switch "Sync favourites" in the store's "Your account", on by default. Off deletes the
   saved favourites, and nothing is saved until it is on again.
 
-300 changes per person per hour. On its first sync after signing in, a device adds its favourites to the account; after that the
-account's list counts. Changes made without a connection wait on the device (`xs_fav_pending` in local storage). Signing
-out takes synced favourites off the device. They stay there when a sign-in runs out, when syncing is turned off, and when
-the account is deleted.
-When another account signs in on a device, the earlier account's favourites go off it and aren't added to the new one, also if the
-earlier sign-in had ended. Only changes that were never sent go to the new account, because they are saved nowhere else.
+300 changes per person per hour.
+
+- **First sync after signing in:** the device adds its favourites to the account. After that the account's list counts.
+- **Without a connection:** changes wait on the device (`xs_fav_pending` in local storage).
+- **Signing out** takes synced favourites off the device. They stay there when a sign-in runs out, when syncing is turned off, and when the
+  account is deleted.
+- **Another account on the same device:** the earlier account's favourites go off it and aren't added to the new one, also if the earlier
+  sign-in had ended. Only changes that were never sent go to the new account, because they are saved nowhere else.
 
 ## Written reviews and moderation
 
@@ -326,10 +335,6 @@ public files are written again in the next export round, so the store and CDN co
 account row itself stays as "Deleted account" with nothing that identifies the person, so its number is
 never given to someone else (the log and the record of who approved an app name accounts by number).
 Review numbers are never reused either. Signing in again later starts a new account.
-
-A published review shows the name its author had when they wrote or last edited it. Names come from the
-Fediverse server or Delta Chat at every sign-in, so a new name only reaches the store with a new version of
-the review, which waits for a moderator again.
 
 The service's log names accounts by their number only (sign-ins, moderation decisions, role changes), never
 by name, handle or key fingerprint. How long the log is kept is up to the host: with Docker or Dokku, set the
@@ -407,26 +412,10 @@ It is an interface on purpose, so people can write an adapter for their forge or
 ## GitHub App
 
 A GitHub App instead of a bot account: tokens last an hour and only reach the repositories the app is
-installed on. Each store instance registers its own app. [SELF-HOSTING.md](SELF-HOSTING.md#the-github-app) has the steps with a prefilled
-form. Another way is GitHub's
-[app manifest flow](https://docs.github.com/en/apps/sharing-github-apps/registering-a-github-app-from-a-manifest)
-with this manifest (change the URLs):
-
-```json
-{
-  "name": "my-xdc-store",
-  "url": "https://store.example",
-  "hook_attributes": { "url": "https://review.store.example/webhook" },
-  "redirect_url": "https://review.store.example/",
-  "public": false,
-  "default_permissions": { "contents": "write", "pull_requests": "write", "actions": "read", "metadata": "read" },
-  "default_events": ["pull_request", "workflow_run"]
-}
-```
-
-Or by hand: Settings → Developer settings → GitHub Apps → New, with the same permissions and events.
-Then install it on the repository with the app data and no other, generate a private key, and set `GITHUB_APP_ID`,
-`GITHUB_APP_PRIVATE_KEY_FILE` and `GITHUB_WEBHOOK_SECRET`.
+installed on. Each store registers its own app and installs it on the repository with the app data, and no other.
+[SELF-HOSTING.md](SELF-HOSTING.md#the-github-app) has the steps, with a prefilled form. GitHub's
+[app manifest flow](https://docs.github.com/en/apps/sharing-github-apps/registering-a-github-app-from-a-manifest) works too, with the
+same permissions and events.
 
 Permissions are used for: reading pull requests and CI artifacts (the review bundles); contents write for
 opening upload pull requests, committing the pinned file and screenshots to the pull request's branch,

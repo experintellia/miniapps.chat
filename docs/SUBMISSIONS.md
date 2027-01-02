@@ -1,6 +1,6 @@
 # Submissions and review
 
-> Part of the plan in issue #24. Status: first version, not used for real submissions yet.
+> Status: new versions of listed apps come this way. Sending in an app is built, but not open to everyone at miniapps.chat yet.
 
 The catalog repository is the source of truth for the store. Every app is a file,
 `catalog/<app id>.json`, and every new app or change is a pull request.
@@ -251,7 +251,8 @@ and a warning appears when the source, author or donation link did. The store's 
 Apps from **GitHub or Codeberg releases** update by themselves: the **release watcher**
 (`release-watch.yml`, `scripts/review/watch-releases.mjs`; daily) looks for a newer
 release of every pinned app and opens an update pull request that moves `version` to the new tag, then
-starts the checks on it. This works while submissions from outside are closed, and without AI access (the AI
+starts the checks on it. The store build only ships the pinned file, so a release reaches the store only through a merged pull
+request. This works while submissions from outside are closed, and without AI access (the AI
 report is then left out).
 
 - One update per app at a time; newer releases wait until it is merged or closed. **Close it without merging to skip that
@@ -269,6 +270,9 @@ Store page tab: change texts in `catalog.json`. The checks accept `"listed"` onl
 `update/<id>/<tag>` branches of the repository itself, and the build only if the release comes from the same repository as
 the pinned one. After a licence change, `python3 scripts/pin_apps.py --licenses <id>` reads the new text; it also
 moves the version into `pins.json` and removes the file. Remove the file too when you remove an app.
+
+Approve an update on the review page, not with GitHub's merge button: only the review page pins the new file, and without that the
+store keeps the old version.
 
 Apps from a direct link or an upload are updated by hand: a pull request with the new link or file. The
 old `sha256` may stay in the file; approving re-pins it.
@@ -340,8 +344,3 @@ request's last AI bundle and keeps the AI report and AI screenshots of every app
 and AI model are unchanged (`ai-key.txt` in the bundle). A commit that only changes the license, donation link or
 screenshot links, or the commit the review UI adds when approving, doesn't rerun the agent. A manual run with
 `fresh` redoes them.
-
-Updates of an app: the store build only ships the pinned file
-(`scripts/build_apps.py` skips an app whose `.xdc` no longer matches `sha256`, and one with no pin yet), the
-same way the hand-picked apps in `catalog.json` are pinned in `pins.json`. So a new release reaches the
-store only through a pull request that changes `version`/`sha256`.

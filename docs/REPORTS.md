@@ -61,11 +61,12 @@ short note on the Discover page for a while, because the terms promise it. There
 Keep the mention of court in these two emails: the DSA (articles 16(5) and 17(3)(f)) wants people to be told their options for
 redress, and article 17 names courts as one. The terms page doesn't need it.
 
-## Before submissions, sign-in or reviews open
+## Reviews and submissions
 
-The store then holds content for other people, and more of the rules clearly matter. Still to do in those features:
+With sign-in, reviews or submissions open, the store holds content for other people, and more of these rules clearly matter.
 
-- Turning down or removing a submission sends its author the reasons above, not only a status.
-- A review that isn't published shows its writer the reason, the rule and how to object.
-- A published review and an uploaded app can be reported, and the person who reported it hears the outcome.
-- Add the rules for submissions, reviews and accounts to the terms, and tell signed-in people about changes.
+- **Done by the service:** the author of a review sees the reason and the moderator's note when it isn't published or is taken down, and
+  signed-in readers can report a published review.
+- **By hand for now:** tell someone who reported a review what you decided, if you can reach them. Send the author of a submission that you turn down
+  the reasons above, not only a status. Problems with an app are reported by email.
+- **Check your terms:** they should cover accounts, reviews and submissions once these are open, and say how to object.
