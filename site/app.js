@@ -1963,6 +1963,8 @@ function myReviewRow(app) {
     el("div", { class: "mr-head" }, el("b", {}, "Your review"), el("span", { class: `st ${r.status}` }, statusText(r))),
     ...cutOff(el("p", { class: "mr-body" }, r.body), `mine-${app.id}`),
     r.status === "rejected" ? el("p", { class: "mr-why" }, `A moderator didn't publish ${r.public_body ? "your edit" : "it"} because ${REJECT_TEXT[r.reason] || REJECT_TEXT.other}.`, r.note ? ` “${r.note}”` : "") : null,
+    r.taken_down ? el("p", { class: "mr-why" }, `A moderator took your published version out of the store because ${REJECT_TEXT[r.taken_down[0]] || REJECT_TEXT.other}.`,
+      r.taken_down[1] ? ` “${r.taken_down[1]}”` : "", r.status === "pending" ? " Your edit still waits for a moderator." : "") : null,
     r.public_body ? el("p", { class: "mr-note" }, r.status === "pending"
       ? "Until a moderator approves it, the store shows your earlier version:" : "The store still shows your earlier version:") : null,
     r.public_body ? el("p", { class: "mr-body mr-earlier" }, r.public_body) : null,

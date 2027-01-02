@@ -127,6 +127,8 @@ function reviewCard(r) {
   const onPublic = tab === "reported" && !!r.public_body;
   const edit = !onPublic && !!r.public_body;
   const takeDown = r.status === "approved" || onPublic;
+  // what the decision is about, as this page saw it: the shown version's time from the reported list
+  const seen = onPublic ? r.public_at : r.updated_at;
   // Rejecting is its own step: the reasons only appear after "Don't publish…" is pressed,
   // so they can't be read as reasons for publishing.
   const reasonName = `why-${r.id}`;
@@ -140,8 +142,8 @@ function reviewCard(r) {
     try {
       // updated_at: the server refuses if the author edited the review since this page loaded it
       await api(`/api/moderation/reviews/${r.id}`, action === "reject"
-        ? { action, updated_at: r.updated_at, reason: picked(), note: note.value || undefined, public: onPublic }
-        : { action, updated_at: r.updated_at, public: onPublic });
+        ? { action, updated_at: seen, reason: picked(), note: note.value || undefined, public: onPublic }
+        : { action, updated_at: seen, public: onPublic });
       const done = action === "approve" ? (onPublic ? "Kept published." : "Published.")
         : (takeDown ? "Taken down." : edit ? "Edit not published. The earlier version stays in the store." : "Not published.");
       const undoButton = el("button", { class: "link", "aria-describedby": titleId, onclick: undo }, "Undo");
@@ -154,7 +156,7 @@ function reviewCard(r) {
   // Undo puts the review back where it was: waiting, or published with its reports open
   const undo = async () => {
     try {
-      const { status } = await api(`/api/moderation/reviews/${r.id}`, { action: "reopen", updated_at: r.updated_at });
+      const { status } = await api(`/api/moderation/reviews/${r.id}`, { action: "reopen", updated_at: seen });
       const again = reviewCard({ ...r, status: ["approved", "rejected", "pending"].includes(status) ? status : r.status,
         reason: null, note: null, moderated_by: status === "pending" ? null : r.moderated_by });
       card.replaceWith(again);
@@ -166,7 +168,7 @@ function reviewCard(r) {
   // reviewers may decide on their own reviews, moderators not; reports about your own review are for others
   // (unless nobody else can moderate)
   const own = !!r.own;
-  const ownAllowed = alone || (me?.role === "reviewer" && !onPublic);
+  const ownAllowed = alone || (me?.role === "reviewer" && !onPublic && !r.reports.length);
   const rejectLabel = takeDown ? "Take down" : "Don't publish";
   const rejectPanel = el("fieldset", { class: "reject", hidden: "" },
     el("legend", {}, takeDown ? "Why take it down?" : "Why not publish it?"),
@@ -190,7 +192,7 @@ function reviewCard(r) {
     r.note ? el("p", { class: "muted" }, `Note: ${r.note}`) : null,
     r.moderated_by && r.status !== "pending" ? el("p", { class: "muted small" }, `${r.status === "approved" ? "Published" : "Not published"} by ${r.moderated_by}, ${ago(r.moderated_at)}`) : null,
     authorLine(r.author),
-    ...(own && !ownAllowed ? [el("p", { class: "muted own" }, onPublic ? "Reports about your own review are for another moderator." : "This is your own review. Another moderator decides on it.")] : [actions, rejectPanel]),
+    ...(own && !ownAllowed ? [el("p", { class: "muted own" }, onPublic || r.reports.length ? "Reports about your own review are for another moderator." : "This is your own review. Another moderator decides on it.")] : [actions, rejectPanel]),
   ].filter(Boolean));
   return card;
 }

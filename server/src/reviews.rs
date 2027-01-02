@@ -237,7 +237,7 @@ pub async fn queue(
 pub struct Decide {
     /// "approve", "reject", or "reopen" (undo your last decision on it)
     action: String,
-    /// The review's updated_at as the moderator saw it. If the author edited it since, nothing happens.
+    /// The review's updated_at as the moderator saw it (with `public`: public_at). If it changed since, nothing happens.
     updated_at: i64,
     reason: Option<String>,
     note: Option<String>,
@@ -259,12 +259,12 @@ pub async fn decide(
         Ok(n) => n == 0,
         Err(e) => return err(StatusCode::INTERNAL_SERVER_ERROR, e),
     };
-    let own_ok = alone || (m.role == Role::Reviewer && !d.public);
+    let own = (m.role == Role::Reviewer, alone);
     let approve = match d.action.as_str() {
         "approve" => true,
         "reject" => false,
         "reopen" => {
-            let done = st.db.reopen(id, m.id, d.updated_at, own_ok);
+            let done = st.db.reopen(id, m.id, d.updated_at, own);
             return decided(&st, id, &d.action, m.id, done);
         }
         _ => {
@@ -293,7 +293,7 @@ pub async fn decide(
         d.updated_at,
         approve,
         d.public,
-        own_ok,
+        own,
         reason,
         note.as_deref(),
     );

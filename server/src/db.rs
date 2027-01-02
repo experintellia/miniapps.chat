@@ -251,6 +251,11 @@ const ADDED_COLUMNS: &[(&str, &str, &str)] = &[
     ("reviews", "undo_body", "TEXT"),
     ("reviews", "undo_name", "TEXT"),
     ("reviews", "undo_at", "INTEGER"),
+    ("reviews", "undo_reason", "TEXT"),
+    ("reviews", "undo_note", "TEXT"),
+    // why the shown version was taken down while an edit waited (the author sees it)
+    ("reviews", "down_reason", "TEXT"),
+    ("reviews", "down_note", "TEXT"),
 ];
 
 fn migrate(c: &Connection) -> Result<()> {
@@ -284,6 +289,10 @@ fn migrate(c: &Connection) -> Result<()> {
     // reviews published. Now they have no name, and their reviews show Anonymous.
     c.execute_batch(
         "UPDATE reviews SET author_name = '' WHERE author_name IN
+           (SELECT 'Delta Chat ' || substr(identity, 4, 8) FROM users WHERE users.id = reviews.user_id AND identity LIKE 'dc:%');
+         UPDATE reviews SET pub_name = '' WHERE pub_name IN
+           (SELECT 'Delta Chat ' || substr(identity, 4, 8) FROM users WHERE users.id = reviews.user_id AND identity LIKE 'dc:%');
+         UPDATE reviews SET undo_name = '' WHERE undo_name IN
            (SELECT 'Delta Chat ' || substr(identity, 4, 8) FROM users WHERE users.id = reviews.user_id AND identity LIKE 'dc:%');
          UPDATE users SET name = '' WHERE identity LIKE 'dc:%' AND name = 'Delta Chat ' || substr(identity, 4, 8);",
     )?;
@@ -699,6 +708,9 @@ pub struct MyReview {
     /// While an edit waits or wasn't published: the earlier version the store still shows.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub public_body: Option<String>,
+    /// A moderator took the shown version down while an edit waited: why, and their note.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub taken_down: Option<(String, Option<String>)>,
 }
 
 /// A published review, as the static export has it.
@@ -816,6 +828,9 @@ pub struct QueuedReview {
     /// An edit of a published review: the version the store shows until the edit is approved.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub public_body: Option<String>,
+    /// With public_body: when that version was written. Decisions about it carry this instead of updated_at.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub public_at: Option<i64>,
     /// The moderator's own review.
     pub own: bool,
 }
@@ -891,6 +906,7 @@ impl Db {
              ON CONFLICT(user_id, app_id) DO UPDATE SET body = excluded.body, author_name = excluded.author_name,
                status = 'pending', reason = NULL,
                note = NULL, moderated_by = NULL, moderated_at = NULL,
+               undo_status = NULL, undo_body = NULL, undo_name = NULL, undo_at = NULL, undo_reason = NULL, undo_note = NULL,
                updated_at = MAX(excluded.updated_at, reviews.updated_at + 1)",
             params![user_id, app, body, now()],
         )?;
@@ -928,7 +944,7 @@ impl Db {
         let c = self.0.lock().unwrap();
         let mut st = c.prepare(
             "SELECT v.id, v.app_id, v.body, r.stars, v.status, v.reason, v.note, v.updated_at, v.pub_body IS NOT NULL,
-               CASE WHEN v.status != 'approved' THEN v.pub_body END FROM reviews v
+               CASE WHEN v.status != 'approved' THEN v.pub_body END, v.down_reason, v.down_note FROM reviews v
              LEFT JOIN ratings r ON r.user_id = v.user_id AND r.app_id = v.app_id
              WHERE v.user_id = ?1 ORDER BY v.updated_at DESC",
         )?;
@@ -944,6 +960,10 @@ impl Db {
                 updated_at: r.get(7)?,
                 published: r.get(8)?,
                 public_body: r.get(9)?,
+                taken_down: r
+                    .get::<_, Option<String>>(10)?
+                    .map(|why| Ok::<_, rusqlite::Error>((why, r.get(11)?)))
+                    .transpose()?,
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -1013,7 +1033,8 @@ impl Db {
                (SELECT COUNT(*) FROM reviews x WHERE x.user_id = u.id AND x.status = 'rejected'),
                (SELECT COUNT(*) FROM helpful h WHERE h.user_id = u.id),
                (SELECT COUNT(*) FROM helpful h WHERE h.review_id = v.id), u.name,
-               CASE WHEN v.status != 'approved' THEN v.pub_body END, u.id = ?2
+               CASE WHEN v.status != 'approved' THEN v.pub_body END, u.id = ?2,
+               CASE WHEN v.status != 'approved' THEN v.pub_at END
              FROM reviews v JOIN users u ON u.id = v.user_id
              LEFT JOIN users m ON m.id = v.moderated_by
              LEFT JOIN ratings r ON r.user_id = v.user_id AND r.app_id = v.app_id
@@ -1050,6 +1071,7 @@ impl Db {
                     reports: vec![],
                     public_body: r.get(22)?,
                     own: r.get(23)?,
+                    public_at: r.get(24)?,
                 })
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -1080,8 +1102,10 @@ impl Db {
     /// shows, and open reports close: they were about an older one), or don't (an edit waits no more; the version
     /// the store shows, if any, stays, with its reports, unless the text turned down is that version: then it is
     /// taken down). On the version the store shows while an edit waits (`public`, from the reported list): keep
-    /// it (its reports close) or take it down. `seen` is the updated_at the moderator looked at: if the author
-    /// edited it since, nothing happens. `own_ok`: whether this moderator may decide on their own review.
+    /// it (its reports close) or take it down. `seen` is what the moderator looked at: updated_at, or with `public`
+    /// the shown version's time; if that changed since, nothing happens.
+    /// Own reviews: a reviewer (`reviewer`) may decide on their own, except about reports, which are for
+    /// somebody else; with nobody else (`alone`), anything goes.
     #[allow(clippy::too_many_arguments)]
     pub fn moderate(
         &self,
@@ -1090,22 +1114,25 @@ impl Db {
         seen: i64,
         approve: bool,
         public: bool,
-        own_ok: bool,
+        (reviewer, alone): (bool, bool),
         reason: Option<&str>,
         note: Option<&str>,
     ) -> Result<Moderated> {
         let mut c = self.0.lock().unwrap();
         let tx = c.transaction()?;
-        let Some((author, updated_at, status, shown)) = tx
+        let Some((author, updated_at, status, pub_at, reports)) = tx
             .query_row(
-                "SELECT user_id, updated_at, status, pub_body IS NOT NULL FROM reviews WHERE id = ?1",
+                "SELECT user_id, updated_at, status, pub_at,
+                   (SELECT COUNT(*) FROM reports p WHERE p.review_id = reviews.id AND p.resolved_at IS NULL)
+                 FROM reviews WHERE id = ?1",
                 [id],
                 |r| {
                     Ok((
                         r.get::<_, i64>(0)?,
                         r.get::<_, i64>(1)?,
                         r.get::<_, String>(2)?,
-                        r.get::<_, bool>(3)?,
+                        r.get::<_, Option<i64>>(3)?,
+                        r.get::<_, i64>(4)?,
                     ))
                 },
             )
@@ -1113,33 +1140,34 @@ impl Db {
         else {
             return Ok(Moderated::NotFound);
         };
-        if author == moderator && !own_ok {
+        let on_public = public && status != "approved";
+        if author == moderator && !alone && (!reviewer || on_public || reports > 0) {
             return Ok(Moderated::Own);
         }
-        if updated_at != seen {
+        let current = if on_public { pub_at } else { Some(updated_at) };
+        if current != Some(seen) {
             return Ok(Moderated::Changed);
         }
         let t = now();
         // what Undo puts back
         tx.execute(
             "UPDATE reviews SET undo_status = status, undo_body = pub_body, undo_name = pub_name, undo_at = pub_at,
-               moderated_by = ?2, moderated_at = ?3 WHERE id = ?1",
+               undo_reason = reason, undo_note = note, moderated_by = ?2, moderated_at = ?3 WHERE id = ?1",
             params![id, moderator, t],
         )?;
-        let on_public = public && status != "approved";
         let (done, close_reports) = match (on_public, approve) {
-            (true, _) if !shown => return Ok(Moderated::Changed),
             (true, true) => ("kept", true),
             (true, false) => {
                 tx.execute(
-                    "UPDATE reviews SET pub_body = NULL, pub_name = NULL, pub_at = NULL WHERE id = ?1",
-                    [id],
+                    "UPDATE reviews SET pub_body = NULL, pub_name = NULL, pub_at = NULL, down_reason = ?2, down_note = ?3
+                     WHERE id = ?1",
+                    params![id, reason, note],
                 )?;
                 ("taken-down", true)
             }
             (false, true) => {
                 tx.execute(
-                    "UPDATE reviews SET status = 'approved', reason = NULL, note = ?2,
+                    "UPDATE reviews SET status = 'approved', reason = NULL, note = ?2, down_reason = NULL, down_note = NULL,
                        pub_body = body, pub_name = author_name, pub_at = updated_at WHERE id = ?1",
                     params![id, note],
                 )?;
@@ -1158,7 +1186,7 @@ impl Db {
                     )?;
                 }
                 // an edit turned down: the version the store shows stays, and so do reports about it
-                ("rejected", was_public || !shown)
+                ("rejected", was_public || pub_at.is_none())
             }
         };
         if close_reports {
@@ -1171,14 +1199,21 @@ impl Db {
         Ok(Moderated::Done(done))
     }
 
-    /// Undo this moderator's last decision on a review: its status and the version the store showed come
-    /// back, and the reports it closed open again. Changed if the author edited it or someone else decided since.
-    pub fn reopen(&self, id: i64, moderator: i64, seen: i64, own_ok: bool) -> Result<Moderated> {
+    /// Undo this moderator's last decision on a review: its status, reason and the version the store showed come
+    /// back, and the reports it closed open again. Only once: a second Undo, or one after the author edited it or
+    /// someone else decided, is Changed. `seen` is the updated_at or the shown version's time the decision carried.
+    pub fn reopen(
+        &self,
+        id: i64,
+        moderator: i64,
+        seen: i64,
+        (reviewer, alone): (bool, bool),
+    ) -> Result<Moderated> {
         let mut c = self.0.lock().unwrap();
         let tx = c.transaction()?;
-        let Some((author, updated_at, by, at, undo)) = tx
+        let Some((author, updated_at, by, at, undo, undo_at)) = tx
             .query_row(
-                "SELECT user_id, updated_at, moderated_by, moderated_at, undo_status FROM reviews WHERE id = ?1",
+                "SELECT user_id, updated_at, moderated_by, moderated_at, undo_status, undo_at FROM reviews WHERE id = ?1",
                 [id],
                 |r| {
                     Ok((
@@ -1187,6 +1222,7 @@ impl Db {
                         r.get::<_, Option<i64>>(2)?,
                         r.get::<_, Option<i64>>(3)?,
                         r.get::<_, Option<String>>(4)?,
+                        r.get::<_, Option<i64>>(5)?,
                     ))
                 },
             )
@@ -1194,10 +1230,11 @@ impl Db {
         else {
             return Ok(Moderated::NotFound);
         };
-        if author == moderator && !own_ok {
+        if author == moderator && !alone && !reviewer {
             return Ok(Moderated::Own);
         }
-        let (Some(at), true) = (at, updated_at == seen && by == Some(moderator)) else {
+        let same = updated_at == seen || undo_at == Some(seen);
+        let (Some(at), true) = (at, same && by == Some(moderator)) else {
             return Ok(Moderated::Changed);
         };
         let reopened = tx.execute(
@@ -1208,7 +1245,8 @@ impl Db {
             Some(s) => {
                 tx.execute(
                     "UPDATE reviews SET status = undo_status, pub_body = undo_body, pub_name = undo_name,
-                       pub_at = undo_at, reason = NULL, note = NULL, undo_status = NULL WHERE id = ?1",
+                       pub_at = undo_at, reason = undo_reason, note = undo_note, down_reason = NULL, down_note = NULL
+                     WHERE id = ?1",
                     [id],
                 )?;
                 s
@@ -1231,12 +1269,12 @@ impl Db {
                 "pending".into()
             }
         };
-        if status == "pending" {
-            tx.execute(
-                "UPDATE reviews SET moderated_by = NULL, moderated_at = NULL WHERE id = ?1",
-                [id],
-            )?;
-        }
+        // nothing left to undo: a second Undo finds no decision of this moderator
+        tx.execute(
+            "UPDATE reviews SET moderated_by = NULL, moderated_at = NULL, undo_status = NULL, undo_body = NULL,
+               undo_name = NULL, undo_at = NULL, undo_reason = NULL, undo_note = NULL WHERE id = ?1",
+            [id],
+        )?;
         tx.commit()?;
         Ok(Moderated::Done(match status.as_str() {
             "approved" => "approved",
@@ -1639,7 +1677,7 @@ mod tests {
         );
         let seen = |db: &Db| db.my_reviews(a.id).unwrap()[0].updated_at;
         assert_eq!(
-            db.moderate(id, m.id, seen(&db), true, false, false, None, None)
+            db.moderate(id, m.id, seen(&db), true, false, (false, false), None, None)
                 .unwrap(),
             Moderated::Done("approved")
         );
@@ -1669,7 +1707,7 @@ mod tests {
         let rep = db.queue(Queue::Reported, 10, 0).unwrap();
         assert_eq!(rep[0].reports, vec![("abusive".to_string(), 1)]);
         // keeping it closes the reports
-        db.moderate(id, m.id, seen(&db), true, false, false, None, None)
+        db.moderate(id, m.id, seen(&db), true, false, (false, false), None, None)
             .unwrap();
         assert_eq!(db.queue_counts().unwrap(), (0, 0));
         // and the same reader reporting again doesn't put it back
@@ -1687,7 +1725,7 @@ mod tests {
             seen(&db),
             false,
             false,
-            false,
+            (false, false),
             Some("spam"),
             Some("links"),
         )
@@ -1722,6 +1760,12 @@ mod tests {
             c.query_row("SELECT updated_at FROM reviews", [], |r| r.get::<_, i64>(0))
                 .unwrap()
         };
+        // what a card in the reported list carries: the shown version's time
+        let pub_seen = |db: &Db| {
+            let c = db.0.lock().unwrap();
+            c.query_row("SELECT pub_at FROM reviews", [], |r| r.get::<_, i64>(0))
+                .unwrap()
+        };
         let body = |db: &Db| {
             db.public_reviews()
                 .unwrap()
@@ -1729,7 +1773,7 @@ mod tests {
                 .map(|(_, l)| l[0].body.clone())
         };
         let id = db.save_review(a.id, "md-docs", "First text").unwrap();
-        db.moderate(id, m.id, seen(&db), true, false, false, None, None)
+        db.moderate(id, m.id, seen(&db), true, false, (false, false), None, None)
             .unwrap();
         // a reader reports the published text, then the author edits
         assert!(db.report(id, r.id, "abusive").unwrap());
@@ -1743,11 +1787,20 @@ mod tests {
             ("Second text", Some("First text"))
         );
         // turning the edit down leaves the shown version and its report
-        db.moderate(id, m.id, seen(&db), false, false, false, Some("spam"), None)
-            .unwrap();
+        db.moderate(
+            id,
+            m.id,
+            seen(&db),
+            false,
+            false,
+            (false, false),
+            Some("spam"),
+            None,
+        )
+        .unwrap();
         assert_eq!(body(&db).as_deref(), Some("First text"));
         assert_eq!(db.queue_counts().unwrap(), (0, 1));
-        // from the reported list: take the shown version down
+        // from the reported list: take the shown version down (the edit's time doesn't count there)
         assert_eq!(
             db.moderate(
                 id,
@@ -1755,7 +1808,21 @@ mod tests {
                 seen(&db),
                 false,
                 true,
+                (false, false),
+                Some("abusive"),
+                None
+            )
+            .unwrap(),
+            Moderated::Changed
+        );
+        assert_eq!(
+            db.moderate(
+                id,
+                m.id,
+                pub_seen(&db),
                 false,
+                true,
+                (false, false),
                 Some("abusive"),
                 None
             )
@@ -1765,21 +1832,35 @@ mod tests {
         assert_eq!(body(&db), None);
         assert_eq!(db.queue_counts().unwrap(), (0, 0));
         assert!(!db.report(id, r.id, "spam").unwrap());
-        // Undo brings it back, with its report
+        // the author is told that it's gone, and why
+        let mine = &db.my_reviews(a.id).unwrap()[0];
+        assert_eq!(mine.taken_down, Some(("abusive".to_string(), None)));
+        assert_eq!(mine.reason.as_deref(), Some("spam")); // the edit's own reason stays
+        // Undo brings it back, with its report and the edit's reason; a second Undo changes nothing
+        let shown_at = db.queue(Queue::Decided, 10, m.id).unwrap()[0].updated_at;
         assert_eq!(
-            db.reopen(id, m.id, seen(&db), false).unwrap(),
+            db.reopen(id, m.id, shown_at, (false, false)).unwrap(),
             Moderated::Done("rejected")
+        );
+        assert_eq!(
+            db.reopen(id, m.id, shown_at, (false, false)).unwrap(),
+            Moderated::Changed
         );
         assert_eq!(body(&db).as_deref(), Some("First text"));
         assert_eq!(db.queue_counts().unwrap(), (0, 1));
+        let mine = &db.my_reviews(a.id).unwrap()[0];
+        assert_eq!(
+            (mine.reason.as_deref(), mine.taken_down.is_none()),
+            (Some("spam"), true)
+        );
         // taken down again; an edit after that doesn't bring anything back until approved
         db.moderate(
             id,
             m.id,
-            seen(&db),
+            pub_seen(&db),
             false,
             true,
-            false,
+            (false, false),
             Some("abusive"),
             None,
         )
@@ -1788,15 +1869,46 @@ mod tests {
         assert_eq!(body(&db), None);
         assert!(db.my_reviews(a.id).unwrap()[0].public_body.is_none());
         // approving an edit replaces the shown version
-        db.moderate(id, m.id, seen(&db), true, false, false, None, None)
+        db.moderate(id, m.id, seen(&db), true, false, (false, false), None, None)
             .unwrap();
         assert_eq!(body(&db).as_deref(), Some("Third text"));
         // and a published review turned down from the reported list is taken down
         assert!(db.report(id, r.id, "spam").unwrap());
-        db.moderate(id, m.id, seen(&db), false, true, false, Some("spam"), None)
-            .unwrap();
+        db.moderate(
+            id,
+            m.id,
+            seen(&db),
+            false,
+            true,
+            (false, false),
+            Some("spam"),
+            None,
+        )
+        .unwrap();
         assert_eq!(body(&db), None);
         assert_eq!(db.my_reviews(a.id).unwrap()[0].status, "rejected");
+    }
+
+    #[test]
+    fn old_published_reviews_migrate_without_key_digits() {
+        // a database from before pub_body and before the cleanup of "Delta Chat XXXXXXXX" names
+        let c = Connection::open_in_memory().unwrap();
+        c.execute_batch(
+            "CREATE TABLE users (id INTEGER PRIMARY KEY, identity TEXT NOT NULL UNIQUE, name TEXT NOT NULL);
+             CREATE TABLE reviews (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, app_id TEXT NOT NULL,
+               body TEXT NOT NULL, status TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+               author_name TEXT NOT NULL DEFAULT '');
+             INSERT INTO users VALUES (1, 'dc:8A1D2C3B4E5F60718293A4B5C6D7E8F901234567', 'Delta Chat 8A1D2C3B');
+             INSERT INTO reviews (user_id, app_id, body, status, created_at, updated_at, author_name)
+               VALUES (1, 'md-docs', 'Nice', 'approved', 1, 1, 'Delta Chat 8A1D2C3B');",
+        )
+        .unwrap();
+        let db = Db::init(c).unwrap();
+        let out = db.public_reviews().unwrap();
+        assert_eq!(
+            (out[0].1[0].name.as_str(), out[0].1[0].body.as_str()),
+            (ANONYMOUS, "Nice")
+        );
     }
 
     #[test]
@@ -1810,14 +1922,41 @@ mod tests {
             .unwrap();
         let seen: i64 = db.queue(Queue::Waiting, 10, rv.id).unwrap()[0].updated_at;
         assert!(db.queue(Queue::Waiting, 10, rv.id).unwrap()[0].own);
+        // a moderator may not, a reviewer may
         assert_eq!(
-            db.moderate(id, rv.id, seen, true, false, false, None, None)
+            db.moderate(id, rv.id, seen, true, false, (false, false), None, None)
+                .unwrap(),
+            Moderated::Own
+        );
+        assert_eq!(
+            db.moderate(id, rv.id, seen, true, false, (true, false), None, None)
+                .unwrap(),
+            Moderated::Done("approved")
+        );
+        // reports about it are for somebody else, also through an edit, unless there is nobody else
+        let r = db
+            .upsert_user("fedi:@r@fediverse.example", "R", Role::User)
+            .unwrap();
+        assert!(db.report(id, r.id, "spam").unwrap());
+        let seen = db.queue(Queue::Reported, 10, rv.id).unwrap()[0].updated_at;
+        for public in [false, true] {
+            assert_eq!(
+                db.moderate(id, rv.id, seen, true, public, (true, false), None, None)
+                    .unwrap(),
+                Moderated::Own
+            );
+        }
+        db.save_review(rv.id, "md-docs", "My own app review, edited")
+            .unwrap();
+        let seen = db.queue(Queue::Waiting, 10, rv.id).unwrap()[0].updated_at;
+        assert_eq!(
+            db.moderate(id, rv.id, seen, true, false, (true, false), None, None)
                 .unwrap(),
             Moderated::Own
         );
         assert_eq!(db.other_staff(rv.id).unwrap(), 0);
         assert_eq!(
-            db.moderate(id, rv.id, seen, true, false, true, None, None)
+            db.moderate(id, rv.id, seen, true, false, (true, true), None, None)
                 .unwrap(),
             Moderated::Done("approved")
         );
@@ -1835,7 +1974,7 @@ mod tests {
         let id = db.save_review(ann.id, "md-docs", "Nice app").unwrap();
         let seen = db.queue(Queue::Waiting, 10, 0).unwrap()[0].updated_at;
         assert!(matches!(
-            db.moderate(id, m.id, seen, true, false, false, None, None)
+            db.moderate(id, m.id, seen, true, false, (false, false), None, None)
                 .unwrap(),
             Moderated::Done(_)
         ));
@@ -1867,7 +2006,7 @@ mod tests {
         let publish = |body: &str| {
             let id = db.save_review(ann.id, "md-docs", body).unwrap();
             let seen = db.queue(Queue::Waiting, 10, 0).unwrap()[0].updated_at;
-            db.moderate(id, m.id, seen, true, false, false, None, None)
+            db.moderate(id, m.id, seen, true, false, (false, false), None, None)
                 .unwrap();
         };
         publish("Nice");
@@ -1983,7 +2122,7 @@ mod tests {
                 .unwrap()
                 .updated_at;
             assert!(matches!(
-                db.moderate(id, m.id, seen, true, false, false, None, None)
+                db.moderate(id, m.id, seen, true, false, (false, false), None, None)
                     .unwrap(),
                 Moderated::Done(_)
             ));
@@ -2049,13 +2188,13 @@ mod tests {
         // the author edits it while the moderator is reading (in the same second, too)
         db.save_review(a.id, "md-docs", "Buy cheap pills").unwrap();
         assert_eq!(
-            db.moderate(id, m.id, seen, true, false, false, None, None)
+            db.moderate(id, m.id, seen, true, false, (false, false), None, None)
                 .unwrap(),
             Moderated::Changed
         );
         assert!(db.public_reviews().unwrap().is_empty());
         assert_eq!(
-            db.moderate(id + 1, m.id, seen, true, false, false, None, None)
+            db.moderate(id + 1, m.id, seen, true, false, (false, false), None, None)
                 .unwrap(),
             Moderated::NotFound
         );
@@ -2065,7 +2204,7 @@ mod tests {
             .unwrap();
         let own_seen = db.my_reviews(m.id).unwrap()[0].updated_at;
         assert_eq!(
-            db.moderate(own, m.id, own_seen, true, false, false, None, None)
+            db.moderate(own, m.id, own_seen, true, false, (false, false), None, None)
                 .unwrap(),
             Moderated::Own
         );
@@ -2090,29 +2229,38 @@ mod tests {
         let id = db.save_review(a.id, "md-docs", "Great").unwrap();
         let seen = db.my_reviews(a.id).unwrap()[0].updated_at;
         // publish, undo: waiting again, not published
-        db.moderate(id, m.id, seen, true, false, false, None, None)
+        db.moderate(id, m.id, seen, true, false, (false, false), None, None)
             .unwrap();
         assert_eq!(
-            db.reopen(id, m2.id, seen, false).unwrap(),
+            db.reopen(id, m2.id, seen, (false, false)).unwrap(),
             Moderated::Changed,
             "not their decision"
         );
         assert_eq!(
-            db.reopen(id, m.id, seen, false).unwrap(),
+            db.reopen(id, m.id, seen, (false, false)).unwrap(),
             Moderated::Done("pending")
         );
         assert!(db.public_reviews().unwrap().is_empty());
         assert_eq!(db.queue_counts().unwrap(), (1, 0));
         // published and reported; taking it down and undoing that puts it back with its report
-        db.moderate(id, m.id, seen, true, false, false, None, None)
+        db.moderate(id, m.id, seen, true, false, (false, false), None, None)
             .unwrap();
         assert!(!db.report(id, a.id, "spam").unwrap(), "not your own review");
         db.report(id, r.id, "spam").unwrap();
-        db.moderate(id, m.id, seen, false, false, false, Some("spam"), None)
-            .unwrap();
+        db.moderate(
+            id,
+            m.id,
+            seen,
+            false,
+            false,
+            (false, false),
+            Some("spam"),
+            None,
+        )
+        .unwrap();
         assert_eq!(db.queue_counts().unwrap(), (0, 0));
         assert_eq!(
-            db.reopen(id, m.id, seen, false).unwrap(),
+            db.reopen(id, m.id, seen, (false, false)).unwrap(),
             Moderated::Done("approved")
         );
         assert_eq!(db.queue_counts().unwrap(), (0, 1));
@@ -2120,11 +2268,11 @@ mod tests {
         let rep = db.queue(Queue::Reported, 10, 0).unwrap();
         assert_eq!(rep[0].reports, vec![("spam".to_string(), 1)]);
         // an edit after the decision: undo refuses
-        db.moderate(id, m.id, seen, true, false, false, None, None)
+        db.moderate(id, m.id, seen, true, false, (false, false), None, None)
             .unwrap();
         db.save_review(a.id, "md-docs", "Great!").unwrap();
         assert_eq!(
-            db.reopen(id, m.id, seen, false).unwrap(),
+            db.reopen(id, m.id, seen, (false, false)).unwrap(),
             Moderated::Changed
         );
     }
