@@ -455,9 +455,10 @@ function renderCriteria() {
 }
 
 // Experimental, off by default: what the review of each app found, on its page. The notes come from
-// reviews.json (also the source of docs/APP-REVIEWS.md) and load only once this is switched on.
+// reviews.json (also the source of APP-REVIEWS.md in the data repository) and load only once this is switched on.
 const REVIEW_KEY = "review-notes";
-const REPO = "https://github.com/experintellia/miniapps.chat";
+// the repository with the app data; the deploy fills in the one this store is built from
+const DATA_REPO = `https://github.com/${document.querySelector('meta[name="xdcstore-repo"]').content}`;
 const REVIEW_RESULT = { badge: "Has the Polished badge", ready: "Looks ready for the badge", almost: "Almost there", "not-yet": "Not ready for the badge yet" };
 let reviews = null; // the running or finished request
 let reviewNotesOn = false; // follows the switch, also when it can't be saved
@@ -491,13 +492,13 @@ async function fillReview(slot) {
   slot.hidden = false;
 }
 function reviewNotes(id, review) {
-  const ask = `${REPO}/issues/new?${new URLSearchParams({ template: "review-my-app.yml", title: `Look again: ${review.name}`, app: review.name })}`;
+  const ask = `${DATA_REPO}/issues/new?${new URLSearchParams({ template: "review-my-app.yml", title: `Look again: ${review.name}`, app: review.name })}`;
   const found = [...Object.values(review.big), ...Object.values(review.small)];
   return [el("div", { class: "review-notes" },
     el("p", {}, el("b", {}, REVIEW_RESULT[review.result])),
     found.length ? el("ul", {}, ...found.map((f) => el("li", {}, f))) : null,
     el("p", { class: "fineprint" }, `AI tested ${review.version} in a simulator and can be wrong.${review.quick ? " Quick check, there may be more." : ""}`),
-    el("p", { class: "review-links" }, el("a", { href: `${REPO}/blob/main/docs/APP-REVIEWS.md#${id}` }, "Full findings"),
+    el("p", { class: "review-links" }, el("a", { href: `${DATA_REPO}/blob/main/APP-REVIEWS.md#${id}` }, "Full findings"),
       el("a", { href: ask }, "Ask for another look")))];
 }
 function setupReviewSwitch() {

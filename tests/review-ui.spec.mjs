@@ -20,11 +20,14 @@ test.describe("reviewer UI", () => {
 
   test.beforeAll(async () => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), "xs-"));
+    const data = path.join(dir, "data"); // the store's app data: no hand-picked apps
+    fs.mkdirSync(data);
+    fs.writeFileSync(path.join(data, "catalog.json"), '{"apps":[]}');
     const sub = path.join(dir, "shared-list.json");
     fs.writeFileSync(sub, JSON.stringify({ xdc_url: "https://example.org/shared-list.xdc", source_code_url: "https://github.com/experintellia/potential-octo-parakeet",
       subtitle: "A shared shopping list", description: "Add items together.", category: "organisation", license: "MIT", rights_confirmed: true, behaviour: ["collaborative", "realtime"] }));
     const bundle = path.join(dir, "forge", "7");
-    execFileSync("node", ["scripts/review/run.mjs", "--out", bundle, "--xdc", "tests/fixtures/shared-list.xdc", sub], { stdio: "inherit", env: { ...process.env, AI_API_KEY: "" } });
+    execFileSync("node", ["scripts/review/run.mjs", "--out", bundle, "--xdc", "tests/fixtures/shared-list.xdc", sub], { stdio: "inherit", env: { ...process.env, AI_API_KEY: "", STORE_DATA: data } });
     const ix = JSON.parse(fs.readFileSync(path.join(bundle, "index.json"), "utf8"));
     fs.writeFileSync(path.join(bundle, "index.json"), JSON.stringify({ ...ix, title: "Add Shared List", author: "alice-dev", head_sha: "abc123def4567890" }));
     // the same submission again, as a pull request from a fork
@@ -49,7 +52,7 @@ test.describe("reviewer UI", () => {
     const updSub = path.join(dir, "update", "shared-list.json");
     fs.mkdirSync(path.dirname(updSub));
     fs.writeFileSync(updSub, JSON.stringify({ upload: true, subtitle: "A shared shopping list", description: "Add items together.", category: "organisation", license: "MIT", rights_confirmed: true, behaviour: ["collaborative", "realtime"], donate: "https://pay.example/eve" }));
-    execFileSync("node", ["scripts/review/run.mjs", "--out", upd, "--xdc", "tests/fixtures/shared-list-v2.xdc", "--previous", path.join(prev, "shared-list.json"), updSub], { stdio: "inherit", env: { ...process.env, AI_API_KEY: "" } });
+    execFileSync("node", ["scripts/review/run.mjs", "--out", upd, "--xdc", "tests/fixtures/shared-list-v2.xdc", "--previous", path.join(prev, "shared-list.json"), updSub], { stdio: "inherit", env: { ...process.env, AI_API_KEY: "", STORE_DATA: data } });
     const uix = JSON.parse(fs.readFileSync(path.join(upd, "index.json"), "utf8"));
     fs.writeFileSync(path.join(upd, "index.json"), JSON.stringify({ ...uix, title: "Update Shared List", author: "alice-dev", head_sha: "9999aaaa9999aaaa" }));
     // an app from the xdcget import: one-line store page, the AI drafted a better one
@@ -58,7 +61,7 @@ test.describe("reviewer UI", () => {
     fs.mkdirSync(path.dirname(impSub));
     fs.writeFileSync(impSub, JSON.stringify({ xdc_url: "https://example.org/shared-list.xdc", source_code_url: "https://codeberg.org/dev/shared-list",
       name: "Shared List", author: "dev", subtitle: "Shared list", description: "Shared list", category: "tool", license: "MIT", imported: "xdcget" }));
-    execFileSync("node", ["scripts/review/run.mjs", "--out", imp, "--xdc", "tests/fixtures/shared-list.xdc", impSub], { stdio: "inherit", env: { ...process.env, AI_API_KEY: "" } });
+    execFileSync("node", ["scripts/review/run.mjs", "--out", imp, "--xdc", "tests/fixtures/shared-list.xdc", impSub], { stdio: "inherit", env: { ...process.env, AI_API_KEY: "", STORE_DATA: data } });
     const iix = JSON.parse(fs.readFileSync(path.join(imp, "index.json"), "utf8"));
     fs.writeFileSync(path.join(imp, "index.json"), JSON.stringify({ ...iix, title: "Import Shared List from the webxdc collection", author: "github-actions", head_sha: "1010abab1010abab" }));
     fs.writeFileSync(path.join(imp, "shared-list", "ai-report.json"), JSON.stringify({ risk: "low", summary: "A small shared list.", findings: [], matches_description: true,
