@@ -200,9 +200,20 @@ store with `?beta=1` show them. Read [PRIVACY.md](PRIVACY.md) first.
 The data repository can be on a Forgejo server, your own or one you have an account on. The code repository stays on GitHub,
 which builds and publishes the store.
 
+> **Nobody runs a store this way yet.** miniapps.chat has its data on GitHub. This was tried once, on a throwaway
+> Forgejo 17.0.5 with a runner on the same machine:
+>
+> - Worked: the checks on a fork's pull request, on one pushed to `refs/for/main` and on apps sent from the developer pages; seeing the
+>   results in the review page; approving, which merged them; withdrawing; webhooks. The server and Forgejo's branch protection both
+>   refused a pull request that changes the workflow.
+> - Not tried: a real AI report, installing Chromium's libraries in the job's image (the test image had them already),
+>   publishing a store with `DATA_SERVER_URL`, and use over a longer time.
+>
+> If you try it, please [tell us](https://github.com/experintellia/miniapps.chat/issues/121) how it went.
+
 You need **Forgejo 17** (older ones, such as 15 LTS, don't let the server fetch the results of the checks), a
 public data repository, and a [runner](https://forgejo.org/docs/latest/admin/actions/) with the label `docker`. Submissions
-run unknown apps, so use a runner that does nothing else. Tested with Forgejo 17.0.5.
+run unknown apps, so use a runner that does nothing else.
 
 1. Put your data repository there, as in [step 2](#2-your-app-data). In the code repository on GitHub, set the variables `DATA_REPO` and
    `DATA_SERVER_URL`. Your store now works; the rest is for submissions.
@@ -219,6 +230,9 @@ run unknown apps, so use a runner that does nothing else. Tested with Forgejo 17
    - push: only you
    - merge: you and the bot
    - protected file patterns: `.forgejo/**;.github/**`
+
+   This stops you too. To change these files, such as `code-commit`, open a pull request and, as the repository's admin, merge
+   it despite the protection.
 6. **Webhook**: *Settings → Webhooks → Forgejo*, with `https://review.store.example/webhook`, a secret from `openssl rand -hex 32`, and the
    events *Modification* and *Synchronized* of pull requests, and *Failure* and *Success* of action runs. If the server has a private address, the
    admin of the Forgejo server has to allow it (`[webhook] ALLOWED_HOST_LIST`).
