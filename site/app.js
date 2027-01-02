@@ -828,10 +828,23 @@ function renderProfile() {
   renderMyReviews();
   // favourites saved before an app got editions point at an edition id
   const favs = [...new Set(getFavs().map((id) => allApps.find((a) => a.id === id || (a.editions && a.editions.some((e) => e.id === id)))))].filter(Boolean);
-  $("#fav-list").replaceChildren(...(favs.length ? favs.map((a) => tile(a))
-    : [el("li", { class: "empty-card" }, useIcon("i-heart"),
-      el("span", {}, el("b", {}, "No favourites yet"), el("span", { class: "muted" }, "Tap the heart on an app to save it here.")))]));
+  favs.reverse(); // the newest first: with many of them, that one would be the one not shown here
+  const empty = () => el("li", { class: "empty-card" }, useIcon("i-heart"),
+    el("span", {}, el("b", {}, "No favourites yet"), el("span", { class: "muted" }, "Tap the heart on an app to save it here.")));
+  // a few here, or the account would end up far down the page (on phones one less, see #p-favs.some)
+  const some = favs.length > FAVS_SHOWN ? favs.slice(0, FAVS_SHOWN) : favs;
+  $("#fav-list").replaceChildren(...(favs.length ? some.map((a) => tile(a)) : [empty()]));
+  $("#favs-all-list").replaceChildren(...(favs.length ? favs.map((a) => tile(a)) : [empty()]));
+  $("#p-favs").classList.toggle("some", some !== favs);
+  $("#p-favs-all").hidden = some === favs;
+  $("#p-favs-all").replaceChildren(`Show all ${favs.length} favourites `, chevron());
+  // the sign-in card comes first only while there are no favourites and signing in works
+  const first = favs.length || !SERVICE ? $("#p-favs") : $("#signin-card");
+  const second = first.id === "p-favs" ? $("#signin-card") : $("#p-favs");
+  if (second.compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING) second.before(first);
 }
+const FAVS_SHOWN = 4;
+$("#p-favs-all").addEventListener("click", () => showSheet("favourites"));
 
 // ---------- navigation ----------
 // Every screen is one history entry: { tab, cat, sheet, app | author, d (depth), y (scroll), f (focus),
@@ -847,7 +860,7 @@ for (const sh of document.querySelectorAll(".sheet")) {
   sh.append(scroll);
 }
 const scrollBox = (id) => $(`#${id} .sheet-scroll`);
-const SHEET_HASH = { setup: "#setup", test: "#test", allapps: "#all", webxdc: "#webxdc", about: "#about", imprint: "#imprint", problem: "#report", terms: "#terms", privacy: "#privacy", polished: "#polished", polishedapps: "#polished-apps", signin: "#signin", write: "#write", myratings: "#my-ratings", myreviews: "#my-reviews", account: "#account", name: "#name" };
+const SHEET_HASH = { setup: "#setup", test: "#test", allapps: "#all", webxdc: "#webxdc", about: "#about", imprint: "#imprint", problem: "#report", terms: "#terms", privacy: "#privacy", polished: "#polished", polishedapps: "#polished-apps", signin: "#signin", write: "#write", myratings: "#my-ratings", favourites: "#favourites", myreviews: "#my-reviews", account: "#account", name: "#name" };
 let nav = { tab: "discover", cat: null, sheet: null, d: 0 };
 let openSheet = null;
 function hashOf(s) {
