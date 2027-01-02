@@ -73,6 +73,12 @@ CREATE TABLE IF NOT EXISTS decisions (
   created_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS decisions_pr ON decisions(pr);
+CREATE TABLE IF NOT EXISTS downloads (
+  app_id TEXT NOT NULL,
+  day INTEGER NOT NULL, -- days since 1970-01-01, UTC
+  count INTEGER NOT NULL,
+  PRIMARY KEY (app_id, day)
+) WITHOUT ROWID;
 ";
 
 pub fn now() -> i64 {
@@ -91,6 +97,14 @@ pub struct Decision {
     pub note: String,
     pub by: String,
     pub at: i64,
+}
+
+/// How often an app was downloaded (see downloads.rs).
+#[derive(Debug, PartialEq, Serialize)]
+pub struct Downloads {
+    pub app: String,
+    pub last30: i64,
+    pub total: i64,
 }
 
 impl Db {
@@ -198,6 +212,33 @@ impl Db {
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
+
+    /// Add one download of `app` on `day` (days since 1970). Nothing about who it was is kept.
+    pub fn count_download(&self, app: &str, day: i64) -> Result<()> {
+        self.0.lock().unwrap().execute(
+            "INSERT INTO downloads (app_id, day, count) VALUES (?1, ?2, 1)
+             ON CONFLICT(app_id, day) DO UPDATE SET count = count + 1",
+            params![app, day],
+        )?;
+        Ok(())
+    }
+
+    /// Downloads per app, in the 30 days up to and including `today` and in total; most first.
+    pub fn downloads(&self, today: i64) -> Result<Vec<Downloads>> {
+        let c = self.0.lock().unwrap();
+        let mut st = c.prepare(
+            "SELECT app_id, SUM(CASE WHEN day > ?1 - 30 THEN count ELSE 0 END) AS last30, SUM(count) AS total
+             FROM downloads GROUP BY app_id ORDER BY last30 DESC, total DESC, app_id",
+        )?;
+        let rows = st.query_map([today], |r| {
+            Ok(Downloads {
+                app: r.get(0)?,
+                last30: r.get(1)?,
+                total: r.get(2)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
 }
 
 #[cfg(test)]
@@ -213,6 +254,29 @@ mod tests {
         let u = db.upsert_user("dc:abc", "Ann B.", Role::User).unwrap();
         assert_eq!(u.role, Role::Reviewer);
         assert_eq!(u.name, "Ann B.");
+    }
+
+    #[test]
+    fn downloads_last_30_days_and_total() {
+        let db = Db::memory().unwrap();
+        for (app, day) in [
+            ("old", 70),
+            ("old", 70),
+            ("old", 70),
+            ("new", 71),
+            ("new", 100),
+        ] {
+            db.count_download(app, day).unwrap();
+        }
+        let row = |app: &str, last30, total| Downloads {
+            app: app.into(),
+            last30,
+            total,
+        };
+        assert_eq!(
+            db.downloads(100).unwrap(),
+            [row("new", 2, 2), row("old", 0, 3)]
+        );
     }
 
     #[test]
