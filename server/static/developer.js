@@ -165,7 +165,7 @@ function versions(a) {
         w.mine ? el("a", { href: `/developer/submission/${w.pr}` }, "See how it goes") : https(w.url) ? el("a", { href: w.url, target: "_blank", rel: "noopener" }, "See it on GitHub") : `#${w.pr}`)), badge(w.status))),
     el("li", { class: "ver" }, el("div", {}, el("b", {}, a.version ? a.version.replace(/^v/, "") : "Current version"),
       a.released_at ? el("p", { class: "sm" }, `Released ${date(a.released_at)}`) : null), badge("listed"))),
-  /^https:\/\/(github\.com|codeberg\.org)\//.test(a.source || "") ? el("p", { class: "sm" }, "The store looks for new releases by itself. Each one is checked and reviewed before it replaces this version.") : null,
+  a.watched ? el("p", { class: "sm" }, "The store looks for new releases by itself. Each one is checked and reviewed before it replaces this version.") : null,
   a.open && !own ? el("a", { class: "btn wide", href: `/developer/submit?app=${encodeURIComponent(a.id)}` }, "Change the store page") : null);
 }
 function polishedCard(a) {
@@ -235,7 +235,7 @@ async function claim() {
   show("Claim an app", back(), el("h1", {}, "Claim an app"),
     el("p", { class: "lead" }, "Is an app of yours in the store, but somebody else added it? Show that its source code is yours. Then you see its numbers here and can change its store page."),
     el("label", { class: "find" }, el("span", { class: "visually-hidden" }, "Find your app"),
-      el("input", { type: "search", placeholder: "App, or your name on GitHub or Codeberg", autocomplete: "off", oninput: (e) => {
+      el("input", { type: "search", placeholder: "App, or your name on GitHub or Forgejo", autocomplete: "off", oninput: (e) => {
         const n = draw(e.target.value);
         clearTimeout(typing);
         typing = setTimeout(() => say(n ? many(n, "app") : "No app in the store matches."), 500);
@@ -300,7 +300,7 @@ function askCard(d, a, open) {
   try { note.value = sessionStorage.getItem(kept) || ""; } catch { /* private mode */ }
   open ||= Boolean(note.value);
   const box = el("details", { class: "card ask", open }, el("summary", {}, el("h2", {}, a.host ? "Can't do either?" : "Ask a reviewer")),
-    el("p", {}, !a.host ? "Its source code isn't on GitHub or Codeberg, so a reviewer looks at it by hand." : "A reviewer can look at it by hand. The app stays in the store meanwhile."),
+    el("p", {}, !a.host ? "Its source code isn't on GitHub or a Forgejo server that the store knows, so a reviewer looks at it by hand." : "A reviewer can look at it by hand. The app stays in the store meanwhile."),
     el("label", { for: "ask-note" }, "How can we see that it is yours?"), note,
     action("Ask a reviewer", "btn", async () => {
       await api("/api/dev/claim/ask", { method: "POST", body: { app: a.id, note: note.value } });

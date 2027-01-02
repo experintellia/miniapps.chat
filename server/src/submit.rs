@@ -718,6 +718,16 @@ async fn read_fields(
         return Err(fail(StatusCode::BAD_REQUEST, "meta must be a JSON object"));
     };
     let mut bad = validate(&id, &sub);
+    // the checks refuse it too, but only after a pull request was opened. A change keeps the source it has.
+    if !update && let Some(forge) = sub.get("forge").and_then(Value::as_str) {
+        let servers = st.catalog.forgejo_servers().await;
+        if !servers.iter().any(|s| s == forge) {
+            bad.push(format!(
+                "This store takes releases from GitHub and {}, not from that server.",
+                servers.join(", ")
+            ));
+        }
+    }
     if !accepted {
         bad.push("Please agree that the submission and its review are public.".into());
     }
@@ -762,6 +772,7 @@ async fn read_value(st: &AppState, path: &str) -> Result<Value, Failure> {
 /// and the reviewed version, from the pin, as the build checks it again (`same_source` in scripts/build_apps.py).
 /// `newer` is the app's file in catalog/ if an update put one there that only moves the version.
 fn take_over(
+    forgejo: &[String],
     catalog: &Value,
     pins: &Value,
     newer: Option<&Map<String, Value>>,
@@ -772,7 +783,7 @@ fn take_over(
         .iter()
         .find(|(k, _)| k.to_lowercase() == id)?
         .1;
-    let src = Source::parse(pin["source_code_url"].as_str()?)?;
+    let src = Source::parse(pin["source_code_url"].as_str()?, forgejo)?;
     // the listed version must be a release of that very repository, or the build would find another file
     let release = format!("{}/releases/download/", src.url()).to_lowercase();
     let file = pin["urls"]
@@ -788,14 +799,15 @@ fn take_over(
     let mut out = Map::new();
     let repo = format!("{}/{}", src.owner, src.repo);
     if let Some(n) = newer {
-        let same_forge = n.contains_key("forge") == (src.host == Host::Codeberg);
+        let forge = n.get("forge").and_then(Value::as_str);
+        let same_forge = forge.unwrap_or("github.com") == src.host.domain();
         if !same_forge || !n.get("repo")?.as_str()?.eq_ignore_ascii_case(&repo) {
             return None;
         }
     }
     out.insert("repo".into(), repo.into());
-    if src.host == Host::Codeberg {
-        out.insert("forge".into(), "codeberg.org".into());
+    if let Host::Forgejo(server) = &src.host {
+        out.insert("forge".into(), server.as_str().into());
     }
     catalog["apps"]
         .as_array()?
@@ -823,7 +835,8 @@ async fn base_of(st: &AppState, id: &str) -> Result<(Map<String, Value>, bool), 
     };
     let catalog = read_value(st, "catalog.json").await?;
     let pins = read_value(st, "pins.json").await?;
-    take_over(&catalog, &pins, newer.as_ref(), id)
+    let forgejo = st.catalog.forgejo_servers().await;
+    take_over(&forgejo, &catalog, &pins, newer.as_ref(), id)
         .map(|m| (m, true))
         .ok_or_else(|| {
             fail(
@@ -1417,10 +1430,12 @@ mod tests {
 
     #[test]
     fn taking_a_page_over() {
+        let servers = ["codeberg.org".to_string(), "forge.example".into()];
         let catalog = json!({ "apps": [{ "xdcget": "ada-list", "featured": true }, { "repo": "ada/data", "asset": "data-hq.xdc" }] });
         let pin = |dl: &str| json!({ "version": "v1", "sha256": "ab", "source_code_url": "https://codeberg.org/Ada/list", "urls": [dl] });
         let good = pin("https://codeberg.org/ada/list/releases/download/v1/list%201.xdc");
         let m = take_over(
+            &servers,
             &catalog,
             &json!({ "ada-list": good.clone() }),
             None,
@@ -1432,8 +1447,17 @@ mod tests {
             json!({ "repo": "Ada/list", "forge": "codeberg.org", "asset": "list 1.xdc", "version": "v1", "sha256": "ab", "claimed": true })
         );
         let other = pin("https://codeberg.org/eve/list/releases/download/v1/list.xdc");
-        assert!(take_over(&catalog, &json!({ "ada-list": other }), None, "ada-list").is_none());
-        assert!(take_over(&catalog, &json!({}), None, "ada-list").is_none());
+        assert!(
+            take_over(
+                &servers,
+                &catalog,
+                &json!({ "ada-list": other }),
+                None,
+                "ada-list"
+            )
+            .is_none()
+        );
+        assert!(take_over(&servers, &catalog, &json!({}), None, "ada-list").is_none());
         // an update moved the version since
         let newer = |repo: &str| {
             let n = json!({ "repo": repo, "forge": "codeberg.org", "asset": "list2.xdc", "version": "v2", "sha256": "cd",
@@ -1441,12 +1465,44 @@ mod tests {
             n.as_object().unwrap().clone()
         };
         let pins = json!({ "ada-list": good });
-        let m = take_over(&catalog, &pins, Some(&newer("ada/list")), "ada-list").unwrap();
+        let m = take_over(
+            &servers,
+            &catalog,
+            &pins,
+            Some(&newer("ada/list")),
+            "ada-list",
+        )
+        .unwrap();
         assert_eq!(
             Value::Object(m),
             json!({ "repo": "Ada/list", "forge": "codeberg.org", "asset": "list2.xdc", "version": "v2", "sha256": "cd", "claimed": true })
         );
-        assert!(take_over(&catalog, &pins, Some(&newer("eve/list")), "ada-list").is_none());
+        assert!(
+            take_over(
+                &servers,
+                &catalog,
+                &pins,
+                Some(&newer("eve/list")),
+                "ada-list"
+            )
+            .is_none()
+        );
+        // an app from another server on the list, and from one that isn't
+        let pin = json!({ "ada-list": { "version": "v1", "sha256": "ab", "source_code_url": "https://forge.example/ada/list",
+            "urls": ["https://forge.example/ada/list/releases/download/v1/list.xdc"] } });
+        let m = take_over(&servers, &catalog, &pin, None, "ada-list").unwrap();
+        assert_eq!(m["forge"], "forge.example");
+        assert!(
+            take_over(
+                &servers,
+                &catalog,
+                &pin,
+                Some(&newer("ada/list")),
+                "ada-list"
+            )
+            .is_none()
+        );
+        assert!(take_over(&servers[..1], &catalog, &pin, None, "ada-list").is_none());
     }
 
     #[test]

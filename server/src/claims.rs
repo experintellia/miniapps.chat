@@ -1,6 +1,6 @@
 //! Claiming an app that is already in the store, for developers, and the list of claims for reviewers.
 //!
-//! An account gets a random code. Whoever can put it into the description of the GitHub or Codeberg account the
+//! An account gets a random code. Whoever can put it into the description of the account (on GitHub or a Forgejo server) the
 //! app's source belongs to, or into a file of its repository, manages the app from then on: the developer pages
 //! show its numbers, and it can send changes of its store page (which are reviewed like any other). The code is
 //! not a secret, since it only works for the account it was made for.
@@ -16,6 +16,7 @@ use crate::auth::Reviewer;
 use crate::catalog::App;
 use crate::developer::{Developer, Failure, api, fail};
 use crate::limits::{ClientIp, take_both};
+use crate::login::net::{Instance, client_for};
 use anyhow::{Result, bail};
 use axum::Json;
 use axum::extract::{Path, State};
@@ -45,34 +46,39 @@ pub struct Source {
     pub repo: String,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Host {
     GitHub,
-    Codeberg,
+    /// One of the Forgejo servers on the store's list, by host name.
+    Forgejo(String),
 }
 
 impl Host {
-    fn domain(self) -> &'static str {
+    pub fn domain(&self) -> &str {
         match self {
             Host::GitHub => "github.com",
-            Host::Codeberg => "codeberg.org",
+            Host::Forgejo(server) => server,
         }
     }
-    pub fn name(self) -> &'static str {
+    pub fn name(&self) -> &str {
         match self {
             Host::GitHub => "GitHub",
-            Host::Codeberg => "Codeberg",
+            Host::Forgejo(server) if server == "codeberg.org" => "Codeberg",
+            Host::Forgejo(server) => server,
         }
     }
 }
 
 impl Source {
-    /// From a link to a repository. Only these two hosts are ever asked.
-    pub fn parse(url: &str) -> Option<Self> {
+    /// From a link to a repository. Only GitHub and the store's Forgejo servers are ever asked.
+    pub fn parse(url: &str, forgejo: &[String]) -> Option<Self> {
         let u = reqwest::Url::parse(url).ok()?;
-        let host = match (u.scheme(), u.host_str()?) {
-            ("https", "github.com") => Host::GitHub,
-            ("https", "codeberg.org") => Host::Codeberg,
+        if u.scheme() != "https" || u.port().is_some() {
+            return None;
+        }
+        let host = match u.host_str()? {
+            "github.com" => Host::GitHub,
+            h if forgejo.iter().any(|f| f == h) => Host::Forgejo(h.into()),
             _ => return None,
         };
         let mut parts = u.path_segments()?.filter(|s| !s.is_empty());
@@ -92,7 +98,7 @@ impl Source {
     }
 
     pub fn of(app: &App) -> Option<Self> {
-        Self::parse(app.data["source_code_url"].as_str()?)
+        app.source.clone()
     }
 
     pub fn same_account(&self, other: &Self) -> bool {
@@ -183,7 +189,7 @@ static HTTP: LazyLock<reqwest::Client> = LazyLock::new(|| {
         .unwrap_or_default()
 });
 
-/// A repository, as both hosts describe it.
+/// A repository, as GitHub and Forgejo describe it.
 #[derive(Deserialize)]
 struct Repo {
     full_name: String,
@@ -203,19 +209,36 @@ impl Repo {
     }
 }
 
-/// The public API of one of the two hosts.
+/// The public API of GitHub or a Forgejo server.
 struct Api<'a> {
     st: &'a AppState,
     host: Host,
+    http: reqwest::Client,
+    base: String,
 }
 
-impl Api<'_> {
-    fn base(&self) -> String {
-        match (&self.st.cfg.claim_api, self.host) {
-            (Some(mock), h) => format!("{mock}/{}", h.domain()),
-            (None, Host::GitHub) => "https://api.github.com".into(),
-            (None, Host::Codeberg) => "https://codeberg.org/api/v1".into(),
-        }
+impl<'a> Api<'a> {
+    async fn new(st: &'a AppState, host: Host) -> Result<Self> {
+        let (http, base) = match (&st.cfg.claim_api, &host) {
+            (Some(mock), h) => (HTTP.clone(), format!("{mock}/{}", h.domain())),
+            (None, Host::GitHub) => (HTTP.clone(), "https://api.github.com".into()),
+            (None, Host::Forgejo(s)) if s == "codeberg.org" => {
+                (HTTP.clone(), "https://codeberg.org/api/v1".into())
+            }
+            // smaller servers, and their names can come to point anywhere: only at a public address, and without
+            // redirects. A repository that moved there needs a reviewer.
+            (None, Host::Forgejo(s)) => {
+                let server = Instance::parse(s, false)?;
+                let (http, base) = client_for(&server, false).await?;
+                (http, format!("{base}/api/v1"))
+            }
+        };
+        Ok(Api {
+            st,
+            host,
+            http,
+            base,
+        })
     }
 
     async fn get(&self, path: &[&str], raw: bool) -> Result<Option<Vec<u8>>> {
@@ -230,7 +253,7 @@ impl Api<'_> {
         query: Option<&str>,
         raw: bool,
     ) -> Result<Option<Vec<u8>>> {
-        let mut url = reqwest::Url::parse(&self.base())?;
+        let mut url = reqwest::Url::parse(&self.base)?;
         url.set_query(query);
         url.path_segments_mut()
             .map_err(|()| anyhow::anyhow!("bad address"))?
@@ -245,7 +268,7 @@ impl Api<'_> {
             } else {
                 "application/json"
             };
-            let req = HTTP.get(url.clone()).header("accept", accept);
+            let req = self.http.get(url.clone()).header("accept", accept);
             match token {
                 Some(t) => req.bearer_auth(t),
                 None => req,
@@ -286,13 +309,13 @@ impl Api<'_> {
         let user = self.json(&["users", owner]).await?;
         let (text, made) = match self.host {
             Host::GitHub => ("bio", "created_at"),
-            Host::Codeberg => ("description", "created"),
+            Host::Forgejo(_) => ("description", "created"),
         };
         let mut about = user[text].as_str().unwrap_or_default().to_string();
         // the description of an organisation is only in its own answer
         let maybe_org = match self.host {
             Host::GitHub => user["type"] == "Organization",
-            Host::Codeberg => about.is_empty(),
+            Host::Forgejo(_) => about.is_empty(),
         };
         if maybe_org {
             let org = self.json(&["orgs", owner]).await?;
@@ -304,12 +327,13 @@ impl Api<'_> {
 
     /// The public repositories that belong to this account today.
     async fn repos(&self, owner: &str) -> Result<Vec<Repo>> {
-        let (size, per_page) = match self.host {
-            Host::GitHub => (100, "per_page"),
-            Host::Codeberg => (50, "limit"),
+        // a Forgejo server can be set up to send fewer per page than asked for, so there only an empty page is the end
+        let (size, per_page, full, pages) = match self.host {
+            Host::GitHub => (100, "per_page", 100, 10),
+            Host::Forgejo(_) => (50, "limit", 1, 20),
         };
         let mut all = vec![];
-        for page in 1..=10 {
+        for page in 1..=pages {
             let query = format!("{per_page}={size}&page={page}");
             let body = self
                 .get_up_to(
@@ -323,7 +347,7 @@ impl Api<'_> {
                 Some(b) => serde_json::from_slice(&b)?,
                 None => vec![],
             };
-            let last = list.len() < size;
+            let last = list.len() < full;
             all.extend(list);
             if last {
                 break;
@@ -340,7 +364,7 @@ impl Api<'_> {
     async fn file(&self, s: &Source) -> Result<Option<String>> {
         let path = match self.host {
             Host::GitHub => ["repos", &s.owner, &s.repo, "contents", FILE],
-            Host::Codeberg => ["repos", &s.owner, &s.repo, "raw", FILE],
+            Host::Forgejo(_) => ["repos", &s.owner, &s.repo, "raw", FILE],
         };
         Ok(self
             .get(&path, true)
@@ -389,9 +413,9 @@ fn claimable(app: &App, source: &Source, st: &AppState, id: &str) -> Value {
         "owner": source.owner,
         "source": format!("{}/{}", source.account(), source.repo),
         "file_url": source.url(),
-        "profile_url": match source.host {
-            Host::GitHub => "https://github.com/settings/profile",
-            Host::Codeberg => "https://codeberg.org/user/settings",
+        "profile_url": match &source.host {
+            Host::GitHub => "https://github.com/settings/profile".into(),
+            Host::Forgejo(server) => format!("https://{server}/user/settings"),
         },
     })
 }
@@ -460,7 +484,7 @@ pub async fn claim(
     let Some(source) = Source::of(app) else {
         return Err(fail(
             StatusCode::CONFLICT,
-            "Its source code isn't on GitHub or Codeberg, so a reviewer has to look at it.",
+            "Its source code isn't on GitHub or a Forgejo server that the store knows, so a reviewer has to look at it.",
         ));
     };
     if !take_both((&st.limits.claims, u.id), (&st.limits.claims_ip, ip)) {
@@ -473,10 +497,6 @@ pub async fn claim(
         .db
         .claim_code(u.id, CODE_LIFE, &new_code())
         .map_err(api)?;
-    let host = Api {
-        st: &st,
-        host: source.host,
-    };
     let silent = |e: anyhow::Error| {
         tracing::warn!("claiming {}: {e:#}", c.app);
         fail(
@@ -487,6 +507,7 @@ pub async fn claim(
             ),
         )
     };
+    let host = Api::new(&st, source.host.clone()).await.map_err(silent)?;
     let made = if profile {
         let (about, made) = host.account(&source.owner).await.map_err(silent)?;
         if !has_code(&about, &code) {
@@ -734,11 +755,24 @@ mod tests {
 
     #[test]
     fn sources() {
-        let s = Source::parse("https://github.com/Ada/list.git").unwrap();
-        assert_eq!((s.host, &*s.owner, &*s.repo), (Host::GitHub, "Ada", "list"));
-        assert!(s.same_repo(&Source::parse("https://github.com/ada/List/").unwrap()));
-        assert!(!s.same_account(&Source::parse("https://codeberg.org/ada/list").unwrap()));
+        let servers = ["codeberg.org".to_string(), "forge.example".into()];
+        let parse = |u: &str| Source::parse(u, &servers);
+        let s = parse("https://github.com/Ada/list.git").unwrap();
+        assert_eq!(
+            (s.host.clone(), &*s.owner, &*s.repo),
+            (Host::GitHub, "Ada", "list")
+        );
+        assert!(s.same_repo(&parse("https://github.com/ada/List/").unwrap()));
+        assert!(!s.same_account(&parse("https://codeberg.org/ada/list").unwrap()));
+        let f = parse("https://forge.example/ada/list").unwrap();
+        assert_eq!(
+            (f.host.name(), f.account()),
+            ("forge.example", "forge.example/ada".into())
+        );
+        assert!(!f.same_account(&s));
         for bad in [
+            "https://forge.example:8443/a/b",
+            "https://forge.example.evil.example/a/b",
             "http://github.com/a/b",
             "https://github.com/a",
             "https://github.com.evil.example/a/b",
@@ -746,7 +780,7 @@ mod tests {
             "https://github.com/a%2Fx/b",
             "https://git.example/a/b",
         ] {
-            assert_eq!(Source::parse(bad), None, "{bad}");
+            assert_eq!(parse(bad), None, "{bad}");
         }
     }
 
@@ -777,6 +811,7 @@ mod tests {
         let app = App {
             name: "List".into(),
             icon: None,
+            source: None,
             data: json!({ "released_at": "2024-05-02T10:00:00Z", "sha256": "ab12", "size": 1000 }),
         };
         let rel = |made: &str, digest: Value, size: u64| {
