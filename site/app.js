@@ -1904,10 +1904,10 @@ function renderAccount() {
   if (staff) {
     const row = (path, tile, title, text, n) => el("li", {}, el("a", { href: `${SERVICE}${path}` }, tile,
       el("span", {}, el("b", {}, title), el("span", { class: "muted" }, text)), n ? el("span", { class: "count", "aria-hidden": "true" }, n) : null, chevron()));
-    const { waiting = 0, reported = 0, claims = 0, links = 0 } = me.queue || {};
+    const { waiting = 0, reported = 0, claims = 0, links = 0, submissions = 0 } = me.queue || {};
     const todo = [waiting && `${waiting} waiting`, reported && `${reported} reported`].filter(Boolean).join(" · ");
     $("#p-staff-list").replaceChildren(...[
-      me.role === "reviewer" ? row("/review", tileIcon("blue", "i-check"), "Review submissions", "New apps and updates waiting for a reviewer") : null,
+      me.role === "reviewer" ? row("/review", tileIcon("blue", "i-check"), "Review submissions", submissions ? `${submissions} waiting for a first look` : "New apps and updates waiting for a reviewer", submissions) : null,
       claims + links ? row("/claims", tileIcon("violet", "i-shield"), "Claims and links", [claims && `${claims} waiting: developers who say an app is theirs`, links && `${plural(links, "developer")} with new links for their page`].filter(Boolean).join(" · "), claims + links) : null,
       row("/moderate", tileIcon("red", "i-flag"), "Moderate reviews", todo || (me.queue ? "Nothing waiting right now" : "Written reviews waiting to be checked"), waiting + reported)].filter(Boolean));
   }

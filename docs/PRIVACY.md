@@ -22,6 +22,7 @@ into the policy of an open store if something really enforces it.
 | What the Delta Chat sign-in bot knows (name, chat address, key, messages) | 30 days after the last contact | the bot of `loginbot/` (`LOGINBOT_FORGET_AFTER_DAYS`). Deleting a store account doesn't tell the bot, so it forgets that person after the same 30 days |
 | Backups of the server | 7 days | the backup settings of the server. Longer backups need a longer period in the policy |
 | Synced favourites | until the person removes them, turns off “Sync favourites” or deletes the account (also after 24 months unused) | the service (`favourites.rs`) |
+| What developers send, until a reviewer lets it through | until the decision, or until the sender takes it back or deletes the account. If it is turned down: texts, file and screenshots at once, the app's id, name and the reason after 30 days | the service (`waiting.rs`) |
 | Sign-ins | 180 days (store), 30 days (staff pages) | the service (`auth.rs`) |
 | The `xs_browser` cookie of the service (a random value that links the store's and the staff pages' sign-ins of one browser, so signing out on either side ends both) | 180 days after the last sign-in in that browser; signing out on the staff pages removes it, signing out in the store can't | the cookie's expiry (`auth.rs`) |
 | IP addresses for rate limits | up to a day, in memory only | the service (`limits.rs`) |
@@ -56,6 +57,8 @@ After restoring a backup, delete the accounts again that were deleted since it w
 - **Deleting an account:** the button in Profile does it. By email, check the same way who is asking.
 - **Who manages an app:** reviewers see it at `/claims` on the service and can end it there. "Delete my account" removes an
   account's claims, requests and the record of what it sent; the apps stay listed and the pull requests stay public.
+- **Something that waits for a first look:** it is only in the database (table `waiting`) and in `waiting/` in the data folder. Turning it down
+  on the review page deletes both. Backups keep them for their own period.
 - **Deleting a submission:** take the app or the name out of the current version. The git history, the pull request and
   other people's copies stay. Look at each request by itself: GitHub can remove sensitive data from pull requests
   on request, and the history can be rewritten in serious cases.

@@ -14,6 +14,7 @@ pub mod developer;
 pub mod downloads;
 pub mod export;
 pub mod favourites;
+pub mod fetch;
 pub mod forge;
 pub mod limits;
 pub mod links;
@@ -24,6 +25,7 @@ pub mod review;
 pub mod reviews;
 pub mod sandbox;
 pub mod submit;
+pub mod waiting;
 
 use axum::Router;
 use axum::extract::{Path, Query, State};
@@ -52,8 +54,10 @@ pub struct AppState {
     pub export: export::Export,
     /// Pull requests the developer pages asked for just now.
     pub recent: developer::Recent,
-    /// Uploads being read and looked at right now.
-    pub uploads: submit::Uploads,
+    /// Apps being fetched and looked into right now.
+    pub fetching: submit::Fetching,
+    /// One decision about what waits for a first look at a time.
+    pub deciding: tokio::sync::Mutex<()>,
 }
 
 impl AppState {
@@ -72,7 +76,8 @@ impl AppState {
             catalog: catalog::Catalog::new(cfg.apps_source.clone()),
             counted: Default::default(),
             recent: Default::default(),
-            uploads: Default::default(),
+            fetching: Default::default(),
+            deciding: Default::default(),
             cfg,
         }
     }
@@ -129,10 +134,10 @@ impl Default for Limits {
             reviews: limits::Limiter::new(20, usize::MAX, Duration::from_secs(24 * 3600)),
             reports: limits::Limiter::new(50, usize::MAX, Duration::from_secs(24 * 3600)),
             submits: limits::Limiter::new(5, usize::MAX, HOUR),
-            submits_ip: limits::Limiter::new(10, 50, DAY),
+            submits_ip: limits::Limiter::new(10, usize::MAX, DAY),
             forms: limits::Limiter::new(40, usize::MAX, HOUR),
             forms_ip: limits::Limiter::new(60, usize::MAX, HOUR),
-            edits: limits::Limiter::new(30, 100, HOUR),
+            edits: limits::Limiter::new(30, usize::MAX, HOUR),
             claims: limits::Limiter::new(20, 300, HOUR),
             claims_ip: limits::Limiter::new(40, usize::MAX, HOUR),
             asks: limits::Limiter::new(10, usize::MAX, DAY),
@@ -170,7 +175,7 @@ const MONACO_FILES: &str = include_str!("../static/monaco-files.json");
 
 const PAGE_CSP: &str = "default-src 'self'; script-src 'self'; \
 style-src 'self' 'unsafe-inline'; font-src 'self' data:; \
-img-src 'self' data: blob:; frame-src 'self'; worker-src 'self' blob: data:; connect-src 'self'; \
+img-src 'self' data: blob:; media-src 'self' data: blob:; frame-src 'self'; worker-src 'self' blob: data:; connect-src 'self'; \
 frame-ancestors 'none'; form-action 'self'; base-uri 'none'";
 
 /// Characters that may be shown from someone else's text (names, reviews): no control characters and none
@@ -355,6 +360,17 @@ fn developer_pages() -> Router<Arc<AppState>> {
                 .layer(big()),
         )
         .route("/api/dev/submissions/{n}/recheck", post(submit::recheck))
+        .route(
+            "/api/dev/waiting/{id}",
+            get(waiting::one).delete(waiting::take_back),
+        )
+        .route("/api/waiting", get(waiting::list))
+        .route(
+            "/api/waiting/{id}",
+            get(waiting::detail).post(waiting::decide),
+        )
+        .route("/api/waiting/{id}/file/{*rel}", get(waiting::file))
+        .route("/api/waiting/{id}/shot/{i}", get(waiting::shot))
         .route("/api/claims", get(claims::list))
         .route("/api/claims/requests/{id}", post(claims::decide))
         .route("/api/claims/links", post(links::decide))
@@ -368,6 +384,7 @@ fn developer_pages() -> Router<Arc<AppState>> {
         "/developer/claim",
         "/developer/links",
         "/developer/submission/{n}",
+        "/developer/waiting/{id}",
     ] {
         r = r.route(path, get(developer_page));
     }
