@@ -430,7 +430,9 @@ the same server, get a certificate for it, and hand its requests to the service 
 - **The store at `/my/<key>`** is the store's own `index.html`, loaded at most once a minute. Scripts, styles, pictures and apps come from the store, which
   has to allow other origins to read its files (GitHub Pages does). `<html data-store>` tells `app.js` where the store is. Because those scripts
   come from another place than this service, they may only run on this host, and not next to the team pages.
-- **The key** is in the path. The pages send no referrer, so the store's host doesn't see it. Keep it out of access logs.
+- **The key** is in the path. The pages send no referrer, so the store's host doesn't see it. Keep access logs off for both hosts of the service, or leave
+  paths and queries out of them: a sign-in at a personal store address has the key in its `return_to`.
+- **Sign-ins** may return to `/my/<key>` there, but never to a shared list, where the texts are somebody else's.
 - **Changing the host later** breaks the links that are already around.
 
 ## Live connection

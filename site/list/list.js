@@ -261,6 +261,8 @@ async function copy(text, button, shown) {
 }
 
 // ---------- going back and forth: the address stays the same, so that the link can be copied from every page ----------
+// Sign-ins don't end here. If one ever did, its token must not stay in the address, which people share
+if (/^#xs_/.test(location.hash)) history.replaceState(null, "", location.pathname + location.search);
 let now = history.state?.page ? history.state : { page: "list", d: 0 };
 function render({ focus = true, y = 0 } = {}) {
   const page = state === "ok" || !["app", "report"].includes(now.page) ? now.page : "list";

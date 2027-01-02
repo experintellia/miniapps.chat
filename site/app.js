@@ -79,7 +79,7 @@ const bestShareMime = MIME_VARIANTS.find((t) => shareSupport[t] === true);
 // ---------- report ----------
 function renderReport() {
   const lines = [
-    `store: ${location.href}`,
+    `store: ${elsewhere ? `${elsewhere} at a personal address` : location.href}`, // people post this, so never the key
     `ua: ${ua}`,
     `android=${env.isAndroid} ios=${env.isIOS} standalone=${env.standalone}`,
     `looks like Delta Chat app picker (guess): ${env.probablyDeltaChatPicker}`,

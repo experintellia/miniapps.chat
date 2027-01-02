@@ -1,7 +1,7 @@
 // The personal store address (server/src/address.rs): made in the browser, used in Delta Chat's app picker on Android
 // and by Delta Chat Desktop. Needs XDCSTORE_BIN.
 import { test, expect, devices } from "@playwright/test";
-import { BIN, startService, startStore } from "./service.mjs";
+import { BIN, signInMastodon, startService, startStore } from "./service.mjs";
 import { axe } from "./axe.mjs";
 import fs from "node:fs";
 import os from "node:os";
@@ -211,6 +211,25 @@ test.describe("one store address", () => {
     await iphone.click("#si-fedi button");
     await iphone.waitForFunction(() => typeof favSync !== "undefined" && favSync === true);
     expect(iphone.url().startsWith(own)).toBe(true);
+    // what people copy into a bug report doesn't have the key
+    await iphone.evaluate(() => renderReport());
+    const report = await iphone.textContent("#report");
+    expect(report).toContain(`store: ${shop.base}/ at a personal address`);
+    expect(report).not.toContain(own.split("/").pop());
+
+    // signed in, a prepared link may send a token to the store's page, and never to a list, where somebody else writes the texts
+    const team = await iphone.context().newPage();
+    await signInMastodon(team, service, { username: "ann", display_name: "Ann" }, "/account");
+    await team.waitForURL(/\/account/);
+    const go = async (to) => {
+      const res = await iphone.request.get(`${service.base}/auth/session?nonce=x&return_to=${encodeURIComponent(to)}`, { maxRedirects: 0 });
+      return (res.headers().location || "").split("#");
+    };
+    expect(await go(own)).toEqual([own, expect.stringContaining("xs_token=")]);
+    for (const to of [`/list/${"a".repeat(32)}`, `/my/${"a".repeat(64)}/../../list/${"a".repeat(32)}`, "/", "/my/x"]) expect((await go(LINKS + to)).join("#")).not.toContain("xs_");
+    await iphone.goto(`${LINKS}/list/${"a".repeat(32)}#xs_token=abc`);
+    await expect(iphone.locator("h1")).toHaveText("This list isn't shared anymore");
+    expect(iphone.url()).toBe(`${LINKS}/list/${"a".repeat(32)}`);
   });
 
   test("Desktop uses the same address, and the service's own host shows no page for it", async () => {
