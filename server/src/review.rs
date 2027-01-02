@@ -53,6 +53,7 @@ pub async fn detail(
             Json(json!({ "pr": pr, "bundle": null, "decisions": decisions })).into_response(),
         );
     };
+    st.opened.lock().unwrap().insert(n, dir.clone());
     let index = read_json(&dir.join("index.json"));
     let reviewed: Vec<&str> = index["apps"]
         .as_array()
@@ -116,6 +117,16 @@ async fn bundle_dir(
     Ok((pr, dir))
 }
 
+/// The bundle of a submission as it was last opened, for its files and pictures. Asking the forge again for each of
+/// them would make every one wait, and use up what the forge allows. Decisions use `bundle_dir`, which does ask.
+async fn opened_dir(st: &AppState, n: u64) -> Result<std::path::PathBuf, Response> {
+    let opened = st.opened.lock().unwrap().get(&n).cloned();
+    match opened {
+        Some(dir) if dir.join("index.json").exists() => Ok(dir),
+        _ => Ok(bundle_dir(st, n).await?.1), // the service started again, or the folder was cleaned up
+    }
+}
+
 /// A file of the unpacked app, as plain text for the code viewer. Never rendered as HTML here.
 pub async fn file(
     State(st): State<Arc<AppState>>,
@@ -138,7 +149,7 @@ async fn text_file(st: &AppState, n: u64, app: &str, folder: &str, rel: &str) ->
     if !valid_app_id(app) {
         return Err(err(StatusCode::BAD_REQUEST, "bad app id"));
     }
-    let (_, dir) = bundle_dir(st, n).await?;
+    let dir = opened_dir(st, n).await?;
     let p = safe_join(&dir.join(app).join(folder), rel)
         .ok_or_else(|| err(StatusCode::BAD_REQUEST, "bad path"))?;
     let data = std::fs::read(&p).map_err(|_| err(StatusCode::NOT_FOUND, "no such file"))?;
@@ -191,7 +202,7 @@ pub async fn shot(
     if !valid_app_id(&app) || name.contains('/') || name.starts_with('.') {
         return Err(err(StatusCode::BAD_REQUEST, "bad name"));
     }
-    let (_, dir) = bundle_dir(&st, n).await?;
+    let dir = opened_dir(&st, n).await?;
     let data = std::fs::read(dir.join(&app).join("screenshots").join(&name))
         .map_err(|_| err(StatusCode::NOT_FOUND, "no such screenshot"))?;
     Ok((
@@ -213,7 +224,7 @@ pub async fn icon(
     if !valid_app_id(&app) {
         return Err(err(StatusCode::BAD_REQUEST, "bad app id"));
     }
-    let (_, dir) = bundle_dir(&st, n).await?;
+    let dir = opened_dir(&st, n).await?;
     for name in ["icon.png", "icon.jpg"] {
         if let Ok(data) = std::fs::read(dir.join(&app).join("files").join(name)) {
             return Ok(image_answer(name, data));

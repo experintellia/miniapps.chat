@@ -1,0 +1,74 @@
+From 37b4210da73c4148abe828901bedcbdc326443d0 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 2 Jan 2027 12:55:28 +0000
+Subject: [PATCH 8] Send the code in a message of its own
+
+On a phone, copying a message copies all of it, so the code had to be picked
+out by hand. Now the first message explains, and the second one is the code
+alone and quotes the first.
+---
+ src/lib.rs          | 13 ++++++++++---
+ tests/login_flow.rs | 18 +++++++++++-------
+ 2 files changed, 21 insertions(+), 10 deletions(-)
+
+diff --git a/src/lib.rs b/src/lib.rs
+index f33cbef..18c5cf2 100644
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -390,13 +390,20 @@ async fn check_attempt(state: &AppState, group: ChatId) -> Result<Progress, Erro
+     let code = format!("{:06}", uuid::Uuid::new_v4().as_u128() % 1_000_000);
+     let site = state.config.site();
+     let host = &state.config.login_host;
+-    let mut msg = Message::new(Viewtype::Text);
+-    msg.set_text(format!(
+-        "{code} is your code to sign in to {site}.\n\n\
++    let mut about = Message::new(Viewtype::Text);
++    about.set_text(format!(
++        "The next message is your code to sign in to {site}.\n\n\
+          Type it only where you started: on {host}, or in the apps of your own Delta Chat. \
+          Don't give it to anybody else: they could sign in as you.\n\n\
+          You can delete this chat afterwards."
+     ));
++    let about = send_msg(context, group, &mut about).await?;
++    // The code alone, so that copying the message copies just that. The quote
++    // keeps the warning with it, also if they arrive the other way around.
++    let mut msg = Message::new(Viewtype::Text);
++    msg.set_text(code.clone());
++    let about = Message::load_from_db(context, about).await?;
++    msg.set_quote(context, Some(&about)).await?;
+     send_msg(context, group, &mut msg).await?;
+     // Somebody whose request was still being handled may have got the code too.
+     if sole_member(context, group).await.ok().flatten() != Some(member) {
+diff --git a/tests/login_flow.rs b/tests/login_flow.rs
+index 74a1fe1..5790a42 100644
+--- a/tests/login_flow.rs
++++ b/tests/login_flow.rs
+@@ -92,14 +92,18 @@ async fn join(ctx: &deltachat::context::Context, link: &str) -> Result<String> {
+             let ChatItem::Message { msg_id } = item else {
+                 continue;
+             };
+-            let text = Message::load_from_db(ctx, msg_id).await?.get_text();
+-            if !text.contains("on login.example.org") {
+-                continue;
+-            }
+-            if let Some((code, _)) =
+-                text.split_once(" is your code to sign in to forum.example.org.")
++            let msg = Message::load_from_db(ctx, msg_id).await?;
++            let code = msg.get_text();
++            // The code is a message of its own and quotes the one that explains it.
++            let about = msg.quoted_text().unwrap_or_default();
++            if about.contains("your code to sign in to forum.example.org.")
++                && about.contains("on login.example.org")
+             {
+-                return Ok(code.to_string());
++                assert!(
++                    code.len() == 6 && code.bytes().all(|b| b.is_ascii_digit()),
++                    "more than the code: {code}"
++                );
++                return Ok(code);
+             }
+         }
+     }
+-- 
+2.43.0
+

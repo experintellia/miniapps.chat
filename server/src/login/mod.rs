@@ -366,25 +366,29 @@ fn finish_in(st: &AppState, p: &Profile, ret: &Return, bound: bool, browser: &st
             Ok(cookie) => {
                 // whoever was signed in here or in the store before isn't anymore, so both show the same person
                 let _ = st.db.end_others_in(browser, user.id);
-                let to = match (user.role, path.as_str()) {
-                    // no staff role: back to the store, which then asks for a token of this session
-                    // (`session`), so the person is signed in there too
-                    (Role::User, "/") => store_continue(st).unwrap_or_else(|| "/account".into()),
-                    (Role::User, p)
-                        if p.strip_prefix("/developer")
-                            .is_some_and(|r| r.is_empty() || r.starts_with(['/', '?'])) =>
-                    {
-                        p.into()
-                    }
-                    // sent here from a staff page: /account says that this account has no role
-                    (Role::User, _) => "/account".into(),
-                    (role, "/") => home_for(role).into(),
-                    (_, p) => p.into(),
-                };
+                let to = page_after(st, user.role, path);
                 ([(header::SET_COOKIE, cookie)], Redirect::to(&to)).into_response()
             }
             Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
         },
+    }
+}
+
+/// Where somebody goes after signing in on our pages, when they wanted to get to `path`.
+pub fn page_after(st: &AppState, role: Role, path: &str) -> String {
+    let under = |dir: &str| {
+        path.strip_prefix(dir)
+            .is_some_and(|r| r.is_empty() || r.starts_with(['/', '?']))
+    };
+    match (role, path) {
+        // no staff role: back to the store, which then asks for a token of this session
+        // (`session`), so the person is signed in there too
+        (Role::User, "/") => store_continue(st).unwrap_or_else(|| "/account".into()),
+        (Role::User, p) if under("/developer") || under("/passkey") => p.into(),
+        // sent here from a staff page: /account says that this account has no role
+        (Role::User, _) => "/account".into(),
+        (role, "/") => home_for(role).into(),
+        (_, p) => p.into(),
     }
 }
 

@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sign in with a passkey · __STORE_NAME__</title>
+<link rel="stylesheet" href="/static/review.css">
+</head>
+<body class="auth">
+<main class="narrow">
+  <h1>Sign in with a passkey</h1>
+  <p class="muted">For accounts that have added one. Your device asks for your fingerprint, face or PIN.</p>
+  <section class="auth-card">
+    <button type="button" class="btn primary big" id="use-passkey" data-next="__NEXT__" data-auto>Use passkey</button>
+    <p class="err" id="passkey-error" role="alert" hidden></p>
+  </section>
+  <p class="fine after"><a href="__BACK__">Sign in another way</a></p>
+</main>
+<script src="/static/passkey.js"></script>
+<script src="/static/passkey-signin.js"></script>
+</body>
+</html>

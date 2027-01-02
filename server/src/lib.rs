@@ -48,6 +48,8 @@ pub struct AppState {
     pub forge: Arc<dyn forge::Forge>,
     /// Sandbox capabilities: random token -> unpacked app folder and when it was made (see sandbox.rs).
     pub caps: Mutex<HashMap<String, (PathBuf, std::time::Instant)>>,
+    /// The review bundle of each submission as a reviewer last opened it: pull request -> folder (see review.rs).
+    pub opened: Mutex<HashMap<u64, PathBuf>>,
     pub limits: Limits,
     /// The store's app ids (see catalog.rs).
     pub catalog: catalog::Catalog,
@@ -78,6 +80,7 @@ impl AppState {
             db,
             forge,
             caps: Default::default(),
+            opened: Default::default(),
             limits: Default::default(),
             logins: Default::default(),
             handoffs: Default::default(),
@@ -189,6 +192,8 @@ const REVIEW_CSS: &str = include_str!("../static/review.css");
 const SCHEMA_JS: &str = include_str!("../../site/submit/schema.js");
 const DOWNLOADS_HTML: &str = include_str!("../static/downloads.html");
 const DOWNLOADS_JS: &str = include_str!("../static/downloads.js");
+const SIGNIN_HTML: &str = include_str!("../static/passkey-signin.html");
+const SIGNIN_JS: &str = include_str!("../static/passkey-signin.js");
 const LOGIN_HTML: &str = include_str!("../static/login.html");
 const MODERATE_HTML: &str = include_str!("../static/moderate.html");
 const MODERATE_JS: &str = include_str!("../static/moderate.js");
@@ -357,6 +362,7 @@ pub fn router(state: Arc<AppState>) -> Router {
             sandbox_host_guard,
         ))
         .with_state(state)
+        .layer(axum::middleware::from_fn(not_modified))
         .layer(axum::middleware::from_fn(log_request))
 }
 
@@ -392,6 +398,13 @@ fn passkey_pages() -> Router<Arc<AppState>> {
             "/static/passkey-page.js",
             get(move || async move { asset(js, PASSKEY_PAGE_JS) }),
         )
+        .route(
+            "/static/passkey-signin.js",
+            get(move || async move { asset(js, SIGNIN_JS) }),
+        )
+        .route("/auth/passkey", get(passkey_signin_page))
+        .route("/api/passkeys/signin", post(passkeys::signin_start))
+        .route("/api/passkeys/signin/finish", post(passkeys::signin_finish))
         .route("/api/passkeys", get(passkeys::list))
         .route(
             "/api/passkeys/{id}",
@@ -539,14 +552,46 @@ async fn passkey_page(
     headers: HeaderMap,
     uri: axum::http::Uri,
 ) -> Response {
-    if !st.cfg.staff_passkeys {
+    if !st.cfg.staff_passkeys && !st.passkeys.work() {
         return Redirect::to("/review").into_response();
     }
-    if auth::cookie_session(&st, &headers).is_none() {
+    let Some(s) = auth::cookie_session(&st, &headers) else {
         let here = uri.path_and_query().map_or("/passkey", |p| p.as_str());
         return Redirect::to(&format!("/login?next={}", login::urlencode(here))).into_response();
+    };
+    let (home, team) = match s.user.role {
+        db::Role::User => ("/account", ""),
+        _ => ("/moderate", " <span>team</span>"),
+    };
+    let html = team_page(&st.cfg, PASSKEY_HTML)
+        .replace("__HOME__", home)
+        .replace("__TEAM__", team);
+    page(&st, html)
+}
+
+/// GET /auth/passkey: signing in with a passkey, for the store (`return_to` and `nonce`, like the other ways to sign
+/// in). Passkeys belong to this service's domain, so it has to happen here. Afterwards /auth/session gives the store
+/// its token, as it does for somebody who was signed in here already.
+async fn passkey_signin_page(State(st): State<Arc<AppState>>, q: login::Q) -> Response {
+    let ret = login::parse_return(&st, &q);
+    if !st.passkeys.work() {
+        return login::fail(&ret, "Passkeys don't work on this server.");
     }
-    page(&st, team_page(&st.cfg, PASSKEY_HTML))
+    let (next, back) = match &ret {
+        login::Return::Store(url, nonce) => (
+            format!(
+                "/auth/session?return_to={}&nonce={nonce}",
+                login::urlencode(url)
+            ),
+            url.clone(),
+        ),
+        login::Return::Page(p) => (p.clone(), format!("/login?next={}", login::urlencode(p))),
+        login::Return::Code(_) => ("/".into(), "/login".into()),
+    };
+    let html = SIGNIN_HTML
+        .replace("__NEXT__", &esc(&next))
+        .replace("__BACK__", &esc(&back));
+    page(&st, html)
 }
 
 /// To the sign-in and back, or through the store if somebody is signed in there in this browser (login/open.rs).
@@ -693,11 +738,39 @@ fn store_api(state: Arc<AppState>) -> Router<Arc<AppState>> {
         ))
 }
 
+/// The ETag of a file: named after what is in it.
+pub fn etag(data: &[u8]) -> String {
+    format!("\"{}\"", &hex::encode(Sha256::digest(data))[..32])
+}
+
+/// A file with an ETag that the browser has already isn't sent again. The store asks for the ratings on every visit.
+async fn not_modified(req: axum::extract::Request, next: axum::middleware::Next) -> Response {
+    let known = req.headers().get(header::IF_NONE_MATCH).cloned();
+    let mut res = next.run(req).await;
+    // a proxy that compresses puts W/ in front
+    let same = |known: &str, tag: &str| {
+        known
+            .split(',')
+            .any(|k| k.trim().trim_start_matches("W/") == tag)
+    };
+    if res.status() == StatusCode::OK
+        && let (Some(known), Some(tag)) = (known, res.headers().get(header::ETAG))
+        && let (Ok(known), Ok(tag)) = (known.to_str(), tag.to_str())
+        && same(known, tag)
+    {
+        *res.status_mut() = StatusCode::NOT_MODIFIED;
+        *res.body_mut() = axum::body::Body::empty();
+        res.headers_mut().remove(header::CONTENT_LENGTH);
+    }
+    res
+}
+
 fn asset(ct: &'static str, body: &'static str) -> Response {
     (
         [
-            (header::CONTENT_TYPE, ct),
-            (header::CACHE_CONTROL, "no-cache"),
+            (header::CONTENT_TYPE, ct.to_string()),
+            (header::CACHE_CONTROL, "no-cache".into()),
+            (header::ETAG, etag(body.as_bytes())),
         ],
         body,
     )
@@ -817,6 +890,10 @@ async fn login_page(
             .replace("__NEXT__", &esc(&next))
             .replace("__START__", &start)
             .replace("__DC__", dc)
+            .replace(
+                "__PASSKEY__",
+                if st.passkeys.work() { "" } else { " hidden" },
+            )
             .replace("__FEDI__", if st.cfg.fediverse { "" } else { " hidden" })
             .replace("__PRIVACY__", &privacy_link(&st.cfg)),
         allow_store_pictures(&st.cfg, LOGIN_CSP),
@@ -1021,8 +1098,9 @@ async fn monaco(State(st): State<Arc<AppState>>, Path(rel): Path<String>) -> Res
     match data {
         Ok(d) => (
             [
-                (header::CONTENT_TYPE, ct),
-                (header::CACHE_CONTROL, "max-age=86400"),
+                (header::CONTENT_TYPE, ct.to_string()),
+                (header::CACHE_CONTROL, "max-age=86400".into()),
+                (header::ETAG, etag(&d)), // after a day the browser asks, and needn't load 10 MB again
             ],
             d,
         )
@@ -1037,6 +1115,37 @@ async fn monaco(State(st): State<Arc<AppState>>, Path(rel): Path<String>) -> Res
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn a_file_the_browser_has_is_not_sent_again() {
+        use tower::ServiceExt;
+        let files = Router::new()
+            .route("/a", get(|| async { asset("text/css", "a {}") }))
+            .layer(axum::middleware::from_fn(not_modified));
+        let ask = |known: Option<String>| {
+            let mut req = axum::http::Request::get("/a");
+            if let Some(known) = known {
+                req = req.header(header::IF_NONE_MATCH, known);
+            }
+            let res = files
+                .clone()
+                .oneshot(req.body(axum::body::Body::empty()).unwrap());
+            async {
+                let (head, body) = res.await.unwrap().into_parts();
+                let body = axum::body::to_bytes(body, 99).await.unwrap();
+                (head.status.as_u16(), head.headers, body.len())
+            }
+        };
+        let (status, headers, size) = ask(None).await;
+        let tag = headers[header::ETAG].to_str().unwrap().to_string();
+        assert_eq!((status, size), (200, 4));
+        for known in [tag.clone(), format!("\"x\", W/{tag}")] {
+            let (status, headers, size) = ask(Some(known)).await;
+            assert_eq!((status, size), (304, 0));
+            assert_eq!(headers[header::CACHE_CONTROL], "no-cache");
+        }
+        assert_eq!(ask(Some("\"x\"".into())).await.0, 200);
+    }
 
     /// Every store has its own name: pages use __STORE_NAME__, scripts read it from the page's title.
     #[test]

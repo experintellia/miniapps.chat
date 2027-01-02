@@ -8,9 +8,10 @@ const $ = (sel) => document.querySelector(sel);
 const STORE = new URL("../", location.href); // the addresses in apps.json are relative to the store
 const SERVICE = $('meta[name="xdcstore-service"]').content.trim().replace(/\/+$/, "");
 const ua = navigator.userAgent;
+const androidWebView = /Android/i.test(ua) && /; wv\)/.test(ua);
+if (androidWebView) document.documentElement.classList.add("android-picker"); // see style.css
 const isIOS = /iPhone|iPad|iPod/i.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 const standalone = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
-const androidWebView = /Android/i.test(ua) && /; wv\)/.test(ua);
 const inPicker = androidWebView || (isIOS && !/Safari\//.test(ua) && !standalone); // most likely
 
 let key = keyInAddress();

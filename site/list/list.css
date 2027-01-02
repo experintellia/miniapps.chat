@@ -1,6 +1,6 @@
 /* the small store behind the link of an app list: large, and only what it needs. Colours come from ../style.css */
 body { padding: 0; font-size: 19px; }
-main { max-width: 640px; margin: 0 auto; padding: calc(env(safe-area-inset-top) + 26px) 18px calc(env(safe-area-inset-bottom) + 32px); overflow-wrap: anywhere; }
+main { max-width: 640px; margin: 0 auto; padding: calc(var(--safe-top) + 26px) 18px calc(var(--safe-bottom) + 32px); overflow-wrap: anywhere; }
 h1 { font-size: 36px; font-weight: 800; line-height: 1.1; }
 .note { margin: 10px 0 0; color: var(--muted); white-space: pre-line; }
 .cards { list-style: none; margin: 0; padding: 0; }

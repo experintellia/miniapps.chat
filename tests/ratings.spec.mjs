@@ -177,5 +177,9 @@ test.describe("ratings", () => {
     const bad = await fetch(`${svc.base}/api/ratings/md-docs`, { method: "OPTIONS", headers: { origin: "https://evil.example", "access-control-request-method": "PUT" } });
     expect(bad.headers.get("access-control-allow-origin")).toBeNull();
     expect((await fetch(`${svc.base}/public/ratings.json`)).headers.get("access-control-allow-origin")).toBe("*");
+    // the store asks on every visit; what the browser has already isn't sent again, also to another origin
+    const tag = (await fetch(`${svc.base}/public/ratings.json`)).headers.get("etag");
+    const again = await fetch(`${svc.base}/public/ratings.json`, { headers: { "if-none-match": tag } });
+    expect([again.status, again.headers.get("access-control-allow-origin")]).toEqual([304, "*"]);
   });
 });

@@ -22,6 +22,8 @@ This folder builds a container image of it:
      dropped from memory, and groups nobody joined are deleted after an hour.
   7. The message says that the code can also go into the store inside Delta Chat, where the service passes it on to
      the bot (see "a typed code" in `docs/SERVER.md`).
+  8. The code comes in a second message of its own, which quotes the explanation, so that copying the message copies
+     just the code.
 - `static/` is our sign-in page.
 - `entrypoint.sh` writes the bot's config file from environment variables.
 

@@ -6,6 +6,7 @@ import json
 import pathlib
 import sys
 import tempfile
+import threading
 import unittest
 import zipfile
 from unittest import mock
@@ -114,6 +115,19 @@ class Pins(unittest.TestCase):
         for web in ({URL: NEW, COPY: OLD}, {LIVE: OLD}):
             self.web = web
             self.assertEqual(len(build.build_catalog_apps()), 1)
+
+    def test_downloads_several_apps_at_once_and_keeps_their_order(self):
+        names = ["c-app", "a-app", "b-app"]
+        (self.root / "catalog.json").write_text(json.dumps({"apps": [{"xdcget": n, "screenshots": "none"} for n in names]}))
+        build.PINS.write_text(json.dumps({n: {"version": "1", "urls": [f"https://a.example/{n}.xdc"], "sha256": hashlib.sha256(OLD).hexdigest()} for n in names}))
+        together = threading.Barrier(len(names), timeout=10)  # opens once all three are being downloaded
+
+        def http_get(url, accept=""):
+            together.wait()
+            return OLD
+
+        with mock.patch.object(build, "http_get", http_get):
+            self.assertEqual([a["id"] for a in build.build_catalog_apps()], names)
 
     def test_a_server_that_times_out_is_tried_last_for_the_next_apps(self):
         asked = []

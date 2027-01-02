@@ -345,7 +345,7 @@ function findApp(id) {
 }
 
 function tile(app, rank) {
-  return el("li", { class: "tile" },
+  return el("li", { class: "tile", "data-app": app.id },
     icon(app, 64),
     rank ? el("span", { class: "rank" }, String(rank)) : null,
     el("div", { class: "tile-text" }, el("div", { class: "tile-name" }, openButton(app), polishedMark(app)), el("span", {}, subtitleOf(app)), tileRating(app)),
@@ -839,6 +839,7 @@ function renderCategories() {
       el("div", {}, el("b", {}, CATEGORY_LABEL[cat] || capitalize(cat)), el("br"), el("span", {}, `${apps.length} app${apps.length === 1 ? "" : "s"}`)),
       el("div", { class: "cat-apps" }, ...apps.slice(0, 3).map((a) => icon(a, 30))))));
 }
+let listedCat = null; // the category that #cat-list holds
 function showCategory(cat) {
   $("#cat-grid").hidden = !!cat;
   $("#cat-list").hidden = !cat;
@@ -848,7 +849,10 @@ function showCategory(cat) {
   $("#cat-title").replaceChildren(...(cat ? [catIcon(cat, 40), CATEGORY_LABEL[cat] || capitalize(cat)] : ["Categories"]));
   $("#cat-title").classList.toggle("with-icon", !!cat);
   $("#cat-polished").hidden = !!cat || $("#cat-polished").classList.contains("none");
-  if (cat) $("#cat-list").replaceChildren(...allApps.filter((a) => inCategory(a, cat)).map((a) => tile(a)));
+  // opening an app and going back come through here too: then the list is already there
+  if (!cat || cat === listedCat) return;
+  $("#cat-list").replaceChildren(...allApps.filter((a) => inCategory(a, cat)).map((a) => tile(a)));
+  listedCat = cat;
 }
 $("#cat-back").addEventListener("click", () => back());
 // the bar gets its glass background once the page scrolls, and the title once the big one is under the bar
@@ -1053,6 +1057,7 @@ function render(s, y = 0, first = false) {
     fillReport(full.app, full.topic);
     delete full.topic; // only the first time, so a topic chosen since then stays
   }
+  if (full.sheet === "test") setupShareLab();
   if (full.cat && !allApps.some((a) => inCategory(a, full.cat))) full.cat = null;
   const goingBack = full.d < nav.d;
   nav = full;
@@ -1412,7 +1417,6 @@ async function loadApps() {
     renderCategories();
     renderPolishedApps();
     renderProfile();
-    setupShareLab(data.apps);
     const start = firstScreen();
     // a profile that already shows stays where it was scrolled to
     render(start, shownEarly ? scrollerOf(start).scrollTop : start.y || 0, true);
@@ -1448,14 +1452,17 @@ const SHARE_VARIANTS = [
   ["file + title", (blob, app) => ({ files: [new File([blob], `${app.id}.xdc`, { type: "application/webxdc+zip" })], title: app.name })],
   ["url of .xdc", (blob, app) => ({ url: new URL(app.xdc, location.href).href })],
 ];
-let labBlob = null;
-async function setupShareLab(apps) {
-  if (!shareApi["navigator.share"] || env.probablyDeltaChatPicker) return;
-  const app = apps.find((a) => a.id === "ordered-shopping-list") || apps.reduce((a, b) => (a.size <= b.size ? a : b));
+let labBlob = null, labStarted = false;
+// Only once the test page opens: it downloads an app, which nobody else needs.
+async function setupShareLab() {
+  if (labStarted || !allApps.length || !shareApi["navigator.share"] || env.probablyDeltaChatPicker) return;
+  labStarted = true;
+  const app = allApps.find((a) => a.id === "ordered-shopping-list") || allApps.reduce((a, b) => (a.size <= b.size ? a : b));
   try {
     labBlob = await (await fetch(app.xdc)).blob();
   } catch (e) {
     note(`share lab: ${e}`);
+    labStarted = false; // the next time the page opens, it tries again
     return;
   }
   const box = $("#share-lab-buttons");
@@ -1929,6 +1936,7 @@ function openSignInLeft() {
 function keepSignIn(o) { try { o ? localStorage.setItem(OPEN_SIGNIN_KEY, JSON.stringify(o)) : localStorage.removeItem(OPEN_SIGNIN_KEY); } catch {} }
 function drawSignIn() {
   const open = env.iosWebView ? openSignInLeft() : null;
+  $("#si-passkey-card").hidden = env.iosWebView; // the browser it opens in can't come back here
   $("#si-android").hidden = !env.androidWebView;
   $("#si-browser").href = location.origin + location.pathname;
   $("#si-start").hidden = env.androidWebView || !!open;
@@ -2023,6 +2031,7 @@ function startLogin(kind, instance) {
   location.href = `${SERVICE}/auth/${kind}?${q}`;
 }
 $("#si-dc").addEventListener("click", () => startLogin("deltachat"));
+$("#si-passkey").addEventListener("click", () => startLogin("passkey"));
 $("#si-fedi").addEventListener("submit", (e) => {
   e.preventDefault();
   const v = $("#si-instance").value.trim();
@@ -2076,6 +2085,7 @@ function renderAccount() {
   const submissions = on && SUBMIT_SHOWN;
   $("#p-dev").hidden = !on || !BETA.shown; // the developer pages are in the beta, like submitting
   if (on) $("#p-dev-link").href = `${SERVICE}/developer`;
+  if (on) $("#p-passkeys").href = `${SERVICE}/passkey`;
   if (submissions) $("#p-dev-text").textContent = "Submit new ones, claim apps you made, and see their downloads and reviews.";
   $("#p-soon-submit").hidden = submissions;
   $("#p-soon").hidden = submissions; // nothing is left in it
@@ -3033,12 +3043,15 @@ async function rateApp(app, stars) {
 }
 function refreshRatings() {
   if (!allApps.length) return;
-  // ratings arrive at any time: somebody going through the lists with the keyboard stays where they are
-  const home = $("#home"), at = document.activeElement.getBoundingClientRect();
-  // the rows start at their beginning again; but whoever scrolled on since isn't pulled back to the focus
-  const inside = home.contains(document.activeElement) && at.bottom > 0 && at.top < innerHeight && at.right > 0 && at.left < innerWidth;
-  keepFocus(home, () => { renderHome(); renderCategories(); renderProfile(); });
-  if (inside) document.activeElement.scrollIntoView({ block: "nearest", inline: "nearest" });
+  // Only the stars change, in the lists that are there. Drawing the lists anew would take long on a phone, and
+  // would take somebody who already swipes or uses the keyboard back to the start of a row.
+  for (const t of document.querySelectorAll(".tile[data-app]")) {
+    const now = tileRating({ id: t.dataset.app }), old = t.querySelector(".tile-rating");
+    if (now?.textContent === old?.textContent) continue;
+    old?.remove();
+    if (now) t.querySelector(".tile-text").append(now);
+  }
+  renderProfile();
   if (nav.sheet === "detail" && findApp(nav.app)) renderDetail(findApp(nav.app));
 }
 async function loadRatings() {

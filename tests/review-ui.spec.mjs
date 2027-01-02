@@ -436,6 +436,19 @@ test.describe("reviewer UI", () => {
     expect((await approve({ "shared-list": { offline: "auto" } })).status()).toBe(422);
     expect((await approve({ "other-app": { touch: "no" } })).status()).toBe(400);
   });
+
+  test("the files of an open submission don't need the forge again, a decision does", async ({ request }) => {
+    await signIn(request);
+    const ix = path.join(dir, "forge", "8", "index.json"), before = fs.readFileSync(ix, "utf8");
+    const { pr } = await (await request.get("/api/submissions/8")).json();
+    try {
+      fs.writeFileSync(ix, "{"); // the local forge now fails for this pull request
+      for (const p of ["file/index.html", "icon"]) expect((await request.get(`/api/submissions/8/shared-list/${p}`)).status(), p).toBe(200);
+      expect((await request.get("/api/submissions/8")).status()).toBe(502);
+      const approve = await request.post("/api/submissions/8/approve", { headers: { "x-xdcstore": "1" }, data: { head_sha: pr.head_sha, screenshots: {} } });
+      expect(approve.status()).toBe(502);
+    } finally { fs.writeFileSync(ix, before); }
+  });
 });
 
 // follow a login's redirects up to the last hop, which goes back to the store with the token in the fragment

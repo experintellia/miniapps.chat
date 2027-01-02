@@ -213,9 +213,10 @@ pub async fn serve(State(st): State<Arc<AppState>>, Path(rel): Path<String>) -> 
     match tokio::fs::read(&p).await {
         Ok(d) => (
             [
-                (header::CONTENT_TYPE, "application/json"),
-                (header::CACHE_CONTROL, "public, max-age=60"),
-                (header::ACCESS_CONTROL_ALLOW_ORIGIN, "*"),
+                (header::CONTENT_TYPE, "application/json".to_string()),
+                (header::CACHE_CONTROL, "public, max-age=60".into()),
+                (header::ACCESS_CONTROL_ALLOW_ORIGIN, "*".into()),
+                (header::ETAG, crate::etag(&d)),
             ],
             d,
         )
