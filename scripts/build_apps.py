@@ -316,6 +316,8 @@ def pinned_file(app_id: str, pin: dict) -> bytes:
                 print(f"::warning::{src} timed out, so this server is tried last from now on", file=sys.stderr, flush=True)
             continue
         if hashlib.sha256(data).hexdigest() == pin["sha256"]:
+            if src in live and any("checksum differs" in p for p in problems):
+                print(f"::warning::{app_id}: {pin['version']} is not the approved file any more (or was merged without an approval), the store keeps its old copy", file=sys.stderr)
             return data
         problems.append(f"{src}: not the pinned file (checksum differs)")
     raise ValueError("; ".join(problems))

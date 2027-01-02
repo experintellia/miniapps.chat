@@ -148,6 +148,13 @@ class Pins(unittest.TestCase):
         self.assertEqual((app["version"], app["released"], app["license"], app["description"]), ("v2", "2026-12-20", "MIT", "Pinned text"))
         self.assertEqual((build.OUT / "one-app.xdc").read_bytes(), NEW)
 
+    def test_an_update_merged_without_an_approval_is_ignored(self):
+        with contextlib.redirect_stderr(io.StringIO()) as err:
+            self.approve(sha256=hashlib.sha256(OLD).hexdigest())
+            [app] = build.build_catalog_apps()
+        self.assertEqual(app["version"], "1")
+        self.assertIn("without an approval", err.getvalue())
+
     def test_an_approved_version_from_elsewhere_is_ignored(self):
         for extra in ({"repo": "mallory/one"}, {"forge": "github.com"}, {"sha256": None}):
             with self.subTest(extra), contextlib.redirect_stderr(io.StringIO()) as err:

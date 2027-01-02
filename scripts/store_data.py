@@ -79,7 +79,11 @@ def load_pins(data: pathlib.Path) -> dict[str, dict]:
     for app_id, pin in pins.items():
         if sub := listed.get(app_id.lower()):
             try:
-                pins[app_id] = listed_pin(pin, sub)
+                new = listed_pin(pin, sub)
+                # an update still has the old checksum until the review approves it: merged without that
+                if new["sha256"] == pin["sha256"] and new["version"] != pin["version"]:
+                    raise ValueError(f"{new['version']} has the checksum of {pin['version']}, so it was merged without an approval")
+                pins[app_id] = new
             except ValueError as e:  # the version in pins.json stays
                 print(f"::warning::catalog/{app_id.lower()}.json is not used: {e}", file=sys.stderr)
     return pins
