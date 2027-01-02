@@ -10,6 +10,9 @@ import { validate, FIELD_ORDER, BEHAVIOURS, NEEDS_UPDATES, NEEDS_REALTIME, SHARE
 /** Branch prefix of the xdcget import's pull requests (scripts/review/import-xdcget.mjs BRANCH). */
 export const IMPORT_BRANCH = "import/xdcget/";
 
+/** Branch prefix of the release watcher's pull requests: update/<id>/<tag> (scripts/review/watch-releases.mjs). */
+export const UPDATE_BRANCH = "update/";
+
 export const MAX_XDC = 50 * 1024 * 1024;
 const BIG_XDC = 10 * 1024 * 1024;
 
@@ -37,7 +40,7 @@ export async function releasesOf(sub, tag = null) {
     const list = tag
       ? [await (await get(`https://api.github.com/repos/${sub.repo}/releases/tags/${t}`, "application/json")).json()]
       : await (await get(`https://api.github.com/repos/${sub.repo}/releases?per_page=20`, "application/json")).json();
-    return list.map((r) => ({ tag: r.tag_name, published_at: r.published_at, draft: r.draft,
+    return list.map((r) => ({ tag: r.tag_name, published_at: r.published_at, draft: r.draft, prerelease: r.prerelease,
       assets: r.assets.map((a) => ({ name: a.name, size: a.size, url: a.url, browser_url: a.browser_download_url, github: true })) }));
   }
   // Forgejo and Gitea (Codeberg and self-hosted): /api/v1, assets download from browser_download_url
@@ -45,7 +48,7 @@ export async function releasesOf(sub, tag = null) {
   const list = tag
     ? [await (await get(`${api}/releases/tags/${t}`, "application/json")).json()]
     : await (await get(`${api}/releases?limit=20`, "application/json")).json();
-  return list.map((r) => ({ tag: r.tag_name, published_at: r.published_at, draft: r.draft,
+  return list.map((r) => ({ tag: r.tag_name, published_at: r.published_at, draft: r.draft, prerelease: r.prerelease,
     assets: (r.assets || []).map((a) => ({ name: a.name, size: a.size, url: a.browser_download_url, browser_url: a.browser_download_url })) }));
 }
 
@@ -174,11 +177,34 @@ export function sourceRepo(sub) {
 }
 
 /** The licence files at the top of the source repository's default branch (GitHub or Forgejo/Gitea). */
-export async function licenseFilesInRepo({ forge, repo }) {
-  const url = forge === "github.com" ? `https://api.github.com/repos/${repo}/contents/` : `https://${forge}/api/v1/repos/${repo}/contents`;
+export const licenseFilesInRepo = async (src) => (await licenseEntries(src)).map((e) => e.name);
+
+/** The same with each file's git hash, at the tag `ref` or on the default branch: [{name, sha}]. */
+async function licenseEntries({ forge, repo }, ref = null) {
+  const url = (forge === "github.com" ? `https://api.github.com/repos/${repo}/contents/` : `https://${forge}/api/v1/repos/${repo}/contents`)
+    + (ref ? `?ref=${encodeURIComponent(ref)}` : "");
   const list = await (await get(url, "application/json")).json();
   if (!Array.isArray(list)) throw new Error(`${url}: not a directory listing`);
-  return list.filter((e) => e.type === "file" && LICENSE_FILE.test(e.name)).map((e) => e.name);
+  return list.filter((e) => e.type === "file" && LICENSE_FILE.test(e.name)).map((e) => ({ name: e.name, sha: e.sha }));
+}
+
+/**
+ * For an update from releases: did the licence file change, in the .xdc or in the repository between the two tags?
+ * The store may pass the app on only under its licence, so a change needs a look.
+ */
+async function checkLicenseChange(before, after, oldSub, sub) {
+  const inXdc = (files) => files.filter((f) => !f.name.includes("/") && LICENSE_FILE.test(f.name)).map((f) => `${f.name} ${sha(f.data)}`).sort().join("\n");
+  const changed = (where) => ({ level: "warn", code: "license-changed", text: `The licence file ${where} changed since the approved version. Compare the two: the store may only pass the app on if the new licence allows it.` });
+  if (inXdc(before) !== inXdc(after)) return changed("in the .xdc");
+  if (!sub.repo || !oldSub.version || !sub.version || oldSub.repo !== sub.repo || oldSub.version === sub.version) return null;
+  const src = { forge: forgeOf(sub), repo: sub.repo };
+  try {
+    const [a, b] = (await Promise.all([oldSub.version, sub.version].map((tag) => licenseEntries(src, tag))))
+      .map((list) => list.map((e) => `${e.name} ${e.sha}`).sort().join("\n"));
+    return a === b ? { level: "info", code: "license-same", text: "The licence files are the same as in the approved version." } : changed(`in ${src.forge}/${src.repo}`);
+  } catch (e) {
+    return { level: "warn", code: "license-changed", text: `The licence files of the two versions couldn't be compared (${e.message}). Check by hand that the licence is still the same.` };
+  }
 }
 
 /** Error, warning or nothing about the licence file: it must be in the .xdc or at the top of the source repository. */
@@ -280,6 +306,8 @@ function referencedAsScript(name, files) {
 
 /** The listing fields an update changes, for the reviewer: [{field, before, after}]. */
 export function listingChanges(before, after) {
+  if (before.listed === true && after.listed === true) // file names often have the version in them
+    return ["repo", "forge"].filter((k) => before[k] !== after[k]).map((field) => ({ field, before: before[field] ?? null, after: after[field] ?? null }));
   const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
   return [...new Set([...FIELD_ORDER, ...Object.keys(before), ...Object.keys(after)])]
     .filter((k) => k !== "sha256" && k !== "version" && !same(before[k], after[k]))
@@ -343,6 +371,8 @@ async function compareWithApproved(dir, previous, files, report) {
     : "The .xdc and the store listing are the same as the approved version.");
   else add("info", "update", `Update from ${changes.from.version || oldSha.slice(0, 12)}: ${changes.changed.length} changed, ${changes.added.length} added, ${changes.removed.length} removed, ${changes.unchanged} unchanged file(s).`);
   fs.writeFileSync(path.join(dir, "changes.json"), JSON.stringify(changes, null, 2) + "\n");
+  const licence = await checkLicenseChange(before, files, previous.sub, report.submission);
+  if (licence) report.findings.push(licence);
   return changes;
 }
 
@@ -352,6 +382,8 @@ async function compareWithApproved(dir, previous, files, report) {
  * an import/xdcget/<id> branch of this repository, or an update of a file that was imported before.
  * `pr` is {head_ref, same_repo} (null when checking local files), `curated` the ids
  * from curatedIds(). An app in catalog.json that isn't from the collection can't be replaced by an import either.
+ * "listed": true (a new version of an app in catalog.json) is trusted only on the release watcher's update/<id>/<tag>
+ * branches of this repository, for an app that is in catalog.json, and from the same source as before.
  */
 export function provenance(id, sub, { pr = null, curated = new Map(), previous = null } = {}) {
   const findings = [];
@@ -362,6 +394,17 @@ export function provenance(id, sub, { pr = null, curated = new Map(), previous =
     findings.push(pr
       ? { level: "error", code: "imported", text: `"imported": "xdcget" is set only by the xdcget import, on an ${IMPORT_BRANCH}${id} branch of this repository. Remove it.` }
       : { level: "warn", code: "imported", text: `"imported": "xdcget" can't be verified outside a pull request from the xdcget import.` });
+  if (sub.listed === true) {
+    if (!pr) findings.push({ level: "warn", code: "listed", text: '"listed" can\'t be verified outside a pull request from the release watcher.' });
+    else if (!pr.same_repo || !pr.head_ref.startsWith(`${UPDATE_BRANCH}${id}/`))
+      findings.push({ level: "error", code: "listed", text: `"listed" is set only by the release watcher, on an ${UPDATE_BRANCH}${id}/… branch of this repository. Remove it.` });
+    if (!curated.has(id)) findings.push({ level: "error", code: "listed", text: `"${id}" is not an app in catalog.json, so there is no store page for this version.` });
+    const old = previous?.sub;
+    if (!old) findings.push({ level: "error", code: "listed", text: "The version in the store can't be read, so it isn't known where this app comes from." });
+    else if (String(old.repo).toLowerCase() !== String(sub.repo).toLowerCase() || forgeOf(old) !== forgeOf(sub))
+      findings.push({ level: "error", code: "listed", text: `This version comes from ${forgeOf(sub)}/${sub.repo}, the one in the store from ${forgeOf(old)}/${old.repo}.` });
+    return findings;
+  }
   if (curated.has(id) && !(curated.get(id) && imported && (fromImport || wasImported)))
     findings.push({ level: "error", code: "curated-id", text: `"${id}" is the id of an app listed in catalog.json. A submission would replace that app; pick another id. (Only the xdcget import can replace a listing from the official webxdc collection.)` });
   return findings;
@@ -370,13 +413,15 @@ export function provenance(id, sub, { pr = null, curated = new Map(), previous =
 /**
  * Full check of one submission file into outDir/<id>/: submission.json, app.xdc, files/, report.json.
  * For an update, `previous` is the approved version ({sub, xdc?}) and the bundle also gets previous/ and
- * changes.json, so the reviewer sees what changed.
+ * changes.json, so the reviewer sees what changed. `listing` is the store page of an app whose file holds only the
+ * version ("listed"); the checks compare the app with it.
  */
-export async function checkSubmission(id, sub, outDir, { isUpdate = false, otherChanges = [], xdc = null, previous = null, pr = null, curated = new Map() } = {}) {
+export async function checkSubmission(id, sub, outDir, { isUpdate = false, otherChanges = [], xdc = null, previous = null, pr = null, curated = new Map(), listing = null } = {}) {
   const dir = path.join(outDir, id);
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, "submission.json"), JSON.stringify(sub, null, 2) + "\n");
-  const report = { id, checked_at: new Date().toISOString(), ok: false, findings: [], submission: sub };
+  const report = { id, checked_at: new Date().toISOString(), ok: false, findings: [], submission: sub, ...(listing ? { listing } : {}) };
+  const page = { ...listing, ...sub };
   const fail = (code, text) => { report.findings.push({ level: "error", code, text }); };
   for (const e of validate(sub, id)) fail("format", e);
   report.findings.push(...provenance(id, sub, { pr, curated, previous }));
@@ -404,7 +449,7 @@ export async function checkSubmission(id, sub, outDir, { isUpdate = false, other
         fs.mkdirSync(path.dirname(p), { recursive: true });
         fs.writeFileSync(p, f.data);
       }
-      const r = inspect(files, sub, { size: got.data.length, isUpdate });
+      const r = inspect(files, page, { size: got.data.length, isUpdate });
       report.findings.push(...r.findings);
       if (sub.license) report.findings.push(await checkLicenseFile(sub, files));
       Object.assign(report, { apis: r.apis, detected: r.detected, claimed: r.claimed, manifest: r.manifest, icon: r.icon, files: r.files });

@@ -98,7 +98,7 @@ export async function aiShots(cfg, dir) {
   if (!cfg.enabled) { meta.notes.push("No AI token configured, so only the first screen was captured."); return writeMeta(dir, meta); }
   const out = path.join(dir, "screenshots");
   fs.mkdirSync(out, { recursive: true });
-  const sub = report.submission;
+  const sub = { ...report.listing, ...report.submission };
   const driver = startDriver();
   const shots = [], log = [];
   try {

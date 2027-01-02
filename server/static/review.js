@@ -165,12 +165,13 @@ async function showPr(n) {
 const isImport = (report) => (report.submission || {}).imported === "xdcget" && !(report.findings || []).some((f) => f.code === "imported" && f.level === "error");
 
 function appSection(n, app, picks, pages, badges) {
-  const r = app.report, sub = r.submission || {};
+  // `listing`: a new version of a hand-picked app. Its file holds only the version, so there is no page to edit here.
+  const r = app.report, sub = { ...r.listing, ...r.submission };
   const ch = app.changes && app.changes.from ? app.changes : null;
   const listing = r.listing_changes || [];
   const imported = isImport(r);
   const tabs = [...(ch || listing.length ? [["changes", "Changes"]] : []), ...(imported ? [["store", "Store page"]] : []), ["checks", "Checks"], ["ai", "AI report"],
-    ["test", "Test"], ["shots", "Screenshots"], ...(imported ? [] : [["store", "Store page"]]), ["polished", "Polished"], ["code", "Code"]];
+    ["test", "Test"], ["shots", "Screenshots"], ...(imported || r.listing ? [] : [["store", "Store page"]]), ["polished", "Polished"], ["code", "Code"]];
   const body = el("div", { role: "tabpanel", id: `panel-${app.id}` });
   const bar = el("div", { class: "tabs", role: "tablist", "aria-label": `Review of ${sub.name || app.id}` });
   tabKeys(bar);
@@ -216,7 +217,7 @@ function appSection(n, app, picks, pages, badges) {
 }
 
 function checksView(r) {
-  const sub = r.submission || {};
+  const sub = { ...r.listing, ...r.submission };
   const findings = [...(r.findings || [])].sort((a, b) => LEVEL_ORDER[a.level] - LEVEL_ORDER[b.level]);
   const apis = Object.entries(r.apis || {}).filter(([, f]) => f.length).map(([k, f]) => `${k} (${f.slice(0, 3).join(", ")}${f.length > 3 ? ", …" : ""})`);
   return el("div", { class: "grid2" },
@@ -473,11 +474,12 @@ const GUIDE = "https://github.com/experintellia/miniapps.chat/blob/main/docs/REV
 /** The answers are also kept in this browser, for this exact .xdc: testing takes a while, and new check results need a reload. */
 function newBadge(app) {
   const checks = app.polished || {};
-  const key = `polished ${app.report.sha256} ${app.report.submission?.before_you_start || ""}`;
+  const sub = { ...app.report.listing, ...app.report.submission };
+  const key = `polished ${app.report.sha256} ${sub.before_you_start || ""}`;
   let kept = {};
   try { kept = JSON.parse(localStorage.getItem(key)) || {}; } catch { /* starts empty */ }
   const known = new Set(SECTIONS.flatMap((s) => s.items.map((i) => i.id)));
-  return { id: app.id, name: app.report.submission?.name || app.report.manifest?.name || app.id, results: checks.results || {}, problem: checks.problem,
+  return { id: app.id, name: sub.name || app.report.manifest?.name || app.id, results: checks.results || {}, problem: checks.problem,
     errors: checks.errors || [], previous: checks.previous, listed: checks.listed, ran: Boolean(app.polished),
     answers: new Map(Object.entries(kept).filter(([id]) => known.has(id))),
     save() {

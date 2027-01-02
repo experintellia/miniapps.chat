@@ -345,7 +345,10 @@ fn page_with(html: String, csp: String) -> Response {
 }
 
 async fn review_page(State(st): State<Arc<AppState>>) -> Response {
-    page(&st, REVIEW_HTML.replace("__MONACO__", "/vendor/monaco/vs"))
+    page(
+        &st,
+        team_page(&st.cfg, REVIEW_HTML).replace("__MONACO__", "/vendor/monaco/vs"),
+    )
 }
 
 #[derive(serde::Deserialize)]
@@ -363,7 +366,7 @@ fn esc(s: &str) -> String {
 /// The sign-in page of this service (reviewers, moderators). The store has its own sign-in sheet that
 /// goes straight to /auth/….
 async fn downloads_page(State(st): State<Arc<AppState>>) -> Response {
-    page(&st, DOWNLOADS_HTML.into())
+    page(&st, team_page(&st.cfg, DOWNLOADS_HTML))
 }
 
 async fn login_page(
@@ -404,7 +407,19 @@ async fn login_page(
 }
 
 async fn moderate_page(State(st): State<Arc<AppState>>) -> Response {
-    page(&st, MODERATE_HTML.to_string())
+    page(&st, team_page(&st.cfg, MODERATE_HTML))
+}
+
+/// A team page with the way back to the store in its header, when the store's address is known.
+fn team_page(cfg: &config::Config, html: &str) -> String {
+    let link = cfg.store_origins.first().map(|o| {
+        format!(
+            // ?beta=1: while the store runs its beta, only testers see their profile there
+            "<a class=\"to-store\" href=\"{}/?beta=1#profile\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M14.71 6.71a.996.996 0 0 0-1.41 0L8.71 11.3a.996.996 0 0 0 0 1.41l4.59 4.59a.996.996 0 1 0 1.41-1.41L10.83 12l3.88-3.88c.39-.39.38-1.03 0-1.41z\"/></svg>Store</a>",
+            esc(o)
+        )
+    });
+    html.replace("__STORE__", &link.unwrap_or_default())
 }
 
 /// " More in the privacy policy." with a link to the store's policy, when the store's address is known.

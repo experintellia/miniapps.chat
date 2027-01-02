@@ -107,6 +107,17 @@ class StoreData(unittest.TestCase):
         self.assertIn("something else", self.check({"one": {**pin, "license": "MIT"}}, one="Be nice.")[0])
         self.assertIn("not an app", self.check({"one": pin}, gone="Be nice.")[-1])
 
+    def test_a_newer_version_has_to_fit_its_app(self):
+        pin = {"version": "1", "sha256": "0" * 64, "urls": ["https://github.com/ada/one/releases/download/1/one.xdc"]}
+        new = {"repo": "ada/one", "asset": "one.xdc", "version": "2", "sha256": "1" * 64, "listed": True}
+        self.write("catalog/one.json", new)
+        self.assertEqual(self.check({"one": pin}), [])
+        self.write("catalog/one.json", {**new, "repo": "ada/two"})
+        self.assertIn("is not where", self.check({"one": pin})[0])
+        self.write("catalog/one.json", new)
+        self.write("catalog/two.json", new)
+        self.assertIn("isn't in catalog.json", self.check({"one": pin})[0])
+
     @unittest.skipUnless((build.DATA / "store.json").exists(), "the app data is not here")
     def test_the_data_here(self):
         self.assertEqual(check_data.problems(), [])

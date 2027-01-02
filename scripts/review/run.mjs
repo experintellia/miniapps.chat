@@ -13,7 +13,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
-import { checkSubmission, curatedIds } from "./check.mjs";
+import { checkSubmission, curatedIds, MAX_XDC, readCapped } from "./check.mjs";
+import { listedApps, pinnedFile, storePage } from "./listed.mjs";
 import { baseShots } from "./shots.mjs";
 import { launchOptions } from "./harness.mjs";
 import { checkApp, noteResult } from "../check-polished.mjs";
@@ -140,10 +141,20 @@ const apps = [];
 for (const s of src.subs) {
   let sub;
   try { sub = JSON.parse(s.raw); } catch (e) { sub = { _unparsable: s.raw.slice(0, 2000) }; }
+  // a new version of an app in catalog.json: its store page is there, and the first time its version is in pins.json
+  let listing = null;
+  if (sub.listed === true) {
+    const app = listedApps().find((x) => x.id === s.id);
+    s.isUpdate = true;
+    if (app) {
+      listing = storePage(app);
+      if (!s.previous && app.sub) s.previous = { sub: app.sub, xdc: await pinnedFile(app, download) };
+    }
+  }
   const report = sub._unparsable !== undefined
     ? writeBroken(a.out, s.id)
     : await checkSubmission(s.id, sub, a.out, { isUpdate: s.isUpdate, otherChanges: src.other,
-        xdc: a.xdc ? { data: fs.readFileSync(a.xdc), url: `file:${path.basename(a.xdc)}` } : s.xdc, previous: s.previous, pr, curated });
+        xdc: a.xdc ? { data: fs.readFileSync(a.xdc), url: `file:${path.basename(a.xdc)}` } : s.xdc, previous: s.previous, pr, curated, listing });
   const dir = path.join(a.out, s.id);
   const shots = browser && report.files ? await baseShots(browser, dir) : { shots: [], notes: ["no screenshots"] };
   if (browser && report.files) fs.writeFileSync(path.join(dir, "polished.json"), JSON.stringify(await polishedChecks(browser, dir, s.id, report), null, 2) + "\n");
@@ -164,6 +175,12 @@ if (!src.subs.length && !src.removed.length) console.log("no submission files in
 // a failed check is a result for the reviewer, not a crash: exit non-zero so the PR shows it
 process.exitCode = apps.every((x) => x.ok) ? 0 : 1;
 
+async function download(url) {
+  const res = await fetch(url, { headers: { "user-agent": "xdc-store-review" } });
+  if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
+  return readCapped(res, MAX_XDC);
+}
+
 /**
  * For the Polished tab of the review UI: the automatic checks of the badge, the record of an earlier review
  * (polished/<id>.json) and the app's result in reviews.json. Only a help for the reviewer, so it never fails the
@@ -181,7 +198,7 @@ async function polishedChecks(browser, dir, id, report) {
   } finally {
     clearTimeout(timer);
   }
-  Object.assign(out.results, noteResult(report.submission));
+  Object.assign(out.results, noteResult({ ...report.listing, ...report.submission }));
   return out;
 }
 

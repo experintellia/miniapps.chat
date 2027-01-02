@@ -35,7 +35,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # also when a 
 import app_pages
 import polished
 import store_data
-from store_data import is_image
+from store_data import is_image, release_repo
 
 try:
     from PIL import Image, ImageOps
@@ -286,15 +286,6 @@ def app_id_of(item: dict) -> str:
     return item["asset"].removesuffix(".xdc") if item.get("asset") else item["repo"].split("/")[1].lower()
 
 
-def release_repo(pin: dict) -> tuple[str, str, str] | None:
-    """(host, owner/repo, tag) the pinned file was released from."""
-    for url in pin.get("urls", []):
-        m = re.match(r"https://(github\.com|codeberg\.org)/([^/]+/[^/]+)/releases/download/([^/]+)/", url)
-        if m:
-            return m[1], m[2], urllib.parse.unquote(m[3])
-    return None
-
-
 def source_at_version(pin: dict) -> str | None:
     """Address of the source code of exactly the pinned version, if it was released from the app's own repository."""
     src = release_repo(pin)
@@ -309,12 +300,11 @@ def pinned_file(app_id: str, pin: dict) -> bytes:
     checksum is never used, so a re-uploaded or swapped release can't get into the store."""
     problems = []
     local = DATA / "pinned" / f"{app_id}.xdc"  # for files with no lasting download address
-    if local.exists():
-        sources = [local]
-    else:
-        # last resort: the store's own copy from the previous deploy, for when an author deletes a release
-        base = os.environ.get("STORE_BASE_URL", "").rstrip("/")
-        sources = [*pin["urls"], *([f"{base}/apps/{app_id}.xdc"] if base.startswith("https://") else [])]
+    # last resort: the store's own copy from the previous deploy, for when an author deletes a release
+    base = os.environ.get("STORE_BASE_URL", "").rstrip("/")
+    live = [f"{base}/apps/{app_id}.xdc"] if base.startswith("https://") else []
+    # a file in pinned/ may still be the one before an approved update
+    sources = [*([local] if local.exists() else []), *pin["urls"], *live]
     sources.sort(key=lambda s: urllib.parse.urlsplit(str(s)).hostname in silent_hosts)  # stable: keeps the order otherwise
     for src in sources:
         try:
@@ -326,6 +316,8 @@ def pinned_file(app_id: str, pin: dict) -> bytes:
                 print(f"::warning::{src} timed out, so this server is tried last from now on", file=sys.stderr, flush=True)
             continue
         if hashlib.sha256(data).hexdigest() == pin["sha256"]:
+            if src in live and any("checksum differs" in p for p in problems):
+                print(f"::warning::{app_id}: {pin['version']} is not the approved file any more (or was merged without an approval), the store keeps its old copy", file=sys.stderr)
             return data
         problems.append(f"{src}: not the pinned file (checksum differs)")
     raise ValueError("; ".join(problems))
@@ -342,6 +334,8 @@ def submitted_apps() -> list[dict]:
             continue
         if not isinstance(item, dict) or not store_data.NAME.fullmatch(f.stem):
             print(f"  skip {f.name}: not a submission", file=sys.stderr)
+            continue
+        if store_data.is_listed(item):  # a newer version of an app in catalog.json, see load_pins
             continue
         item.pop("screenshots", None)  # a folder name, only for the hand-picked apps; here it is always the app id
         item["id"] = f.stem
@@ -468,11 +462,11 @@ def imports_replacing_picks(catalog_apps: list[dict], submitted: list[dict], pin
 
 
 def build_catalog_apps() -> list[dict]:
-    """Every app in catalog.json, at the version pinned in pins.json, and the approved submissions in catalog/.
+    """Every app in catalog.json, at its pinned version (store_data.load_pins), and the approved submissions in catalog/.
     New releases wait until someone has looked at them and moved the pin (scripts/pin_apps.py, or a reviewed
     update pull request for submissions)."""
     catalog = json.loads((DATA / "catalog.json").read_text())
-    pins = json.loads(PINS.read_text())
+    pins = store_data.load_pins(DATA)
     submitted = submitted_apps()
     curated = imports_replacing_picks(catalog["apps"], submitted, pins)
     apps = []

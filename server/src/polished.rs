@@ -93,8 +93,10 @@ pub fn record(
     rec.insert("version".into(), report["version"].clone());
     rec.insert("sha256".into(), report["sha256"].clone());
     // the "Before you start" note the answers are about: the badge pauses when it changes
+    // (for a new version of a hand-picked app, the store page is in "listing")
     if let Some(note) = report["submission"]["before_you_start"]
         .as_str()
+        .or_else(|| report["listing"]["before_you_start"].as_str())
         .filter(|n| !n.is_empty())
     {
         rec.insert("note".into(), note.into());
