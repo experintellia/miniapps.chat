@@ -25,6 +25,7 @@ import os
 import pathlib
 import re
 import sys
+import time
 import tomllib
 import urllib.error
 import urllib.parse
@@ -57,6 +58,8 @@ API_TAGS = {
 
 
 TIMEOUT_S = 30  # how long a server may stay silent
+TOTAL_S = 180  # and how long a whole download may take
+MAX_BYTES = 60_000_000
 silent_hosts: set[str] = set()  # servers that timed out in this run; the other addresses of an app go first
 
 
@@ -68,7 +71,15 @@ def http_get(url: str, accept: str = "application/json") -> bytes:
     if token and url.startswith("https://api.github.com/"):
         req.add_header("Authorization", f"Bearer {token}")
     with urllib.request.urlopen(req, timeout=TIMEOUT_S) as res:
-        return res.read()
+        data = bytearray()
+        end = time.monotonic() + TOTAL_S
+        while part := res.read1(65536):  # the timeout above is for each part only
+            data += part
+            if len(data) > MAX_BYTES:
+                raise OSError(f"more than {MAX_BYTES} bytes")
+            if time.monotonic() > end:
+                raise TimeoutError("the download takes too long")
+        return bytes(data)
 
 
 def inspect_xdc(data: bytes) -> dict:

@@ -7,6 +7,7 @@ import json
 import pathlib
 import tempfile
 import unittest
+import unittest.mock
 import zipfile
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -21,6 +22,22 @@ def xdc(manifest: str) -> bytes:
         z.writestr("index.html", "<p>app</p>")
         z.writestr("manifest.toml", manifest)
     return buf.getvalue()
+
+
+class Download(unittest.TestCase):
+    def get(self, parts):
+        class Answer(io.BytesIO):
+            def read1(self, _):
+                return next(parts, b"")
+        with unittest.mock.patch.object(build.urllib.request, "urlopen", return_value=Answer()):
+            return build.http_get("https://a.example/x")
+
+    def test_limits(self):
+        self.assertEqual(self.get(iter([b"a", b"b"])), b"ab")
+        with unittest.mock.patch.object(build, "MAX_BYTES", 3), self.assertRaises(OSError):
+            self.get(iter([b"aa", b"bb"]))
+        with unittest.mock.patch.object(build, "TOTAL_S", -1), self.assertRaises(TimeoutError):
+            self.get(iter([b"a"]))
 
 
 class Build(unittest.TestCase):

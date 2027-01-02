@@ -85,8 +85,9 @@ impl AppState {
 
 /// Rate limits, in memory only (see limits.rs).
 pub struct Limits {
-    /// Started logins: 20 per client and 2000 overall per 15 minutes.
+    /// Started logins per 15 minutes: 20 per client, 100 per larger IPv6 network, 20000 overall.
     pub login_starts: limits::Limiter,
+    pub login_sites: limits::Limiter,
     /// App registrations on Fediverse servers we haven't seen before, per hour: 5 per client and
     /// 500 overall, and 3 per domain (so wildcard DNS under one domain can't use up the overall limit).
     pub fedi_apps: limits::Limiter,
@@ -126,7 +127,8 @@ impl Default for Limits {
         const HOUR: Duration = Duration::from_secs(3600);
         const DAY: Duration = Duration::from_secs(24 * 3600);
         Self {
-            login_starts: limits::Limiter::new(20, 2000, Duration::from_secs(15 * 60)),
+            login_starts: limits::Limiter::new(20, 20_000, Duration::from_secs(15 * 60)),
+            login_sites: limits::Limiter::new(100, usize::MAX, Duration::from_secs(15 * 60)),
             fedi_apps: limits::Limiter::new(5, 500, Duration::from_secs(3600)),
             fedi_app_domains: limits::Limiter::new(3, usize::MAX, Duration::from_secs(3600)),
             ratings: limits::Limiter::new(200, usize::MAX, Duration::from_secs(3600)),
