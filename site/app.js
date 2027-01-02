@@ -1810,7 +1810,7 @@ let meToken = null; // the token `me` was loaded with, null until the service ha
 let loginError = null;
 let signinFrom = "";
 // the account's app lists: [{ id, name, note, apps }], null while they aren't known (see "your own app lists")
-let lists = seen?.lists ?? null;
+let lists = structuredClone(seen?.lists ?? null);
 let listsKnown = null; // as the service last said
 let listsVersion = null, listsAt = 0;
 let listsOff = false; // a service from before this feature
@@ -2502,7 +2502,7 @@ function takeLists(res) {
   listsAt = Date.now();
   if (listsSending) return;
   lists = structuredClone(listsKnown);
-  remember({ lists });
+  remember({ lists: listsKnown });
   drawLists();
 }
 function queueLists(work) {
@@ -2530,7 +2530,8 @@ function sendList(path, options, now) {
   listError("");
   if (now) { now(); drawLists(); }
   listsSending++;
-  const token = meToken; // of who made the change: when its turn comes, somebody else may be signed in
+  // of who made the change: when its turn comes, somebody else may be signed in. Right after a reload there's no meToken yet
+  const token = meToken ?? storeToken();
   return queueLists(async () => {
     let res = null;
     if (!token || storeToken() !== token) { listsSending--; return null; }
@@ -2538,7 +2539,7 @@ function sendList(path, options, now) {
       listsSending--;
       if (storeToken() !== token) return null; // signed out meanwhile
       if (e.status === 404) await loadLists(); // deleted on another device
-      else if (!listsSending) { lists = structuredClone(listsKnown); drawLists(); }
+      else if (!listsSending) { lists = structuredClone(listsKnown ?? seen?.lists ?? null); drawLists(); }
       listError(`Not saved: ${e.status ? e.message : "please check your connection and try again."}`);
       return null;
     }

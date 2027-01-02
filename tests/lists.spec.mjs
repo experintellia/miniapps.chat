@@ -170,6 +170,28 @@ test.describe("your own app lists", () => {
     expect([...ann.errors, ...bo.errors]).toEqual([]);
   });
 
+  test("a change right after a reload, before the service has answered", async ({ browser }) => {
+    const page = await device(browser, "reload");
+    await page.evaluate(() => sendList("/api/lists", { method: "POST", body: { name: "Early" } }));
+    const add = () => page.evaluate(() => { const early = meToken === null; changeList(lists[0].id, { add: ["md-docs"] }); return early; });
+    await page.route(`${svc.base}/api/**`, (r) => r.abort());
+    await page.reload();
+    expect(await add()).toBe(true);
+    await page.evaluate(() => listWork);
+    await expect(page.locator("#status")).toContainText("Not saved");
+    expect(await page.evaluate(() => lists.map((l) => [l.name, l.apps]))).toEqual([["Early", []]]);
+    await page.unroute(`${svc.base}/api/**`);
+    let answer;
+    const held = new Promise((r) => { answer = r; });
+    await page.route("**/api/me", async (r) => { await held; await r.continue(); });
+    await page.reload();
+    expect(await add()).toBe(true);
+    await page.evaluate(() => listWork);
+    answer();
+    expect((await saved(page))[0].apps).toEqual(["md-docs"]);
+    expect(page.errors).toEqual([]);
+  });
+
   test("signed out: the button asks to sign in, and an app that left the store is named", async ({ browser }) => {
     const out = await device(browser);
     await out.evaluate(() => { location.hash = "#app/md-docs"; });
