@@ -39,6 +39,7 @@ export async function startMocks({ mastodon = 8191, misskey = 8192, loginbot = 8
       const b = JSON.parse(body);
       if (!b.redirect_uris || !b.scopes) return send(422, { error: "missing" });
       state.apps++;
+      state.clientName = b.client_name;
       return send(200, { client_id: `cid${state.apps}`, client_secret: "csecret", redirect_uri: b.redirect_uris });
     }
     if (p === "/oauth/authorize") {

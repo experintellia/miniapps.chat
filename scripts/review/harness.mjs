@@ -45,7 +45,9 @@ const TYPES = { ".html": "text/html", ".htm": "text/html", ".js": "text/javascri
 /** Chromium launch options for running untrusted apps (see the top of this file). */
 export function launchOptions() {
   const sandbox = process.env.XDC_BROWSER_SANDBOX ? process.env.XDC_BROWSER_SANDBOX !== "0" : process.getuid?.() !== 0;
-  return { chromiumSandbox: sandbox, args: ["--force-webrtc-ip-handling-policy=disable_non_proxied_udp", "--disable-quic"],
+  // Forgejo puts the job's token into the environment of every step
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/TOKEN|SECRET|PASSWORD|KEY/i.test(k)));
+  return { chromiumSandbox: sandbox, env, args: ["--force-webrtc-ip-handling-policy=disable_non_proxied_udp", "--disable-quic"],
     ...(process.env.PW_CHROMIUM ? { executablePath: process.env.PW_CHROMIUM } : {}) };
 }
 

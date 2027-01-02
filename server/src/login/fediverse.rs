@@ -21,7 +21,6 @@ use axum::response::Response;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-const APP_NAME: &str = "xdc store";
 /// Apps registered on a server are registered again after this many seconds (30 days), so a server
 /// that forgot ours (reset, moved, admin cleanup) works again without anyone editing the database.
 const APP_MAX_AGE: i64 = 30 * 86_400;
@@ -135,7 +134,7 @@ async fn start_flow(
         );
         return Ok(format!(
             "{base}/miauth/{session}?name={}&callback={}&permission=read:account",
-            super::urlencode(APP_NAME),
+            super::urlencode(&st.cfg.store_name),
             super::urlencode(&callback)
         ));
     }
@@ -145,7 +144,12 @@ async fn start_flow(
     } else {
         "read:accounts"
     };
-    let (client_id, client_secret) = match st.db.fedi_app(&inst.0, &callback, APP_MAX_AGE)? {
+    let (client_id, client_secret) = match st.db.fedi_app(
+        &inst.0,
+        &callback,
+        &st.cfg.store_name,
+        APP_MAX_AGE,
+    )? {
         Some(app) => app,
         None => {
             let (by_ip, by_domain) = (&st.limits.fedi_apps, &st.limits.fedi_app_domains);
@@ -157,7 +161,7 @@ async fn start_flow(
             by_domain.record(Some(domain));
             let res = c
                 .post(format!("{base}/api/v1/apps"))
-                .json(&json!({ "client_name": APP_NAME, "redirect_uris": callback, "scopes": scope, "website": st.cfg.base_url() }))
+                .json(&json!({ "client_name": st.cfg.store_name, "redirect_uris": callback, "scopes": scope, "website": st.cfg.base_url() }))
                 .send()
                 .await?;
             if !res.status().is_success() {
@@ -172,7 +176,8 @@ async fn start_flow(
                 .as_str()
                 .context("no client_secret")?
                 .to_string();
-            st.db.save_fedi_app(&inst.0, &callback, &id, &secret)?;
+            st.db
+                .save_fedi_app(&inst.0, &callback, &st.cfg.store_name, &id, &secret)?;
             (id, secret)
         }
     };
