@@ -209,9 +209,11 @@ export function existing(root = DATA) {
   const ids = new Set(), repos = new Set();
   const dir = path.join(root, "catalog");
   for (const f of fs.existsSync(dir) ? fs.readdirSync(dir).filter((n) => n.endsWith(".json")) : []) {
+    let sub = null;
+    try { sub = JSON.parse(fs.readFileSync(path.join(dir, f), "utf8")); } catch { /* a broken file is the checks' business */ }
+    if (sub?.listed === true) continue; // only a newer version of a hand-picked app: its store page still can be imported
     ids.add(f.slice(0, -5));
     try {
-      const sub = JSON.parse(fs.readFileSync(path.join(dir, f), "utf8"));
       if (sub.repo) repos.add(`${sub.forge || "github.com"}/${sub.repo}`.toLowerCase());
     } catch { /* a broken file is the checks' business */ }
   }

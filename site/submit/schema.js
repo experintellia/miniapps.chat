@@ -66,10 +66,29 @@ export const LICENSE_RE = /^\(?[A-Za-z0-9][A-Za-z0-9.+-]*\)?( (AND|OR|WITH) \(?[
 
 const https = (u) => { try { return new URL(u).protocol === "https:"; } catch { return false; } };
 
+/** The fields of a new version of an app in catalog.json ("listed": true). Its store page stays there. */
+export const LISTED_FIELDS = ["repo", "forge", "asset", "version", "sha256", "released_at", "listed"];
+
+/** Check such a file. Only the release watcher writes them (scripts/review/watch-releases.mjs). */
+function validateListed(sub, id) {
+  const errs = Object.keys(sub).filter((k) => !LISTED_FIELDS.includes(k))
+    .map((k) => `"${k}" can't be in a file with "listed": the store page of this app is in catalog.json.`);
+  if (sub.listed !== true) errs.push('"listed" can only be true.');
+  if (id !== undefined && !ID_RE.test(id)) errs.push(`The file name must be the app id (got "${id}").`);
+  if (typeof sub.repo !== "string" || !REPO_RE.test(sub.repo)) errs.push('"repo" must look like "owner/name".');
+  if (sub.forge !== undefined && sub.forge !== "codeberg.org") errs.push('"forge" can only be codeberg.org here; without it, it is GitHub.');
+  if (typeof sub.asset !== "string" || !sub.asset.endsWith(".xdc") || sub.asset.includes("/")) errs.push('"asset" must be the release file name (ending in .xdc).');
+  if (typeof sub.version !== "string" || !sub.version || sub.version.length > 60) errs.push('"version" must be the release tag, up to 60 characters.');
+  if (sub.sha256 !== undefined && !/^[0-9a-f]{64}$/.test(sub.sha256)) errs.push('"sha256" must be 64 lowercase hex digits.');
+  if (sub.released_at !== undefined && !/^\d{4}-\d\d-\d\dT[\d:.]+(Z|[+-]\d\d:\d\d)$/.test(sub.released_at)) errs.push('"released_at" must be a date and time such as 2027-01-02T07:00:00Z.');
+  return errs;
+}
+
 /** Check a submission. Returns a list of problems (empty = valid). `id` is the file name without .json. */
 export function validate(sub, id) {
   const errs = [];
   if (!sub || typeof sub !== "object" || Array.isArray(sub)) return ["The file must contain one JSON object."];
+  if ("listed" in sub) return validateListed(sub, id);
   const known = new Set(FIELD_ORDER);
   for (const k of Object.keys(sub)) if (!known.has(k)) errs.push(`Unknown field "${k}".`);
   if (id !== undefined && !ID_RE.test(id)) errs.push(`The file name must be the app id: 3 to 50 lowercase letters, digits or dashes (got "${id}").`);
