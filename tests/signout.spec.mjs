@@ -3,7 +3,7 @@
 import { test, expect } from "@playwright/test";
 import { BIN, startService, startStore } from "./service.mjs";
 
-const PORT = 8251, STORE = 4187, MASTODON = 8252;
+const PORT = 8271, STORE = 4197, MASTODON = 8272;
 const MO = { username: "mo", display_name: "Mo Derator" };
 let svc, store;
 
@@ -31,7 +31,7 @@ test.describe("signing out", () => {
   test.describe.configure({ mode: "serial" });
 
   test.beforeAll(async () => {
-    svc = await startService({ port: PORT, mockPorts: { mastodon: MASTODON, misskey: 8253, loginbot: 8254 }, env: {
+    svc = await startService({ port: PORT, mockPorts: { mastodon: MASTODON, misskey: 8273, loginbot: 8274 }, env: {
       XDCSTORE_STORE_ORIGINS: `http://127.0.0.1:${STORE}`, XDCSTORE_MODERATORS: `fedi:@mo@127.0.0.1:${MASTODON}` } });
     store = await startStore({ port: STORE, service: svc.base });
   });
