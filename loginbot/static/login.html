@@ -85,6 +85,14 @@ async function start(resume) {
   }
 }
 
+// Pasting finds the code in more than the code: with spaces, or with the rest of the chat. The same as codeIn() in the store
+$("code").onpaste = (event) => {
+  const m = event.clipboardData.getData("text").match(/(?:^|\D)(\d{3})[\s-]?(\d{3})(?!\d)/);
+  if (!m) return;
+  event.preventDefault();
+  $("code").value = m[1] + m[2];
+};
+
 $("confirm").onsubmit = async (event) => {
   event.preventDefault();
   $("status").textContent = "";
