@@ -13,6 +13,7 @@ const ICONS = {
   "bell-box": svg("#fde3d3", '<path d="M32 14a13 13 0 0 1 13 13v10l4 6H15l4-6V27a13 13 0 0 1 13-13zm-5 32h10a5 5 0 0 1-10 0z" fill="#d1495b"/>'),
   "far-away": svg("#123a4a", '<circle cx="46" cy="18" r="5" fill="#ffe08a"/><path d="M6 52l16-24 10 14 7-9 19 19z" fill="#7fc4b8"/>'),
   "star-chart": svg("#1c1f4a", '<path d="M14 46l14-26 12 16 10-18" stroke="#ffe08a" stroke-width="3" fill="none"/>'),
+  "moon-phase": svg("#22304f", '<circle cx="32" cy="32" r="16" fill="#f4e9c1"/>'),
   "old-garden": svg("#efe6c8", '<path d="M16 54V24h32v30z" fill="#8a9a5b"/><path d="M26 54V38h12v16z" fill="#efe6c8"/>'),
 };
 export const SHA = "ab".repeat(32);
@@ -24,6 +25,7 @@ const APPS = [
   app("old-garden", "Old Garden", "https://github.com/example/old-garden", { released_at: "2019-01-01T00:00:00Z" }), // older than the account
   app("bell-box", "Bell Box", "https://codeberg.org/example-org/bell-box"),
   app("star-chart", "Star Chart", "https://forge.example/nils/star-chart"),
+  app("moon-phase", "Moon Phase", "https://forge.example/nils/moon-phase"),
   app("far-away", "Far Away", "https://git.example/someone/far-away"),
 ];
 const REVIEWS = { checked: "2026-12-31", apps: { "plant-diary": { name: "Plant Diary", result: "not-yet", version: "v1.4.1", source: "x", summary: "Calm and clear. The calendar is hard to use in the dark.",
@@ -35,7 +37,7 @@ export async function startWorld({ port, side, mockPorts, env = {} }) {
   const main = path.join(dir, "forge", "main");
   fs.mkdirSync(main, { recursive: true });
   const put = (file, data) => { const p = path.join(dir, "forge", file); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, JSON.stringify(data)); };
-  put("main/catalog.json", { apps: [{ repo: "example/plant-diary", featured: true }, { xdcget: "tile-tangle" }, { repo: "example/old-garden" }, { xdcget: "bell-box" }, { xdcget: "star-chart" }, { xdcget: "far-away" }] });
+  put("main/catalog.json", { apps: [{ repo: "example/plant-diary", featured: true }, { xdcget: "tile-tangle" }, { repo: "example/old-garden" }, { xdcget: "bell-box" }, { xdcget: "star-chart" }, { xdcget: "moon-phase" }, { xdcget: "far-away" }] });
   put("main/pins.json", Object.fromEntries(APPS.map((a) => [a.id, { version: a.version, sha256: SHA, released_at: a.released_at, source_code_url: a.source_code_url, urls: [`${a.source_code_url}/releases/download/${a.version}/${a.id}.xdc`] }])));
 
   // what the hosts say; tests change it
@@ -64,7 +66,10 @@ export async function startWorld({ port, side, mockPorts, env = {} }) {
       const repo = (src) => { const [owner, name] = src.split("/").slice(-2); return { full_name: `${owner}/${name}`, created_at: "2018-06-01T00:00:00Z", ...hosts.repos[src] }; };
       if (s[0] === "users" && s[2] === "repos") {
         const all = APPS.map((a) => a.source_code_url.replace("https://", "")).filter((u) => u.startsWith(`${host}/${s[1]}/`)).map(repo);
-        return send(200, all.filter((r) => r.full_name.startsWith(`${s[1]}/`)));
+        const list = all.filter((r) => r.full_name.startsWith(`${s[1]}/`));
+        const page = +new URL(req.url, "http://x").searchParams.get("page");
+        // a small server that sends fewer than asked for
+        return send(200, host === "forge.example" ? list.slice(page - 1, page) : page > 1 ? [] : list);
       }
       if (s[0] === "repos" && s.length === 3) return send(200, repo(`${host}/${s[1]}/${s[2]}`));
       if (s[0] === "repos" && s[3] === "releases") return hosts.released ? send(200, { tag_name: s[5], published_at: hosts.released,

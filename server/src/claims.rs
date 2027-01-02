@@ -325,12 +325,13 @@ impl<'a> Api<'a> {
 
     /// The public repositories that belong to this account today.
     async fn repos(&self, owner: &str) -> Result<Vec<Repo>> {
-        let (size, per_page) = match self.host {
-            Host::GitHub => (100, "per_page"),
-            Host::Forgejo(_) => (50, "limit"),
+        // a Forgejo server can be set up to send fewer per page than asked for, so there only an empty page is the end
+        let (size, per_page, full, pages) = match self.host {
+            Host::GitHub => (100, "per_page", 100, 10),
+            Host::Forgejo(_) => (50, "limit", 1, 20),
         };
         let mut all = vec![];
-        for page in 1..=10 {
+        for page in 1..=pages {
             let query = format!("{per_page}={size}&page={page}");
             let body = self
                 .get_up_to(
@@ -344,7 +345,7 @@ impl<'a> Api<'a> {
                 Some(b) => serde_json::from_slice(&b)?,
                 None => vec![],
             };
-            let last = list.len() < size;
+            let last = list.len() < full;
             all.extend(list);
             if last {
                 break;

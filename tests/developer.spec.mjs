@@ -138,7 +138,7 @@ test.describe("developer pages", () => {
     const claim = () => page.request.post("/api/dev/claim", { headers: H, data: { app: "star-chart", way: "profile" } });
     expect((await claim()).status(), "without the code").toBe(422);
     w.hosts.bio["forge.example/nils"] = code;
-    expect((await (await claim()).json()).claimed).toEqual([{ id: "star-chart", name: "Star Chart" }]);
+    expect((await (await claim()).json()).claimed.map((a) => a.id).sort(), "also from the second page of repositories").toEqual(["moon-phase", "star-chart"]);
     // its page can be changed then, and the submit page offers the same servers
     await page.goto("/developer/submit");
     await expect(page.locator('meta[name="xdcstore-forgejo-servers"]')).toHaveAttribute("content", "codeberg.org forge.example");
