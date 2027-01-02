@@ -285,9 +285,10 @@ test.describe("signing in inside Delta Chat", () => {
     expect((await get(finish(mine, code))).status).toBe(410);
 
     const me = await get(signed(mine, 1, "GET", "/api/me"));
-    expect([me.status, me.body.name, me.body.role]).toEqual([200, "Ann", "user"]);
+    expect([me.status, me.body.name, Object.keys(me.body).sort()]).toEqual([200, "Ann", ["handle", "name"]]);
     expect((await get(signed(mine, 1, "GET", "/api/me"))).status).toBe(409);
     expect((await get(signed(mine, 2, "GET", "/api/me", null, -11 * 60))).status).toBe(409); // too old
+    expect((await get(signed(mine, 2, "GET", "/api/me", null, -9e18))).status).toBe(409);
     const all = await Promise.all([9, 4, 7, 7, 3].map((n) => get(signed(mine, n, "GET", "/api/favourites"))));
     expect(all.map((a) => a.status).sort()).toEqual([200, 200, 200, 200, 409]);
     for (const [m, p, b] of [["POST", "/api/favourites", { add: ["md-docs"] }], ["DELETE", "/api/me"], ["PUT", "/api/me", { nickname: "x" }], ["PUT", "/api/ratings/md-docs", { stars: 1 }],

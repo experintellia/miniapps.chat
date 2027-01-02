@@ -33,7 +33,7 @@ use tower::ServiceExt;
 type S = State<Arc<AppState>>;
 
 /// How far a request's time may be off. One that never got here could otherwise be sent by whoever finds it in a log.
-const MAX_AGE: i64 = 10 * 60;
+const MAX_AGE: u64 = 10 * 60;
 /// Also below what proxies take (nginx: 8 KB for the whole line).
 const MAX_CALL: usize = 4000;
 const MAX_ANSWER: usize = 4 << 20;
@@ -172,7 +172,7 @@ async fn answer(st: &Arc<AppState>, q: &Signed, parts: Parts) -> Response {
     let Some(call) = checked(st, q) else {
         return no(StatusCode::FORBIDDEN, "not signed");
     };
-    if (now() - call.t).abs() > MAX_AGE {
+    if now().abs_diff(call.t) > MAX_AGE {
         return again(0);
     }
     let id = session_id(&q.key);
@@ -226,9 +226,37 @@ async fn answer(st: &Arc<AppState>, q: &Signed, parts: Parts) -> Response {
     inner.extensions_mut().insert(SignedBy(user));
     let router = store_api(st.clone()).with_state(st.clone());
     match router.oneshot(inner).await {
+        Ok(res) if res.status() == StatusCode::OK => {
+            let body = axum::body::to_bytes(res.into_body(), MAX_ANSWER).await;
+            match body.map(|b| serde_json::from_slice(&b)) {
+                Ok(Ok(all)) => Json(shown(&call.p, all)).into_response(),
+                _ => broken(anyhow::anyhow!("no JSON from {}", call.p)),
+            }
+        }
         Ok(res) => res,
         Err(never) => match never {},
     }
+}
+
+/// Only what the store shows, as Delta Chat keeps answers for weeks: nothing that identifies the account better than its
+/// name, and no key of a shared list.
+fn shown(path: &str, mut all: Value) -> Value {
+    let only = |v: &mut Value, names: &[&str]| {
+        if let Some(o) = v.as_object_mut() {
+            o.retain(|k, _| names.contains(&k.as_str()));
+        }
+    };
+    match path {
+        "/api/me" => only(&mut all, &["name", "handle"]),
+        "/api/favourites" => only(&mut all, &["sync", "apps"]),
+        _ => {
+            only(&mut all, &["lists"]);
+            for l in all["lists"].as_array_mut().into_iter().flatten() {
+                only(l, &["id", "name", "note", "apps"]);
+            }
+        }
+    }
+    all
 }
 
 #[cfg(test)]
@@ -258,6 +286,21 @@ mod tests {
         ] {
             assert!(!may("GET", p), "{p}");
         }
+    }
+
+    #[test]
+    fn answers_hold_only_what_is_shown() {
+        let me =
+            json!({ "id": 1, "name": "Ann", "handle": null, "identity": "dc:x", "role": "user" });
+        assert_eq!(
+            shown("/api/me", me),
+            json!({ "name": "Ann", "handle": null })
+        );
+        let lists = json!({ "version": 2, "lists": [{ "id": 3, "name": "a", "note": "", "apps": [], "link": "key" }] });
+        assert_eq!(
+            shown("/api/lists", lists),
+            json!({ "lists": [{ "id": 3, "name": "a", "note": "", "apps": [] }] })
+        );
     }
 
     #[test]

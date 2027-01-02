@@ -273,7 +273,7 @@ whose private half can't be read out, one per sign-in, and signs each request (`
    `call`, one per line. The typed code goes to `/api/signin/finish` this way.
 
 Each number works once, and a request for 10 minutes, so an address from the log is no use. It can only read `/api/me`, `/api/favourites` and
-`/api/lists`, and sign out (`may` in `signed.rs`), always as an ordinary user. To allow more, add it there, and keep in mind that what is sent
+`/api/lists`, and sign out (`may` in `signed.rs`), always as an ordinary user. Answers are cut to what the store shows (`shown`), because Delta Chat keeps them for weeks. To allow more, add it there, and keep in mind that what is sent
 ends up readable in Delta Chat's log. Answers always have status 200, because Delta Chat hides others, and say `{"status", "body", "now"}`. Both addresses refuse
 requests that a browser sends for a website.
 
