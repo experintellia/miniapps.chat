@@ -1,7 +1,7 @@
 // The personal store address (server/src/address.rs): made in the browser, used in Delta Chat's app picker on Android
 // and by Delta Chat Desktop. Needs XDCSTORE_BIN.
 import { test, expect, devices } from "@playwright/test";
-import { BIN, startService, startStore } from "./service.mjs";
+import { BIN, signInMastodon, startService, startStore } from "./service.mjs";
 import { axe } from "./axe.mjs";
 import fs from "node:fs";
 import os from "node:os";
@@ -139,5 +139,121 @@ test.describe("personal store address", () => {
       expect((await left())[1]).toEqual([]);
       await expect(p.locator("#my-row")).toBeHidden();
     }
+  });
+});
+
+// With a host for links, one address is for everything, and the service shows the store there itself
+test.describe("one store address", () => {
+  const P = 8381, S = 4291, LINKS = `http://localhost:${P}`;
+  let service, shop, own;
+  test.skip(!BIN, "set XDCSTORE_BIN to the xdcstore binary");
+  test.describe.configure({ mode: "serial" });
+  test.beforeAll(async () => {
+    service = await startService({ port: P, mockPorts: { mastodon: 8382, misskey: 8383, loginbot: 8384 },
+      env: { XDCSTORE_STORE_ORIGINS: `http://127.0.0.1:${S}`, XDCSTORE_LINKS_URL: LINKS } });
+    shop = await startStore({ port: S, service: service.base });
+  });
+  test.afterAll(async () => { shop?.stop(); await service?.stop(); });
+
+  test("made in Your account", async ({ browser }) => {
+    const page = await (await browser.newContext(phone)).newPage();
+    await page.goto(`${shop.base}/#profile`);
+    await page.waitForFunction(() => allApps.length > 0);
+    await service.mocks.asMastodon({ username: "ann", display_name: "Ann" });
+    await page.evaluate(() => { setFavs(["md-docs"]); openSignIn(); });
+    await page.fill("#si-instance", service.mocks.mastodon);
+    await page.click("#si-fedi button");
+    await page.click("#fav-where button");
+    await page.click("#p-address");
+    await page.click("#ad-make");
+    await expect(page.locator("#ad-phone")).toHaveText(new RegExp(`^${LINKS}/my/[0-9a-f]{64}$`));
+    await expect(page.locator("#ad-computer")).toBeHidden();
+    expect(await axe(page)).toEqual([]);
+    own = await page.textContent("#ad-phone");
+  });
+
+  test("the store opens there, with everything from the store and the key told to nobody", async ({ browser }) => {
+    const page = await (await browser.newContext({ ...phone, bypassCSP: false })).newPage(), errors = [], told = [], failed = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+    page.on("requestfailed", (r) => { if (r.failure()?.errorText !== "net::ERR_ABORTED") failed.push(`${r.url()} ${r.failure()?.errorText}`); }); // the reload cuts some off
+    page.on("response", (r) => { if (r.status() >= 400) failed.push(r.url()); });
+    const key = own.split("/").pop();
+    page.on("request", async (r) => { if (r.url().startsWith(shop.base)) told.push(r.url(), JSON.stringify(await r.allHeaders())); });
+    await page.route("**/operator.json", (r) => r.fulfill({ json: {}, headers: { "access-control-allow-origin": "*" } })); // only a deployed store has it
+    await page.goto(own);
+    await expect(hearts(page)).toHaveText(["MD-Docs"]);
+    await page.click("#my-row .tile-name button");
+    await expect(page.locator("#d-name")).toHaveText("MD-Docs");
+    expect(await page.locator("#detail a.get").first().getAttribute("href")).toBe(`${shop.base}/apps/md-docs.xdc`);
+    expect(page.url()).toBe(`${own}#app/md-docs`);
+    await page.reload();
+    await expect(page.locator("#d-name")).toHaveText("MD-Docs");
+    expect(await page.evaluate(() => findApp("md-docs").license_text)).toBe(`${shop.base}/apps/md-docs.license.txt`);
+    await page.goBack();
+    await expect(hearts(page)).toHaveCount(1);
+    expect(await page.evaluate(() => [pickerUrl, location.pathname.startsWith("/my/"), !!navigator.serviceWorker?.controller])).toEqual([`${shop.base}/`, true, false]);
+    const broken = await page.evaluate(() => [...document.images].filter((i) => i.getAttribute("src") && i.complete && !i.naturalWidth && i.getClientRects().length).map((i) => i.src));
+    expect(broken).toEqual([]);
+    expect(told.length).toBeGreaterThan(4);
+    expect(told.join()).not.toContain(key);
+    expect({ errors, failed }).toEqual({ errors: [], failed: [] });
+  });
+
+  test("also in the picker on Android, and signing in works elsewhere", async ({ browser }) => {
+    const page = await android(browser, own);
+    await expect(hearts(page)).toHaveCount(1);
+    await page.context().close();
+    const iphone = await (await browser.newContext(phone)).newPage();
+    await iphone.goto(own);
+    await iphone.waitForFunction(() => allApps.length > 0);
+    await iphone.evaluate(() => openSignIn());
+    await iphone.fill("#si-instance", service.mocks.mastodon);
+    await iphone.click("#si-fedi button");
+    await iphone.waitForFunction(() => typeof favSync !== "undefined" && favSync === true);
+    expect(iphone.url().startsWith(own)).toBe(true);
+    // what people copy into a bug report doesn't have the key
+    await iphone.evaluate(() => renderReport());
+    const report = await iphone.textContent("#report");
+    expect(report).toContain(`store: ${shop.base}/ at a personal address`);
+    expect(report).not.toContain(own.split("/").pop());
+
+    // signing out there lasts after a reload; opening the address anew shows the favourites again
+    const out = await iphone.context().newPage();
+    await out.goto(own);
+    await out.waitForFunction(() => typeof favSync !== "undefined" && favSync === true);
+    await out.evaluate(() => signOut());
+    await out.waitForFunction(() => !storeToken() && !my);
+    await out.reload();
+    await out.waitForFunction(() => allApps.length > 0);
+    expect(await out.evaluate(() => my)).toBe(null);
+    await expect(out.locator("#my-row")).toBeHidden();
+    await out.close();
+    const again = await iphone.context().newPage();
+    await again.goto(own);
+    await expect(hearts(again)).toHaveCount(1);
+    await again.close();
+
+    // signed in, a prepared link may send a token to the store's page, and never to a list, where somebody else writes the texts
+    const team = await iphone.context().newPage();
+    await signInMastodon(team, service, { username: "ann", display_name: "Ann" }, "/account");
+    await team.waitForURL(/\/account/);
+    const go = async (to) => {
+      const res = await iphone.request.get(`${service.base}/auth/session?nonce=x&return_to=${encodeURIComponent(to)}`, { maxRedirects: 0 });
+      return (res.headers().location || "").split("#");
+    };
+    expect(await go(own)).toEqual([own, expect.stringContaining("xs_token=")]);
+    for (const to of [`/list/${"a".repeat(32)}`, `/my/${"a".repeat(64)}/../../list/${"a".repeat(32)}`, "/", "/my/x"]) expect((await go(LINKS + to)).join("#")).not.toContain("xs_");
+    await iphone.goto(`${LINKS}/list/${"a".repeat(32)}#xs_token=abc`);
+    await expect(iphone.locator("h1")).toHaveText("This list isn't shared anymore");
+    expect(iphone.url()).toBe(`${LINKS}/list/${"a".repeat(32)}`);
+  });
+
+  test("Desktop uses the same address, and the service's own host shows no page for it", async () => {
+    const list = await fetch(`${own}/xdcget-lock.json`);
+    expect(list.status).toBe(200);
+    expect((await list.json()).filter((a) => a.name.startsWith("♥")).map((a) => a.app_id)).toEqual(["md-docs"]);
+    expect((await fetch(own.replace(LINKS, service.base))).status).toBe(404);
+    expect((await fetch(`${LINKS}/login`)).status).toBe(404);
   });
 });

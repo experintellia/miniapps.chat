@@ -218,10 +218,7 @@ pub fn parse_return(st: &AppState, q: &StartQuery) -> Return {
     }
     if let Some(r) = q.return_to.as_deref()
         && let Ok(mut u) = reqwest::Url::parse(r)
-        && st
-            .cfg
-            .store_origins
-            .contains(&u.origin().ascii_serialization())
+        && st.cfg.may_return_to(&u)
     {
         u.set_fragment(None);
         let nonce = q.nonce.as_deref().unwrap_or("");

@@ -262,6 +262,35 @@ async fn sandbox_host_guard(
     next.run(req).await
 }
 
+/// On the host for links (XDCSTORE_LINKS_URL) there is only what they need: no team pages and none of our cookies. So the
+/// store's own scripts may run there (address.rs).
+async fn links_host_guard(
+    State(st): State<Arc<AppState>>,
+    req: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> Response {
+    let host = req.headers().get(header::HOST);
+    if !host
+        .and_then(|h| h.to_str().ok())
+        .is_some_and(|h| st.cfg.is_links_host(h))
+    {
+        return next.run(req).await;
+    }
+    match req.uri().path() {
+        "/" => match st.cfg.store_base() {
+            Some(store) => Redirect::to(&format!("{store}/")).into_response(),
+            None => StatusCode::NOT_FOUND.into_response(),
+        },
+        p if p.starts_with("/list/")
+            || p.starts_with("/my/")
+            || matches!(p, "/static/list.js" | "/healthz") =>
+        {
+            next.run(req).await
+        }
+        _ => StatusCode::NOT_FOUND.into_response(),
+    }
+}
+
 pub fn router(state: Arc<AppState>) -> Router {
     Router::new()
         .route("/", get(|| async { Redirect::to("/review") }))
@@ -297,6 +326,10 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route(
             "/static/review.css",
             get(|| async { asset("text/css; charset=utf-8", REVIEW_CSS) }),
+        )
+        .route(
+            "/static/list.js",
+            get(|| async { asset("text/javascript; charset=utf-8", shared::SCRIPT) }),
         )
         .route(
             "/static/schema.js",
@@ -361,6 +394,10 @@ pub fn router(state: Arc<AppState>) -> Router {
         .layer(axum::middleware::from_fn_with_state(
             state.clone(),
             sandbox_host_guard,
+        ))
+        .layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            links_host_guard,
         ))
         .with_state(state)
         .layer(axum::middleware::from_fn(not_modified))
@@ -706,6 +743,8 @@ fn store_api(state: Arc<AppState>) -> Router<Arc<AppState>> {
             "/api/lists/{id}/link",
             post(shared::make).delete(shared::stop).options(|| async {}),
         )
+        .route("/list/{key}", get(shared::page))
+        .route("/list/{key}/", get(shared::page))
         .route("/list/{key}/list.json", get(shared::list))
         .route("/list/{key}/xdcget-lock.json", get(shared::desktop))
         .route(
@@ -719,6 +758,8 @@ fn store_api(state: Arc<AppState>) -> Router<Arc<AppState>> {
                 .delete(address::stop)
                 .options(|| async {}),
         )
+        .route("/my/{key}", get(address::page))
+        .route("/my/{key}/", get(address::page))
         .route("/my/{key}/favourites.json", get(address::list))
         .route("/my/{key}/xdcget-lock.json", get(address::desktop))
         .route("/api/live", get(live::connect).options(|| async {}))
@@ -863,6 +904,11 @@ async fn review_page(
 #[derive(serde::Deserialize)]
 struct LoginQuery {
     next: Option<String>,
+}
+
+/// The origin of an address, for a page's policy.
+fn origin_of(url: &str) -> String {
+    reqwest::Url::parse(url).map_or_else(|_| url.to_string(), |u| u.origin().ascii_serialization())
 }
 
 fn esc(s: &str) -> String {

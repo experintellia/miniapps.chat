@@ -25,6 +25,7 @@ on:
     paths: # what goes into the image: keep in step with the COPY lines of server/Dockerfile
       - server/**
       - site/submit/**
+      - site/list/**
       - site/polished.json
       - .dockerignore
   workflow_dispatch:

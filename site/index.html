@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <!-- only the store's own scripts run, even if something from a submission ends up in the page. The two inline
        scripts below are allowed by their sha256; change one and tests/store.spec.mjs tells you the new hash. -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-nO8Ruc9HkG4INfefGNLAEb6XHt/7kz8sdXUxT5XGYwo=' 'sha256-5hophyI+zhcIWpGv/hkmhiYjsBwm1NcGodBW/mfiWj8=' 'sha256-eTe4+ZaryQ8p0XuQhpbXFlw19LenHq14n1a+sCubfXg='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; connect-src 'self' https: http://127.0.0.1:* http://localhost:*; object-src 'none'; base-uri 'none'; form-action 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-nO8Ruc9HkG4INfefGNLAEb6XHt/7kz8sdXUxT5XGYwo=' 'sha256-5hophyI+zhcIWpGv/hkmhiYjsBwm1NcGodBW/mfiWj8=' 'sha256-ELVxt+oQ5stqyTfkxSFOYk7VpqyfnnU1/gx1RxhAP24='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; connect-src 'self' https: http://127.0.0.1:* http://localhost:*; object-src 'none'; base-uri 'none'; form-action 'self'">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>xdc store</title>
   <!-- Set to "open" when people may submit apps: the privacy policy then covers submissions. Its part about accounts
@@ -52,8 +52,10 @@
     document.documentElement.classList.add("loading");
     // Discover is what this file shows: on a reloaded profile, nothing until app.js has drawn that (showProfileEarly)
     if (location.hash === "#profile") document.documentElement.classList.add("start-profile");
+    // data-store: where the store is, when the service shows this page at a personal store address (server/src/address.rs)
+    const store = document.documentElement.dataset.store || "";
     window.early = Object.fromEntries(["apps.json", "polished.json"].map((f) => {
-      const request = fetch(f, { cache: "no-cache" });
+      const request = fetch(store + f, { cache: "no-cache" });
       request.catch(() => {}); // app.js handles the error
       return [f, request];
     }));
@@ -587,8 +589,7 @@
         <section class="si-card"><h3>The link</h3><code id="ls-url" class="ad-url"></code>
           <button type="button" class="si-btn primary" id="ls-send"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-share"/></svg>Send the link</button>
           <div class="two"><button type="button" class="si-btn" id="ls-copy">Copy</button><a class="si-btn" id="ls-see" target="_blank" rel="noopener">See it</a></div></section>
-        <section class="si-card"><h3>Use it inside Delta Chat</h3><p class="muted">On their phone, put the link under <b>Settings → Advanced → App Picker URL</b>. This list then opens there instead of the whole store.</p>
-          <details><summary>Address for a computer</summary><p class="muted">Delta Chat on a computer needs this one in the same place. It shows the apps by date, not in your order.</p><code id="ls-desktop" class="ad-url"></code><button type="button" class="si-btn" id="ls-copy-desktop">Copy computer address</button></details></section>
+        <section class="si-card"><h3>Use it inside Delta Chat</h3><p class="muted">On their phone or computer, put the link under <b>Settings → Advanced → App Picker URL</b>. This list then opens there instead of the whole store. On a computer the newest apps come first, not your order.</p></section>
       </div>
       <ul class="menu" role="list" id="ls-facts">
         <li><span class="mi amber" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#i-info"/></svg></span><span><b>Not a parental lock</b><span class="muted">The whole store can still be opened at its normal address. Try the apps before you share them.</span></span></li>
@@ -640,8 +641,8 @@
       <div class="signed-in-only">
         <p class="muted">Put it into Delta Chat under <b>Settings → Advanced → App Picker URL</b>. The store there then shows your favourites and lists, also where you can't sign in.</p>
         <div id="ad-have" hidden>
-          <section class="si-card"><h3>Phone or tablet</h3><code id="ad-phone" class="ad-url"></code><button type="button" class="si-btn primary" id="ad-copy-phone">Copy phone address</button></section>
-          <section class="si-card"><h3>Computer</h3><p class="muted">Delta Chat there lists your favourites first, with a ♥ and a made-up date. It can't show your lists. Changes can take more than an hour to show up.</p><code id="ad-desktop" class="ad-url"></code><button type="button" class="si-btn primary" id="ad-copy-desktop">Copy computer address</button></section>
+          <section class="si-card"><h3 id="ad-title">Phone or tablet</h3><code id="ad-phone" class="ad-url"></code><button type="button" class="si-btn primary" id="ad-copy-phone">Copy phone address</button><p class="muted" id="ad-note" hidden>Delta Chat on a computer lists your favourites first, with a ♥ and a made-up date. It can't show your lists. Changes can take more than an hour to show up there.</p></section>
+          <section class="si-card" id="ad-computer"><h3>Computer</h3><p class="muted">Delta Chat there lists your favourites first, with a ♥ and a made-up date. It can't show your lists. Changes can take more than an hour to show up.</p><code id="ad-desktop" class="ad-url"></code><button type="button" class="si-btn primary" id="ad-copy-desktop">Copy computer address</button></section>
         </div>
         <ul class="menu" role="list" id="ad-facts">
           <li><span class="mi green" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#i-eye"/></svg></span><span><b>Can only read</b><span class="muted">It shows your favourites and lists. It can't change them, rate or review.</span></span></li>
@@ -1022,7 +1023,10 @@
 
       <h3>Delta Chat's app picker</h3>
       <p>If you put the store address into Delta Chat, Delta Chat loads the same pages and files from GitHub Pages, as above.
-        The address is the same for everyone, so it doesn't identify you. <span data-downloads="off">Downloads are not counted.</span><span data-downloads="counted" hidden>Tapping “Get” there
+        That address is the same for everyone, so it doesn't identify you. <span data-policy="accounts" hidden>Your own store address and the link of a shared list are different: Delta Chat
+        then loads the page from our server, which sees the key in the address and so knows whose favourites and lists, or which list, to show. Our service leaves the key out of its log. If
+        something goes wrong, the address can end up in an error log of the server. Scripts, pictures
+        and apps still come from GitHub Pages, which doesn't get the key.</span> <span data-downloads="off">Downloads are not counted.</span><span data-downloads="counted" hidden>Tapping “Get” there
         is counted as described above. Delta Chat Desktop shows its own list of our apps. When you choose one there, Delta Chat asks our server for it, which
         counts it in the same way and sends Delta Chat on to the file on GitHub Pages.</span></p>
 

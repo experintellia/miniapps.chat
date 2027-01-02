@@ -5,4 +5,5 @@
 !server/static
 !server/app.json
 !site/submit
+!site/list
 !site/polished.json
