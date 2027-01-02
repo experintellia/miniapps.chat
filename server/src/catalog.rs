@@ -7,6 +7,8 @@
 //! The developer pages also read each app's version and source from it, and the review results from the
 //! `reviews.json` next to it.
 
+use crate::claims::Source;
+use crate::login::net::Instance;
 use anyhow::{Context, Result};
 use serde_json::Value;
 use std::collections::HashMap;
@@ -32,6 +34,9 @@ pub struct App {
     pub name: String,
     /// As the list has it: a path relative to the store, or a full address.
     pub icon: Option<String>,
+    /// Where its source is, if the developer pages can check who it belongs to.
+    #[serde(skip)]
+    pub source: Option<Source>,
     /// The whole entry, for the developer pages.
     #[serde(skip)]
     pub data: Value,
@@ -42,6 +47,7 @@ pub type Apps = Arc<HashMap<String, App>>;
 #[derive(Default)]
 struct Loaded {
     apps: Option<Apps>,
+    forgejo: Option<Vec<String>>,
     tried: Option<Instant>,
 }
 
@@ -85,7 +91,10 @@ impl Catalog {
         if st.tried.is_none_or(|t| t.elapsed() >= wait) {
             st.tried = Some(Instant::now());
             match load(source).await {
-                Ok(apps) => st.apps = Some(Arc::new(apps)),
+                Ok((apps, forgejo)) => {
+                    st.apps = Some(Arc::new(apps));
+                    st.forgejo = Some(forgejo);
+                }
                 // keep the last list we had
                 Err(e) => tracing::warn!("app list {source}: {e:#}"),
             }
@@ -103,6 +112,14 @@ impl Catalog {
         let dir = std::path::Path::new(source).parent().context("no folder")?;
         let file = crate::bundles::safe_join(dir, path).context("not in the store's folder")?;
         Ok(tokio::fs::read(file).await?)
+    }
+
+    /// The Forgejo servers that the store takes apps from, besides GitHub: "forgejo_servers" in its data's store.json,
+    /// which the build copies into the app list. Only whoever runs the store extends it.
+    pub async fn forgejo_servers(&self) -> Vec<String> {
+        self.apps().await;
+        let st = self.state.lock().await;
+        st.forgejo.clone().unwrap_or_else(|| servers(&Value::Null))
     }
 
     /// What the last review for the Polished badge found for an app: its entry in the store's `reviews.json`
@@ -126,7 +143,7 @@ impl Catalog {
     }
 }
 
-async fn load(source: &str) -> Result<HashMap<String, App>> {
+async fn load(source: &str) -> Result<(HashMap<String, App>, Vec<String>)> {
     parse(&read(source).await?)
 }
 
@@ -149,9 +166,22 @@ async fn read(source: &str) -> Result<Vec<u8>> {
     )
 }
 
-/// The apps in an `apps.json` (`{"apps": [{"id": …, "name": …, "icon": …}, …]}`; every edition is its own app there).
-pub fn parse(body: &[u8]) -> Result<HashMap<String, App>> {
+/// Plain host names only; Codeberg if the list doesn't say.
+fn servers(list: &Value) -> Vec<String> {
+    let Some(list) = list.as_array() else {
+        return vec!["codeberg.org".into()];
+    };
+    list.iter()
+        .filter_map(Value::as_str)
+        .filter(|s| *s != "github.com" && Instance::parse(s, false).is_ok_and(|i| i.0 == *s))
+        .map(String::from)
+        .collect()
+}
+
+/// The apps and the Forgejo servers in an `apps.json` (`{"apps": [{"id": …, "name": …, "icon": …}, …]}`; every edition is its own app there).
+pub fn parse(body: &[u8]) -> Result<(HashMap<String, App>, Vec<String>)> {
     let v: Value = serde_json::from_slice(body)?;
+    let forgejo = servers(&v["forgejo_servers"]);
     let list = v["apps"].as_array().context("no apps array")?;
     let apps: HashMap<String, App> = list
         .iter()
@@ -160,13 +190,16 @@ pub fn parse(body: &[u8]) -> Result<HashMap<String, App>> {
             let app = App {
                 name: a["name"].as_str().unwrap_or(id).into(),
                 icon: a["icon"].as_str().map(String::from),
+                source: a["source_code_url"]
+                    .as_str()
+                    .and_then(|u| Source::parse(u, &forgejo)),
                 data: a.clone(),
             };
             Some((id.to_string(), app))
         })
         .collect();
     anyhow::ensure!(!apps.is_empty(), "no apps");
-    Ok(apps)
+    Ok((apps, forgejo))
 }
 
 #[cfg(test)]
@@ -175,7 +208,7 @@ mod tests {
 
     #[test]
     fn parses_apps_json() {
-        let apps = parse(
+        let (apps, forgejo) = parse(
             br#"{"apps": [{"id": "md-docs", "name": "MD-Docs", "icon": "apps/md-docs.png"}, {"id": "halvsies"}]}"#,
         )
         .unwrap();
@@ -184,6 +217,15 @@ mod tests {
         assert_eq!(apps["md-docs"].icon.as_deref(), Some("apps/md-docs.png"));
         // without a name the id is shown
         assert_eq!(apps["halvsies"].name, "halvsies");
+        // a list from before there was one
+        assert_eq!(forgejo, ["codeberg.org"]);
+        let (apps, forgejo) = parse(
+            br#"{"apps": [{"id": "a", "source_code_url": "https://forge.example/ada/a"}, {"id": "b", "source_code_url": "https://codeberg.org/ada/b"}],
+                "forgejo_servers": ["forge.example", "github.com", "http://x.example", "x.example/a", "127.0.0.1", 1]}"#,
+        )
+        .unwrap();
+        assert_eq!(forgejo, ["forge.example"]);
+        assert!(apps["a"].source.is_some() && apps["b"].source.is_none());
         assert!(parse(b"{}").is_err());
         assert!(parse(br#"{"apps": []}"#).is_err());
     }

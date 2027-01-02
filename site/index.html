@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <!-- only the store's own scripts run, even if something from a submission ends up in the page. The two inline
        scripts below are allowed by their sha256; change one and tests/store.spec.mjs tells you the new hash. -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-5hophyI+zhcIWpGv/hkmhiYjsBwm1NcGodBW/mfiWj8=' 'sha256-x2rdtOLIN6h1I/zxdntTdFHkvgWApFG00UEKm0IpO2o='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; connect-src 'self' https: http://127.0.0.1:* http://localhost:*; object-src 'none'; base-uri 'none'; form-action 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-5hophyI+zhcIWpGv/hkmhiYjsBwm1NcGodBW/mfiWj8=' 'sha256-eTe4+ZaryQ8p0XuQhpbXFlw19LenHq14n1a+sCubfXg='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; connect-src 'self' https: http://127.0.0.1:* http://localhost:*; object-src 'none'; base-uri 'none'; form-action 'self'">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>xdc store</title>
   <!-- Set to "open" when people may submit apps: the privacy policy then covers submissions. Its part about accounts
@@ -48,6 +48,8 @@
        A plain fetch and not <link rel="preload">, which some browsers download twice. -->
   <script>
     document.documentElement.classList.add("loading");
+    // Discover is what this file shows: on a reloaded profile, nothing until app.js has drawn that (showProfileEarly)
+    if (location.hash === "#profile") document.documentElement.classList.add("start-profile");
     window.early = Object.fromEntries(["apps.json", "polished.json"].map((f) => {
       const request = fetch(f, { cache: "no-cache" });
       request.catch(() => {}); // app.js handles the error
@@ -739,7 +741,7 @@
           <li>if you ask a reviewer instead, your request with the note you write, and if a reviewer took an app away from you;</li>
           <li data-policy="submissions" hidden>which submissions your account sent, and when, and what you sent while it waits for a first look (see “When you submit an app”).</li>
         </ul>
-        <p>To check the proof, our server asks GitHub or Codeberg for the public description of the account the app belongs to, for the
+        <p>To check the proof, our server asks the site that has the app's source code (GitHub, Codeberg or another Forgejo server) for the public description of the account the app belongs to, for the
           file you put into the repository, for the account's list of public repositories, and for the
           public dates of the account, its repositories and the app's release. It doesn't tell them who asks.</p>
         <p><b class="inline">Our reviewers can see</b> who manages which app, how that was proved, and your request. Other visitors can't.
@@ -808,11 +810,11 @@
         and catalog so the store also works offline. This is needed for features you use<span data-policy="no-accounts"> and is never sent anywhere</span>
         (§ 25(2) TDDDG).<span data-policy="accounts" hidden> None of it is sent anywhere, except your favourites while you are signed in and sync them.</span> Clearing this site's data in your browser removes it. The Platform test report stays on your device
         unless you copy it yourself.</p>
-      <p data-policy="accounts" hidden>If you sign in, your browser also keeps a sign-in key, the name of your Fediverse server, your account's number and the changes to your favourites that weren't sent yet, and until
+      <p data-policy="accounts" hidden>If you sign in, your browser also keeps a sign-in key, the name of your Fediverse server, your account's number, what your profile page shows about you (such as your name and how many apps you rated) and the changes to your favourites that weren't sent yet, and until
         you close the tab a rating or review you started. The sign-in pages on our own server use cookies that are needed for
         signing in and out and nothing else. One of them holds a random value that ties the sign-ins of this browser together,
         so that signing out in one place signs you out everywhere in this browser; it stays up to 180 days after your last
-        sign-in here, also after signing out. Signing out in the store removes the key and your synced favourites from the device. If you sign out on our server's own pages, or a
+        sign-in here, also after signing out. Signing out in the store removes the key, what your profile page showed and your synced favourites from the device. If you sign out on our server's own pages, or a
         sign-in runs out, the favourites stay on the device until you sign out in the store or another account signs in there.</p>
 
       <h3>Delta Chat's app picker</h3>

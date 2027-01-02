@@ -18,8 +18,8 @@ into the policy of an open store if something really enforces it.
 | What | Period | Enforced by |
 | --- | --- | --- |
 | Accounts nobody signs in to | deleted after 24 months | the service, once a day: accounts with no sign-in for `XDCSTORE_DELETE_UNUSED_DAYS` (default 730) are deleted like with "Delete my account" |
-| Logs of the service and the web server in front of it | 14 days | **missing**: set it on the server. Container logs are often limited by size, not by time, and the system log (`/var/log/syslog`) can keep a copy for weeks, so check both. Backups can hold logs for 7 more days. The service's log names accounts by number only (sign-ins, moderation decisions, role changes), never by name, handle or key |
-| What the Delta Chat sign-in bot knows (name, chat address, key, messages) | 30 days after the last contact | the bot of `loginbot/` (`LOGINBOT_FORGET_AFTER_DAYS`, #95). Deleting a store account doesn't tell the bot, so it forgets that person after the same 30 days |
+| Logs of the service and the web server in front of it | 14 days | **you**: nothing in this repository limits them. Container logs are often limited by size, not by time, and the system log (`/var/log/syslog`) can keep a copy for weeks, so check both. Backups can hold logs for 7 more days. The service's log names accounts by number only (sign-ins, moderation decisions, role changes), never by name, handle or key |
+| What the Delta Chat sign-in bot knows (name, chat address, key, messages) | 30 days after the last contact | the bot of `loginbot/` (`LOGINBOT_FORGET_AFTER_DAYS`). Deleting a store account doesn't tell the bot, so it forgets that person after the same 30 days |
 | Backups of the server | 7 days | the backup settings of the server. Longer backups need a longer period in the policy |
 | Synced favourites | until the person removes them, turns off “Sync favourites” or deletes the account (also after 24 months unused) | the service (`favourites.rs`) |
 | What developers send, until a reviewer lets it through | until the decision, or until the sender takes it back or deletes the account. If it is turned down: texts, file and screenshots at once, the app's id, name and the reason after 30 days | the service (`waiting.rs`) |
@@ -43,7 +43,7 @@ After restoring a backup, delete the accounts again that were deleted since it w
 2. Set the repository variable `STORE_SERVICE_HOST` (company and country).
 3. Delta Chat: the policy says that you run the sign-in bot yourself, on your own server. Change that if somebody else
    runs yours.
-4. Link the policy from both sign-in pages: the store's sign-in sheet and the service's `/login` (both do since #29;
+4. Link the policy from both sign-in pages: the store's sign-in sheet and the service's `/login` (both do;
    `/login` links to the first of `XDCSTORE_STORE_ORIGINS`).
 5. Set the repository variable `STORE_SERVICE_URL` (the deploy fills `xdcstore-service` from it), update the date
    under "Last updated", and run the Pages workflow.
