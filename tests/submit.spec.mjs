@@ -212,3 +212,52 @@ test("an upload needs the confirmation that it stays public", async ({ page }) =
   await expect(page.locator("#problems li")).toHaveCount(0);
   await expect(page.locator("#upload")).toHaveAttribute("aria-disabled", "false");
 });
+
+test.describe("other Forgejo servers", () => {
+  // the page as the deploy writes it for a store with two servers in its list
+  const open = async (page, servers) => {
+    await page.route("**/submit/", async (r) => {
+      const res = await r.fetch();
+      await r.fulfill({ response: res, body: (await res.text()).replace('name="xdcstore-forgejo-servers" content="codeberg.org"', `name="xdcstore-forgejo-servers" content="${servers}"`) });
+    });
+    await page.goto("/submit/");
+  };
+  const repo = (page) => page.locator('input[name="repo"]');
+  const paste = async (page, link) => { await repo(page).fill(link); await repo(page).blur(); };
+
+  test("the form follows a pasted link to a server on the store's list", async ({ page }) => {
+    await open(page, "codeberg.org forge.example");
+    await fill(page);
+    await expect(page.locator(".source-card", { hasText: "Forgejo releases" })).toContainText("The same for Codeberg and forge.example. On another Forgejo server?");
+    await paste(page, "https://forge.example/ada/app/releases");
+    await expect(page.locator('input[name="source"][value="codeberg"]')).toBeChecked();
+    await expect(page.locator('select[name="forge"]')).toHaveValue("forge.example");
+    await expect(page.locator("#preview")).toContainText('"repo": "ada/app",\n  "forge": "forge.example"');
+    await expect(page.locator("#problems li")).toHaveCount(0);
+    await page.reload(); // the draft keeps it
+    await expect(page.locator('select[name="forge"]')).toHaveValue("forge.example");
+    await page.selectOption('select[name="forge"]', "codeberg.org");
+    await expect(page.locator("#preview")).toContainText('"forge": "codeberg.org"');
+    await paste(page, "https://github.com/ada/app");
+    await expect(page.locator('input[name="source"][value="repo"]')).toBeChecked();
+    await expect(page.locator("#preview")).not.toContainText('"forge"');
+  });
+
+  test("says which servers work and what to do with an app on another one", async ({ page }) => {
+    await fill(page);
+    await paste(page, "https://git.example/ada/app");
+    await expect(page.locator("#problems li")).toHaveText([/^"Codeberg repository" is on git\.example, but this store reads releases only from github\.com, codeberg\.org\./]);
+    await expect(page.locator("#open-pr")).toHaveAttribute("aria-disabled", "true");
+    await expect(page.locator("#forge-row")).toBeHidden(); // nothing to choose from
+    await page.reload(); // the draft doesn't turn it into an app on Codeberg
+    await expect(repo(page)).toHaveValue("https://git.example/ada/app");
+    await expect(page.locator("#problems li")).toHaveCount(1);
+    await expect(page.locator("#forge-help")).toContainText("This store reads releases from codeberg.org.");
+    expect(new URL(await page.locator("#ask-server").getAttribute("href")).pathname).toBe("/experintellia/miniapps.chat-data/issues/new");
+    await page.click("#use-link");
+    await expect(page.locator('input[name="xdc_url"]')).toBeFocused();
+    await page.keyboard.type("https://git.example/ada/app/releases/download/v1/app.xdc");
+    await page.fill('input[name="source_code_url"]', "https://git.example/ada/app");
+    await expect(page.locator("#problems li")).toHaveCount(0);
+  });
+});

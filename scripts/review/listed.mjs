@@ -4,17 +4,17 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { DATA } from "../data.mjs";
+import { DATA, forgejoServers } from "../data.mjs";
 
 // the same as RELEASE in scripts/store_data.py
-const RELEASE = /^https:\/\/(github\.com|codeberg\.org)\/([^/]+\/[^/]+)\/releases\/download\/([^/]+)\/([^/?#]+)/;
+const RELEASE = /^https:\/\/([^/]+)\/([^/]+\/[^/]+)\/releases\/download\/([^/]+)\/([^/?#]+)/;
 
 /** The app id of a catalog.json entry, as in pins.json (the same rules as scripts/build_apps.py `app_id_of`). */
 export const appIdOf = (a) => a.xdcget || (a.asset ? a.asset.replace(/\.xdc$/, "") : a.repo.split("/")[1].toLowerCase());
 
-/** A pin as the content of a "listed" file, or null if the app wasn't released on GitHub or Codeberg. */
-export function versionOf(pin) {
-  const m = (pin.urls || []).map((u) => RELEASE.exec(u)).find(Boolean);
+/** A pin as the content of a "listed" file, or null if the app wasn't released on GitHub or one of the store's Forgejo servers. */
+export function versionOf(pin, servers = forgejoServers()) {
+  const m = (pin.urls || []).map((u) => RELEASE.exec(u)).find((x) => x && ["github.com", ...servers].includes(x[1]));
   if (!m) return null;
   return { repo: m[2], ...(m[1] === "github.com" ? {} : { forge: m[1] }), asset: decodeURIComponent(m[4]),
     version: decodeURIComponent(m[3]), sha256: pin.sha256, ...(pin.released_at ? { released_at: pin.released_at } : {}), listed: true };
@@ -33,7 +33,7 @@ export function listedApps(root = DATA) {
   for (const item of read("catalog.json").apps || []) {
     const appId = appIdOf(item), id = appId.toLowerCase(), pin = pins[appId];
     if (!pin) continue;
-    let sub = versionOf(pin);
+    let sub = versionOf(pin, forgejoServers(root));
     const file = path.join("catalog", `${id}.json`);
     if (fs.existsSync(path.join(root, file))) {
       let own;

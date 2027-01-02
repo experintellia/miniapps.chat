@@ -14,6 +14,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 import build_apps as build  # noqa: E402
 import pin_apps  # noqa: E402
+import store_data  # noqa: E402
 
 
 def xdc(text: str) -> bytes:
@@ -147,6 +148,18 @@ class Pins(unittest.TestCase):
         [app] = build.build_catalog_apps()
         self.assertEqual((app["version"], app["released"], app["license"], app["description"]), ("v2", "2026-12-20", "MIT", "Pinned text"))
         self.assertEqual((build.OUT / "one-app.xdc").read_bytes(), NEW)
+
+    def test_releases_on_another_forgejo_server_count_once_the_store_lists_it(self):
+        pin = {"urls": ["https://forge.example/ada/one/releases/download/v1/one.xdc"], "source_code_url": "https://forge.example/ada/one"}
+        self.assertIsNone(build.source_at_version(pin))
+        self.assertEqual([], build.readme_urls(pin["source_code_url"]))
+        (self.root / "store.json").write_text('{"format": 1, "forgejo_servers": ["forge.example"]}')
+        self.assertEqual("https://forge.example/ada/one/src/tag/v1", build.source_at_version(pin))
+        self.assertEqual("https://forge.example/ada/one/raw/branch/main/README.md", build.readme_urls(pin["source_code_url"])[0][0])
+        self.assertEqual("https://forge.example/ada/one/raw/branch/main/a.png", build.raw_image_url("https://forge.example/ada/one/src/branch/main/a.png"))
+        for wrong in ("forge.example", ["https://forge.example"], ["github.com"], ["127.0.0.1:3000"]):
+            (self.root / "store.json").write_text(json.dumps({"format": 1, "forgejo_servers": wrong}))
+            self.assertIn("forgejo_servers", "".join(store_data.problems(self.root)), wrong)
 
     def test_an_update_merged_without_an_approval_is_ignored(self):
         with contextlib.redirect_stderr(io.StringIO()) as err:
