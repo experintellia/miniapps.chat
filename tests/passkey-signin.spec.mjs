@@ -76,12 +76,44 @@ test.describe("signing in with a passkey alone", () => {
     await other.close();
   });
 
-  test("without a role, a fresh sign-in throws out a passkey somebody else has added, and ends its sessions", async ({ page, browser }) => {
+  // both in one test, for the limit of 20 sign-ins
+  test("passkeys are named by model or connection and can be renamed; without a role, a fresh sign-in throws out a passkey somebody else has added, and ends its sessions", async ({ page, browser }) => {
     const thief = await (await browser.newContext()).newPage();
-    await device(thief);
+    await device(thief, { transport: "usb" });
     await signInHere(thief, EVE, "/passkey");
+    const names = await thief.evaluate(() => {
+      const name = (id, ways, { manager, long, ...more } = {}) => {
+        const data = [...Array(37).fill(7), ...id.replaceAll("-", "").match(/../g).map((x) => parseInt(x, 16)), ...Array(long ? 300 : 20).fill(1)];
+        const size = long ? [0x59, data.length >> 8, data.length & 255] : [0x58, data.length];
+        const attestationObject = new Uint8Array([0xa1, 0x68, ...new TextEncoder().encode("authData"), ...size, ...data]).buffer;
+        // some password managers leave out the two functions
+        return passkeyName({ response: { attestationObject, ...(!manager && { getAuthenticatorData: () => new Uint8Array(data).buffer, getTransports: () => ways }) }, ...more }).split(" on ")[0];
+      };
+      const one = "bada5566-a7aa-401f-bd96-45619a55120d", none = "00000000-0000-0000-0000-000000000000";
+      return [name(one, ["internal"]), name(one, [], { manager: true }), name(one, [], { manager: true, long: true }), name("8876631b-d4a0-427f-5773-0ec71c9e0279", ["usb"]),
+        name(none, ["nfc", "usb"]), name(none, ["hybrid"]), name(none, ["internal", "hybrid"]), name(none, [], { manager: true }), passkeyName({ response: {} }).split(" on ")[0]];
+    });
+    expect(names).toEqual(["1Password, added", "1Password, added", "1Password, added", "Solo, added", "Security key (USB, NFC), added", "Phone or tablet, added", "Made", "Made", "Made"]);
     await thief.getByRole("button", { name: "Add passkey" }).click();
     await expect(thief.locator(".keys li")).toHaveCount(1);
+    await expect(thief.locator(".keys b")).toHaveText(/^Security key \(USB\), added on /);
+    await thief.getByRole("button", { name: /^Rename/ }).click();
+    const field = thief.getByLabel("Name of this passkey");
+    await expect(field).toBeFocused();
+    await fine(thief);
+    await field.fill(" ");
+    await field.press("Enter");
+    await expect(thief.getByRole("alert")).toHaveText("Please type a name.");
+    await field.fill("Blue key <b>");
+    await field.press("Enter");
+    await expect(thief.locator(".keys b")).toHaveText("Blue key <b>");
+    await thief.reload();
+    await expect(thief.locator(".keys b")).toHaveText("Blue key <b>");
+    await thief.getByRole("button", { name: /^Rename/ }).click();
+    await field.press("Escape");
+    await expect(thief.getByRole("button", { name: "Rename: Blue key <b>" })).toBeFocused();
+    expect((await thief.request.put(`${SVC}/api/passkeys/99`, { headers: { "x-xdcstore": "1" }, data: { name: "x" } })).status()).toBe(404);
+    expect((await thief.request.put(`${SVC}/api/passkeys/99`, { data: { name: "x" } })).status()).toBe(403);
     await thief.goto(`${SVC}/auth/passkey?next=%2Fpasskey`);
     await expect(thief).toHaveURL(`${SVC}/passkey`); // signed in with it
     await signInHere(page, EVE, "/passkey");
@@ -118,6 +150,7 @@ test.describe("signing in with a passkey alone", () => {
     await expect(page.getByRole("button", { name: "Sign in again" })).toBeVisible();
     expect(await status(page, "/api/reviews/queue")).not.toBe(200);
     for (const [url, method] of [["/api/passkeys/add", "POST"], ["/api/passkeys/confirm", "POST"], ["/api/passkeys/1", "DELETE"], ["/api/passkeys/backup/use", "POST"]]) expect(await status(page, url, method), url).not.toBe(200);
+    expect((await page.request.put(`${SVC}/api/passkeys/1`, { headers: { "x-xdcstore": "1" }, data: { name: "x" } })).status()).toBe(403);
     await signInHere(page, MIA, "/passkey?next=%2Fmoderate");
     await expect(page.locator("main")).toContainText("You already have passkeys");
     await fine(page);

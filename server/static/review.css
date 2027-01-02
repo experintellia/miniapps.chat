@@ -412,6 +412,10 @@ table.counts tbody th { font-weight: 600; }
 .keys { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px; }
 .keys li { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .keys li > div { min-width: 0; }
+.keys b { overflow-wrap: anywhere; }
+.keys .renaming { flex-wrap: wrap; justify-content: start; }
+.renaming input { flex: 1 1 100%; font-size: 16px; }
+.renaming .err { flex-basis: 100%; }
 .auth .top ~ main.narrow { padding-top: 32px; }
 .top a.link { text-decoration: none; }
 .link.inline { padding: 0; min-height: 24px; text-decoration: underline; }
