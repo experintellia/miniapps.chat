@@ -257,6 +257,9 @@ pub fn router(state: Arc<AppState>) -> Router {
     Router::new()
         .route("/", get(|| async { Redirect::to("/review") }))
         .route("/healthz", get(|| async { "ok" }))
+        .route("/favicon.ico", get(favicon))
+        .route("/apple-touch-icon.png", get(touch_icon))
+        .route("/apple-touch-icon-precomposed.png", get(touch_icon))
         .route("/login", get(login_page))
         .route("/logout", post(auth::logout))
         .route("/account", get(account_page))
@@ -748,20 +751,37 @@ fn asset(ct: &'static str, body: &'static str) -> Response {
 const LOGIN_CSP: &str = "default-src 'self'; style-src 'self'; img-src 'self' data:; \
 frame-ancestors 'none'; base-uri 'none'";
 
-/// The page with the store's icon for the browser tab, when the store's address is known. So a store with
+/// The page with the store's icon for the browser tab and a phone's Home Screen, when the store's address is known. So a store with
 /// its own icon has it here too.
 fn with_icon(cfg: &config::Config, html: &str) -> String {
     match cfg.store_origins.first() {
         Some(o) => html.replacen(
             "</head>",
             &format!(
-                "<link rel=\"icon\" href=\"{}/icons/favicon.png\">\n</head>",
+                "<link rel=\"icon\" href=\"{0}/icons/favicon.png\">\n\
+                <link rel=\"apple-touch-icon\" href=\"{0}/icons/apple-touch-icon.png\">\n</head>",
                 esc(o)
             ),
             1,
         ),
         None => html.to_string(),
     }
+}
+
+/// The same for browsers and password managers that only look at the usual addresses, like /favicon.ico.
+fn store_icon(st: &AppState, file: &str) -> Response {
+    match st.cfg.store_origins.first() {
+        Some(o) => Redirect::temporary(&format!("{o}/icons/{file}")).into_response(),
+        None => StatusCode::NOT_FOUND.into_response(),
+    }
+}
+
+async fn favicon(State(st): State<Arc<AppState>>) -> Response {
+    store_icon(&st, "favicon.png")
+}
+
+async fn touch_icon(State(st): State<Arc<AppState>>) -> Response {
+    store_icon(&st, "apple-touch-icon.png")
 }
 
 /// Pictures may also come from the store: the app icons and the store's own.
