@@ -305,7 +305,7 @@
     <div class="sheet-bar"><button class="back glass" data-close aria-label="Back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4.5 7.5 12l7.5 7.5"/></svg></button></div>
     <div class="sheet-body">
       <div style="padding: 0 var(--pad)"><h2 id="allapps-title" class="big">All apps</h2>
-        <p class="muted">Newest first. A handpicked test selection, not a ranking.</p></div>
+        <p class="muted">Newest first.</p></div>
       <ul id="chart" class="chart plain" role="list"></ul>
     </div>
   </div>
@@ -354,8 +354,7 @@
       <p><span data-policy="no-accounts">Ratings, reviews and app submissions are planned.</span><span data-policy="accounts" hidden>Sign in
         to rate and review apps, and to keep your favourites on all your devices. App submissions are planned.</span></p>
       <h3 class="about-sub">Still a prototype</h3>
-      <p>Things may change or break. The apps listed are a handpicked selection for testing the store, not a
-        ranking. An app that is missing isn't worse, just not added yet.</p>
+      <p>Things may change or break.</p>
       <ul class="menu links">
         <li><button id="about-webxdc"><span class="mi logo"><img src="messengers/webxdc.png" alt="" loading="lazy"></span><span><b>What is webxdc?</b><span class="muted">How the apps work and which messengers run them</span></span><span class="chev" aria-hidden="true">›</span></button></li>
         <li><a href="https://github.com/experintellia/miniapps.chat"><span class="mi grey" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#i-code"/></svg></span><span><b>Source code &amp; plan</b><span class="muted">Made by experintellia, on GitHub</span></span><span class="chev" aria-hidden="true">›</span></a></li>
@@ -920,13 +919,15 @@
     <div class="sheet-bar"><button class="back glass" data-close aria-label="Back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4.5 7.5 12l7.5 7.5"/></svg></button></div>
     <div class="sheet-body pad policy">
       <h2 id="terms-title" class="big">Terms of use</h2>
-      <p class="muted small">Last updated 27 December 2026.</p>
+      <p class="muted small">Last updated 2 January 2027.</p>
 
       <div class="notice">
         <b>In short</b>
         <ul>
-          <li>The store is free, and you don't need an account.</li>
+          <li data-policy="no-accounts">The store is free, and you don't need an account.</li>
+          <li data-policy="accounts" hidden>The store is free, and you don't need an account to get apps.</li>
           <li>The apps are made by their developers and keep their own licences.</li>
+          <li data-policy="accounts" hidden>Reviews should be honest and about the app. We read them before they appear.</li>
           <li>Anyone can report a problem. A person decides, and we explain the decision.</li>
         </ul>
       </div>
@@ -939,6 +940,31 @@
       <h3>Using the apps</h3>
       <p>Each app has its own licence from its developer. An app page shows the licence if we know it, and links to the
         source code where there is one. What you share inside an app goes to the people in your chat, not to this store.</p>
+
+      <section data-policy="accounts" hidden>
+        <h3>Your account</h3>
+        <p>You can sign in with Delta Chat or a Fediverse account to rate and review apps, keep your favourites on all your devices
+          and manage apps you made. You don't have to, and you can delete your account at any time under “Your account” in Profile.
+          What we save about you is in the <a href="#privacy">privacy policy</a>.</p>
+        <p>Please sign in only with accounts that are yours, and only claim apps that you made or look after.</p>
+
+        <h3>Ratings and reviews</h3>
+        <p>Say what you think, good or bad. We ask you to:</p>
+        <ul>
+          <li>write about the app, from your own experience;</li>
+          <li>stay respectful, also when you didn't like it;</li>
+          <li>leave out personal data about other people, advertising, and anything under “What we don't list” below;</li>
+          <li>not rate an app with several accounts, or in exchange for money or favours, and to say so in your review if the app is yours.</li>
+        </ul>
+        <p>A moderator reads every review, and every change to one, before it appears. We don't turn a review down because it is critical. If we
+          don't publish it or take it down later, you see the reason with your review in Profile. Everyone who is signed in can report
+          a published review, and a moderator then looks at it again.</p>
+        <p>What you write stays yours. You allow us to show it in this store and in the public files the store is made of, for as long as you
+          don't delete it. You can change or delete your ratings and reviews at any time. Our backups keep deleted ones for up to 7 more
+          days, and we can't delete copies that other people have made.</p>
+        <p>If somebody breaks these rules again and again, or rates with fake accounts, we may remove their ratings and reviews or close
+          their account. We look at each case first, and do no more than the problem needs.</p>
+      </section>
 
       <h3>What we don't list</h3>
       <p>We don't list, or take out again, apps, texts and pictures that:</p>
