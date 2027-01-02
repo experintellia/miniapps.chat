@@ -33,8 +33,10 @@ const CODE_LIFE: i64 = 7 * 86_400;
 /// The file for claiming one app, at the top of its repository's default branch.
 pub const FILE: &str = "xdc-claim.txt";
 /// What that file has to say besides the code, so nobody merges it without knowing what it does.
-pub const SENTENCE: &str =
-    "The xdc store account that was given this code may manage this app's page in the store.";
+/// It names the store, so a code for one store isn't taken for another's.
+fn sentence(store: &str) -> String {
+    format!("The {store} account that was given this code may manage this app's page in the store.")
+}
 
 /// Where an app's source is, if the store can check who it belongs to.
 #[derive(Clone, Debug, PartialEq)]
@@ -131,8 +133,8 @@ fn new_code() -> String {
     format!("xdc-claim-{tail}")
 }
 
-fn file_text(code: &str) -> String {
-    format!("{SENTENCE}\n{code}\n")
+fn file_text(store: &str, code: &str) -> String {
+    format!("{}\n{code}\n", sentence(store))
 }
 
 /// The code as a word of its own, not as the start of a longer one.
@@ -142,9 +144,9 @@ fn has_code(text: &str, code: &str) -> bool {
 }
 
 /// The file allows the claim: our sentence (however its lines are broken) and the code.
-fn file_allows(text: &str, code: &str) -> bool {
+fn file_allows(text: &str, store: &str, code: &str) -> bool {
     let words: Vec<&str> = text.split_whitespace().collect();
-    words.join(" ").contains(SENTENCE) && has_code(text, code)
+    words.join(" ").contains(&sentence(store)) && has_code(text, code)
 }
 
 /// The day of an ISO date, in days since 1970.
@@ -452,7 +454,7 @@ pub async fn start(
         .collect();
     list.sort_by_cached_key(|a| a["name"].as_str().unwrap_or_default().to_lowercase());
     Ok(Json(
-        json!({ "me": u.id, "asked": asked, "code": code, "expires": expires, "file": FILE, "file_text": file_text(&code), "apps": list }),
+        json!({ "me": u.id, "asked": asked, "code": code, "expires": expires, "file": FILE, "file_text": file_text(&st.cfg.store_name, &code), "apps": list }),
     ))
 }
 
@@ -521,7 +523,7 @@ pub async fn claim(
     } else {
         let text = host.file(&source).await.map_err(silent)?;
         match text {
-            Some(t) if file_allows(&t, &code) => {}
+            Some(t) if file_allows(&t, &st.cfg.store_name, &code) => {}
             Some(t) if has_code(&t, &code) => {
                 return Err(fail(
                     StatusCode::UNPROCESSABLE_ENTITY,
@@ -792,9 +794,16 @@ mod tests {
         );
         assert!(!has_code(&format!("{c}x"), &c));
         assert!(!has_code("", &c));
-        assert!(file_allows(&file_text(&c), &c));
-        assert!(file_allows(&file_text(&c).replace(" may ", "\r\nmay "), &c));
-        assert!(!file_allows(&c, &c), "the file has to say what it does");
+        assert!(file_allows(&file_text("My store", &c), "My store", &c));
+        assert!(file_allows(
+            &file_text("My store", &c).replace(" may ", "\r\nmay "),
+            "My store",
+            &c
+        ));
+        assert!(
+            !file_allows(&c, "My store", &c),
+            "the file has to say what it does"
+        );
     }
 
     #[test]

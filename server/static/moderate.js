@@ -4,6 +4,7 @@
 
 const $ = (s, r = document) => r.querySelector(s);
 const main = $("#main");
+const SITE = document.title.split(" · ").slice(1).join(" · "); // the store's name, as the server put it into the title
 let me = null, store = null, reasons = [], alone = false, apps = {};
 let tab = location.hash.slice(1) || "waiting";
 
@@ -462,7 +463,7 @@ function drawTabs() {
     b.setAttribute("aria-selected", String(k === tab));
     b.tabIndex = k === tab ? 0 : -1;
   }
-  document.title = `${tabs.find(([k]) => k === tab)?.[1] || "Reviews"} · Moderation · xdc store`;
+  document.title = `${tabs.find(([k]) => k === tab)?.[1] || "Reviews"} · Moderation · ${SITE}`;
   return bar;
 }
 async function show() {

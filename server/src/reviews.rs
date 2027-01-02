@@ -225,6 +225,14 @@ pub async fn queue(
             .waiting_of(q.user.unwrap_or_default(), MAX_AT_ONCE, m.id),
         n => st.db.queue(which, n, m.id),
     };
+    let list = list.map(|mut l| {
+        // the store's own name looks official too
+        let store = st.cfg.store_name.to_lowercase();
+        for r in &mut l {
+            r.author.name_warning |= r.author.name.to_lowercase().contains(&store);
+        }
+        l
+    });
     let counts = st.db.queue_counts();
     match (list, counts) {
         (Ok(l), Ok((waiting, reported))) => Json(json!({

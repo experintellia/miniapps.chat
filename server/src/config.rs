@@ -8,6 +8,9 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 pub struct Config {
+    /// What the store is called, on this service's pages and on the permission screen of Fediverse servers:
+    /// XDCSTORE_NAME, by default the host of the first store origin (see `store_name`).
+    pub store_name: String,
     /// Address to listen on, e.g. 127.0.0.1:8080 behind a reverse proxy with TLS.
     pub listen: String,
     /// Public base URL of this service, e.g. https://review.store.example. Optional; when it is https,
@@ -221,6 +224,21 @@ fn origins(name: &str) -> Vec<String> {
         .collect()
 }
 
+/// The configured name on one line, else the store's domain, else the neutral name the site has too
+/// (scripts/set_store_name.py).
+fn store_name(name: Option<String>, origins: &[String]) -> String {
+    let name = name.unwrap_or_default();
+    let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
+    if !name.is_empty() {
+        return name;
+    }
+    origins
+        .first()
+        .and_then(|o| reqwest::Url::parse(o).ok())
+        .and_then(|u| u.host_str().map(str::to_string))
+        .unwrap_or_else(|| "xdc store".into())
+}
+
 /// Who may send apps from the developer pages.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Submit {
@@ -260,6 +278,7 @@ impl Config {
             .map(PathBuf::from)
             .unwrap_or_else(|| "data".into());
         let cfg = Self {
+            store_name: store_name(var("XDCSTORE_NAME"), &origins("XDCSTORE_STORE_ORIGINS")),
             export_dir: var("XDCSTORE_EXPORT_DIR")
                 .map(PathBuf::from)
                 .unwrap_or_else(|| data_dir.join("public")),
@@ -441,6 +460,14 @@ mod tests {
         ] {
             assert_eq!(normalize_identity(bad), None, "{bad:?}");
         }
+    }
+
+    #[test]
+    fn store_name_is_set_or_the_domain() {
+        let o = ["https://store.example".to_string()];
+        assert_eq!(store_name(Some(" My\n store ".into()), &o), "My store");
+        assert_eq!(store_name(None, &o), "store.example");
+        assert_eq!(store_name(None, &[]), "xdc store");
     }
 
     #[test]
