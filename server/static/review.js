@@ -894,7 +894,14 @@ function loadMonaco() {
       [`self.MonacoEnvironment={baseUrl:${JSON.stringify(new URL(MONACO + "/..", location.href).href + "/")}};importScripts(${JSON.stringify(new URL(MONACO + "/base/worker/workerMain.js", location.href).href)});`],
       { type: "text/javascript" })) };
     const s = el("script", { src: `${MONACO}/loader.js` });
-    s.onload = () => { window.require.config({ paths: { vs: MONACO } }); window.require(["vs/editor/editor.main"], () => resolve(window.monaco), reject); };
+    s.onload = () => { window.require.config({ paths: { vs: MONACO } }); window.require(["vs/editor/editor.main"], () => {
+      // on changed lines Monaco's own dark colours are too close to the code's: fainter lines, lighter comments, < and >
+      const change = { insertedLine: "#9bb95512", insertedText: "#9ccc2c1a", removedLine: "#ff000024", removedText: "#ff000030" };
+      window.monaco.editor.defineTheme("dark", { base: "vs-dark", inherit: true,
+        colors: Object.fromEntries(Object.entries(change).map(([k, v]) => [`diffEditor.${k}Background`, v])),
+        rules: [{ token: "comment", foreground: "7fb069" }, ...["html", "xml"].map((l) => ({ token: `delimiter.${l}`, foreground: "b4b4b4" }))] });
+      resolve(window.monaco);
+    }, reject); };
     s.onerror = () => reject(new Error("Monaco could not be loaded"));
     document.head.append(s);
   });
@@ -982,7 +989,7 @@ function codeView(at, files) {
     try {
       const monaco = await loadMonaco();
       const dark = matchMedia("(prefers-color-scheme: dark)").matches;
-      if (!editor) { pane.replaceChildren(); editor = monaco.editor.create(pane, { readOnly: true, domReadOnly: true, automaticLayout: true, minimap: { enabled: true }, theme: dark ? "vs-dark" : "vs", wordWrap: "on", scrollBeyondLastLine: false, ...slim() }); }
+      if (!editor) { pane.replaceChildren(); editor = monaco.editor.create(pane, { readOnly: true, domReadOnly: true, automaticLayout: true, minimap: { enabled: true }, theme: dark ? "dark" : "vs", wordWrap: "on", scrollBeyondLastLine: false, ...slim() }); }
       editor.updateOptions({ ariaLabel: f.name });
       const old = editor.getModel();
       editor.setModel(monaco.editor.createModel(text, lang));
@@ -1059,7 +1066,7 @@ function differ(pane, labels) {
     try {
       const monaco = await loadMonaco();
       const dark = matchMedia("(prefers-color-scheme: dark)").matches;
-      if (!editor) { pane.replaceChildren(); editor = monaco.editor.createDiffEditor(pane, { readOnly: true, originalEditable: false, automaticLayout: true, theme: dark ? "vs-dark" : "vs", renderSideBySide: pane.clientWidth > 700, diffWordWrap: "on", wordWrap: "on", scrollBeyondLastLine: false, ...slim() }); }
+      if (!editor) { pane.replaceChildren(); editor = monaco.editor.createDiffEditor(pane, { readOnly: true, originalEditable: false, automaticLayout: true, theme: dark ? "dark" : "vs", renderSideBySide: pane.clientWidth > 700, diffWordWrap: "on", wordWrap: "on", scrollBeyondLastLine: false, ...slim() }); }
       editor.getOriginalEditor().updateOptions({ ariaLabel: `${name}, ${labels[0]}` });
       editor.getModifiedEditor().updateOptions({ ariaLabel: `${name}, ${labels[1]}` });
       const old = editor.getModel();
