@@ -3,17 +3,18 @@
 For whoever looks after a store that is set up already. Setting one up: [SELF-HOSTING.md](SELF-HOSTING.md). The examples use
 `review.store.example` for the address of the service.
 
-The team pages on the service are **Reviews** (`/moderate`), **Submissions** (`/review`) and **Downloads** (`/downloads`). Without the
-service, apps are reviewed in normal pull requests, and the rest doesn't exist.
+The team pages on the service are **Reviews** (`/moderate`) and, for reviewers only, **Submissions** (`/review`), **Claims** (`/claims`) and
+**Downloads** (`/downloads`). Without the service, only [updates](#without-the-service), reports and deploys are left to do.
 
 | When | Do this |
 | --- | --- |
 | There is a pull request for a new version | [Review the update](#updates-of-apps) |
 | A review of an app is waiting, or was reported | [Moderate it](#reviews-of-apps) |
+| A developer asks to manage an app | Decide under **Claims** ([how it works](SERVER.md#claiming-an-app)) |
 | An email reports a problem, or asks about personal data | [REPORTS.md](REPORTS.md), [PRIVACY.md](PRIVACY.md#requests-from-people) |
 | A developer asks for another look at their app | [REVIEWING.md](REVIEWING.md#when-a-developer-asks-for-another-look) |
 | An app has to go quickly | [REPORTS.md](REPORTS.md#when-a-report-arrives), step 2, then run the deploy workflow |
-| You changed a repository variable | run *Actions → Deploy store to GitHub Pages* |
+| You changed a `STORE_…` variable, `DATA_REPO` or `SUBMISSIONS_OPEN` | run *Actions → Deploy store to GitHub Pages* |
 
 ## Updates of apps
 
@@ -21,11 +22,19 @@ Once a day the data repository looks for new releases and opens a pull request f
 
 1. Open it under **Submissions**. It shows what changed since the version in the store.
 2. Try the app in the **Test** tab.
-3. Press **Approve and merge**. Don't use GitHub's own merge button: the version then isn't pinned, and the store keeps the
-   old one.
+3. Press **Approve and merge**. Don't use GitHub's own merge button, because only the review page pins the new file. Without
+   that, an app with its own file in `catalog/` disappears from the store, and one in `catalog.json` stays at an old file.
 
 To skip a version, close the pull request. The next release gets a new one. After a merge, the store has the new version within about an
 hour. More: [SUBMISSIONS.md](SUBMISSIONS.md#updates).
+
+**Merged with GitHub's button by mistake?** Revert the merge. That version isn't offered again, so move the app by hand: with
+`python3 scripts/pin_apps.py <id>` if it is in `catalog.json`, otherwise with a pull request that has the new `version`, approved on the review page.
+
+### Without the service
+
+Nothing pins a merged pull request then. For an app in `catalog.json`, run `python3 scripts/pin_apps.py <id>`, commit that, and close the
+update pull request. For an app in `catalog/`, put the `version` and the `sha256` of the checked file into `catalog/<id>.json` before you merge.
 
 ## Reviews of apps
 
@@ -41,10 +50,11 @@ Look at the chosen name too, because it is published with the review. The page w
 ## People on the team
 
 - **Moderators** decide about written reviews. **Reviewers** can do that and decide about apps.
-- To add someone, let them sign in at `https://review.store.example/login`. The page then shows the value that goes into
-  `XDCSTORE_REVIEWERS` or `XDCSTORE_MODERATORS`; restart the service afterwards. A reviewer can also give a role on
+- To add someone, let them open `https://review.store.example/account` and sign in. The page shows the value that goes into
+  `XDCSTORE_REVIEWERS` or `XDCSTORE_MODERATORS`. Restart the service; they have the role once they sign in again. A reviewer can also give a role on
   **Reviews → People**, without a restart.
-- To remove someone, take them off that list and restart, and check under **People** that the role is gone. Who can sign in as staff:
+- To remove someone, take them off that list and restart, and check under **People** that the role is gone. If it was
+  given there, set it to *No role* there too. Who can sign in as staff:
   [SERVER.md](SERVER.md#login-and-roles).
 
 ## Deploys
@@ -59,7 +69,8 @@ Look at the chosen name too, because it is published with the review. The page w
 
 ## When something is down
 
-- **The service:** the store, Get and the last ratings keep working. Signing in and rating don't. If downloads are
+- **The service:** browsing and Get keep working. Signing in, rating and the team pages don't, and ratings and reviews don't show, unless
+  [the exported files](SERVER.md#ratings-and-the-static-export) are also somewhere else. If downloads are
   counted, Delta Chat Desktop can't load apps; see [Download counts](SERVER.md#download-counts) for what to do in a longer outage.
 - **The login bot:** people can't sign in with Delta Chat. Those who are signed in stay signed in.
 - **A deploy of the store failed:** the published store stays as it was. The log of the workflow names the reason.

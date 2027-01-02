@@ -27,9 +27,8 @@ People can sign in with Delta Chat or a Fediverse account to rate and review app
 release of an app is reviewed before it reaches the store. Sending in an app is built, but not open to everyone yet.
 What else is planned: [docs/PLAN.md](docs/PLAN.md).
 
-> **The listed apps are a handpicked selection** (experintellia's own apps plus many from the
-> official collection). They are not a ranking or a recommendation; apps that are missing
-> aren't worse, just not added yet.
+> **Every app is reviewed before it is listed.** That is not a ranking or a recommendation, and
+> apps that are missing aren't worse, just not added yet.
 
 ## Use the store
 
@@ -91,11 +90,12 @@ python3 scripts/pin_apps.py            # pin apps newly added to catalog.json
 Try the new version, then commit the changes in `data/` in a pull request to the data repository. Set `GITHUB_TOKEN` to
 avoid API rate limits.
 
-- **Pins:** the build only ships a file that matches its pinned checksum. If none of the download links has it anymore, it uses the
-  store's own previous copy, or else leaves the app out with a warning.
+- **Pins:** the build only ships a file that matches its pinned checksum. If none of the download links has it anymore, an app
+  from `catalog.json` uses the store's own previous copy. Otherwise the app is left out with a warning.
 - **Licences:** a pin also records the app's licence, as an [SPDX](https://spdx.org/licenses/) id in `pins.json` and as text in
-  `licenses/<app id>.txt`. If a new version changes it, the script says so; read the new text before you merge. Without a licence that
-  can be looked up, the pin doesn't move. `license` in `catalog.json` wins over the detected id. To read the licences of the
+  `licenses/<app id>.txt`. If a new version changes it, the script says so; read the new text before you merge. If the licence
+  can't be looked up, for example because the host doesn't answer, the pin doesn't move. An app without a licence file is pinned all the same, so
+  check that yourself. `license` in `catalog.json` wins over the detected id. To read the licences of the
   pinned versions again: `python3 scripts/pin_apps.py --licenses [app id ...]`.
 
 ## App data
@@ -183,12 +183,12 @@ npx playwright install chromium
 npm test                                             # the store in a browser, with a fixed catalog and no network
 python3 -m unittest discover -s tests                # the build and the app data tools
 node --test tests/*.test.mjs                         # the checks of submissions and the import
-cd server && cargo test && cargo build               # the service
+(cd server && cargo test && cargo build)             # the service
 ```
 
 `npm test` includes the accessibility checks (`tests/a11y.spec.mjs`). The tests that need the service are skipped unless
 `XDCSTORE_BIN` names it, for example `XDCSTORE_BIN=server/target/debug/xdcstore npx playwright test tests/login.spec.mjs`.
-CI runs everything on each pull request and on pushes to `main`.
+CI runs all but `tests/review-sandbox-domain.spec.mjs` on each pull request and on pushes to `main`.
 
 ## Licence
 

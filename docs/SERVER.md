@@ -18,7 +18,7 @@ cd server
 cargo build --release
 XDCSTORE_PUBLIC_URL=https://review.store.example XDCSTORE_STORE_ORIGINS=https://store.example \
 XDCSTORE_REVIEWERS=fedi:@you@your.server \
-GITHUB_REPO=owner/catalog-repo GITHUB_APP_ID=123456 GITHUB_APP_PRIVATE_KEY_FILE=/etc/xdcstore/app.pem \
+GITHUB_REPO=owner/data-repo GITHUB_APP_ID=123456 GITHUB_APP_PRIVATE_KEY_FILE=/etc/xdcstore/app.pem \
 GITHUB_WEBHOOK_SECRET=... XDCSTORE_DATA=/var/lib/xdcstore \
 ./target/release/xdcstore
 ```
@@ -217,7 +217,7 @@ but never review submissions or moderate.
 
 Roles: **user** (everyone), **moderator** (written reviews), **reviewer** (app submissions, and
 everything a moderator can do). Give them with `XDCSTORE_REVIEWERS` / `XDCSTORE_MODERATORS`; a role from
-configuration is applied at each login and at startup, so taking someone off those lists (and restarting)
+configuration is applied at each login. Taking someone off those lists and restarting
 takes the role away again, open sessions included. A role given by hand (`set_role`) stays until changed
 by hand; configuration wins for anyone it lists. Entries are compared the way logins write them
 (fingerprints in capitals without spaces, Fediverse handles in lower case), so `dc:8a1d 2c3b …` or
@@ -269,7 +269,7 @@ writes `ratings.json` into the export folder (`generated_at` only changes when t
 Put that folder on the CDN (with `XDCSTORE_EXPORT_HOOK`), or let the CDN fetch it from `/public/` on the
 service (served with `Access-Control-Allow-Origin: *`). The store reads it from
 `<meta name="xdcstore-public">`, or from `<service>/public` when that meta tag is empty. If the service
-is down, the store still shows the last averages; only rating stops working.
+is down, the store shows the last averages only if that meta tag names a copy elsewhere.
 
 API for the store (bearer token): `GET /api/ratings/mine`, `PUT /api/ratings/{app}` with
 `{"stars": 1..5}` (404 for an app that isn't in the store), `DELETE /api/ratings/{app}`. 200 rating

@@ -21,7 +21,7 @@ It started from the forum thread
 - **Flags for reviewers stay with reviewers.** Attempted network access, large storage and the like are no public badges: an app with
   such a problem shouldn't reach people at all.
 - **Download counts are a rough signal.** Exact numbers are never public, at most a ranking or groups such as "popular". The app's own
-  developer may see them. Only our own server counts, without addresses or accounts. Release counters of GitHub or
+  developer may see them. Only our own server counts, without saving addresses or accounts. Release counters of GitHub or
   Codeberg say little, because stores fetch a file once and pass it on.
 - **No rankings without data.** App lists carry no numbers, so that they don't look like charts.
 - **No profile pictures**, for anyone. They are harder to moderate than names and distract from the content.
@@ -29,25 +29,23 @@ It started from the forum thread
 
 ## Works today
 
-- The store on Android, iOS, desktop and in the browser, with categories, search, editor's picks and developer pages.
+- The store in Delta Chat's app picker on iOS and desktop (not tried on an Android phone yet), in the browser and as a web app, with categories, search, editor's picks and developer pages.
 - What an app does in a chat, [the Polished badge](POLISHED.md) and public
   [review results](https://github.com/experintellia/miniapps.chat-data/blob/main/APP-REVIEWS.md).
 - Sign-in with Delta Chat or the Fediverse, star ratings, moderated reviews, favourites on all devices
   ([SERVER.md](SERVER.md)).
 - Daily check for new releases, each reviewed before it is listed ([SUBMISSIONS.md](SUBMISSIONS.md#updates)).
-- Problem reports by email ([REPORTS.md](REPORTS.md)) and download counts for reviewers.
+- Problem reports by email ([REPORTS.md](REPORTS.md)) and download counts for reviewers and the app's developer.
+- Pages where developers claim their apps and follow versions, ratings and submissions ([SERVER.md](SERVER.md#developer-pages)).
 - Built, but not open to everyone yet: sending in an app.
 
 ## Next
 
-- Open submissions, and give developers a place to follow their apps. Changes to a donation link need a review, so that a swapped
-  link is caught.
+- Open submissions to everyone.
 - Review results as feedback to the developer who claimed the app, not only as a public list.
-- Spam: weigh ratings ([#118](https://github.com/experintellia/miniapps.chat/issues/118)), block accounts
-  ([#133](https://github.com/experintellia/miniapps.chat/issues/133)).
+- Spam: weigh ratings ([#118](https://github.com/experintellia/miniapps.chat/issues/118)).
 - App reports on the team pages instead of by email ([#122](https://github.com/experintellia/miniapps.chat/issues/122)).
-- App data on other forges: Forgejo ([#121](https://github.com/experintellia/miniapps.chat/issues/121)), GitLab
-  ([#126](https://github.com/experintellia/miniapps.chat/issues/126)).
+- App data on other forges: Forgejo ([#121](https://github.com/experintellia/miniapps.chat/issues/121)).
 
 ## Ideas for later
 
@@ -59,6 +57,10 @@ It started from the forum thread
 - **Sorting and filters** by rating, last update and tags, and **known bugs** with a short note, which say more than a score.
 - **Tell developers** when their app was reviewed or has a problem.
 - **Federation**: take over approved lists from other stores that you trust, and comments from the Fediverse, always through your own moderation.
+- **Trust levels**: mark features that a reviewer has confirmed, and let a store skip reviewing updates of developers it trusts.
+- **Developer profiles** that developers edit themselves. A changed donation link needs a review, so that a swapped one is caught.
+- **Blocking accounts** ([#133](https://github.com/experintellia/miniapps.chat/issues/133)) and app data on GitLab
+  ([#126](https://github.com/experintellia/miniapps.chat/issues/126)), if somebody needs them.
 - **Reproducible builds**: rebuild an app from its source, compare the checksum, and sign the catalog.
 
 ## Open questions

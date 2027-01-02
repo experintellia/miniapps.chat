@@ -15,7 +15,7 @@ So the store is made for **Delta Chat's app picker** first, and as a web app sec
 
 ## The app picker
 
-*Settings → Advanced → App Picker URL*, by default `https://webxdc.org/apps/`. People have to set it once.
+*Settings → Advanced → App Picker URL*, by default `https://webxdc.org/apps/` on phones and `https://apps.testrun.org/` on Desktop. People have to set it once.
 
 **Android** (`WebxdcStoreActivity.java`) shows the page in a web view.
 - Delta Chat's core fetches every request (`rpc.getHttpResponse`), always as a GET. Static hosting works, and CORS doesn't matter.
@@ -38,7 +38,7 @@ Delta Chat Desktop opens `.xdc` files. Dragging one into a chat works too, excep
 Its app picker (`AppPicker/index.tsx`) doesn't show the page. It loads **`<url>/xdcget-lock.json`** and shows a list of its own, so the same store
 address works everywhere. The build writes that file.
 
-- **Order:** always newest `date` first, whatever the order in the file.
+- **Order:** always newest `date` first, whatever the order in the file, except in a search.
 - **Categories:** only *home* (everything), *tool* and *game*. The build turns everything but games into `tool`.
 - **Icons:** always from the default store (`apps.testrun.org`), never from ours, so our own apps show a placeholder (tested). Upstream chose
   this on purpose.

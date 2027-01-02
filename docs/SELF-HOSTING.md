@@ -100,7 +100,8 @@ python3 scripts/pin_apps.py davidsm10-poll   # move this one
 ```
 
 Try the new version, then commit `data/`. With the workflows of [step 6](#6-submissions-optional), the data repository looks for new
-releases by itself once a day and opens a pull request for each. To remove an app, delete it from `catalog.json`, `pins.json`, `reviews.json` and the
+releases by itself once a day and opens a pull request for each. Approve these on the server's review page;
+[without a server](RUNNING.md#without-the-service), pin the version by hand. To remove an app, delete it from `catalog.json`, `pins.json`, `reviews.json` and the
 folders named after it, and run `check_data.py`.
 
 ## 6. Submissions (optional)
