@@ -833,6 +833,7 @@ function renderCategories() {
       el("div", {}, el("b", {}, CATEGORY_LABEL[cat] || capitalize(cat)), el("br"), el("span", {}, `${apps.length} app${apps.length === 1 ? "" : "s"}`)),
       el("div", { class: "cat-apps" }, ...apps.slice(0, 3).map((a) => icon(a, 30))))));
 }
+let listedCat = null; // the category that #cat-list holds
 function showCategory(cat) {
   $("#cat-grid").hidden = !!cat;
   $("#cat-list").hidden = !cat;
@@ -842,7 +843,10 @@ function showCategory(cat) {
   $("#cat-title").replaceChildren(...(cat ? [catIcon(cat, 40), CATEGORY_LABEL[cat] || capitalize(cat)] : ["Categories"]));
   $("#cat-title").classList.toggle("with-icon", !!cat);
   $("#cat-polished").hidden = !!cat || $("#cat-polished").classList.contains("none");
-  if (cat) $("#cat-list").replaceChildren(...allApps.filter((a) => inCategory(a, cat)).map((a) => tile(a)));
+  // opening an app and going back come through here too: then the list is already there
+  if (!cat || cat === listedCat) return;
+  $("#cat-list").replaceChildren(...allApps.filter((a) => inCategory(a, cat)).map((a) => tile(a)));
+  listedCat = cat;
 }
 $("#cat-back").addEventListener("click", () => back());
 // the bar gets its glass background once the page scrolls, and the title once the big one is under the bar

@@ -1268,3 +1268,22 @@ test("stars that arrive later show in the lists that are there, which stay where
   await rate(null);
   await expect(tile.locator(".tile-rating")).toHaveCount(0);
 });
+
+test("the list of a category stays as it is while an app from it is open, and changes with the category", async ({ page }) => {
+  await page.goto("/#category/game");
+  const first = page.locator("#cat-list .tile").first();
+  await expect(first).toBeVisible();
+  const before = await first.elementHandle();
+  const names = () => page.locator("#cat-list .open-app").allTextContents();
+  const games = await names();
+  await first.locator(".open-app").click();
+  await expect(page.locator("#detail")).toBeVisible();
+  await page.goBack();
+  await expect(page.locator("#detail")).toBeHidden();
+  expect(await first.evaluate((e, b) => e === b, before)).toBe(true);
+  await page.click("#cat-back");
+  await page.locator(".cat-card", { hasText: "Docs & Notes" }).click();
+  await expect(page.locator("#cat-title")).toContainText("Docs & Notes");
+  expect(await names()).not.toEqual(games);
+  await expect(page.locator("#cat-list .open-app", { hasText: "MD-Docs" })).toBeVisible();
+});
