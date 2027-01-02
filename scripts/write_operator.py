@@ -19,6 +19,7 @@ never from the repository, so a fork shows no one's name until its owner sets th
                           service when someone taps "Get", and the privacy policy says so
   STORE_SERVICE_HOST      company that hosts that service, with its country, for the privacy policy;
                           required with STORE_DOWNLOADS_URL
+  STORE_AI_PROVIDER       company that runs the AI model for reviews, with its country, likewise
   GITHUB_REPOSITORY       set by GitHub Actions: owner/name of the repository
 
 Empty values are left out. With STORE_IMPRINT_URL the store links there; otherwise it shows the
@@ -35,6 +36,7 @@ FIELDS = [("imprint_url", "STORE_IMPRINT_URL"), ("name", "STORE_OPERATOR_NAME"),
           ("dmca_email", "STORE_DMCA_EMAIL"), ("report_email", "STORE_REPORT_EMAIL"),
           ("languages", "STORE_CONTACT_LANGUAGES"),
           ("downloads_url", "STORE_DOWNLOADS_URL"), ("service_host", "STORE_SERVICE_HOST"),
+          ("ai_provider", "STORE_AI_PROVIDER"),
           ("repository", "GITHUB_REPOSITORY")]
 
 out = {}

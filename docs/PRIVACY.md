@@ -1,0 +1,54 @@
+# Privacy policy: what has to be true before a feature opens
+
+The policy is in `site/index.html` (`#privacy`). The parts about accounts and submissions are already written, but
+hidden until the feature is switched on, so the page never describes something the store doesn't do:
+
+| Part | Shown when |
+| --- | --- |
+| Our own server, accounts, ratings and reviews | `<meta name="xdcstore-service">` in `site/index.html` is set |
+| Submissions | `<meta name="xdcstore-submissions" content="open">` in `site/index.html`; the Pages workflow sets it when the repository variable `SUBMISSIONS_OPEN` is `true` |
+
+`showPolicyParts()` in `site/app.js` does this. This is a draft written from the code, not legal advice.
+
+## Periods
+
+These are the periods of miniapps.chat. Whoever runs a store decides them; change the policy if you pick others. A period only goes
+into the policy of an open store if something really enforces it.
+
+| What | Period | Enforced by |
+| --- | --- | --- |
+| Accounts nobody signs in to | deleted after 24 months | the service, once a day: accounts with no sign-in for `XDCSTORE_DELETE_UNUSED_DAYS` (default 730) are deleted like with "Delete my account" |
+| Logs of the service and the web server in front of it | 14 days | **missing**: set it on the server. Container logs are often limited by size, not by time, and the system log (`/var/log/syslog`) can keep a copy for weeks, so check both. Backups can hold logs for 7 more days. The service's log names accounts by number only (sign-ins, moderation decisions, role changes), never by name, handle or key |
+| What the Delta Chat sign-in bot knows (name, chat address, key, messages) | 30 days after the last contact | the bot of `loginbot/` (`LOGINBOT_FORGET_AFTER_DAYS`, #95). Deleting a store account doesn't tell the bot, so it forgets that person after the same 30 days |
+| Backups of the server | 7 days | the backup settings of the server. Longer backups need a longer period in the policy |
+| Sign-ins | 180 days (store), 30 days (staff pages) | the service (`auth.rs`) |
+| IP addresses for rate limits | up to a day, in memory only | the service (`limits.rs`) |
+
+After restoring a backup, delete the accounts again that were deleted since it was made.
+
+## Before you open submissions
+
+1. Link the submit page from Profile and set the repository variable `SUBMISSIONS_OPEN` to `true`, which publishes the page
+   and the policy's part about it.
+2. If the AI checks are on, set the repository variable `STORE_AI_PROVIDER` (company and country).
+3. Uploads need the service: do the next list too.
+4. Put the date of that day under "Last updated" in the policy.
+
+## Before you open sign-in
+
+1. Make the periods above true, or change them in the policy.
+2. Set the repository variable `STORE_SERVICE_HOST` (company and country).
+3. Delta Chat: the policy says that you run the sign-in bot yourself, on your own server. Change that if somebody else
+   runs yours.
+4. Link the policy from both sign-in pages: the store's sign-in sheet and the service's `/login` (both do since #29;
+   `/login` links to the first of `XDCSTORE_STORE_ORIGINS`).
+5. Set `xdcstore-service`, and the date under "Last updated".
+
+## Requests from people
+
+- **A copy of their data:** there is no download button. Answer by email, within a month. Make sure that the person
+  owns the account first, for example with a message from that account.
+- **Deleting an account:** the button in Profile does it. By email, check the same way who is asking.
+- **Deleting a submission:** take the app or the name out of the current version. The git history, the pull request and
+  other people's copies stay. Look at each request by itself: GitHub can remove sensitive data from pull requests
+  on request, and the history can be rewritten in serious cases.

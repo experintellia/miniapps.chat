@@ -720,6 +720,7 @@ footer .linklike::after, .intro .linklike::after, .policy .linklike::after { con
 .notice.operator > a { display: block; margin-top: 4px; }
 .policy ul { margin-bottom: 10px; }
 .policy .linklike { color: var(--accent); }
+.policy b.inline { display: inline; font-size: inherit; margin: 0; }
 
 /* problem reports */
 .report-app { margin: 26px var(--pad) 0; text-align: center; font-size: calc(14px + var(--grow)); }

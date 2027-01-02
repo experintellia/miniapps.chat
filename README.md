@@ -155,6 +155,7 @@ one, or the operator fields:
 | `STORE_DMCA_URL` | Link to a copyright policy elsewhere (https); the report page links to it |
 | `STORE_DOWNLOADS_URL` | Only with the store's service: its address (https), to [count downloads](docs/SERVER.md#download-counts). The privacy policy then says so |
 | `STORE_SERVICE_HOST` | Only with the store's service: the company that hosts it and its country, for the privacy policy; required with `STORE_DOWNLOADS_URL` |
+| `STORE_AI_PROVIDER` | Only with AI checks of submissions: the company that runs the model and its country, for the privacy policy |
 
 They end up on the public site, so they are variables, not secrets. Forks don't copy them: with none
 set, the store shows no imprint link and no way to report a problem. `STORE_IMPRINT_URL` alone doesn't give people a way
