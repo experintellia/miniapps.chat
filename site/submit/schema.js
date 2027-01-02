@@ -67,6 +67,9 @@ const https = (u) => { try { return new URL(u).protocol === "https:"; } catch { 
 /** The fields of a new version of an app in catalog.json ("listed": true). Its store page stays there. */
 export const LISTED_FIELDS = ["repo", "forge", "asset", "version", "sha256", "released_at", "listed"];
 
+const DATE_RE = /^\d{4}-\d\d-\d\dT[\d:.]+(Z|[+-]\d\d:\d\d)$/;
+const BAD_DATE = '"released_at" must be a date and time such as 2027-01-02T07:00:00Z.';
+
 /** Check such a file. Only the release watcher writes them (scripts/review/watch-releases.mjs). */
 function validateListed(sub, id, servers) {
   const errs = Object.keys(sub).filter((k) => !LISTED_FIELDS.includes(k))
@@ -79,7 +82,7 @@ function validateListed(sub, id, servers) {
   if (typeof sub.asset !== "string" || !sub.asset.endsWith(".xdc") || sub.asset.includes("/")) errs.push('"asset" must be the release file name (ending in .xdc).');
   if (typeof sub.version !== "string" || !sub.version || sub.version.length > 60) errs.push('"version" must be the release tag, up to 60 characters.');
   if (sub.sha256 !== undefined && !/^[0-9a-f]{64}$/.test(sub.sha256)) errs.push('"sha256" must be 64 lowercase hex digits.');
-  if (sub.released_at !== undefined && !/^\d{4}-\d\d-\d\dT[\d:.]+(Z|[+-]\d\d:\d\d)$/.test(sub.released_at)) errs.push('"released_at" must be a date and time such as 2027-01-02T07:00:00Z.');
+  if (sub.released_at !== undefined && !DATE_RE.test(sub.released_at)) errs.push(BAD_DATE);
   return errs;
 }
 
@@ -130,6 +133,7 @@ export function validate(sub, id, servers = null) {
   // an xdcget import wasn't sent by its developer, so nobody can confirm for them; the licence file still counts
   if (sub.rights_confirmed !== true && sub.imported !== "xdcget")
     errs.push('"rights_confirmed" must be true: you confirm that you may publish everything in the app (code, artwork, sounds, fonts, names) under its licence.');
+  if (sub.released_at !== undefined && !DATE_RE.test(sub.released_at)) errs.push(BAD_DATE); // the review sets it
   str("contact_note", 300, false);
 
   if (!CATEGORIES[sub.category]) errs.push(`"category" must be one of: ${Object.keys(CATEGORIES).join(", ")}.`);
@@ -161,7 +165,7 @@ export function validate(sub, id, servers = null) {
 }
 
 /** Field order for the file the submit page writes, so diffs stay readable. */
-export const FIELD_ORDER = ["repo", "forge", "asset", "xdc_url", "upload", "source_code_url", "version", "sha256", "name", "author", "author_url",
+export const FIELD_ORDER = ["repo", "forge", "asset", "xdc_url", "upload", "source_code_url", "version", "sha256", "released_at", "name", "author", "author_url",
   "subtitle", "description", "before_you_start", "category", "tags", "behaviour", "license", "rights_confirmed", "screenshot_urls", "screenshot_sha256", "donate", "contact_note", "imported", "claimed"];
 
 export function toFile(sub) {

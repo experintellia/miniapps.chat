@@ -257,6 +257,12 @@ test("a pinned sha256 that doesn't match is an error; uploads need the file", as
   assert.equal(missing.ok, false);
 });
 
+test("schema: the date of a release", () => {
+  const base = { repo: "ada/list", subtitle: "A list", description: "Lists.", category: "organisation", license: "MIT", rights_confirmed: true };
+  assert.deepEqual(validate({ ...base, released_at: "2027-01-02T07:00:00Z" }, "my-list"), []);
+  for (const bad of ["yesterday", 7, null]) assert.equal(validate({ ...base, released_at: bad }, "my-list").length, 1);
+});
+
 test("schema: checksums of screenshots", () => {
   const base = { upload: true, subtitle: "A list", description: "Lists.", category: "organisation", license: "MIT", rights_confirmed: true, screenshot_urls: ["https://files.example/a.png"] };
   assert.deepEqual(validate({ ...base, screenshot_sha256: ["a".repeat(64)] }, "my-list"), []);
@@ -368,7 +374,8 @@ test("release watcher: a newer release with an .xdc becomes an update", async ()
   const { found, failed } = await findUpdates([...apps, { id: "gone", sub: { repo: "a/gone", version: "v1" } }], releases);
   assert.deepEqual(found.map((f) => [f.id, f.tag]), [["new", "v2"]]);
   assert.deepEqual(failed, ["gone"]); // one broken repository doesn't stop the others
-  assert.deepEqual(JSON.parse(bumped(found[0])), { repo: "a/new", version: "v2", sha256: "f".repeat(64) });
+  assert.deepEqual(JSON.parse(bumped({ ...found[0], sub: { ...found[0].sub, released_at: "2026-12-01T00:00:00Z" } })),
+    { repo: "a/new", version: "v2", sha256: "f".repeat(64) }, "the review writes the new date down");
 });
 
 test("release watcher: only later releases count, and betas only for apps that are on one", async () => {

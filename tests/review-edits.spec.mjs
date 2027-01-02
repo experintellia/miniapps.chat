@@ -185,6 +185,8 @@ test.describe("edited reviews", () => {
     await page.click("#ratings .r-edit");
     await page.fill("#w-body", "Bo likes the lists a lot.");
     await page.click("#w-send");
+    // sending goes back in the history, which would stop a page that is being opened at that moment
+    await expect(page.locator("#w-form")).toBeHidden();
     await openList();
     await expect(note).toHaveText("The store shows it as “Bo” until a moderator approves your edit.");
     await mod.reload();

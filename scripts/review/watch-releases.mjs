@@ -95,9 +95,12 @@ export async function findUpdates(apps, releases = releasesOf) {
   return { found, failed };
 }
 
-/** The catalog file with the new tag. The old sha256 stays until the review approves the new file. */
+/** The catalog file with the new tag. The old sha256 stays until the review approves the new file, which also writes its date down. */
 export function bumped({ sub, tag, asset, released_at }) {
-  if (!sub.listed) return JSON.stringify({ ...sub, version: tag, ...(sub.claimed && sub.asset ? { asset } : {}) }, null, 2) + "\n";
+  if (!sub.listed) {
+    const { released_at: old, ...rest } = sub;
+    return JSON.stringify({ ...rest, version: tag, ...(sub.claimed && sub.asset ? { asset } : {}) }, null, 2) + "\n";
+  }
   const next = { ...sub, version: tag, asset, released_at };
   return JSON.stringify(Object.fromEntries(LISTED_FIELDS.filter((k) => next[k]).map((k) => [k, next[k]])), null, 2) + "\n";
 }

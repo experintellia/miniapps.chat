@@ -579,6 +579,10 @@ Permissions are used for: reading pull requests and CI artifacts (the review bun
 opening upload pull requests, committing the pinned file and screenshots to the pull request's branch,
 `review/pr-<n>` branches for forks, and merging; commenting.
 
+Everything reaches the default branch through pull requests, so it can be protected with a rule that requires them. For
+`review/pr-<n>` the service opens one of its own and merges it at once, with a merge commit, which the repository has to
+allow. Don't require approvals by people there, and give the app no exception from the rule.
+
 ## Forgejo
 
 [SELF-HOSTING.md](SELF-HOSTING.md#data-on-forgejo) has the setup. How it differs from GitHub:

@@ -44,6 +44,7 @@ pub const FIELD_ORDER: &[&str] = &[
     "source_code_url",
     "version",
     "sha256",
+    "released_at",
     "name",
     "author",
     "author_url",
@@ -470,6 +471,7 @@ const NOT_FROM_A_LINK: &str = "A link to the .xdc isn't enough. Give the reposit
 const OURS: &[&str] = &[
     "version",
     "sha256",
+    "released_at",
     "screenshot_sha256",
     "imported",
     "claimed",
@@ -865,7 +867,7 @@ fn on_base(
     }
     for k in OURS {
         sub.remove(*k);
-        let pin = *k == "version" || *k == "sha256";
+        let pin = ["version", "sha256", "released_at"].contains(k);
         // another file gets its pin from the review
         if let Some(v) = base.get(*k).filter(|_| !pin || same) {
             sub.insert((*k).into(), v.clone());

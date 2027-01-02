@@ -97,16 +97,20 @@ class Build(unittest.TestCase):
         data = xdc("")
         answers = {
             "https://git.example/api/v1/repos/ada/one": {"html_url": "https://github.com/webxdc/famous"},
-            "https://git.example/api/v1/repos/ada/one/releases/tags/v1": {"tag_name": "v1", "assets": [
+            "https://git.example/api/v1/repos/ada/one/releases/tags/v1": {"tag_name": "v1", "published_at": "2027-01-01T00:00:00Z", "assets": [
                 {"name": "one.xdc", "browser_download_url": "https://git.example/one.xdc"},
                 {"name": "late.xdc", "browser_download_url": "https://elsewhere.example/late.xdc"}]},  # only a link
         }
         get = lambda url, accept="": data if url.endswith(".xdc") else json.dumps(answers[url]).encode()
         self.addCleanup(setattr, build, "http_get", build.http_get)
         build.http_get = get
-        app = build.build_repo_app({"id": "one-app", "submitted": True, "forge": "git.example", "repo": "ada/one", "version": "v1",
-                                    "sha256": hashlib.sha256(data).hexdigest()})
+        item = {"id": "one-app", "submitted": True, "forge": "git.example", "repo": "ada/one", "version": "v1",
+                "sha256": hashlib.sha256(data).hexdigest()}
+        app = build.build_repo_app(item)
         self.assertEqual((app["source_code_url"], app["author"]), ("https://git.example/ada/one", "ada"))
+        self.assertIsNone(app["released_at"])
+        reviewed = "2026-12-20T10:00:00Z"
+        self.assertEqual(build.build_repo_app({**item, "released_at": reviewed})["released_at"], reviewed)
 
     def test_curated_manifest_links_are_https(self):
         app = build.write_app("a-app", xdc('source_code_url = "javascript:alert(1)"'), {})
