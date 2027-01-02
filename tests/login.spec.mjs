@@ -157,7 +157,19 @@ test.describe("login", () => {
       await page.click("text=win");
       await expect(page).toHaveURL(`${svc.base}/login?next=%2F`);
       expect((await page.request.get(`${svc.base}/api/me`)).status()).toBe(401);
-      // nor with a made-up start value
+      // /login open in two tabs: both buttons work
+    await svc.mocks.asMastodon({ username: "ren", display_name: "Ren" });
+    const one = await page.context().newPage(), two = await page.context().newPage();
+    await one.goto(`${svc.base}/login`);
+    await two.goto(`${svc.base}/login`);
+    await one.fill('input[name="instance"]', svc.mocks.mastodon);
+    await one.click("text=Continue");
+    await expect(one).toHaveURL(`${store.base}/#profile`);
+    await two.fill('input[name="instance"]', svc.mocks.mastodon);
+    await two.click("text=Continue");
+    await expect(two).toHaveURL(`${store.base}/#profile`);
+    await one.close(); await two.close();
+    // nor with a made-up start value
       const forged = await page.request.get(`${svc.base}/auth/deltachat?next=/&start=${"a".repeat(64)}`, { maxRedirects: 0 });
       expect(forged.headers().location).toBe("/login?next=%2F");
     });
@@ -221,7 +233,9 @@ test.describe("login", () => {
     expect(cb.headers().location || "").not.toContain("evil.example");
   });
 
-  test("next only ever leads to a page on this service", async ({ request }) => {
+  test("next only ever leads to a page on this service", async () => {
+    // its own client: the tests above used up many of this one's sign-ins
+    const request = await newRequest.newContext({ extraHTTPHeaders: { "x-forwarded-for": "192.0.2.13" } });
     for (const next of ["//evil.example/x", "/\t/evil.example/x", "/\n/evil.example/x", "/\\evil.example/x", "/\\/evil.example", "https://evil.example/"]) {
       const enc = encodeURIComponent(next);
       // where the finished login goes

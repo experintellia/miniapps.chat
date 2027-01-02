@@ -187,7 +187,7 @@ pub fn start_cookie(st: &AppState, value: &str) -> HeaderValue {
         ""
     };
     HeaderValue::from_str(&format!(
-        "{START_COOKIE}={value}; Path=/auth; HttpOnly; SameSite=Strict; Max-Age=3600{secure}"
+        "{START_COOKIE}={value}; Path=/; HttpOnly; SameSite=Strict; Max-Age=3600{secure}"
     ))
     .expect("hex is a valid header value")
 }
