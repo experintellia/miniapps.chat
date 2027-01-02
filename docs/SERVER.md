@@ -257,7 +257,7 @@ else on the service's pages ends the sign-in that was in that browser. Inside De
 
 Such a link can be passed on, but whoever opens it only gets a code that works together with the secret, so the person who sent it
 would also have to be told the code. Five tries, one use, 15 minutes to sign in and 10 minutes for a code of `/auth/code`. Open
-sign-ins are in the database until then, so an update of the service doesn't end them. A restart of the login bot does.
+sign-ins are in the database until then (expired ones are deleted every 15 minutes), so an update of the service doesn't end them. A restart of the login bot does.
 
 What no typed code can prevent: a fake store could ask for a Fediverse sign-in itself and talk somebody into typing the code there. It would
 get a store token, never the staff tools. That is why the page with the code says where to type it and to tell it to nobody.

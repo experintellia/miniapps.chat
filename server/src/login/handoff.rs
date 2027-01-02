@@ -167,6 +167,16 @@ impl Handoffs<'_> {
     }
 }
 
+/// Deletes the ones that ran out, also while nobody signs in.
+pub async fn forget_expired(st: std::sync::Arc<AppState>) {
+    loop {
+        if let Err(e) = st.db.handoffs() {
+            tracing::error!("expired sign-ins: {e:#}");
+        }
+        tokio::time::sleep(PENDING_TTL).await;
+    }
+}
+
 fn no(status: StatusCode, error: &str) -> Response {
     (status, Json(json!({ "error": error }))).into_response()
 }

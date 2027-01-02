@@ -887,7 +887,7 @@ impl Db {
 
     // ---------- sign-ins with a typed code (login/handoff.rs) ----------
 
-    /// How many are open.
+    /// How many are open. Deletes the ones that ran out.
     pub fn handoffs(&self) -> Result<usize> {
         let c = self.0.lock().unwrap();
         c.execute("DELETE FROM handoffs WHERE until <= ?1", [now()])?;
