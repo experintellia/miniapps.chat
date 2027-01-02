@@ -1,6 +1,6 @@
 # Submissions and review
 
-> Part of the plan in issue #24. Status: first version, not used for real submissions yet.
+> Status: new versions of listed apps come this way. Sending in an app is built, but not open to everyone at miniapps.chat yet.
 
 The catalog repository is the source of truth for the store. Every app is a file,
 `catalog/<app id>.json`, and every new app or change is a pull request.
@@ -276,7 +276,8 @@ and a warning appears when the source, author or donation link did. The store's 
 Apps from **releases on GitHub or one of the store's [Forgejo servers](#forgejo-servers)** update by themselves: the **release watcher**
 (`release-watch.yml`, `scripts/review/watch-releases.mjs`; daily) looks for a newer
 release of every pinned app and opens an update pull request that moves `version` to the new tag, then
-starts the checks on it. This works while submissions from outside are closed, and without AI access (the AI
+starts the checks on it. The store build only ships the pinned file, so a release reaches the store only through a merged pull
+request. The watcher works while submissions from outside are closed, and without AI access (the AI
 report is then left out).
 
 - One update per app at a time; newer releases wait until it is merged or closed. **Close it without merging to skip that
@@ -287,13 +288,16 @@ report is then left out).
 - The run fails, and GitHub sends its usual mail, if an update couldn't be opened or many apps couldn't be checked.
 - It needs Settings → Actions → General → "Allow GitHub Actions to create and approve pull requests".
 
-**Hand-picked apps** (`catalog.json`) are watched too. Their store page stays in `catalog.json`, so the pull request adds a
+**Apps in `catalog.json`**, which the store added itself, are watched too. Their store page stays in `catalog.json`, so the pull request adds a
 `catalog/<id>.json` with only the new version: `repo`, `forge`, `asset`, `version`, `sha256`, `released_at` and
 `"listed": true`. Once approved, it counts instead of the version in `pins.json`. The review shows it like any update, without the
 Store page tab: change texts in `catalog.json`. The checks accept `"listed"` only on the watcher's
 `update/<id>/<tag>` branches of the repository itself, and the build only if the release comes from the same repository as
 the pinned one. After a licence change, `python3 scripts/pin_apps.py --licenses <id>` reads the new text; it also
 moves the version into `pins.json` and removes the file. Remove the file too when you remove an app.
+
+Approve an update on the review page, not with GitHub's merge button: only the review page pins the new file. Without
+that, an app with its own file in `catalog/` disappears from the store, and one in `catalog.json` stays at an old file.
 
 Apps from a direct link or an upload are updated by hand: a pull request with the new link or file. The
 old `sha256` may stay in the file; approving re-pins it.
@@ -346,7 +350,7 @@ are not taken over as they are: each one comes in as its own pull request and is
 `xdcget-lock.json` and, newest first, opens a pull request per app that the store doesn't have yet, branch
 `import/xdcget/<app id>`, label `xdcget-import`. The file is prefilled from what xdcget knows (name, its
 one-line description, the release on GitHub or a listed Forgejo server, the developer from the repo owner, screenshots from
-the README) and from our earlier hand-picked entry in `catalog.json`, and marked `"imported": "xdcget"`.
+the README) and from our earlier entry in `catalog.json`, and marked `"imported": "xdcget"`.
 The pull request lists what still needs a human.
 
 - Only a few are open at a time (input `max_open`, or the variable `XDCGET_MAX_OPEN`, default 2). The
@@ -360,7 +364,7 @@ The pull request lists what still needs a human.
   doesn't recognise, are not imported; the `apps` input imports one anyway. They are a to-do list for asking
   their developers, but this repository and its logs are public, so a run only counts them:
   `node scripts/review/import-xdcget.mjs --licence-todo licence-todo.md` writes the list on your own computer.
-  Hand-picked apps already in the store stay listed meanwhile. A licence checked when an app was pinned
+  Apps already in `catalog.json` stay listed meanwhile. A licence checked when an app was pinned
   (`pins.json` + `licenses/<id>.txt`) counts without asking the forge.
 - Apps the editors left out are never imported, not even with `apps`: their ids go into the repository variable
   `XDCGET_SKIP` (Settings → Secrets and variables → Actions → Variables), comma-separated. The licence id comes from the forge (or our pin) and is on the Store page, to check
@@ -369,7 +373,7 @@ The pull request lists what still needs a human.
   `apps: <id>` to import it again.
 - Once merged, the reviewed `catalog/<id>.json` replaces the app's `xdcget` entry in `catalog.json`
   (which keeps only `featured` and `edition`), but only if it has `"imported": "xdcget"` and the same source
-  repo (or direct link) as the app's pin in `pins.json`, and from then on the pin for it is no longer used; otherwise the build keeps the hand-picked listing and
+  repo (or direct link) as the app's pin in `pins.json`, and from then on the pin for it is no longer used; otherwise the build keeps the entry in `catalog.json` and
   skips the file.
 - The checks trust `"imported": "xdcget"` only on an `import/xdcget/<id>` branch of this repository (or in an
   update of a file that was imported before) and report it as an error anywhere else. A submission whose id
@@ -383,8 +387,3 @@ request's last AI bundle and keeps the AI report and AI screenshots of every app
 and AI model are unchanged (`ai-key.txt` in the bundle). A commit that only changes the license, donation link or
 screenshot links, or the commit the review UI adds when approving, doesn't rerun the agent. A manual run with
 `fresh` redoes them.
-
-Updates of an app: the store build only ships the pinned file
-(`scripts/build_apps.py` skips an app whose `.xdc` no longer matches `sha256`, and one with no pin yet), the
-same way the hand-picked apps in `catalog.json` are pinned in `pins.json`. So a new release reaches the
-store only through a pull request that changes `version`/`sha256`.
