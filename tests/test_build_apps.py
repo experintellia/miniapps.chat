@@ -65,6 +65,15 @@ class Build(unittest.TestCase):
         self.submission("swapped-app", xdc(""), sha256="0" * 64)
         self.assertEqual([a["id"] for a in build.build_catalog_apps()], ["reviewed-app"])
 
+    def test_a_submission_cannot_show_another_folder(self):
+        self.catalog({"apps": []})
+        (self.root / "site" / "secret").mkdir()
+        (self.root / "site" / "secret" / "1.png").write_bytes(b"x")
+        self.submission("one-app", xdc(""), screenshots="../secret")
+        (self.root / "catalog" / "list.json").write_text("[]")
+        (self.root / "catalog" / "odd name.json").write_text("{}")
+        self.assertEqual([(a["id"], a["screenshots"]) for a in build.build_catalog_apps()], [("one-app", [])])
+
     def test_another_forge_cannot_change_source_or_author(self):
         """The server of a self-hosted repo belongs to the submitter: after the review it may answer anything."""
         data = xdc("")

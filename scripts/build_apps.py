@@ -339,6 +339,10 @@ def submitted_apps() -> list[dict]:
         except ValueError as e:
             print(f"  skip {f.name}: {e}", file=sys.stderr)
             continue
+        if not isinstance(item, dict) or not store_data.NAME.fullmatch(f.stem):
+            print(f"  skip {f.name}: not a submission", file=sys.stderr)
+            continue
+        item.pop("screenshots", None)  # a folder name, only for the hand-picked apps; here it is always the app id
         item["id"] = f.stem
         item["submitted"] = True
         items.append(item)

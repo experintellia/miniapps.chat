@@ -43,6 +43,8 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           STORE_BASE_URL: ${{ steps.pages.outputs.base_url }}
           STORE_NAME: ${{ vars.STORE_NAME }}
+          # named, so that a data repository without usable data stops the build instead of being ignored
+          STORE_DATA: ${{ vars.DATA_REPO && 'data' || '' }}
       - name: Store name (from a repository variable, so forks choose their own) and address
         run: python3 scripts/set_store_name.py
         env:
