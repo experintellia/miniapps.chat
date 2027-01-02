@@ -149,6 +149,7 @@ impl Local {
             catalog_files,
             outside_catalog,
             touched,
+            deleted: vec![],
         })
     }
 

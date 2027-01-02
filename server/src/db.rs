@@ -461,7 +461,9 @@ impl Db {
         )?;
         // what was deleted before secure_delete was on, once
         if conn.pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))? < 1 {
-            conn.execute_batch("VACUUM; PRAGMA user_version = 1;")?;
+            conn.execute_batch(
+                "VACUUM; PRAGMA user_version = 1; PRAGMA wal_checkpoint(TRUNCATE);",
+            )?;
         }
         Self::init(conn)
     }
