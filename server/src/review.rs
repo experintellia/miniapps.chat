@@ -412,7 +412,7 @@ pub async fn approve(
     let shots: usize = chosen.values().map(Vec::len).sum();
     let mut comment = format!(
         "Approved by {} in the store's review UI and merged, pinned to the reviewed .xdc. {shots} screenshot(s) added.",
-        user.name
+        crate::db::staff_name(&user.name)
     );
     if !edited.is_empty() {
         comment.push_str(&format!(
@@ -614,7 +614,7 @@ pub async fn request_changes(
             n,
             &format!(
                 "Changes requested by {} in the store's review UI:\n\n{}",
-                user.name,
+                crate::db::staff_name(&user.name),
                 body.note.trim()
             ),
         )

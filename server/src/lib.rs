@@ -388,7 +388,8 @@ async fn moderate_page(State(st): State<Arc<AppState>>) -> Response {
 fn privacy_link(cfg: &config::Config) -> String {
     match cfg.store_origins.first() {
         Some(o) => format!(
-            " More in the <a href=\"{}/#privacy\">privacy policy</a>.",
+            // ?beta=1: while the store runs its beta, only testers see the policy's part about accounts
+            " More in the <a href=\"{}/?beta=1#privacy\">privacy policy</a>.",
             esc(o)
         ),
         None => String::new(),

@@ -4,7 +4,7 @@ import http from "node:http";
 import { test, expect, request as newRequest } from "@playwright/test";
 import { BIN, startService, startStore } from "./service.mjs";
 
-const PORT = 8201, STORE = 4181;
+const PORT = 8201, STORE = 4181, BETA_STORE = 4184;
 let svc, store;
 
 test.describe("login", () => {
@@ -13,7 +13,7 @@ test.describe("login", () => {
 
   test.beforeAll(async () => {
     svc = await startService({ port: PORT, mockPorts: { mastodon: 8202, misskey: 8203, loginbot: 8204 },
-      env: { XDCSTORE_TRUST_PROXY: "1", XDCSTORE_STORE_ORIGINS: `http://127.0.0.1:${STORE}`, XDCSTORE_MODERATORS: "fedi:@Mo@127.0.0.1:8202",
+      env: { XDCSTORE_TRUST_PROXY: "1", XDCSTORE_STORE_ORIGINS: `http://127.0.0.1:${STORE},http://127.0.0.1:${BETA_STORE}`, XDCSTORE_MODERATORS: "fedi:@Mo@127.0.0.1:8202",
         // written the way people copy them: a fingerprint in lower case with spaces
         XDCSTORE_REVIEWERS: "fedi:@rey@127.0.0.1:8203,dc:cccc cccc cccc cccc cccc cccc cccc cccc cccc cccc" } });
     store = await startStore({ port: STORE, service: svc.base });
@@ -35,6 +35,32 @@ test.describe("login", () => {
     const token = await page.evaluate(() => localStorage.getItem("xs_token"));
     const me = await (await request.get(`${svc.base}/api/me`, { headers: { authorization: `Bearer ${token}` } })).json();
     expect(me.identity).toBe("dc:8A1D2C3B4E5F60718293A4B5C6D7E8F901234567");
+  });
+
+  test("in a beta, a tester's sign-in comes back to a store that still shows it", async ({ page }) => {
+    const beta = await startStore({ port: BETA_STORE, service: svc.base, beta: "on" });
+    try {
+      await page.goto(`${beta.base}/?beta=1#profile`);
+      await page.click(".tabbar [data-tab=profile]");
+      await page.click("#p-signin-dc");
+      await page.click("#si-dc");
+      // the service sends the browser back without ?beta=1; the store remembers it
+      await expect(page.locator("#signin-card")).toHaveClass(/signed-in/);
+      await page.reload();
+      await page.click(".tabbar [data-tab=profile]");
+      await expect(page.locator("#signin-card .signin-text")).toContainText("Simon");
+      // leaving the beta signs out, here and on the service
+      const token = await page.evaluate(() => localStorage.getItem("xs_token"));
+      await page.goto(`${beta.base}/?beta=0#profile`);
+      expect(await page.evaluate(() => localStorage.getItem("xs_token"))).toBeNull();
+      await expect.poll(async () => (await page.request.get(`${svc.base}/api/me`, { headers: { authorization: `Bearer ${token}` } })).status()).toBe(401);
+      // a visitor who never opened ?beta=1 sees none of it
+      const other = await page.context().browser().newPage();
+      await other.goto(`${beta.base}/#profile`);
+      await other.click(".tabbar [data-tab=profile]");
+      await expect(other.locator("#p-signin-soon")).toBeVisible();
+      await other.close();
+    } finally { beta.stop(); }
   });
 
   test("a second relay on the same Delta Chat key is the same person", async ({ request }) => {
@@ -77,7 +103,7 @@ test.describe("login", () => {
 
   test("Misskey and forks sign in with MiAuth", async ({ page }) => {
     await page.goto(`${svc.base}/login`);
-    await expect(page.getByRole("link", { name: "privacy policy" })).toHaveAttribute("href", `http://127.0.0.1:${STORE}/#privacy`);
+    await expect(page.getByRole("link", { name: "privacy policy" })).toHaveAttribute("href", `http://127.0.0.1:${STORE}/?beta=1#privacy`);
     await page.fill('input[name="instance"]', `@kai@${svc.mocks.misskey}`);
     await page.click("text=Continue");
     await expect(page).toHaveURL(`${svc.base}/account`);

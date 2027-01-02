@@ -835,7 +835,7 @@ test.describe("Privacy policy", () => {
   // the features are switched on in the page itself
   const withMeta = (page, metas) => page.route((u) => u.pathname === "/", async (r) => {
     const res = await r.fetch();
-    let body = (await res.text()).replace(/<meta name="xdcstore-(service|submissions)"[^>]*>/g, "");
+    let body = (await res.text()).replace(/<meta name="xdcstore-(service|submissions|beta)"[^>]*>/g, "");
     for (const [name, content] of Object.entries(metas)) body = body.replace('<meta name="theme-color"', `<meta name="${name}" content="${content}"><meta name="theme-color"`);
     await r.fulfill({ response: res, body });
   });
@@ -867,6 +867,34 @@ test.describe("Privacy policy", () => {
     await expect(policy(page)).toContainText("our own sign-in bot on our server", { useInnerText: true });
     await expect(policy(page)).toContainText("The model is run by Example AI Inc. (USA).", { useInnerText: true });
     await expect(policy(page)).not.toContainText("No accounts, no cookies", { useInnerText: true });
+  });
+
+  test("in a beta, only testers who opened ?beta=1 see sign-in and its policy part, until ?beta=0", async ({ page }) => {
+    await withMeta(page, { "xdcstore-service": "https://api.store.example", "xdcstore-beta": "on" });
+    const signIn = page.locator("#p-signin-dc");
+    // everyone else: the store as it was
+    await page.goto("/#profile");
+    await page.click("[data-tab=profile]");
+    await expect(page.locator("#p-signin-soon")).toBeVisible();
+    await expect(signIn).toBeDisabled();
+    await page.goto("/#privacy");
+    await expect(policy(page)).toContainText("No accounts, no cookies", { useInnerText: true });
+    await expect(policy(page)).not.toContainText("Delete my account", { useInnerText: true });
+    // a tester: the parameter goes from the address, and the beta stays on after reloading
+    await page.goto("/?beta=1#privacy");
+    await expect(page).toHaveURL(/\/#privacy$/);
+    await expect(policy(page)).toContainText("Delete my account", { useInnerText: true });
+    await page.goto("/#profile");
+    await page.click("[data-tab=profile]");
+    await expect(page.locator("#p-signin-soon")).toBeHidden();
+    await expect(signIn).toBeEnabled();
+    // and off again
+    await page.goto("/?beta=0#profile");
+    await page.click("[data-tab=profile]");
+    await expect(page.locator("#p-signin-soon")).toBeVisible();
+    await page.goto("/#profile");
+    await page.click("[data-tab=profile]");
+    await expect(signIn).toBeDisabled();
   });
 });
 

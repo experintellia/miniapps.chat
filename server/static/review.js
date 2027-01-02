@@ -846,4 +846,4 @@ async function route() {
   focusTitle();
 }
 addEventListener("hashchange", route);
-api("/api/me").then((me) => { $("#me").textContent = `${me.name} · ${me.role}`; route(); }).catch(() => {});
+api("/api/me").then((me) => { $("#me").textContent = `${me.name || "Unnamed account"} · ${me.role}`; route(); }).catch(() => {});

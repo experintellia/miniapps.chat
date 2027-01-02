@@ -500,7 +500,7 @@ impl Db {
     pub fn decisions(&self, pr: u64) -> Result<Vec<Decision>> {
         let c = self.0.lock().unwrap();
         let mut st = c.prepare(
-            "SELECT d.app_id, d.head_sha, d.decision, d.screenshots, d.note, u.name, d.created_at
+            "SELECT d.app_id, d.head_sha, d.decision, d.screenshots, d.note, COALESCE(NULLIF(u.name, ''), 'Unnamed account'), d.created_at
              FROM decisions d JOIN users u ON u.id = d.user_id WHERE d.pr = ?1 ORDER BY d.id",
         )?;
         let rows = st.query_map([pr as i64], |r| {
@@ -698,6 +698,18 @@ pub struct PublicReview {
 
 /// What a review with no name shows. Change the wording here.
 pub const ANONYMOUS: &str = "Anonymous";
+
+/// How staff pages and GitHub comments name an account that has no name (a Delta Chat profile without one).
+/// Never a piece of its key.
+pub const UNNAMED: &str = "Unnamed account";
+
+pub fn staff_name(name: &str) -> &str {
+    if name.trim().is_empty() {
+        UNNAMED
+    } else {
+        name
+    }
+}
 
 /// A name that means Anonymous: empty, or the word itself in any spelling (which must not come with a link).
 pub fn is_anonymous(name: &str) -> bool {
@@ -957,7 +969,8 @@ impl Db {
             Queue::Decided => "v.status != 'pending' ORDER BY v.moderated_at DESC",
         };
         let mut st = c.prepare(&format!(
-            "SELECT v.id, v.app_id, v.body, r.stars, v.status, v.reason, v.note, v.updated_at, m.name, v.moderated_at,
+            "SELECT v.id, v.app_id, v.body, r.stars, v.status, v.reason, v.note, v.updated_at,
+               CASE WHEN m.id IS NULL THEN NULL WHEN m.name = '' THEN 'Unnamed account' ELSE m.name END, v.moderated_at,
                u.id, v.author_name, u.identity, u.instance, u.account_created_at, u.post_count,
                (SELECT COUNT(*) FROM reviews x WHERE x.user_id = u.id),
                (SELECT COUNT(*) FROM reviews x WHERE x.user_id = u.id AND x.status = 'approved'),

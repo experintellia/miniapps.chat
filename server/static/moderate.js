@@ -75,6 +75,8 @@ function age(t) {
 const stars = (n) => el("span", { class: "mstars", role: "img", "aria-label": n ? `${n} of 5 stars` : "no rating" }, "★".repeat(n || 0), el("i", {}, "★".repeat(5 - (n || 0))));
 // Delta Chat has no handle, only a name; the key fingerprint isn't shown
 // the Fediverse handle, or for Delta Chat the start of the key (moderators only; never published)
+// an account without a name (a Delta Chat profile without one); never a piece of its key
+const nameOf = (u) => u.name || "Unnamed account";
 const handleOf = (identity) => identity.startsWith("fedi:") ? identity.slice(5) : identity.startsWith("dc:") ? `key ${identity.slice(3, 11)}…` : "";
 
 // ---------- reviews ----------
@@ -178,7 +180,7 @@ function votesView(votes) {
     el("div", { class: "card tablewrap", role: "region", "aria-label": "Newest star ratings", tabindex: "0" }, el("table", { class: "votes" },
       el("thead", {}, el("tr", {}, ...["App", "Stars", "Who", "Server", "Account", "Posts", "When"].map((h) => el("th", { scope: "col" }, h)))),
       el("tbody", {}, ...votes.map((v) => el("tr", {},
-        el("td", {}, v.app_id), el("td", {}, stars(v.stars)), el("td", {}, v.name),
+        el("td", {}, v.app_id), el("td", {}, stars(v.stars)), el("td", {}, nameOf(v)),
         el("td", {}, v.instance === "deltachat" ? "Delta Chat" : v.instance),
         el("td", {}, age(v.account_created_at) || "–"), el("td", {}, v.post_count ?? "–"), el("td", {}, ago(v.at))))))),
   ];
@@ -191,23 +193,23 @@ async function peopleView() {
   const load = async () => {
     const { users } = await api(`/api/moderation/users?q=${encodeURIComponent(search.value)}`);
     box.replaceChildren(...(users.length ? users.map((u) => {
-      const sel = el("select", { "aria-label": `Role of ${u.name}`, disabled: u.id === me.id || null },
+      const sel = el("select", { "aria-label": `Role of ${nameOf(u)}`, disabled: u.id === me.id || null },
         ...["user", "moderator", "reviewer"].map((r) => el("option", { value: r, selected: u.role === r || null }, r)));
       // choosing doesn't change anything yet: the arrow keys alone would hand out rights
-      const save = el("button", { class: "btn primary", hidden: "", "aria-label": `Save role of ${u.name}` }, "Save");
+      const save = el("button", { class: "btn primary", hidden: "", "aria-label": `Save role of ${nameOf(u)}` }, "Save");
       sel.addEventListener("change", () => { save.hidden = sel.value === u.role; });
       save.addEventListener("click", async () => {
         try {
           const { configured_role: conf } = await api(`/api/moderation/users/${u.id}/role`, { role: sel.value });
-          toast(conf ? `${u.name} is now ${sel.value} until their next sign-in: the server's configuration makes them ${conf} again.`
-            : `${u.name} is now ${sel.value}.`);
+          toast(conf ? `${nameOf(u)} is now ${sel.value} until their next sign-in: the server's configuration makes them ${conf} again.`
+            : `${nameOf(u)} is now ${sel.value}.`);
           u.role = sel.value;
           sel.focus();
           save.hidden = true;
         } catch (e) { failed(e); }
       });
       return el("div", { class: "card person" }, el("span", { class: "avatar", "aria-hidden": "true" }, (u.name.trim()[0] || "?").toUpperCase()),
-        el("div", {}, el("b", {}, u.name), el("br"), el("span", { class: "muted" }, handleOf(u.identity))), el("div", { class: "row" }, sel, save));
+        el("div", {}, el("b", {}, nameOf(u)), el("br"), el("span", { class: "muted" }, handleOf(u.identity))), el("div", { class: "row" }, sel, save));
     }) : [el("p", { class: "muted" }, "Nobody found.")]));
   };
   let t;
@@ -260,7 +262,7 @@ async function show() {
 
 api("/api/me").then((m) => {
   me = m;
-  $("#me").textContent = `${m.name} · ${m.role}`;
+  $("#me").textContent = `${nameOf(m)} · ${m.role}`;
   $("#nav-review").hidden = m.role !== "reviewer";
   show();
 }).catch(() => {});

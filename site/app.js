@@ -23,6 +23,40 @@ env.androidWebView = env.isAndroid && /; wv\)/.test(ua);
 env.iosWebView = env.isIOS && !/Safari\//.test(ua) && !env.standalone;
 env.probablyDeltaChatPicker = env.androidWebView || env.iosWebView;
 
+// ---------- beta: sign-in, ratings and reviews only for testers ----------
+// With <meta name="xdcstore-beta" content="on">, those parts only show in a browser that opened the store once
+// with ?beta=1 (remembered until ?beta=0). It hides the buttons, nothing more: anyone who knows the address
+// can turn it on, and what testers publish (approved reviews, rating averages) is public like later.
+const BETA = (() => {
+  const gated = document.querySelector('meta[name="xdcstore-beta"]')?.content.trim() === "on";
+  const url = new URL(location.href);
+  const asked = url.searchParams.get("beta");
+  try {
+    if (asked === "1") localStorage.setItem("xs_beta", "1");
+    if (asked === "0") {
+      localStorage.removeItem("xs_beta");
+      // leaving the beta signs out too: afterwards there'd be no button for it
+      const token = localStorage.getItem("xs_token");
+      const service = (document.querySelector('meta[name="xdcstore-service"]')?.content || "").trim().replace(/\/+$/, "");
+      if (gated && token) {
+        localStorage.removeItem("xs_token");
+        if (service) fetch(`${service}/api/logout`, { method: "POST", headers: { authorization: `Bearer ${token}` } }).catch(() => {});
+      }
+    }
+  } catch {}
+  if (asked !== null) {
+    url.searchParams.delete("beta");
+    history.replaceState(history.state, "", url.pathname + url.search + url.hash);
+  }
+  let on = asked === "1";
+  try { on = on || localStorage.getItem("xs_beta") === "1"; } catch {}
+  return { gated, on, shown: !gated || on };
+})();
+// The store's service (server/), if it has one and the beta (if any) is on for this browser.
+function serviceMeta(name) {
+  return BETA.shown ? (document.querySelector(`meta[name="${name}"]`)?.content || "").trim() : "";
+}
+
 const MIME_VARIANTS = ["application/webxdc+zip", "application/octet-stream", "application/zip"];
 let shareSupport = {}; // mime -> canShare result
 
@@ -1407,7 +1441,8 @@ function fillImprint() {
 // submissions stay hidden until those are switched on in index.html (see docs/PRIVACY.md).
 function showPolicyParts() {
   const set = (name) => !!document.querySelector(`meta[name="${name}"]`)?.content.trim();
-  const accounts = set("xdcstore-service"), submissions = set("xdcstore-submissions");
+  // in a beta, the accounts part shows for testers, who can sign in, and not for anyone else
+  const accounts = set("xdcstore-service") && BETA.shown, submissions = set("xdcstore-submissions");
   const on = { accounts, submissions, "no-accounts": !accounts, any: accounts || submissions, none: !accounts && !submissions };
   for (const e of document.querySelectorAll("[data-policy]")) e.hidden = !on[e.dataset.policy];
 }
@@ -1573,7 +1608,7 @@ $(".tabbar").addEventListener("click", (e) => {
 // ---------- account: sign in with Delta Chat or a Fediverse account ----------
 // The service (server/) does the signing in; this static page only keeps the store token it hands back
 // and sends it as a header. Without a service configured, sign-in stays switched off.
-const SERVICE = (document.querySelector('meta[name="xdcstore-service"]')?.content || "").replace(/\/+$/, "");
+const SERVICE = serviceMeta("xdcstore-service").replace(/\/+$/, "");
 const TOKEN_KEY = "xs_token";
 let me = null; // { name, handle, instance, role } once signed in
 let loginError = null;
@@ -1787,7 +1822,7 @@ if (loginError) setTimeout(() => openSignIn(), 0);
 
 // ---------- ratings: averages from the static export, your own rating through the service ----------
 // Reading needs no service at all: the averages are a JSON file (ratings.json) the service exports.
-const PUBLIC = (document.querySelector('meta[name="xdcstore-public"]')?.content || (SERVICE ? `${SERVICE}/public` : "")).replace(/\/+$/, "");
+const PUBLIC = (serviceMeta("xdcstore-public") || (SERVICE ? `${SERVICE}/public` : "")).replace(/\/+$/, "");
 let ratings = {};   // app id -> { count, average, histogram }
 let myRatings = {}; // app id -> stars, once signed in
 let justRated = null;

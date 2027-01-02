@@ -1,0 +1,17 @@
+{
+  "name": "loginbot",
+  "description": "Delta Chat login for the store (loginbot/README.md).",
+  "healthchecks": {
+    "web": [
+      {
+        "type": "startup",
+        "name": "healthz",
+        "description": "the bot has signed in to its mail account and answers",
+        "path": "/healthz",
+        "attempts": 30,
+        "wait": 2,
+        "timeout": 3
+      }
+    ]
+  }
+}
