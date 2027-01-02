@@ -192,8 +192,7 @@ test.describe("login", () => {
     await two.fill('input[name="instance"]', svc.mocks.mastodon);
     await two.click("text=Continue");
     await expect(two).toHaveURL(`${store.base}/#profile`);
-    await one.close(); await two.close();
-    // nor with a made-up start value
+    // nor with a made-up start value (both tabs stay open, because closing them here sometimes hung in CI)
       const forged = await page.request.get(`${svc.base}/auth/deltachat?next=/&start=${"a".repeat(64)}`, { maxRedirects: 0 });
       expect(forged.headers().location).toBe("/login?next=%2F");
     });

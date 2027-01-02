@@ -182,8 +182,7 @@
         <ul class="menu links" id="p-account" role="list" hidden>
           <li><button id="p-account-row"><span id="p-account-icon" class="mi" aria-hidden="true"></span><span class="signin-text"></span><span class="chev" aria-hidden="true">›</span></button></li>
           <li><button id="p-name-row"><span class="mi teal" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#i-badge"/></svg></span><span><b>Name on your reviews</b><span class="muted" id="p-name-sum"></span></span><span class="chev" aria-hidden="true">›</span></button></li>
-          <li id="p-ratings" hidden><button id="p-ratings-row"><span class="mi amber" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#i-star"/></svg></span><span><b>Your ratings</b><span class="muted" id="p-ratings-sum"></span></span><span class="chev" aria-hidden="true">›</span></button></li>
-          <li id="p-reviews" hidden><button id="p-reviews-row"><span class="mi green" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#i-chat"/></svg></span><span><b>Your reviews</b><span class="muted" id="p-reviews-sum"></span></span><span class="chev" aria-hidden="true">›</span></button></li>
+          <li id="p-ratings" hidden><button id="p-ratings-row"><span class="mi amber" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#i-star"/></svg></span><span><b>Your ratings and reviews</b><span class="muted" id="p-ratings-sum"></span></span><span class="chev" aria-hidden="true">›</span></button></li>
         </ul>
       </section>
 
@@ -317,21 +316,21 @@
     </div>
   </div>
 
+  <!-- your stars and your reviews, one page (#my-ratings; #my-reviews opens it too) -->
   <div id="myratings" class="sheet" role="dialog" aria-modal="true" aria-labelledby="myratings-title" hidden>
     <div class="sheet-bar"><button class="back" data-close aria-label="Back">‹ Back</button></div>
     <div class="sheet-body">
-      <div style="padding: 0 var(--pad)"><h2 id="myratings-title" class="big">Your ratings</h2>
-        <p class="muted">Your stars count right away. Tap an app to change them.</p></div>
-      <ol id="p-ratings-list" class="chart plain" role="list"></ol>
-    </div>
-  </div>
-
-  <div id="myreviews" class="sheet" role="dialog" aria-modal="true" aria-labelledby="myreviews-title" hidden>
-    <div class="sheet-bar"><button class="back" data-close aria-label="Back">‹ Back</button></div>
-    <div class="sheet-body">
-      <div style="padding: 0 var(--pad)"><h2 id="myreviews-title" class="big">Your reviews</h2>
-        <p class="muted">A moderator reads each review before it's published. Tap one to see it on the app's page or change it.</p></div>
-      <ul id="p-reviews-list" class="my-reviews" role="list"></ul>
+      <div style="padding: 0 var(--pad)"><h2 id="myratings-title" class="big">Your ratings and reviews</h2>
+        <p class="muted">Your stars count right away. A moderator reads each review before it's published. Tap an app to see it or change what you gave.</p></div>
+      <section id="mine-rated" hidden>
+        <h3 class="mine-head">Rated, no review yet</h3>
+        <ul id="p-ratings-list" class="my-reviews" role="list"></ul>
+        <button class="linklike mine-more" id="p-ratings-more" hidden></button>
+      </section>
+      <section id="mine-reviews" hidden>
+        <h3 class="mine-head">Your reviews</h3>
+        <ul id="p-reviews-list" class="my-reviews" role="list"></ul>
+      </section>
     </div>
   </div>
 
