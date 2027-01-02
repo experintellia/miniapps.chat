@@ -40,6 +40,16 @@ def problems() -> list[str]:
     for f in (data / "pinned").glob("*.xdc"):
         if f.stem not in pins or hashlib.sha256(f.read_bytes()).hexdigest() != pins[f.stem].get("sha256"):
             out.append(f"pinned/{f.name}: not the file pins.json names")
+    by_lower = {a.lower(): a for a in listed}
+    for stem, sub in store_data.listed_files(data).items():
+        app = by_lower.get(stem)
+        if not app:
+            out.append(f"catalog/{stem}.json: a new version (\"listed\") of an app that isn't in catalog.json")
+        elif app in pins:
+            try:
+                store_data.listed_pin(pins[app], sub)
+            except ValueError as e:
+                out.append(f"catalog/{stem}.json: {e}")
     for f in (data / "catalog").glob("*.json"):
         try:
             if not isinstance(json.loads(f.read_text(encoding="utf-8")), dict):

@@ -21,7 +21,7 @@ test.describe("reviewer UI", () => {
   test.use({ ...{ viewport: { width: 1280, height: 900 }, isMobile: false, hasTouch: false }, baseURL: BASE });
 
   test.beforeAll(async () => {
-    test.setTimeout(90_000); // the pipeline opens the app several times for each of the three bundles
+    test.setTimeout(120_000); // the pipeline opens the app several times for each of the four bundles
     dir = fs.mkdtempSync(path.join(os.tmpdir(), "xs-"));
     const data = path.join(dir, "data"); // the store's app data: no hand-picked apps
     fs.mkdirSync(data);
@@ -71,6 +71,20 @@ test.describe("reviewer UI", () => {
       suggested: { category: "organisation", behaviour: ["collaborative", "realtime"], tags: [], subtitle: "A shopping list the whole chat fills in",
         description: "Everyone in the chat adds items to one list.\n\nNew items show up for the others right away while the list is open." },
       provider: "test", model: "test" }));
+    // a new version of a hand-picked app: the file holds only the version, the store page is in catalog.json
+    const listedData = path.join(dir, "listed-data");
+    fs.mkdirSync(path.join(listedData, "pinned"), { recursive: true });
+    fs.writeFileSync(path.join(listedData, "catalog.json"), JSON.stringify({ apps: [{ xdcget: "shared-list", subtitle: "From the editors", category: "finance", tags: ["household"], behaviour: ["collaborative"] }] }));
+    fs.writeFileSync(path.join(listedData, "pins.json"), JSON.stringify({ "shared-list": { version: "v1", sha256: sha256("tests/fixtures/shared-list.xdc"), name: "Shared List",
+      description: "Lists.", source_code_url: "https://github.com/ada/list", urls: ["https://github.com/ada/list/releases/download/v1/list.xdc"] } }));
+    fs.copyFileSync("tests/fixtures/shared-list.xdc", path.join(listedData, "pinned", "shared-list.xdc"));
+    const lst = path.join(dir, "forge", "30");
+    const lstSub = path.join(dir, "listed", "shared-list.json");
+    fs.mkdirSync(path.dirname(lstSub));
+    fs.writeFileSync(lstSub, JSON.stringify({ repo: "ada/list", asset: "list.xdc", version: "v2", sha256: sha256("tests/fixtures/shared-list.xdc"), listed: true }));
+    execFileSync("node", ["scripts/review/run.mjs", "--out", lst, "--xdc", "tests/fixtures/shared-list-v2.xdc", lstSub], { stdio: "inherit", env: { ...process.env, AI_API_KEY: "", STORE_DATA: listedData } });
+    const lix = JSON.parse(fs.readFileSync(path.join(lst, "index.json"), "utf8"));
+    fs.writeFileSync(path.join(lst, "index.json"), JSON.stringify({ ...lix, title: "Update Shared List to v2", author: "github-actions", head_sha: "1414abab1414abab" }));
     svc = await startService({ port: PORT, dir, mockPorts: { mastodon: 8194, misskey: 8195, loginbot: 8196 }, env: {
       XDCSTORE_REVIEWERS: "fedi:@rita@127.0.0.1:8194", XDCSTORE_SUBMIT: "1", XDCSTORE_STORE_ORIGINS: "https://apps.example.org" } });
   });
@@ -216,6 +230,23 @@ test.describe("reviewer UI", () => {
     await signIn(request);
     const before = actions().length;
     expect((await request.post("/api/submissions/9/approve", { headers: { "x-xdcstore": "1" }, data: { head_sha: "9999aaaa9999aaaa", screenshots: {} } })).status()).toBe(200);
+    const commit = actions().slice(before).find((a) => a.action === "commit");
+    expect(commit.files).toEqual(["catalog/shared-list.json"]);
+  });
+
+  test("a new version of a hand-picked app: compared, no page to edit, and only the version is merged", async ({ page }) => {
+    await signIn(page.request);
+    await page.goto("/review#/pr/30");
+    await expect(page.getByRole("heading", { name: "Shared List", exact: true })).toBeVisible();
+    await expect(page.getByText("update v1 → v2")).toBeVisible();
+    await expect(page.locator(".change:not(.same)")).toHaveCount(2);
+    await expect(page.getByRole("tab", { name: "Store page" })).toHaveCount(0);
+    await page.getByRole("tab", { name: "Checks" }).click();
+    await expect(page.getByText("From the editors")).toBeVisible(); // the page from catalog.json
+    const before = actions().length;
+    await page.click("text=Approve and merge");
+    await page.click("#dlg-ok");
+    await expect(page.locator(".toast")).toHaveText("Approved and merged.");
     const commit = actions().slice(before).find((a) => a.action === "commit");
     expect(commit.files).toEqual(["catalog/shared-list.json"]);
   });

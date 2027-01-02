@@ -13,6 +13,8 @@ import os
 import pathlib
 import re
 import shutil
+import sys
+import urllib.parse
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 FORMAT = 1  # of the data repository, in its store.json; raise it when older code can't read the data any more
@@ -23,6 +25,64 @@ PARTS = ("store.json", "catalog.json", "pins.json", "reviews.json", "catalog", "
 
 def find(root: pathlib.Path = ROOT) -> pathlib.Path:
     return pathlib.Path(os.environ.get("STORE_DATA") or root / "data").resolve()
+
+
+RELEASE = re.compile(r"https://(github\.com|codeberg\.org)/([^/]+/[^/]+)/releases/download/([^/]+)/([^/?#]+)")
+
+
+def release_repo(pin: dict) -> tuple[str, str, str] | None:
+    """(host, owner/repo, tag) the pinned file was released from."""
+    for url in pin.get("urls", []):
+        if m := RELEASE.match(url):
+            return m[1], m[2], urllib.parse.unquote(m[3])
+    return None
+
+
+def is_listed(sub) -> bool:
+    """Whether a catalog/<id>.json is a reviewed new version of an app in catalog.json ("listed": true), not an app
+    of its own. It holds only the version; the store page stays in catalog.json. See docs/SUBMISSIONS.md."""
+    return isinstance(sub, dict) and sub.get("listed") is True
+
+
+def listed_pin(pin: dict, sub: dict) -> dict:
+    """The pin of an app from catalog.json, moved to the version in its catalog/<id>.json. That version has to be a
+    release of the repository the pinned file came from."""
+    src = release_repo(pin)
+    host, repo = str(sub.get("forge") or "github.com").lower(), str(sub.get("repo"))
+    if not src or (src[0], src[1].lower()) != (host, repo.lower()):
+        raise ValueError(f"{host}/{repo} is not where the version in pins.json was released")
+    if not re.fullmatch(r"[0-9a-f]{64}", str(sub.get("sha256"))) or not sub.get("version") or not sub.get("asset"):
+        raise ValueError("it needs a version, an asset and a sha256")
+    tag, asset = (urllib.parse.quote(str(sub[k]), safe="") for k in ("version", "asset"))
+    return {**pin, "version": sub["version"], "released_at": sub.get("released_at"), "sha256": sub["sha256"],
+            "urls": [f"https://{host}/{src[1]}/releases/download/{tag}/{asset}"]}
+
+
+def listed_files(data: pathlib.Path) -> dict[str, dict]:
+    """The "listed" files in catalog/, by lowercase app id."""
+    out = {}
+    for f in sorted((data / "catalog").glob("*.json")):
+        try:
+            sub = json.loads(f.read_text(encoding="utf-8"))
+        except ValueError:
+            continue  # the build and check_data.py report it
+        if is_listed(sub):
+            out[f.stem] = sub
+    return out
+
+
+def load_pins(data: pathlib.Path) -> dict[str, dict]:
+    """The version of every app in catalog.json that the store ships: pins.json, and on top of it the newer
+    versions that were approved on the review page."""
+    pins = json.loads((data / "pins.json").read_text(encoding="utf-8"))
+    listed = listed_files(data)
+    for app_id, pin in pins.items():
+        if sub := listed.get(app_id.lower()):
+            try:
+                pins[app_id] = listed_pin(pin, sub)
+            except ValueError as e:  # the version in pins.json stays
+                print(f"::warning::catalog/{app_id.lower()}.json is not used: {e}", file=sys.stderr)
+    return pins
 
 
 def is_image(blob: bytes) -> bool:

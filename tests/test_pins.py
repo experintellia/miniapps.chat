@@ -131,6 +131,43 @@ class Pins(unittest.TestCase):
             self.assertEqual(OLD, build.pinned_file("one-app", pin))
         self.assertEqual([URL, COPY, COPY], asked)
 
+    def approve(self, **extra):
+        """A newer version of the app, approved on the review page."""
+        rel = "https://codeberg.org/ada/one/releases/download"
+        self.pin(urls=[f"{rel}/v1/one.xdc"], license="MIT", description="Pinned text")
+        (self.root / "pinned" / "one-app.xdc").write_bytes(OLD)
+        (self.root / "catalog").mkdir()
+        (self.root / "catalog" / "one-app.json").write_text(json.dumps({
+            "repo": "ada/one", "forge": "codeberg.org", "asset": "one 2.xdc", "version": "v2", "released_at": "2026-12-20T00:00:00Z",
+            "sha256": hashlib.sha256(NEW).hexdigest(), "listed": True, **extra}))
+        self.web = {f"{rel}/v2/one%202.xdc": NEW}
+
+    def test_an_approved_newer_version_replaces_the_pinned_one(self):
+        self.approve()
+        [app] = build.build_catalog_apps()
+        self.assertEqual((app["version"], app["released"], app["license"], app["description"]), ("v2", "2026-12-20", "MIT", "Pinned text"))
+        self.assertEqual((build.OUT / "one-app.xdc").read_bytes(), NEW)
+
+    def test_an_approved_version_from_elsewhere_is_ignored(self):
+        for extra in ({"repo": "mallory/one"}, {"forge": "github.com"}, {"sha256": None}):
+            with self.subTest(extra), contextlib.redirect_stderr(io.StringIO()) as err:
+                self.approve(**extra)
+                [app] = build.build_catalog_apps()
+                self.assertEqual(app["version"], "1")
+                self.assertIn("::warning::catalog/one-app.json", err.getvalue())
+            (self.root / "catalog" / "one-app.json").unlink()
+            (self.root / "catalog").rmdir()
+
+    def test_reading_the_licence_again_writes_the_approved_version_to_pins_json(self):
+        self.approve()
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(pin_apps.main(["--licenses", "one-app"]), 0)
+        pin = json.loads(build.PINS.read_text())["one-app"]
+        self.assertEqual((pin["version"], pin["sha256"], pin.get("license")), ("v2", hashlib.sha256(NEW).hexdigest(), None))
+        self.assertEqual([*(self.root / "catalog").iterdir(), *(self.root / "pinned").iterdir()], [])
+        [app] = build.build_catalog_apps()
+        self.assertEqual(app["version"], "v2")
+
     def test_an_app_without_a_pin_is_left_out(self):
         build.PINS.write_text("{}")
         self.web = {URL: OLD}
