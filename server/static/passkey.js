@@ -91,16 +91,9 @@ const passkeys = (() => {
     const c = await device(() => navigator.credentials.create({ publicKey: q }), ["attestationObject", "clientDataJSON"]);
     let alone = null; // whether the device can offer it without knowing whose it is, if the browser tells
     try { alone = c.getClientExtensionResults().credProps.rk ?? null; } catch {}
-    return post("/api/passkeys/add/finish", { name: here(), alone, credential: { id: c.id, rawId: text(c.rawId), type: "public-key", extensions: {},
+    return post("/api/passkeys/add/finish", { name: passkeyName(c), alone, credential: { id: c.id, rawId: text(c.rawId), type: "public-key", extensions: {},
       response: { attestationObject: text(c.response.attestationObject), clientDataJSON: text(c.response.clientDataJSON) } } });
   }
-  /** What the passkey is called in the list: where it was made. */
-  function here() {
-    const ua = navigator.userAgent;
-    const os = [[/iPhone/, "iPhone"], [/iPad/, "iPad"], [/Android/, "Android"], [/CrOS/, "Chromebook"], [/Mac OS X/, "Mac"], [/Windows/, "Windows"], [/Linux/, "Linux"]].find(([r]) => r.test(ua));
-    return `Made on ${os ? os[1] : "an unknown device"}`;
-  }
-
   /** A dialog with one thing to do. Resolves to what `act` resolves to, or to null if the person cancels. */
   function step(title, body, label, act) {
     return new Promise((done) => {
