@@ -30,6 +30,10 @@ code, pre, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, m
 .top .who { margin-left: auto; display: flex; align-items: center; gap: 14px; min-width: 0; }
 .top #me { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .top .link { padding: 8px 0; white-space: nowrap; }
+/* back to the store; on phones it takes the brand's place */
+.top .to-store { position: relative; display: inline-flex; align-items: center; gap: 2px; margin-left: -6px; color: var(--accent); font-weight: 600; text-decoration: none; white-space: nowrap; }
+.top .to-store::after { content: ""; position: absolute; inset: -12px -6px; }
+.top .to-store svg { width: 22px; height: 22px; fill: currentColor; }
 .brand { font-weight: 800; color: var(--fg); text-decoration: none; white-space: nowrap; }
 .brand span { color: var(--accent); }
 main { max-width: 1280px; margin: 0 auto; padding: 20px; }
@@ -213,6 +217,7 @@ fieldset.reject legend + * { clear: both; }
   .top { flex-wrap: wrap; padding: 8px 16px 10px; }
   .top .who { flex: 1; justify-content: flex-end; }
   .top #me { font-size: 13px; }
+  .top .to-store ~ .brand { display: none; }
   .top nav { order: 1; width: 100%; }
   .top nav a { flex: 1; padding: 6px 4px; }
   main { padding: 16px; }
