@@ -276,6 +276,7 @@ pub async fn callback(
                 },
                 &p.ret,
                 bound,
+                &headers,
             )
         }
         Err(e) => {
