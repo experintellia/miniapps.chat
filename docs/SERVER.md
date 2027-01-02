@@ -290,6 +290,10 @@ Accounts are still made with Delta Chat or the Fediverse only, and that way keep
 10 minutes; people whose server only has MiAuth (Misskey type) can't add one, because that sign-in can be phished. Removing one needs a passkey or a sign-in from the last
 10 minutes and signs the account out in all other browsers, so somebody who got their account back can throw out a passkey that isn't theirs.
 
+The service asks the device to check that it's really the person (PIN, fingerprint, screen lock) but doesn't insist, because 1Password's browser add-on can't do that
+everywhere. Such a passkey counts like any other, for the team pages too, so whoever gets at a reviewer's unlocked password manager can review. A passkey that was checked when it was
+added needs the check every time.
+
 ### Passkeys for the team pages
 
 Reviewers and moderators need a passkey next to their sign-in, whichever side they signed in on. Signing in with a passkey alone is enough too. It opens `/review`, `/moderate`,

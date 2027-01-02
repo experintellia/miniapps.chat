@@ -2,8 +2,13 @@
 //! moderators next to their sign-in. Accounts are still made with Delta Chat or the Fediverse only.
 //!
 //! A passkey belongs to this service's domain (the host of XDCSTORE_PUBLIC_URL), so no other page, the store's
-//! included, can ask for it. It always asks for the device's screen lock or the key's PIN. What it gives is a
-//! property of the session it was used in (`auth::team`).
+//! included, can ask for it. What it gives is a property of the session it was used in (`auth::team`).
+//!
+//! We ask the device to check that it's really the person (screen lock, PIN), but don't insist: 1Password's add-on
+//! can't do it on every system, and then fails. Such a passkey counts like any other, for the team pages too. That
+//! was decided knowingly: whoever has somebody's unlocked password manager is in. A passkey that was checked when it
+//! was added needs that every time, and so do all from before this rule (`registration_policy`). `webauthn-rs`
+//! always insists, so this uses the core below it.
 //!
 //! - The **first** passkey of an account needs a full sign-in on /login that is only minutes old. One through MiAuth
 //!   isn't full, because somebody could have been tricked into it, and a passkey would stay.
@@ -33,30 +38,35 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use webauthn_rs::prelude::{
-    DiscoverableAuthentication, Passkey, PasskeyAuthentication, PasskeyRegistration,
-    PublicKeyCredential, RegisterPublicKeyCredential, Url, Uuid, Webauthn, WebauthnBuilder,
+    Passkey, PublicKeyCredential, RegisterPublicKeyCredential, Url, Uuid, WebauthnError,
+};
+use webauthn_rs_core::WebauthnCore;
+use webauthn_rs_core::proto::{
+    AuthenticationState, Credential, CredentialID, RegistrationState, RequestChallengeResponse,
+    UserVerificationPolicy,
 };
 
 /// How long a question to the browser can be answered.
 const ASKED_TTL: Duration = Duration::from_secs(5 * 60);
 const MAX_PASSKEYS: usize = 10;
+const UNCHECKED: &str = "This passkey needs its PIN, fingerprint or screen lock here, and that was missing. Please try again.";
 /// How many sign-ins with a passkey can be open at once.
 const MAX_SIGNINS: usize = 10_000;
 /// Ties such a sign-in to the browser that started it.
 const SIGNIN_COOKIE: &str = "xs_passkey";
 
 enum Asked {
-    Add(Box<PasskeyRegistration>),
-    Confirm(Box<PasskeyAuthentication>),
+    Add(Box<RegistrationState>),
+    Confirm(Box<AuthenticationState>),
 }
 
 pub struct Passkeys {
     /// None if this service's address can't have passkeys (no https, or an IP address).
-    webauthn: Option<Webauthn>,
+    webauthn: Option<WebauthnCore>,
     /// The open question of each session, by its hash. Each can be answered once.
     asked: Mutex<HashMap<String, (Asked, Instant)>>,
     /// The same for signing in, by the hash of SIGNIN_COOKIE.
-    signins: Mutex<HashMap<String, (DiscoverableAuthentication, Instant)>>,
+    signins: Mutex<HashMap<String, (AuthenticationState, Instant)>>,
 }
 
 impl Passkeys {
@@ -91,17 +101,53 @@ impl Passkeys {
     }
 }
 
-fn build(cfg: &Config) -> Option<Webauthn> {
+fn build(cfg: &Config) -> Option<WebauthnCore> {
     let url = Url::parse(&cfg.base_url()).ok()?;
     let host = url.domain()?.to_string();
     if url.scheme() != "https" && host != "localhost" {
         return None;
     }
-    WebauthnBuilder::new(&host, &url)
-        .ok()?
-        .rp_name(&cfg.store_name)
-        .build()
-        .ok()
+    Some(core(&cfg.store_name, &host, url))
+}
+
+/// Exactly this address, without other ports or names below it.
+fn core(name: &str, host: &str, url: Url) -> WebauthnCore {
+    let exact = Some(false);
+    WebauthnCore::new_unsafe_experts_only(name, host, vec![url], ASKED_TTL, exact, exact)
+}
+
+/// The question for adding a passkey, like most sites ask it: password managers are only tried with the usual ones.
+fn ask_new(
+    w: &WebauthnCore,
+    handle: Uuid,
+    label: &str,
+    have: Vec<CredentialID>,
+) -> Result<(serde_json::Value, RegistrationState), WebauthnError> {
+    let b = w
+        .new_challenge_register_builder(handle.as_bytes(), label, label)?
+        .user_verification_policy(UserVerificationPolicy::Preferred)
+        .exclude_credentials(Some(have));
+    let (q, state) = w.generate_challenge_register(b)?;
+    let q = serde_json::to_value(q)?;
+    Ok((usual(q), state))
+}
+
+/// The question for using one of `keys`, or any if it is empty.
+fn ask_used(
+    w: &WebauthnCore,
+    keys: Vec<Passkey>,
+) -> Result<(RequestChallengeResponse, AuthenticationState), WebauthnError> {
+    let known = !keys.is_empty();
+    let creds: Vec<Credential> = keys.into_iter().map(Into::into).collect();
+    let strict = |c: &Credential| c.registration_policy == UserVerificationPolicy::Required;
+    // where every one needs the check anyway, the browser should know
+    let policy = if known && creds.iter().all(strict) {
+        UserVerificationPolicy::Required
+    } else {
+        UserVerificationPolicy::Preferred
+    };
+    let b = w.new_challenge_authenticate_builder(creds, Some(policy))?;
+    w.generate_challenge_authenticate(b.allow_backup_eligible_upgrade(known))
 }
 
 /// Somebody with a cookie session of any kind, before the passkey.
@@ -145,7 +191,7 @@ fn broken(e: impl std::fmt::Display) -> Response {
     )
 }
 
-fn webauthn(st: &AppState) -> Result<&Webauthn, Response> {
+fn webauthn(st: &AppState) -> Result<&WebauthnCore, Response> {
     st.passkeys.webauthn.as_ref().ok_or_else(|| {
         no(
             StatusCode::SERVICE_UNAVAILABLE,
@@ -227,9 +273,7 @@ pub async fn list(State(st): State<Arc<AppState>>, Member(s): Member) -> Respons
     .into_response()
 }
 
-/// The question the way most sites ask it. webauthn-rs asks for rarer things (ES384 first, a key that isn't stored on the
-/// device, two extensions hardly anybody knows), and password managers are only tried with the usual ones.
-/// What is checked in the answer stays the same.
+/// What most sites ask and the library doesn't. What is checked in the answer stays the same.
 fn usual(mut question: serde_json::Value) -> serde_json::Value {
     let q = &mut question["publicKey"];
     if let Some(algs) = q["pubKeyCredParams"].as_array_mut() {
@@ -273,13 +317,10 @@ pub async fn add_start(State(st): State<Arc<AppState>>, Member(s): Member) -> Re
     // a key that can't sign in by itself may be added again, to make it one that can
     let alone: Vec<_> = rows.into_iter().filter(|r| r.alone == Some(true)).collect();
     let have = keys(&alone).iter().map(|k| k.cred_id().clone()).collect();
-    match w.start_passkey_registration(handle, &label, &label, Some(have)) {
+    match ask_new(w, handle, &label, have) {
         Ok((question, state)) => {
             st.passkeys.ask(&s.hash, Asked::Add(Box::new(state)));
-            match serde_json::to_value(question) {
-                Ok(q) => Json(usual(q)).into_response(),
-                Err(e) => broken(e),
-            }
+            Json(question).into_response()
         }
         Err(e) => broken(e),
     }
@@ -316,13 +357,13 @@ pub async fn add_finish(
     if let Err(res) = may_add(&s, team, &have, ASKED_TTL.as_secs() as i64) {
         return res;
     }
-    let key = match w.finish_passkey_registration(&a.credential, &state) {
-        Ok(k) => k,
+    let key = match w.register_credential(&a.credential, &state, None) {
+        Ok(k) => Passkey::from(k),
         Err(e) => {
             tracing::info!("account {}: a passkey wasn't accepted: {e}", s.user.id);
             return no(
                 StatusCode::UNPROCESSABLE_ENTITY,
-                "This passkey can't be used here. It needs a screen lock or a PIN.",
+                "This passkey can't be used here. Please try another one.",
             );
         }
     };
@@ -387,7 +428,7 @@ pub async fn confirm_start(State(st): State<Arc<AppState>>, Member(s): Member) -
     if rows.is_empty() {
         return needs_passkey("add");
     }
-    match w.start_passkey_authentication(&keys(&rows)) {
+    match ask_used(w, keys(&rows)) {
         Ok((question, state)) => {
             st.passkeys.ask(&s.hash, Asked::Confirm(Box::new(state)));
             Json(question).into_response()
@@ -415,9 +456,11 @@ pub async fn confirm_finish(
             "That passkey didn't work. Please try again.",
         )
     };
-    let used = match w.finish_passkey_authentication(&c, &state) {
-        Ok(r) if r.user_verified() => r,
-        Ok(_) => return wrong(),
+    let used = match w.authenticate_credential(&c, &state) {
+        Ok(r) => r,
+        Err(WebauthnError::UserNotVerified) => {
+            return no(StatusCode::UNPROCESSABLE_ENTITY, UNCHECKED);
+        }
         Err(e) => {
             tracing::info!("account {}: a passkey didn't work: {e}", s.user.id);
             return wrong();
@@ -486,18 +529,10 @@ pub async fn signin_start(
             "Too many sign-ins from here. Try again in 15 minutes.",
         );
     }
-    let (question, state) = match w.start_discoverable_authentication() {
-        Ok((q, s)) => match serde_json::to_value(q) {
-            // without what is meant for the browser's autofill, and the extension hardly anybody knows
-            Ok(q) => (json!({ "publicKey": q["publicKey"] }), s),
-            Err(e) => return broken(e),
-        },
+    let (question, state) = match ask_used(w, Vec::new()) {
+        Ok(q) => q,
         Err(e) => return broken(e),
     };
-    let mut question = question;
-    if let Some(q) = question["publicKey"].as_object_mut() {
-        q.remove("extensions");
-    }
     let token = auth::random_token();
     {
         let mut m = st.passkeys.signins.lock().unwrap();
@@ -523,11 +558,12 @@ pub struct SignIn {
 /// The passkey `c` was made with, and its account, if it is one of ours and the answer is right.
 fn who(
     st: &AppState,
-    w: &Webauthn,
+    w: &WebauthnCore,
     c: &PublicKeyCredential,
-    state: DiscoverableAuthentication,
+    state: &AuthenticationState,
 ) -> Option<(User, i64, Passkey)> {
-    let (handle, cred_id) = w.identify_discoverable_authentication(c).ok()?;
+    let cred_id = c.get_credential_id();
+    let handle = Uuid::from_slice(c.get_user_unique_id()?).ok()?;
     let user = st.db.by_passkey_handle(&handle.to_string()).ok()??;
     // only among this account's own
     let (id, mut key) = st.db.passkeys(user.id).ok()?.iter().find_map(|r| {
@@ -535,9 +571,8 @@ fn who(
         (k.cred_id().as_ref() as &[u8] == cred_id).then_some((r.id, k))
     })?;
     let used = w
-        .finish_discoverable_authentication_v2(c, state, &key)
-        .ok()
-        .filter(|r| r.user_verified())?;
+        .authenticate_single_credential(c, state, &key.clone().into())
+        .ok()?;
     key.update_credential(&used);
     Some((user, id, key))
 }
@@ -569,7 +604,7 @@ pub async fn signin_finish(
             "This passkey doesn't sign in here. Maybe it was removed, or it is now shared between your devices. Please sign in another way.",
         )
     };
-    let Some((user, id, key)) = who(&st, w, &q.credential, state) else {
+    let Some((user, id, key)) = who(&st, w, &q.credential, &state) else {
         return unknown();
     };
     let browser = auth::browser_of(&headers);
@@ -831,19 +866,14 @@ mod tests {
     #[test]
     fn asks_like_other_sites() {
         let url = Url::parse("https://api.store.example").unwrap();
-        let w = WebauthnBuilder::new("api.store.example", &url)
-            .and_then(|b| b.build())
-            .unwrap();
-        let (q, _) = w
-            .start_passkey_registration(Uuid::new_v4(), "a", "a", None)
-            .unwrap();
-        let q = usual(serde_json::to_value(q).unwrap());
+        let w = core("Store", "api.store.example", url);
+        let (q, _) = ask_new(&w, Uuid::new_v4(), "a", Vec::new()).unwrap();
         let q = &q["publicKey"];
         assert_eq!(q["pubKeyCredParams"][0]["alg"], -7);
         assert!(q["pubKeyCredParams"].as_array().unwrap().len() > 1);
         assert_eq!(
             q["authenticatorSelection"],
-            json!({ "residentKey": "preferred", "requireResidentKey": false, "userVerification": "required" })
+            json!({ "residentKey": "preferred", "requireResidentKey": false, "userVerification": "preferred" })
         );
         assert_eq!(q["extensions"], json!({ "credProps": true }));
     }

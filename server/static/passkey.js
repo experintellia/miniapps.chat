@@ -123,6 +123,7 @@ const passkeys = (() => {
           err.hidden = false;
         }
         use.disabled = false;
+        use.focus(); // not on Cancel, for whoever tries again with Enter
       };
       d.onclose = () => { d.remove(); done(result); };
       document.body.append(d);
