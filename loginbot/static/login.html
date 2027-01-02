@@ -67,6 +67,7 @@ async function start(resume) {
     // loaded again after the scan: phones do that when the browser was in the background
     if (resume && (await (await fetch("/checkStatus")).json()).code_sent) return await check();
     const { link } = await (await fetch("/requestQr")).json();
+    if (!link) return stop("Too many people are signing in right now. Please try again in a few minutes.");
     $("open").href = link;
     $("qr").onload = () => { $("loading").hidden = true; $("qr").hidden = false; };
     $("qr").src = "/requestQrSvg";

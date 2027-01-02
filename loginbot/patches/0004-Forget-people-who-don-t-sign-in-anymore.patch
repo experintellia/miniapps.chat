@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Sat, 2 Jan 2027 04:16:39 +0000
-Subject: [PATCH 4/4] Forget people who don't sign in anymore
+Subject: [PATCH 4/5] Forget people who don't sign in anymore
 
 With forget_after_days set, chats, name, address and key of people are deleted
 that many days after they were last in touch. Their identity stays the same
