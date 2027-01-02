@@ -309,6 +309,10 @@ The service asks the device to check that it's really the person (PIN, fingerpri
 everywhere. Such a passkey counts like any other, for the team pages too, so whoever gets at a reviewer's unlocked password manager can review. They can't take over for good: changing passkeys or the backup code, giving roles and deleting the account of somebody from the team then also need a sign-in on `/login` from the last 10 minutes. A passkey that was checked when it was
 added needs the check every time.
 
+A new passkey gets a name from its model number (AAGUID), if `server/static/passkey-names.js` knows it, like "1Password, added on Linux", else from how it
+connects, like "Security key (USB), added on Linux". We don't ask for attestation, so the number isn't proven, and older browsers leave it out for security keys.
+Everybody can rename their passkeys.
+
 ### Passkeys for the team pages
 
 Reviewers and moderators need a passkey next to their sign-in, whichever side they signed in on. Signing in with a passkey alone is enough too. It opens `/review`, `/moderate`,

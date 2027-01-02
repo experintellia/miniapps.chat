@@ -49,6 +49,7 @@ use webauthn_rs_core::proto::{
 /// How long a question to the browser can be answered.
 const ASKED_TTL: Duration = Duration::from_secs(5 * 60);
 const MAX_PASSKEYS: usize = 10;
+const MAX_NAME: usize = 60;
 const UNCHECKED: &str = "This passkey needs its PIN, fingerprint or screen lock here, and that was missing. Please try again.";
 /// How many sign-ins with a passkey can be open at once.
 const MAX_SIGNINS: usize = 10_000;
@@ -367,17 +368,7 @@ pub async fn add_finish(
             );
         }
     };
-    let name: String = a
-        .name
-        .chars()
-        .filter(|c| crate::shown_char(*c))
-        .take(40)
-        .collect();
-    let name = if name.trim().is_empty() {
-        "Passkey"
-    } else {
-        name.trim()
-    };
+    let name = clean(&a.name).unwrap_or_else(|| "Passkey".into());
     let data = match serde_json::to_string(&key) {
         Ok(d) => d,
         Err(e) => return broken(e),
@@ -386,7 +377,7 @@ pub async fn add_finish(
     let id = hex::encode(key.cred_id().as_ref() as &[u8]);
     match st
         .db
-        .add_passkey(s.user.id, (&id, &data, name), (a.alone, team), first)
+        .add_passkey(s.user.id, (&id, &data, &name), (a.alone, team), first)
     {
         Ok(true) => tracing::info!("account {} added a passkey", s.user.id),
         Ok(false) => {
@@ -405,6 +396,39 @@ pub async fn add_finish(
     confirmed(&st, &s, json!({ "backup_code": code }), |new| {
         st.db.passkey_used(&s.hash, new, (team, checked))
     })
+}
+
+/// A passkey's name as it is kept.
+fn clean(name: &str) -> Option<String> {
+    let shown: String = name.chars().filter(|c| crate::shown_char(*c)).collect();
+    let name: String = shown.trim().chars().take(MAX_NAME).collect();
+    (!name.is_empty()).then(|| name.trim_end().to_string())
+}
+
+#[derive(Deserialize)]
+pub struct Named {
+    name: String,
+}
+
+/// PUT /api/passkeys/{id} {"name"}. It changes nothing about who gets in, so for the team a passkey used for
+/// the team pages is enough, and for everyone else the sign-in.
+pub async fn rename(
+    State(st): State<Arc<AppState>>,
+    Member(s): Member,
+    Path(id): Path<i64>,
+    Json(n): Json<Named>,
+) -> Response {
+    if in_team(&st, &s.user) && !s.passkey_ok() {
+        return needs_passkey("confirm");
+    }
+    let Some(name) = clean(&n.name) else {
+        return no(StatusCode::UNPROCESSABLE_ENTITY, "Please type a name.");
+    };
+    match st.db.rename_passkey(s.user.id, id, &name) {
+        Ok(true) => Json(json!({ "name": name })).into_response(),
+        Ok(false) => no(StatusCode::NOT_FOUND, "This passkey isn't there anymore."),
+        Err(e) => broken(e),
+    }
 }
 
 /// A backup code if the account has none.
@@ -798,6 +822,22 @@ mod tests {
             team,
         };
         team.iter().map(row).collect()
+    }
+
+    #[test]
+    fn names() {
+        assert_eq!(clean("  My\n key ").as_deref(), Some("My key"));
+        assert_eq!(clean(" \u{200e} "), None);
+        assert_eq!(clean(&"é".repeat(99)).unwrap().chars().count(), MAX_NAME);
+        let (db, u) = db();
+        assert!(
+            db.add_passkey(u, ("a", "{}", "Key"), (None, true), true)
+                .unwrap()
+        );
+        let id = db.passkeys(u).unwrap()[0].id;
+        assert!(!db.rename_passkey(u + 1, id, "x").unwrap(), "not theirs");
+        assert!(db.rename_passkey(u, id, "Blue one").unwrap());
+        assert_eq!(db.passkeys(u).unwrap()[0].name, "Blue one");
     }
 
     #[test]

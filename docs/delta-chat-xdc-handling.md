@@ -23,6 +23,8 @@ So the store is made for **Delta Chat's app picker** first, and as a web app sec
 - **Any other address opens the browser.** So the store is a single page.
 - The web view sits below the title bar, but the page is still told that the status bar and title bar cover its top (`env(safe-area-inset-top)`, seen in
   ArcaneChat on 2027-01-02). The app pads for them and passes the same insets on to the web view. The store ignores the insets there.
+- With the keyboard open the same happens at the bottom: the web view gets shorter by the keyboard's height, and `visualViewport` loses that height
+  once more (worked out from a photo of ArcaneChat on 2027-01-02). `fitDockToKeyboard` in `site/app.js` allows for it.
 
 **iOS** (`WebxdcStoreViewController.swift`) shows the page in a `WKWebView`.
 - An address whose path ends in `.xdc`, on any host, is downloaded and handed to the chat.
