@@ -436,6 +436,13 @@ def same_source(reviewed: dict, pin: dict | None) -> bool:
     return bool(reviewed.get("xdc_url")) and reviewed["xdc_url"] in pin.get("urls", [])
 
 
+# The tags people can pick when they submit an app: TOPICS and CATEGORIES in site/submit/schema.js
+# (tests/test_build_apps.py compares them). catalog.json also has finer ones.
+SUBMITTED_TAGS = {"finance", "education", "wellbeing", "reading", "social", "family", "travel", "game:puzzle", "game:arcade",
+                  "game:board", "game:card", "game:word", "game:strategy", "game", "organisation", "calendar", "office",
+                  "poll", "tool", "media", "retro", "dev"}
+
+
 def replaces_pick(reviewed: dict, pin: dict | None, official: bool = True) -> bool:
     """A reviewed catalog/<id>.json replaces the hand-picked app with the same id only when it points at the same
     source as that app's pin and came through the xdcget import ("imported": "xdcget", only for apps from the
@@ -449,7 +456,7 @@ def replaces_pick(reviewed: dict, pin: dict | None, official: bool = True) -> bo
 def replace_picks(catalog_apps: list[dict], submitted: list[dict], pins: dict) -> list[dict]:
     """The catalog.json apps that stay. An app that went through the xdcget import, or whose developer took its
     page over, has its own reviewed catalog/<id>.json now; that replaces the hand-picked entry, which only
-    hands on its editorial flags, and its pictures while there are no newer ones."""
+    hands on its editorial flags and tags, and its pictures while there are no newer ones."""
     by_id = {s["id"]: s for s in submitted}
     kept = []
     for item in catalog_apps:
@@ -461,6 +468,9 @@ def replace_picks(catalog_apps: list[dict], submitted: list[dict], pins: dict) -
         for k in ("featured", "edition"):
             if k in item and k not in reviewed:
                 reviewed[k] = item[k]
+        ours = [t for t in item.get("tags") or [] if t not in SUBMITTED_TAGS]
+        if reviewed.get("claimed") is True and ours:  # the developer couldn't pick these, so they aren't gone on purpose
+            reviewed["tags"] = [*(t for t in reviewed.get("tags") or [] if t not in ours), *ours]
         if "screenshots" in item and not (DATA / "screenshots" / reviewed["id"]).is_dir():
             reviewed["screenshots"] = item["screenshots"]
     return kept

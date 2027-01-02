@@ -16,12 +16,14 @@ function el(tag, attrs = {}, ...kids) {
   for (const k of kids.flat(Infinity)) if (k != null && k !== false) e.append(k instanceof Node ? k : String(k));
   return e;
 }
+/** What to show instead of a browser's or a proxy's words. */
+const trouble = (status) => (status ? "The store didn't answer properly. Please try again in a few minutes." : "Couldn't reach the store. Are you online?");
 async function api(path, { method = "GET", body } = {}) {
   const headers = { ...(method === "GET" ? {} : { "x-xdcstore": "1" }), ...(body ? { "content-type": "application/json" } : {}) };
-  const res = await fetch(path, { method, headers, body: body ? JSON.stringify(body) : undefined });
+  const res = await fetch(path, { method, headers, body: body ? JSON.stringify(body) : undefined }).catch(() => { throw new Error(trouble()); });
   if (res.status === 401) { location.href = `/login?next=${encodeURIComponent(location.pathname + location.search)}`; throw new Error("signed out"); }
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw Object.assign(new Error(data.error || `HTTP ${res.status}`), { ask: data.ask });
+  if (!res.ok) throw Object.assign(new Error(data.error || trouble(res.status)), { ask: data.ask });
   return data;
 }
 function say(text) {
@@ -55,7 +57,7 @@ function sure(title, text, yes) {
   });
 }
 
-const date = (t, year) => new Date(t).toLocaleDateString("en-GB", { day: "numeric", month: "long", ...(year || new Date(t).getFullYear() !== new Date().getFullYear() ? { year: "numeric" } : {}) });
+const date = (t, year, zone) => new Date(t).toLocaleDateString("en-GB", { day: "numeric", month: "long", timeZone: zone, ...(year || new Date(t).getFullYear() !== new Date().getFullYear() ? { year: "numeric" } : {}) });
 const many = (n, one, more = `${one}s`) => `${n.toLocaleString("en")} ${n === 1 ? one : more}`;
 const SVG = "http://www.w3.org/2000/svg";
 function svg(tag, attrs, ...kids) {
@@ -90,7 +92,6 @@ async function home() {
   const asked = d.requests.filter((r) => !d.apps.some((a) => a.id === r.id));
   const empty = !subs.length && !asked.length && !d.apps.length;
   show("Your apps",
-    https(d.store) ? back(`${d.store}/#profile`, "Store") : null,
     el("h1", {}, "Your apps"),
     el("p", { class: "lead" }, empty ? "See how your apps are doing, and change what the store says about them." : "What you submitted and what you claimed."),
     el("div", { class: "acts" },
@@ -103,7 +104,7 @@ async function home() {
       el("b", {}, s.name), el("p", { class: "sm" }, `${s.is_update ? "Change" : "New app"} · sent ${date(s.created_at * 1000)}`), badge(s.status))))] : null,
     asked.length ? [el("h2", { class: "sect" }, "Claims"), el("ul", { class: "card rows" }, asked.map((r) => row(r.state === "declined" ? `/developer/claim?app=${encodeURIComponent(r.id)}` : null, icon(r.icon),
       el("b", {}, r.name), r.state === "open" ? el("span", { class: "badge info" }, "A reviewer looks at it")
-        : [el("span", { class: "badge" }, "Not accepted"), el("p", { class: "sm" }, "You can still show it with your repository.")])))] : null,
+        : [el("span", { class: "badge" }, "Not accepted"), r.provable ? el("p", { class: "sm" }, "You can still show it with your repository.") : null])))] : null,
     d.apps.length ? [el("h2", { class: "sect" }, "In the store"), el("ul", { class: "card rows" }, d.apps.map((a) => (a.gone
       ? row(null, icon(), el("b", {}, a.name), el("p", { class: "sm" }, "Not in the store anymore, or not yet"))
       : row(`/developer/app/${encodeURIComponent(a.id)}`, icon(a.icon), el("b", {}, a.name),
@@ -115,7 +116,7 @@ async function home() {
 /** Downloads per day as bars; the numbers of a day show above them on hover, touch or arrow keys. */
 function chart(first, days) {
   const W = 340, H = 110, top = Math.max(4, Math.ceil(Math.max(...days) / 2) * 2), step = W / days.length;
-  const day = (i) => date((first + i) * 86400000);
+  const day = (i) => date((first + i) * 86400000, false, "UTC"); // the days are counted in UTC
   const readout = el("p", { class: "sm readout", "aria-hidden": "true" }, "\u00a0");
   const bars = days.map((n, i) => {
     const h = (n * H) / top, x = i * step + 1, w = step - 2, r = Math.min(3, h);
@@ -150,9 +151,10 @@ function chart(first, days) {
   return [readout, plot, table];
 }
 function versions(a) {
-  const own = a.waiting.find((w) => w.mine);
+  const own = a.waiting?.find((w) => w.mine);
   return el("section", { class: "card" }, el("h2", {}, "Versions"), el("ul", { class: "vers" },
-    a.waiting.map((w) => el("li", { class: "ver" }, el("div", {}, el("b", {}, w.version && w.version !== a.version ? w.version.replace(/^v/, "") : "A change"),
+    a.waiting ? null : el("li", { class: "ver" }, el("p", { class: "sm" }, "We can't see right now whether a change is waiting for a review. Please look again in a minute.")),
+    (a.waiting || []).map((w) => el("li", { class: "ver" }, el("div", {}, el("b", {}, w.version && w.version !== a.version ? w.version.replace(/^v/, "") : "A change"),
       el("p", { class: "sm" }, w.mine ? "Sent by you" : "Not sent from this account", " · ",
         w.mine ? el("a", { href: `/developer/submission/${w.pr}` }, "See how it goes") : https(w.url) ? el("a", { href: w.url, target: "_blank", rel: "noopener" }, "See it on GitHub") : `#${w.pr}`)), badge(w.status))),
     el("li", { class: "ver" }, el("div", {}, el("b", {}, a.version ? a.version.replace(/^v/, "") : "Current version"),
@@ -183,7 +185,8 @@ async function oneApp(id) {
   show(a.name, back(),
     el("div", { class: "head" }, icon(a.icon, "l"), el("div", {}, el("h1", {}, a.name),
       el("p", { class: "sm" }, https(a.source) ? el("a", { href: a.source, target: "_blank", rel: "noopener" }, a.source.replace("https://", "")) : null),
-      a.store ? el("p", { class: "sm" }, el("a", { href: a.store, target: "_blank", rel: "noopener" }, "See it in the store")) : null)),
+      a.store ? el("p", { class: "sm" }, el("a", { href: a.store, target: "_blank", rel: "noopener" }, "See it in the store")) : null,
+      a.unproven ? el("p", { class: "sm" }, el("a", { href: `/developer/claim?app=${encodeURIComponent(a.id)}` }, "Show that its source code is yours")) : null)),
     el("div", { class: "cols" },
       el("div", {}, versions(a),
         el("section", { class: "card" }, el("h2", {}, "Downloads"), a.counting ? [
@@ -235,10 +238,11 @@ function copyButton(text) {
   return b;
 }
 function claimApp(d, a) {
-  const ask = askCard(a, !a.host);
+  const ask = askCard(d, a, !a.host);
   const head = [back("/developer/claim", "Another app"), el("div", { class: "head" }, icon(a.icon, "l"), el("div", {}, el("h1", {}, `Claim ${a.name}`),
     a.source ? el("p", { class: "sm" }, a.source.replace("https://", "")) : null))];
   if (!a.host) return show(`Claim ${a.name}`, ...head, ask);
+  const beside = d.apps.filter((x) => x.id !== a.id && x.host === a.host && `${x.owner}/${x.repo}`.toLowerCase() === `${a.owner}/${a.repo}`.toLowerCase()).length;
   const others = d.apps.filter((x) => x.id !== a.id && x.host === a.host && x.owner.toLowerCase() === a.owner.toLowerCase()).length;
   let way = "profile";
   const code = (text) => el("div", { class: "codebox" }, el("code", {}, text), copyButton(text));
@@ -251,8 +255,9 @@ function claimApp(d, a) {
     opt("profile", others ? `All apps of “${a.owner}”` : `With the ${a.host} account`,
       el("p", {}, "Put this code anywhere in the ", link(a.profile_url, `description of “${a.owner}” on ${a.host}`), ". For an organisation, in the organisation's description."),
       others ? el("p", { class: "sm" }, `This also claims ${many(others, "other app")} from there.`) : null, code(d.code)),
-    opt("repository", "Only this app",
-      el("p", {}, "Add a file ", el("code", {}, d.file), " with this text at the top of ", link(a.file_url, "its repository"), ", on the main branch."), code(d.file_text.trim())));
+    opt("repository", beside ? "All apps of this repository" : "Only this app",
+      el("p", {}, "Add a file ", el("code", {}, d.file), " with this text at the top of ", link(a.file_url, "its repository"), ", on the main branch."),
+      beside ? el("p", { class: "sm" }, `This also claims ${many(beside, "other app")} from there.`) : null, code(d.file_text.trim())));
   const done = el("div", {});
   show(`Claim ${a.name}`, ...head, el("p", { class: "lead" }, "Show that its source code is yours, in one of two ways:"), form, done,
     action("Check now", "btn primary big wide", async () => {
@@ -271,15 +276,23 @@ function claimApp(d, a) {
     }),
     el("p", { class: "sm after" }, `The code only works for your account, until ${date(d.expires * 1000)}. It isn't a secret, and you can take it out again afterwards.`), ask);
 }
-function askCard(a, open) {
-  const note = el("textarea", { rows: 3, maxlength: 500, id: "ask-note" });
-  const box = el("details", { class: "card ask", open }, el("summary", {}, el("h2", {}, open ? "Ask a reviewer" : "Can't do either?")),
-    el("p", {}, open ? "Its source code isn't on GitHub or Codeberg, so a reviewer looks at it by hand." : "A reviewer can look at it by hand. The app stays in the store meanwhile."),
+function askCard(d, a, open) {
+  if (d.asked.includes(a.id)) return el("section", { class: "card ask" }, el("h2", {}, "A reviewer looks at it"), el("p", {}, "You asked already. You see the answer under ", el("a", { href: "/developer" }, "Your apps"), "."));
+  // kept in this tab until it is sent, also when the sign-in ran out meanwhile
+  const kept = `xdcstore-ask:${d.me}:${a.id}`;
+  const keep = (text) => { try { if (text) sessionStorage.setItem(kept, text); else sessionStorage.removeItem(kept); } catch { /* private mode */ } };
+  const note = el("textarea", { rows: 3, maxlength: 500, id: "ask-note", oninput: () => keep(note.value) });
+  try { note.value = sessionStorage.getItem(kept) || ""; } catch { /* private mode */ }
+  open ||= Boolean(note.value);
+  const box = el("details", { class: "card ask", open }, el("summary", {}, el("h2", {}, a.host ? "Can't do either?" : "Ask a reviewer")),
+    el("p", {}, !a.host ? "Its source code isn't on GitHub or Codeberg, so a reviewer looks at it by hand." : "A reviewer can look at it by hand. The app stays in the store meanwhile."),
     el("label", { for: "ask-note" }, "How can we see that it is yours?"), note,
     action("Ask a reviewer", "btn", async () => {
       await api("/api/dev/claim/ask", { method: "POST", body: { app: a.id, note: note.value } });
-      box.replaceChildren(el("h2", {}, "Sent"), el("p", {}, "You see the answer under ", el("a", { href: "/developer" }, "Your apps"), "."));
-      say("Sent");
+      keep("");
+      const title = el("h2", { tabindex: "-1" }, "Sent");
+      box.replaceChildren(title, el("p", {}, "You see the answer under ", el("a", { href: "/developer" }, "Your apps"), "."));
+      title.focus();
     }));
   return box;
 }
@@ -315,10 +328,15 @@ async function submission(n) {
     if (!await sure("Withdraw this submission?", "Nobody reviews it then. What you sent stays visible in the public history.", "Withdraw")) return;
     await api(`/api/dev/submissions/${n}`, { method: "DELETE" });
     await submission(n);
+    $("h1").tabIndex = -1;
+    $("h1").focus();
+    say("Withdrawn");
   }) : null);
 }
 
 const [, , page, arg] = location.pathname.split("/");
-const route = { app: () => oneApp(decodeURIComponent(arg)), claim, submission: () => submission(Number(arg)) }[page] || home;
+const route = { app: async () => oneApp(decodeURIComponent(arg)), claim, submission: () => submission(Number(arg)) }[page] || home;
 $(`#nav-${page === "claim" ? "claim" : "apps"}`).setAttribute("aria-current", "page");
-route().catch((e) => { if (e.message !== "signed out") show("Your apps", back(), el("p", { class: "card empty" }, e.message)); });
+// Back shows a page as it was; what is on it may have changed since
+addEventListener("pageshow", (e) => { if (e.persisted) location.reload(); });
+route().catch((e) => { if (e instanceof URIError) e.message = "There is no such page."; if (e.message !== "signed out") show("Your apps", back(), el("p", { class: "card empty" }, e.message)); });

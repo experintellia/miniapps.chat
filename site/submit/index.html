@@ -69,12 +69,13 @@
     <button type="button" class="link" id="dev-edit">Edit profile</button>
   </div>
 
-  <form id="form" novalidate hidden>
+  <form id="form" novalidate hidden autocomplete="off">
     <fieldset>
       <legend>The app</legend>
       <label>App id <small>Lowercase letters, digits and dashes. Becomes the file name and part of the store address.</small>
         <input name="app_id" required pattern="[a-z0-9][a-z0-9-]{1,48}[a-z0-9]" placeholder="shared-list" autocomplete="off"></label>
       <p class="from" id="from" hidden></p>
+      <p class="from" id="kept" role="status" hidden></p>
       <div class="sources" id="sources" role="radiogroup" aria-label="Where the .xdc comes from">
         <label class="source-card"><input type="radio" name="source" value="repo" checked>
           <span><span class="t"><b>GitHub releases</b> <em class="rec">Recommended</em></span>

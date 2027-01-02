@@ -307,7 +307,11 @@ come through the release watcher afterwards.
 - The checks trust `"claimed"` only on such a branch of this repository, which only the service makes (or in an update of a file that
   had it before), and report it as an error anywhere else.
 - Once merged, the file replaces the app's entry in `catalog.json`, but only if it has the same source as the app's pin in
-  `pins.json`. `featured`, `edition` and the screenshots stay until the file has its own.
+  `pins.json`. `featured`, `edition` and the screenshots stay until the file has its own. Tags that the form
+  doesn't offer stay as well.
+- `asset` names the release file the store has now, so a release with several `.xdc` files keeps giving the right one. The watcher
+  follows it when only the version in its name changes.
+- The review page compares the change with what the store shows now, like an update. The source can't change this way.
 
 ### Apps from the official collection (xdcget import)
 

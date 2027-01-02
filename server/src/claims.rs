@@ -5,9 +5,9 @@
 //! show its numbers, and it can send changes of its store page (which are reviewed like any other). The code is
 //! not a secret, since it only works for the account it was made for.
 //!
-//! The name of a deleted account or repository can be taken by somebody else. So the release that the store lists
-//! must still be there with its old date, and for other apps of the same account, that account must be older than
-//! their listed release. A repository that was renamed or given away still answers under its old address, so the
+//! The name of a deleted or renamed account or repository can be taken by somebody else, also by one that is old
+//! itself. So for every app that is given away, the release that the store lists must still be there and hold the
+//! very file the store has, uploaded back then: the host sets that date, and nobody can change it. A repository that was renamed or given away still answers under its old address, so the
 //! account only counts for repositories that are its own today. When something can't be confirmed, or a reviewer
 //! took the app away from this account before, a reviewer decides.
 
@@ -15,10 +15,12 @@ use crate::AppState;
 use crate::auth::Reviewer;
 use crate::catalog::App;
 use crate::developer::{Developer, Failure, api, fail};
+use crate::limits::{ClientIp, take_both};
 use anyhow::{Result, bail};
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
+use futures_util::{StreamExt, stream};
 use rand::Rng;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -248,9 +250,11 @@ impl Api<'_> {
             }
         };
         let with_token = token.is_some();
-        let mut res = ask(token).send().await?;
-        if with_token && matches!(res.status().as_u16(), 401 | 403) {
-            res = ask(None).send().await?; // the store's own token may not read other accounts
+        // errors name the address, and that the account: it must not get into the log
+        let quiet = reqwest::Error::without_url;
+        let mut res = ask(token).send().await.map_err(quiet)?;
+        if with_token && matches!(res.status().as_u16(), 401 | 403 | 429) {
+            res = ask(None).send().await.map_err(quiet)?; // the store's own token may not read other accounts
         }
         if res.status() == StatusCode::NOT_FOUND {
             return Ok(None);
@@ -259,7 +263,7 @@ impl Api<'_> {
             bail!("{} answered {}", self.host.name(), res.status());
         }
         let mut body = vec![];
-        while let Some(chunk) = res.chunk().await? {
+        while let Some(chunk) = res.chunk().await.map_err(quiet)? {
             body.extend_from_slice(&chunk);
             if body.len() > max {
                 bail!("{} sent too much", self.host.name());
@@ -342,22 +346,40 @@ impl Api<'_> {
             .map(|b| String::from_utf8_lossy(&b).into_owned()))
     }
 
-    /// The version the store lists is a release of this repository, from the same day or before. Whoever took
-    /// over the name of a deleted repository can't have that.
+    /// The release that the store lists is in this repository and has the store's file, since back then. Whoever
+    /// took over a name can't have that: releases can get any date, but not the files in them.
     async fn has_listed_release(&self, s: &Source, app: &App) -> Result<bool> {
         let Some(tag) = app.data["version"].as_str().filter(|v| !v.is_empty()) else {
             return Ok(false);
         };
-        let rel = self
-            .json(&["repos", &s.owner, &s.repo, "releases", "tags", tag])
-            .await?;
-        Ok(not_after(&rel["published_at"], &app.data["released_at"]))
+        let path = ["repos", &s.owner, &s.repo, "releases", "tags", tag];
+        let body = self.get_up_to(2 * 1024 * 1024, &path, None, false).await?;
+        let rel: Value = body.map_or(Ok(Value::Null), |b| serde_json::from_slice(&b))?;
+        Ok(holds_listed_file(&rel, app))
     }
+}
+
+fn holds_listed_file(rel: &Value, app: &App) -> bool {
+    let then = &app.data["released_at"];
+    let same = |a: &Value| match a["digest"].as_str() {
+        Some(d) => app.data["sha256"]
+            .as_str()
+            .is_some_and(|sha| d.eq_ignore_ascii_case(&format!("sha256:{sha}"))),
+        // not every host gives one, and GitHub not for old files
+        None => a["size"].is_u64() && a["size"] == app.data["size"],
+    };
+    let files = rel["assets"].as_array();
+    not_after(&rel["published_at"], then)
+        && files
+            .into_iter()
+            .flatten()
+            .any(|a| not_after(&a["created_at"], then) && same(a))
 }
 
 /// What a listed app looks like on the claim page.
 fn claimable(app: &App, source: &Source, st: &AppState, id: &str) -> Value {
     json!({
+        "repo": source.repo,
         "id": id,
         "name": app.name,
         "icon": crate::developer::icon(st, app),
@@ -382,10 +404,21 @@ pub async fn start(
         .db
         .claim_code(u.id, CODE_LIFE, &new_code())
         .map_err(api)?;
-    let mine = st.db.owned_apps(u.id).map_err(api)?;
+    // an app that somebody sent can still be proven, which is worth more
+    let mine = st.db.owned(u.id).map_err(api)?;
+    let asked = st.db.my_claim_requests(u.id).map_err(api)?;
+    let asked: Vec<String> = asked
+        .into_iter()
+        .filter(|(_, state)| state == "open")
+        .map(|(id, _)| id)
+        .collect();
     let mut list: Vec<Value> = apps
         .iter()
-        .filter(|(id, _)| !mine.contains(id))
+        .filter(|(id, a)| {
+            !mine
+                .iter()
+                .any(|(m, proof)| m == *id && (proof != "submission" || Source::of(a).is_none()))
+        })
         .map(|(id, a)| match Source::of(a) {
             Some(s) => claimable(a, &s, &st, id),
             // only a reviewer can help with these
@@ -395,7 +428,7 @@ pub async fn start(
         .collect();
     list.sort_by_cached_key(|a| a["name"].as_str().unwrap_or_default().to_lowercase());
     Ok(Json(
-        json!({ "code": code, "expires": expires, "file": FILE, "file_text": file_text(&code), "apps": list }),
+        json!({ "me": u.id, "asked": asked, "code": code, "expires": expires, "file": FILE, "file_text": file_text(&code), "apps": list }),
     ))
 }
 
@@ -410,8 +443,14 @@ pub struct Claim {
 pub async fn claim(
     State(st): State<Arc<AppState>>,
     Developer(u): Developer,
+    ClientIp(ip): ClientIp,
     Json(c): Json<Claim>,
 ) -> Result<Json<Value>, Failure> {
+    let profile = match c.way.as_str() {
+        "profile" => true,
+        "repository" => false,
+        _ => return Err(fail(StatusCode::BAD_REQUEST, "unknown way")),
+    };
     let apps = crate::developer::listed(&st).await?;
     let Some(app) = apps.get(&c.app) else {
         return Err(fail(StatusCode::NOT_FOUND, "This app isn't in the store."));
@@ -422,7 +461,7 @@ pub async fn claim(
             "Its source code isn't on GitHub or Codeberg, so a reviewer has to look at it.",
         ));
     };
-    if !st.limits.claims.take(Some(u.id)) {
+    if !take_both((&st.limits.claims, u.id), (&st.limits.claims_ip, ip)) {
         return Err(fail(
             StatusCode::TOO_MANY_REQUESTS,
             "That was a lot of tries. Please wait an hour.",
@@ -445,11 +484,6 @@ pub async fn claim(
                 source.host.name()
             ),
         )
-    };
-    let profile = match c.way.as_str() {
-        "profile" => true,
-        "repository" => false,
-        _ => return Err(fail(StatusCode::BAD_REQUEST, "unknown way")),
     };
     let made = if profile {
         let (about, made) = host.account(&source.owner).await.map_err(silent)?;
@@ -496,9 +530,14 @@ pub async fn claim(
             json!({ "ask": true, "error": format!("The code is there, but {why}. A reviewer has to look at it, so please ask one below.") }),
         )
     };
-    let taken = st.db.taken_away(u.id).map_err(api)?;
-    if taken.contains(&c.app) {
-        return Err(ask("a reviewer took this app away from you before"));
+    let closed = st.db.closed_claims().map_err(api)?;
+    if closed.contains(&c.app) {
+        return Err(ask("a reviewer ended a claim of this app before"));
+    }
+    if day(app.data["released_at"].as_str().unwrap_or_default()).is_none() {
+        return Err(ask(
+            "the store doesn't know when this version came out, so it can't compare",
+        ));
     }
     let repos = if profile {
         host.repos(&source.owner).await.map_err(silent)?
@@ -528,17 +567,34 @@ pub async fn claim(
         .map_err(silent)?
     {
         return Err(ask(
-            "the version in the store isn't a release of this repository (anymore)",
+            "the version in the store isn't in the releases of this repository, as the file it was then",
         ));
     }
     let proof = if profile { "profile" } else { "repository" };
-    let mut got = vec![];
+    let owned = st.db.owned(u.id).map_err(api)?;
+    let proven = |id: &str| {
+        let known = |p: &str| p == "profile" || p == "repository";
+        owned.iter().any(|(o, p)| o == id && known(p))
+    };
+    // the others are only looked up now that the code was found; what can't be looked up isn't given away
+    let mut lookups = vec![];
     for (id, a) in apps.iter() {
-        let Some(s) = Source::of(a) else { continue };
-        if proves(&s, a) && !taken.contains(id) {
-            let what = if profile { s.account() } else { s.url() };
-            st.db.add_owner(u.id, id, proof, &what).map_err(api)?;
-            got.push((id.clone(), a.name.clone()));
+        let Some(s) = Source::of(a).filter(|s| proves(s, a) && !closed.contains(id)) else {
+            continue;
+        };
+        let (id, a, known) = (id.clone(), a.clone(), *id == c.app || proven(id));
+        let host = &host;
+        lookups.push(async move {
+            let ok = known || host.has_listed_release(&s, &a).await.unwrap_or(false);
+            ok.then_some((id, a, s))
+        });
+    }
+    let found: Vec<_> = stream::iter(lookups).buffer_unordered(6).collect().await;
+    let mut got = vec![];
+    for (id, a, s) in found.into_iter().flatten() {
+        let what = if profile { s.account() } else { s.url() };
+        if st.db.add_owner(u.id, &id, proof, &what).map_err(api)? {
+            got.push((id, a.name));
         }
     }
     got.sort();
@@ -560,6 +616,7 @@ pub struct Ask {
 pub async fn ask(
     State(st): State<Arc<AppState>>,
     Developer(u): Developer,
+    ClientIp(ip): ClientIp,
     Json(a): Json<Ask>,
 ) -> Result<StatusCode, Failure> {
     if !crate::developer::listed(&st).await?.contains_key(&a.app) {
@@ -575,10 +632,10 @@ pub async fn ask(
             "Say in up to 500 characters how a reviewer can see that the app is yours.",
         ));
     }
-    if !st.limits.claims.take(Some(u.id)) {
+    if !take_both((&st.limits.asks, u.id), (&st.limits.asks_ip, ip)) {
         return Err(fail(
             StatusCode::TOO_MANY_REQUESTS,
-            "That was a lot of tries. Please wait an hour.",
+            "You asked for a lot of apps today. Please go on tomorrow.",
         ));
     }
     st.db.ask_claim(u.id, &a.app, note).map_err(api)?;
@@ -587,10 +644,25 @@ pub async fn ask(
 
 /// GET /api/claims: what waits for a reviewer, and every claim that counts.
 pub async fn list(State(st): State<Arc<AppState>>, _: Reviewer) -> Result<Json<Value>, Failure> {
-    Ok(Json(json!({
-        "requests": st.db.open_claim_requests().map_err(api)?,
-        "claims": st.db.claims().map_err(api)?,
-    })))
+    let apps = st.catalog.apps().await;
+    let claims = st.db.claims().map_err(api)?;
+    let requests = st.db.open_claim_requests().map_err(api)?;
+    // what a reviewer needs to decide: where the source is, and who has the app already
+    let requests: Vec<Value> = requests
+        .iter()
+        .map(|q| {
+            let app = apps.as_ref().and_then(|a| a.get(&q.app_id));
+            let mut v = json!(q);
+            v["source"] = app.map_or(Value::Null, |a| a.data["source_code_url"].clone());
+            v["managers"] = claims
+                .iter()
+                .filter(|c| c.app_id == q.app_id)
+                .map(|c| json!({ "name": c.name, "identity": c.identity, "proof": c.proof }))
+                .collect();
+            v
+        })
+        .collect();
+    Ok(Json(json!({ "requests": requests, "claims": claims })))
 }
 
 #[derive(Deserialize)]
@@ -611,9 +683,6 @@ pub async fn decide(
             "Somebody else decided this already, or it was withdrawn.",
         ));
     };
-    if d.grant {
-        st.db.add_owner(user, &app, "reviewer", "").map_err(api)?;
-    }
     tracing::info!(
         "account {} decided account {user}'s claim of {app}: {}",
         me.id,
@@ -673,6 +742,38 @@ mod tests {
         assert!(file_allows(&file_text(&c), &c));
         assert!(file_allows(&file_text(&c).replace(" may ", "\r\nmay "), &c));
         assert!(!file_allows(&c, &c), "the file has to say what it does");
+    }
+
+    #[test]
+    fn the_listed_file_is_the_proof() {
+        let app = App {
+            name: "List".into(),
+            icon: None,
+            data: json!({ "released_at": "2024-05-02T10:00:00Z", "sha256": "ab12", "size": 1000 }),
+        };
+        let rel = |made: &str, digest: Value, size: u64| {
+            json!({ "published_at": "2024-05-02T10:00:00Z", "assets": [
+                { "name": "notes.txt", "created_at": "2024-05-02T10:00:00Z", "size": 3 },
+                { "name": "list.xdc", "created_at": made, "digest": digest, "size": size } ] })
+        };
+        let then = "2024-05-02T10:05:00Z";
+        assert!(holds_listed_file(
+            &rel(then, json!("sha256:AB12"), 1000),
+            &app
+        ));
+        assert!(holds_listed_file(&rel(then, Value::Null, 1000), &app));
+        // a release with an old date, but the file came later
+        assert!(!holds_listed_file(
+            &rel("2026-12-30T00:00:00Z", json!("sha256:ab12"), 1000),
+            &app
+        ));
+        // an old release that was given the tag, with another file
+        assert!(!holds_listed_file(
+            &rel(then, json!("sha256:cd34"), 1000),
+            &app
+        ));
+        assert!(!holds_listed_file(&rel(then, Value::Null, 999), &app));
+        assert!(!holds_listed_file(&Value::Null, &app));
     }
 
     #[test]

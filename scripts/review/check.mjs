@@ -69,6 +69,9 @@ export function pickRelease(sub, releases) {
   return null;
 }
 
+/** A file name without its version: the same for "list-1.2.xdc" and "list-1.10.xdc". */
+export const shapeOf = (name) => String(name ?? "").replace(/\d+(\.\d+)*/g, "0").toLowerCase();
+
 /** Download the .xdc a submission points at. Returns {data, version, released_at, url}. */
 export async function fetchXdc(sub) {
   if (sub.upload) throw new Error("the uploaded .xdc (catalog/<id>.xdc) is missing from the pull request");
@@ -316,7 +319,9 @@ export function listingChanges(before, after) {
     return ["repo", "forge"].filter((k) => before[k] !== after[k]).map((field) => ({ field, before: before[field] ?? null, after: after[field] ?? null }));
   const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
   return [...new Set([...FIELD_ORDER, ...Object.keys(before), ...Object.keys(after)])]
-    .filter((k) => k !== "sha256" && k !== "version" && !same(before[k], after[k]))
+    .filter((k) => !["sha256", "version", "claimed", "rights_confirmed"].includes(k) && !same(before[k], after[k]))
+    // the release watcher moves it on with the version
+    .filter((k) => !(k === "asset" && after.claimed === true && before.asset && after.asset && shapeOf(before.asset) === shapeOf(after.asset)))
     .map((field) => ({ field, before: before[field] ?? null, after: after[field] ?? null }));
 }
 // who made the app, where it comes from and where money goes: an update that changes these may be a takeover
@@ -420,6 +425,9 @@ export function provenance(id, sub, { pr = null, curated = new Map(), previous =
     findings.push(pr
       ? { level: "error", code: "claimed", text: '"claimed" is set only by the store\'s developer pages, for people who showed there that the app is theirs. Remove it.' }
       : { level: "warn", code: "claimed", text: '"claimed" can\'t be verified outside a pull request from the store\'s developer pages.' });
+  const old = previous?.sub;
+  if (claimed && curated.has(id) && old?.repo && (String(old.repo).toLowerCase() !== String(sub.repo).toLowerCase() || forgeOf(old) !== forgeOf(sub)))
+    findings.push({ level: "error", code: "claimed", text: `This comes from ${forgeOf(sub)}/${sub.repo}, the app in the store from ${forgeOf(old)}/${old.repo}. The store would go back to its version in catalog.json; change the source there first.` });
   if (curated.has(id) && !(claimed && (fromClaim || wasClaimed)) && !(curated.get(id) && imported && (fromImport || wasImported)))
     findings.push({ level: "error", code: "curated-id", text: `"${id}" is the id of an app listed in catalog.json. A submission would replace that app; pick another id. If the app is yours, claim it on the store's developer pages and change it there.` });
   return findings;

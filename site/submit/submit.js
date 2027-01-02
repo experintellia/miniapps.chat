@@ -17,15 +17,17 @@ if (SERVICE && !ON_SERVICE) {
 }
 let editing = null; // what the service gave us to change: { id, sub, update, pr }
 let sending = false; // the form is on its way (or done)
-const DRAFT = "xdcstore-submit-draft";
-const PROFILE = "xdcstore-developer";
+// On the service they end in the account's number (see load), so whoever signs in next in this browser neither
+// sees what somebody typed nor sends an app under their name.
+let DRAFT = "xdcstore-submit-draft";
+let PROFILE = "xdcstore-developer";
 
 // ---------- step 1: the developer profile (once) ----------
 const devForm = $("#dev");
 function loadProfile() {
   try { return JSON.parse(localStorage.getItem(PROFILE) || "null"); } catch { return null; }
 }
-let profile = loadProfile();
+let profile = ON_SERVICE ? null : loadProfile();
 function showProfile() {
   const has = Boolean(profile?.name);
   devForm.hidden = has;
@@ -48,7 +50,8 @@ devForm.addEventListener("submit", (e) => {
   says("dev_donate", bad(donate) ? "Use a link that starts with https://" : "");
   if (!devForm.reportValidity()) return; // focuses the first field with a problem and says what's wrong
   profile = { name, ...(url ? { url } : {}), ...(donate ? { donate } : {}) };
-  try { localStorage.setItem(PROFILE, JSON.stringify(profile)); } catch { /* private mode: kept for this visit */ }
+  // while changing one app, this is about that app alone
+  if (!editing) try { localStorage.setItem(PROFILE, JSON.stringify(profile)); } catch { /* private mode: kept for this visit */ }
   showProfile();
   update();
   focusStep(form);
@@ -229,8 +232,9 @@ function update() {
     link.href = `https://github.com/${REPO}/new/${BRANCH}?${q}`;
     link.setAttribute("aria-disabled", "false");
   }
-  if (!editing) try { localStorage.setItem(DRAFT, JSON.stringify({ id, source, sub })); } catch { /* private mode */ }
+  if (!sending) try { localStorage.setItem(DRAFT, JSON.stringify({ id, source, sub, ...(editing ? { from: editing.from } : {}) })); } catch { /* private mode */ }
 }
+const forgetDraft = () => { try { localStorage.removeItem(DRAFT); } catch { /* private mode */ } };
 
 function restore() {
   let d;
@@ -243,11 +247,11 @@ function fillIn(d) {
   field("source").value = d.source || "repo";
   if (d.sub?.forge) field("forge").value = d.sub.forge;
   const s = d.sub || {};
-  if (s.name) field("app_name").value = s.name;
+  field("app_name").value = s.name || "";
   if (s.upload && s.source_code_url) field("upload_source_code_url").value = s.source_code_url;
   if (d.source === "upload" && !ON_SERVICE) field("source").value = "repo";
   for (const k of ["repo", "asset", "xdc_url", "source_code_url", "subtitle", "description", "before_you_start", "category", "license", "contact_note"])
-    if (s[k] && field(k)) field(k).value = s[k];
+    if (field(k)) field(k).value = s[k] || "";
   field("screenshot_urls").value = (s.screenshot_urls || []).join("\n");
   field("rights_confirmed").checked = s.rights_confirmed === true;
   drawTags();
@@ -289,12 +293,18 @@ $("#upload").addEventListener("click", async () => {
   try {
     const res = await fetch(`/api/dev/submissions${editing?.pr ? `/${editing.pr}` : ""}`, { method: "POST", headers: { "x-xdcstore": "1" }, body });
     const out = await res.json().catch(() => ({}));
+    if (res.status === 401) { // the draft is kept
+      const here = encodeURIComponent(location.pathname + location.search);
+      status.replaceChildren("You aren't signed in anymore. What you typed is kept. ", el("a", { href: `/login?next=${here}` }, "Sign in again"));
+      busy(false);
+      return;
+    }
     if (!res.ok) {
       status.textContent = [out.error || `The store answered ${res.status}.`, ...(out.problems || [])].join(" ");
       busy(false);
       return;
     }
-    if (!editing) try { localStorage.removeItem(DRAFT); } catch { /* private mode */ }
+    forgetDraft();
     location.href = `/developer/submission/${editing?.pr || out.number}`;
   } catch {
     status.textContent = "Couldn't reach the store. Try again later.";
@@ -318,8 +328,29 @@ async function load() {
     for (const s of ["#dev", "#dev-summary", "#form", "#permanent", "#lead"]) $(s).hidden = true;
     return false;
   }
-  if (out.id) startEditing({ ...out, pr: pr ? Number(pr) : null });
+  DRAFT += `:${out.me}`;
+  PROFILE += `:${out.me}`;
+  profile = loadProfile();
+  if (out.id) {
+    DRAFT += pr ? `:pr:${Number(pr)}` : `:app:${out.id}`;
+    startEditing({ ...out, pr: pr ? Number(pr) : null, from: JSON.stringify(out.sub) });
+  }
   return true;
+}
+/** What was typed before and never sent, unless the app changed since: then it would undo that change. */
+function restoreChange(e) {
+  let d = null;
+  try { d = JSON.parse(localStorage.getItem(DRAFT) || "null"); } catch { /* private mode */ }
+  if (d?.from !== e.from) return forgetDraft();
+  const { author, author_url, donate, ...typed } = d.sub;
+  const before = JSON.stringify(collect().sub);
+  if (author) profile = { name: author, ...(author_url ? { url: author_url } : {}), ...(donate ? { donate } : {}) };
+  fillIn({ ...d, id: e.id, sub: typed });
+  if (JSON.stringify(collect().sub) === before) return;
+  const again = el("button", { type: "button", class: "link" }, "Start over");
+  again.addEventListener("click", () => { forgetDraft(); location.reload(); });
+  $("#kept").replaceChildren("This is what you typed before. It wasn't sent yet. ", again);
+  $("#kept").hidden = false;
 }
 function startEditing(e) {
   editing = e;
@@ -329,6 +360,7 @@ function startEditing(e) {
   document.title = document.title.replace("Submit an app", $("#title").textContent);
   $("#lead").textContent = e.pr ? "The automatic checks run again, then a reviewer looks at it." : "A reviewer looks at the change before the store shows it.";
   fillIn({ id: e.id, source: kind, sub });
+  restoreChange(e);
   form.elements.namedItem("app_id").readOnly = true;
   $("#file-label").textContent = "New .xdc file, if it changed";
   const fixed = e.update && kind !== "url";
@@ -344,6 +376,8 @@ function startEditing(e) {
 }
 drawTags();
 drawBehaviours();
+// Back shows the page as it was, and the app may have changed since
+addEventListener("pageshow", (e) => { if (e.persisted && ON_SERVICE) location.reload(); });
 if (ON_SERVICE) {
   form.hidden = devForm.hidden = true;
   if (await load()) { if (!editing) restore(); showProfile(); update(); }

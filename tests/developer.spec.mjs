@@ -28,7 +28,7 @@ test.describe("developer pages", () => {
   const errors = [];
   test.beforeEach(({ page }) => { errors.length = 0; page.on("pageerror", (e) => errors.push(e.message)); });
   test.afterEach(() => expect(errors, "no uncaught errors").toEqual([]));
-  const fits = (page) => expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "no sideways scrolling").toBe(true);
+  const fits = (page) => expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), "no sideways scrolling").toBe(true);
 
   test("needs a sign-in, and a store token isn't enough", async ({ page, request }) => {
     for (const p of ["/api/dev/apps", "/api/dev/claim", "/api/dev/form", "/api/claims"]) expect((await request.get(p)).status(), p).toBe(401);
@@ -70,6 +70,18 @@ test.describe("developer pages", () => {
       expect([res.status(), (await res.json()).ask]).toEqual([409, true]);
     }
     delete w.hosts.repos[source];
+    // an old account and an old repository got these names, with an old release: but not with this file
+    const asset = "github.com/example/plant-diary";
+    for (const differs of [{ digest: `sha256:${"cd".repeat(32)}` }, { created_at: "2026-12-30T00:00:00Z" }, { digest: null, size: 9 }]) {
+      w.hosts.assets[asset] = differs;
+      expect((await claim("plant-diary")).status(), JSON.stringify(differs)).toBe(409);
+    }
+    delete w.hosts.assets[asset];
+    // the other apps that come with it need the same proof
+    w.hosts.assets["github.com/example/tile-tangle"] = { created_at: "2026-12-30T00:00:00Z" };
+    expect((await (await claim("plant-diary")).json()).claimed.map((a) => a.id)).toEqual(["plant-diary"]);
+    delete w.hosts.assets["github.com/example/tile-tangle"];
+    expect((await page.request.delete("/api/dev/apps/plant-diary", { headers: H })).status()).toBe(204);
     expect((await claim("old-garden")).status(), "the app that was picked isn't an exception").toBe(409);
     expect((await (await page.request.get("/api/dev/apps")).json()).apps).toEqual([]);
     await page.click("text=Check now");
@@ -118,6 +130,8 @@ test.describe("developer pages", () => {
     await page.getByLabel("How can we see that it is yours?").fill("I write on git.example as someone.");
     await page.click("button:text('Ask a reviewer')");
     await expect(page.locator(".ask")).toContainText("Sent");
+    await page.reload();
+    await expect(page.locator(".ask")).toContainText("You asked already");
     expect(w.hosts.asked.some((a) => a.includes("far-away")), "no other host is ever asked").toBe(false);
     await page.goto("/developer");
     await expect(page.locator("main")).toContainText("A reviewer looks at it");
@@ -126,14 +140,27 @@ test.describe("developer pages", () => {
     expect((await (await page.request.get("/api/me")).json()).queue.claims).toBe(1);
     await page.click("#nav-claims");
     await expect(page.locator(".mcard")).toContainText("I write on git.example as someone.");
+    await expect(page.locator(".facts")).toContainText("Source code: git.example/someone/far-away");
+    await expect(page.locator(".facts")).toContainText("Nobody manages it now");
     for (const width of [390, 320]) { await page.setViewportSize({ width, height: 700 }); await fits(page); }
     await page.click("text=It's theirs");
     await expect(page.locator(".mcard")).toHaveCount(0);
     const row = page.locator(".person", { hasText: "Far Away" });
     await expect(row).toContainText("Decided by a reviewer");
+    await row.locator("button").dblclick(); // a double tap only opens the question
+    await expect(page.locator("dialog")).toContainText("Take Far Away away?");
+    await page.click("dialog >> text=Cancel");
+    await expect(row).toHaveCount(1);
     await row.locator("button").click();
-    await row.locator("button").click();
+    await page.click('dialog button[value="yes"]');
     await expect(row).toHaveCount(0);
+    // whoever asks next, the reviewer knows about it
+    await signInMastodon(page, w, EVE, "/developer");
+    await page.request.post("/api/dev/claim/ask", { headers: H, data: { app: "far-away", note: "Again." } });
+    await signInMastodon(page, w, RITA, "/claims");
+    await expect(page.locator(".facts")).toContainText("took this app away from this account before");
+    await page.click("text=Decline");
+    await expect(page.locator(".mcard")).toHaveCount(0);
   });
 
   test("shows an app's numbers, reviews and what is missing for Polished", async ({ page }) => {
@@ -173,6 +200,12 @@ test.describe("developer pages", () => {
     await expect(page.locator('input[name="subtitle"]')).toHaveValue("Plant Diary for your chat");
     await expect(page.locator("#sources")).toBeHidden();
     await page.fill('input[name="subtitle"]', "Who watered last?");
+    // the sign-in ran out meanwhile: nothing that was typed is lost
+    await page.fill('textarea[name="before_you_start"]', "Water first.");
+    await page.reload();
+    await expect(page.locator('input[name="subtitle"]')).toHaveValue("Who watered last?");
+    await expect(page.locator("#kept")).toContainText("what you typed before");
+    await page.fill('textarea[name="before_you_start"]', "");
     await page.check('input[name="rights_confirmed"]');
     await page.click("#upload", { force: true });
     await expect(page.locator("#problems")).toContainText("stays public"); // and it leads there
@@ -183,7 +216,7 @@ test.describe("developer pages", () => {
     await expect(page.locator(".steps")).toContainText("They take a few minutes");
     const { branch, data } = w.file(1, "catalog/plant-diary.json");
     expect(branch).toMatch(/^submission\/claim\/plant-diary-[0-9a-f]{8}$/);
-    expect(JSON.parse(data)).toEqual({ repo: "example/plant-diary", version: "v1.4.2", sha256: SHA, name: "Plant Diary", author: "Ada", subtitle: "Who watered last?",
+    expect(JSON.parse(data)).toEqual({ repo: "example/plant-diary", asset: "plant-diary.xdc", version: "v1.4.2", sha256: SHA, name: "Plant Diary", author: "Ada", subtitle: "Who watered last?",
       description: "Plant Diary, together with everyone in the chat.", category: "organisation", tags: ["family"], behaviour: ["collaborative"], license: "MIT", rights_confirmed: true, claimed: true });
     expect(w.opened(1).body, "the account isn't named").not.toContain("@ada");
     await page.goto("/developer/app/plant-diary");
@@ -248,6 +281,13 @@ test.describe("developer pages", () => {
     for (const s of ["#preview", "#open-pr", "#copy"]) await expect(page.locator(s)).toBeHidden();
     await page.fill('input[name="app_id"]', "soup-poll");
     await page.fill('input[name="repo"]', "example/soup-poll");
+    // the next person in this browser doesn't get to see any of it
+    await signInMastodon(page, w, EVE, "/developer/submit");
+    await expect(page.locator('input[name="dev_name"]')).toBeVisible();
+    await expect(page.locator('input[name="dev_name"]')).toHaveValue("");
+    await expect(page.locator('input[name="repo"]')).toHaveValue("");
+    await signInMastodon(page, w, { username: "sam", display_name: "Sam" }, "/developer/submit");
+    await expect(page.locator('input[name="repo"]')).toHaveValue("example/soup-poll");
     await page.fill('input[name="app_name"]', "Soup Poll");
     await page.fill('input[name="subtitle"]', "What soup today?");
     await page.fill('textarea[name="description"]', "Vote for a soup.");
@@ -323,6 +363,16 @@ test.describe("developer pages", () => {
     expect((await change(sub, { xdc: { ...file, buffer: fs.readFileSync("tests/fixtures/shared-list-v2.xdc") } })).status()).toBe(204);
     expect(JSON.parse(w.file(number, "catalog/bell-tower.json").data).sha256).not.toBe(first.sha256);
 
+    expect(w.uploads(), "no file stays behind").toEqual([]);
+
+    // only branches of submissions can be changed, and only ones in this repository
+    const index = w.index(number);
+    for (const other of [{ head_ref: "feature/bell-tower" }, { same_repo: false }]) {
+      w.foreign(number, { ...index, ...other });
+      expect((await change(sub)).status(), JSON.stringify(other)).toBe(409);
+    }
+    w.foreign(number, index);
+
     // somebody else can't touch it
     await signInMastodon(page, w, ADA, "/developer");
     expect((await change(sub)).status()).toBe(404);
@@ -337,6 +387,37 @@ test.describe("developer pages", () => {
     expect(w.actions().slice(-2).map((a) => a.action)).toEqual(["close", "delete-branch"]);
   });
 
+  test("a token of the store opens nothing here, and answers aren't kept in caches", async ({ page, request }) => {
+    await signInMastodon(page, w, { username: "tom", display_name: "Tom" }, "/developer");
+    const mine = await page.request.get("/api/dev/apps");
+    expect(mine.status()).toBe(200);
+    expect(mine.headers()["cache-control"]).toBe("no-store");
+    const back = await page.request.get(`/auth/session?return_to=${encodeURIComponent(`${w.store}/`)}&nonce=abc`, { maxRedirects: 0 });
+    const token = back.headers().location.match(/#xs_token=([^&]+)/)[1], headers = { ...H, authorization: `Bearer ${token}` };
+    expect((await request.get("/api/me", { headers })).status()).toBe(200);
+    expect((await request.get("/api/dev/apps", { headers })).status()).toBe(401);
+    expect((await request.post("/api/dev/claim", { headers, data: { app: "plant-diary", way: "profile" } })).status()).toBe(401);
+    expect((await request.post("/api/dev/submissions", { ...form("tom-app", SUB), headers })).status()).toBe(401);
+  });
+
+  test("claims can't be tried without end", async ({ page }) => {
+    await signInMastodon(page, w, { username: "tom", display_name: "Tom" }, "/developer");
+    const headers = { ...H, "x-forwarded-for": "192.0.2.77" }, tried = [];
+    for (let i = 0; i < 21; i++) tried.push((await page.request.post("/api/dev/claim", { headers, data: { app: "plant-diary", way: "profile" } })).status());
+    expect(tried).toEqual([...Array(20).fill(422), 429]);
+  });
+
+  test("an app that can't be opened in time still lands in the list", async ({ page }) => {
+    await signInMastodon(page, w, { username: "tom", display_name: "Tom" }, "/developer");
+    w.slow(1200);
+    await page.request.post("/api/dev/submissions", { ...form("slow-app", { ...SUB, repo: "example/slow-app" }), timeout: 1800 }).catch(() => null); // gone before the answer
+    await expect(async () => {
+      const { submissions } = await (await page.request.get("/api/dev/apps")).json();
+      expect(submissions.map((s) => s.app_id)).toEqual(["slow-app"]);
+    }).toPass({ timeout: 15_000 });
+    w.slow(0);
+  });
+
   test("deleting the account forgets its claims and submissions, the apps stay", async ({ page }) => {
     await signInMastodon(page, w, ADA, "/developer");
     await expect(page.locator("h1")).toHaveText("Your apps");
@@ -348,4 +429,18 @@ test.describe("developer pages", () => {
     await signInMastodon(page, w, RITA, "/claims");
     await expect(page.locator(".person", { hasText: "Plant Diary" })).toHaveCount(0);
   });
+});
+
+test("nobody can send anything until the service opens it", async ({ page }) => {
+  test.skip(!BIN, "set XDCSTORE_BIN");
+  const closed = await startWorld({ port: PORT + 10, side: PORT + 11, mockPorts: { mastodon: PORT + 12, loginbot: PORT + 13 }, env: { XDCSTORE_SUBMIT: "" } });
+  try {
+    await signInMastodon(page, closed, ADA, "/developer");
+    await expect(page.locator(".btn", { hasText: "Submit an app" })).toContainText("Soon");
+    await expect(page.locator("main").getByRole("link", { name: "Submit an app" })).toHaveCount(0);
+    expect((await page.request.post(`${closed.base}/api/dev/submissions`, form("soup-poll", SUB))).status()).toBe(404);
+    await page.goto(`${closed.base}/developer/submit`);
+    await expect(page.locator("#closed")).toContainText("aren't open yet");
+    await expect(page.locator("#form")).toBeHidden();
+  } finally { await closed.stop(); }
 });
