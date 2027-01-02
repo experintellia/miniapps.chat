@@ -262,6 +262,8 @@ pub async fn me(
 /// DELETE /api/me: delete the signed-in account and everything it made (see `Db::delete_account`).
 /// The published files are written again in the next export round, within XDCSTORE_EXPORT_SECS.
 pub async fn delete_me(State(st): State<Arc<AppState>>, SignedIn(u): SignedIn) -> Response {
+    // not while a reviewer's decision about something they sent is being carried out
+    let _turn = st.deciding.lock().await;
     let sent = st.db.my_waiting(u.id).unwrap_or_default();
     match st.db.delete_account(u.id) {
         Ok(published) => {

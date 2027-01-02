@@ -627,8 +627,12 @@ impl Fetched {
         let _turn = st.fetching.turn().await;
         let path = self.path.clone();
         let look = move || {
-            let file = std::fs::File::open(path)?;
-            std::io::Result::Ok(check_xdc(std::io::BufReader::new(file)))
+            let open = || std::fs::File::open(&path).map(std::io::BufReader::new);
+            let mut found = check_xdc(open()?);
+            if found.is_ok() && crate::waiting::plain_names(open()?).is_err() {
+                found = Err("The .xdc has odd or too long file names.".into());
+            }
+            std::io::Result::Ok(found)
         };
         tokio::task::spawn_blocking(look)
             .await
@@ -1020,11 +1024,15 @@ async fn keep(
     w: Waiting,
     ready: &Map<String, Value>,
 ) -> Result<(StatusCode, Json<Value>), Failure> {
-    let xdc = match has_to_fetch(ready) {
-        true => Some(Fetched::fetch(st, w.user_id, ip, ready).await?),
-        false => None,
+    let all = async {
+        let xdc = match has_to_fetch(ready) {
+            true => Some(Fetched::fetch(st, w.user_id, ip, ready).await?),
+            false => None,
+        };
+        Ok::<_, Failure>((xdc, fetch_shots(st, ready).await?))
     };
-    let shots = fetch_shots(st, ready).await?;
+    let slow = |_| problems(vec!["Downloading the files took too long.".into()]);
+    let (xdc, shots) = tokio::time::timeout(ARRIVAL, all).await.map_err(slow)??;
     let w = Waiting {
         before: crate::waiting::texts(w.before),
         size: xdc.as_ref().map_or(0, |x| x.size as i64),

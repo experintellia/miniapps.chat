@@ -448,7 +448,15 @@ pub fn home_for(role: Role) -> &'static str {
 /// Rate limit for starting logins: each start may register an app on someone's server or open a
 /// Delta Chat login, so it isn't free for others either.
 pub fn allowed(st: &AppState, ip: ClientIp) -> bool {
-    st.limits.login_starts.take(ip.0)
+    let l = &st.limits;
+    let site = ip.0.and_then(crate::limits::site);
+    if site.is_some_and(|s| !l.login_sites.allowed(Some(&s))) || !l.login_starts.take(ip.0) {
+        return false;
+    }
+    if site.is_some() {
+        l.login_sites.record(site);
+    }
+    true
 }
 
 pub fn too_many() -> Response {

@@ -15,6 +15,7 @@ use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
+use std::io::{Read, Seek};
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -24,6 +25,10 @@ const PLACES: i64 = 50;
 const SPACE: i64 = 500 * 1024 * 1024;
 /// How big an app may be unpacked.
 const UNPACKED: u64 = 200 * 1024 * 1024;
+/// Like scripts/review/zip.mjs, which checks the same file again.
+const MAX_FILES: usize = 5000;
+const MAX_NAME: usize = 300;
+const MAX_DEPTH: usize = 30;
 /// How long the sender sees that something was turned down.
 const KEEP_ANSWER: i64 = 30 * 86_400;
 
@@ -277,8 +282,8 @@ async fn unpack(st: &AppState, w: &Waiting) -> Result<Option<PathBuf>, Failure> 
         let unpacked = std::fs::read(file)
             .map_err(anyhow::Error::from)
             .and_then(|data| {
-                plain_names(&data)?;
-                unzip_up_to(&data, &tmp, UNPACKED)
+                plain_names(std::io::Cursor::new(&data))?;
+                unzip_up_to(std::io::Cursor::new(&data), &tmp, UNPACKED)
             });
         if let Err(e) = unpacked {
             let _ = std::fs::remove_dir_all(&tmp);
@@ -325,8 +330,8 @@ async fn in_store(st: &AppState, w: &Waiting) -> anyhow::Result<Option<(PathBuf,
     let dir = to.clone();
     tokio::task::spawn_blocking(move || -> anyhow::Result<()> {
         let tmp = dir.with_extension(format!("{:x}", rand::random::<u64>()));
-        let done =
-            unzip_up_to(&data, &tmp, UNPACKED).and_then(|()| Ok(std::fs::rename(&tmp, &dir)?));
+        let done = unzip_up_to(std::io::Cursor::new(&data), &tmp, UNPACKED)
+            .and_then(|()| Ok(std::fs::rename(&tmp, &dir)?));
         if done.is_err() {
             let _ = std::fs::remove_dir_all(&tmp);
         }
@@ -383,12 +388,18 @@ fn files_in(dir: &std::path::Path, under: &str, out: &mut Vec<Value>) {
 }
 
 /// The names in the zip are what the reviewer sees: nothing that only leads to such a name.
-fn plain_names(data: &[u8]) -> anyhow::Result<()> {
-    let mut z = zip::ZipArchive::new(std::io::Cursor::new(data))?;
+pub fn plain_names(data: impl Read + Seek) -> anyhow::Result<()> {
+    let mut z = zip::ZipArchive::new(data)?;
+    if z.len() > MAX_FILES {
+        anyhow::bail!("{} files", z.len());
+    }
     for i in 0..z.len() {
         let f = z.by_index_raw(i)?;
         let name = f.name()?;
         let name = name.trim_end_matches('/');
+        if name.len() > MAX_NAME || name.split('/').count() > MAX_DEPTH {
+            anyhow::bail!("a file name that is too long");
+        }
         let odd = |part: &str| part.is_empty() || part == "." || part == "..";
         if name.split('/').any(odd) || name.contains(['\\', '\0']) {
             anyhow::bail!("odd file name {name:?}");
@@ -456,14 +467,36 @@ pub fn is_picture(data: &[u8]) -> bool {
 
 /// What it is, and how many pictures, sounds and videos are written into it as text (data: addresses).
 fn look_at(path: &std::path::Path) -> ((&'static str, &'static str), usize) {
-    let data = std::fs::read(path).unwrap_or_default();
-    let kind = kind(&data[..data.len().min(8000)]);
+    let mut head = vec![];
+    let Ok(mut file) = std::fs::File::open(path) else {
+        return (kind(&head), 0);
+    };
+    let _ = file.by_ref().take(8000).read_to_end(&mut head);
+    let kind = kind(&head);
     if kind.1 != "text/plain; charset=utf-8" {
         return (kind, 0);
     }
-    let text = String::from_utf8_lossy(&data);
-    let inside = ["data:image/", "data:video/", "data:audio/"];
-    (kind, inside.iter().map(|m| text.matches(m).count()).sum())
+    (kind, count_inside(std::io::Cursor::new(head).chain(file)))
+}
+
+/// Reads it in parts, because a file can be large.
+fn count_inside(mut text: impl Read) -> usize {
+    const MARKS: [&[u8]; 3] = [b"data:image/", b"data:video/", b"data:audio/"];
+    const LONG: usize = 11;
+    let mut buf = vec![0; 64 * 1024];
+    let (mut kept, mut found) = (0, 0);
+    while let Ok(n) = text.read(&mut buf[kept..]) {
+        if n == 0 {
+            break;
+        }
+        let all = kept + n;
+        let marks = buf[..all].windows(LONG);
+        found += marks.filter(|w| w[0] == b'd' && MARKS.contains(w)).count();
+        // a mark can be split between two parts
+        kept = all.min(LONG - 1);
+        buf.copy_within(all - kept..all, 0);
+    }
+    found
 }
 
 /// A file as what it is. Nothing of it stays in the browser's cache.
@@ -643,6 +676,30 @@ pub fn texts(mut sub: Map<String, Value>) -> Map<String, Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn counts_marks_across_parts() {
+        let mut text = vec![b'd'; 64 * 1024 - 5];
+        text.extend(b"data:image/png data:audio/x");
+        text.extend(vec![0xff; 200_000]);
+        text.extend(b"data:video/");
+        assert_eq!(count_inside(&text[..]), 3);
+        assert_eq!(count_inside(&b"data:"[..]), 0);
+    }
+
+    #[test]
+    fn refuses_deep_and_long_names() {
+        let zip = |name: &str| {
+            let mut z = zip::ZipWriter::new(std::io::Cursor::new(vec![]));
+            z.start_file(name, zip::write::SimpleFileOptions::default())
+                .unwrap();
+            z.finish().unwrap()
+        };
+        assert!(plain_names(zip("js/lib/app.js")).is_ok());
+        assert!(plain_names(zip(&format!("{}x", "a/".repeat(40)))).is_err());
+        assert!(plain_names(zip(&"a".repeat(400))).is_err());
+    }
+
     use std::io::Write;
 
     fn zip(files: &[(&str, &[u8])]) -> Vec<u8> {
@@ -671,13 +728,13 @@ mod tests {
     #[test]
     fn nothing_hides_in_the_zip() {
         let data = zip(&[("index.html", b"hi"), ("a/b.txt", b"there")]);
-        plain_names(&data).unwrap();
+        plain_names(std::io::Cursor::new(&data)).unwrap();
         assert_eq!(unlisted(&data).unwrap(), 0);
         let mut more = vec![7; 5000];
         more.extend_from_slice(&data);
         assert!(unlisted(&more).unwrap() > 4000, "something in front of it");
-        assert!(plain_names(&zip(&[("a/../b.txt", b"x")])).is_err());
-        assert!(plain_names(&zip(&[("a\\b.txt", b"x")])).is_err());
+        assert!(plain_names(std::io::Cursor::new(zip(&[("a/../b.txt", b"x")]))).is_err());
+        assert!(plain_names(std::io::Cursor::new(zip(&[("a\\b.txt", b"x")]))).is_err());
     }
 
     #[test]

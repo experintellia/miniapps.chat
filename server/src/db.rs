@@ -407,7 +407,17 @@ fn migrate(c: &Connection) -> Result<()> {
          UPDATE users SET name = '' WHERE identity LIKE 'dc:%' AND name = 'Delta Chat ' || substr(identity, 4, 8);",
     )?;
     // what arrived while its account was being deleted
-    for table in DEVELOPER_TABLES {
+    for of_review in ["helpful", "reports"] {
+        c.execute(
+            &format!("DELETE FROM {of_review} WHERE review_id IN (SELECT id FROM reviews WHERE user_id IN (SELECT id FROM users WHERE identity LIKE 'deleted:%'))"),
+            [],
+        )?;
+    }
+    for table in
+        DEVELOPER_TABLES
+            .iter()
+            .chain(&["helpful", "reports", "reviews", "ratings", "favourites"])
+    {
         c.execute(
             &format!("DELETE FROM {table} WHERE user_id IN (SELECT id FROM users WHERE identity LIKE 'deleted:%')"),
             [],
@@ -427,7 +437,13 @@ pub struct Downloads {
 impl Db {
     pub fn open(path: &Path) -> Result<Self> {
         let conn = Connection::open(path)?;
-        conn.execute_batch("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;")?;
+        conn.execute_batch(
+            "PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA secure_delete = ON;",
+        )?;
+        // what was deleted before secure_delete was on, once
+        if conn.pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))? < 1 {
+            conn.execute_batch("VACUUM; PRAGMA user_version = 1;")?;
+        }
         Self::init(conn)
     }
 
@@ -645,7 +661,7 @@ impl Db {
         Ok(c.query_row(
             &format!(
                 "SELECT {USER_COLS} FROM sessions s JOIN users u ON u.id = s.user_id
-                 WHERE s.token_hash = ?1 AND s.kind = ?2 AND s.expires_at >= ?3"
+                 WHERE s.token_hash = ?1 AND s.kind = ?2 AND s.expires_at >= ?3 AND u.identity NOT LIKE 'deleted:%'"
             ),
             params![token_hash, kind_str(kind), now()],
             user_row,
@@ -1369,14 +1385,15 @@ pub struct Vote {
 impl Db {
     /// Rate `app` (1 to 5 stars), replacing this person's earlier rating of it.
     pub fn rate(&self, user: &User, app: &str, stars: u8) -> Result<()> {
-        self.0.lock().unwrap().execute(
-            "INSERT INTO ratings (user_id, app_id, stars, instance, account_created_at, post_count, created_at, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7)
+        let n = self.0.lock().unwrap().execute(
+            &format!("INSERT INTO ratings (user_id, app_id, stars, instance, account_created_at, post_count, created_at, updated_at)
+             SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7 {ACCOUNT_EXISTS}
              ON CONFLICT(user_id, app_id) DO UPDATE SET stars = excluded.stars, instance = excluded.instance,
                account_created_at = excluded.account_created_at, post_count = excluded.post_count,
-               updated_at = excluded.updated_at",
+               updated_at = excluded.updated_at"),
             params![user.id, app, stars, user.instance, user.account_created_at, user.post_count, now()],
         )?;
+        anyhow::ensure!(n > 0, "the account was deleted");
         Ok(())
     }
 
@@ -1435,7 +1452,7 @@ impl Db {
         for app in add {
             tx.execute(
                 "INSERT OR IGNORE INTO favourites (user_id, app_id)
-                 SELECT id, ?2 FROM users WHERE id = ?1 AND favourites_sync = 1",
+                 SELECT id, ?2 FROM users WHERE id = ?1 AND favourites_sync = 1 AND identity NOT LIKE 'deleted:%'",
                 params![user_id, app],
             )?;
         }
@@ -1995,13 +2012,13 @@ impl Db {
     pub fn save_review(&self, user_id: i64, app: &str, body: &str) -> Result<i64> {
         let c = self.0.lock().unwrap();
         c.execute(
-            "INSERT INTO reviews (user_id, app_id, body, status, created_at, updated_at, author_name)
-               VALUES (?1, ?2, ?3, 'pending', ?4, ?4, (SELECT COALESCE(nickname, name) FROM users WHERE id = ?1))
+            &format!("INSERT INTO reviews (user_id, app_id, body, status, created_at, updated_at, author_name)
+               SELECT ?1, ?2, ?3, 'pending', ?4, ?4, (SELECT COALESCE(nickname, name) FROM users WHERE id = ?1) {ACCOUNT_EXISTS}
              ON CONFLICT(user_id, app_id) DO UPDATE SET body = excluded.body, author_name = excluded.author_name,
                status = 'pending', reason = NULL,
                note = NULL, moderated_by = NULL, moderated_at = NULL,
                undo_status = NULL, undo_body = NULL, undo_name = NULL, undo_at = NULL, undo_reason = NULL, undo_note = NULL,
-               updated_at = MAX(excluded.updated_at, reviews.updated_at + 1)",
+               updated_at = MAX(excluded.updated_at, reviews.updated_at + 1)"),
             params![user_id, app, body, now()],
         )?;
         let id: i64 = c.query_row(
@@ -2142,10 +2159,15 @@ impl Db {
             }
             Queue::Decided => "v.status != 'pending' ORDER BY v.moderated_at DESC",
         };
+        // reports are about what the store shows, under the name it shows
+        let name = match which {
+            Queue::Reported => "v.pub_name",
+            _ => "v.author_name",
+        };
         let mut st = c.prepare(&format!(
             "SELECT v.id, v.app_id, v.body, r.stars, v.status, v.reason, v.note, v.updated_at,
                CASE WHEN m.id IS NULL THEN NULL WHEN m.name = '' THEN 'Unnamed account' ELSE m.name END, v.moderated_at,
-               u.id, v.author_name, u.identity, u.instance, u.account_created_at, u.post_count,
+               u.id, {name}, u.identity, u.instance, u.account_created_at, u.post_count,
                (SELECT COUNT(*) FROM reviews x WHERE x.user_id = u.id),
                (SELECT COUNT(*) FROM reviews x WHERE x.user_id = u.id AND x.pub_body IS NOT NULL),
                (SELECT COUNT(*) FROM reviews x WHERE x.user_id = u.id AND x.status = 'rejected'),
@@ -2444,7 +2466,7 @@ impl Db {
 
     pub fn set_nickname(&self, user_id: i64, nickname: &str) -> Result<()> {
         self.0.lock().unwrap().execute(
-            "UPDATE users SET nickname = ?1 WHERE id = ?2",
+            "UPDATE users SET nickname = ?1 WHERE id = ?2 AND identity NOT LIKE 'deleted:%'",
             params![nickname, user_id],
         )?;
         Ok(())
@@ -2484,8 +2506,8 @@ impl Db {
         }
         if on {
             c.execute(
-                "INSERT OR IGNORE INTO helpful (review_id, user_id, created_at) VALUES (?1, ?2, ?3)",
-                params![review_id, user_id, now()],
+                &format!("INSERT OR IGNORE INTO helpful (user_id, review_id, created_at) SELECT ?1, ?2, ?3 {ACCOUNT_EXISTS}"),
+                params![user_id, review_id, now()],
             )?;
         } else {
             c.execute(
@@ -2521,9 +2543,9 @@ impl Db {
             return Ok(false);
         }
         c.execute(
-            "INSERT INTO reports (review_id, user_id, reason, created_at) VALUES (?1, ?2, ?3, ?4)
-             ON CONFLICT(review_id, user_id) DO UPDATE SET reason = excluded.reason WHERE reports.resolved_at IS NULL",
-            params![review_id, user_id, reason, now()],
+            &format!("INSERT INTO reports (user_id, review_id, reason, created_at) SELECT ?1, ?2, ?3, ?4 {ACCOUNT_EXISTS}
+             ON CONFLICT(review_id, user_id) DO UPDATE SET reason = excluded.reason WHERE reports.resolved_at IS NULL"),
+            params![user_id, review_id, reason, now()],
         )?;
         Ok(true)
     }
@@ -2532,6 +2554,49 @@ impl Db {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn late_requests_keep_nothing_for_a_deleted_account() {
+        let db = Db::memory().unwrap();
+        let ann = db
+            .upsert_user("fedi:@ann@social.example", "Ann", Role::User)
+            .unwrap();
+        let bo = db
+            .upsert_user("fedi:@bo@social.example", "Bo", Role::User)
+            .unwrap();
+        let id = db.save_review(bo.id, "md-docs", "Fine").unwrap();
+        db.0.lock()
+            .unwrap()
+            .execute("UPDATE reviews SET pub_body = body, pub_name = 'Bo'", [])
+            .unwrap();
+        db.delete_account(ann.id).unwrap();
+        // requests that were let in just before
+        assert!(db.rate(&ann, "md-docs", 5).is_err());
+        assert!(db.save_review(ann.id, "md-docs", "Late").is_err());
+        let _ = db.set_helpful(id, ann.id, true);
+        let _ = db.report(id, ann.id, "spam");
+        let _ = db.change_favourites(ann.id, &["md-docs".to_string()], &[], 9);
+        let _ = db.set_nickname(ann.id, "Ann");
+        db.create_session("hash", ann.id, SessionKind::Store, 60)
+            .unwrap();
+        assert!(
+            db.session_user("hash", SessionKind::Store)
+                .unwrap()
+                .is_none()
+        );
+        assert_eq!(db.nickname(ann.id).unwrap(), None);
+        let c = db.0.lock().unwrap();
+        for t in ["ratings", "reviews", "helpful", "reports", "favourites"] {
+            let n: i64 = c
+                .query_row(
+                    &format!("SELECT COUNT(*) FROM {t} WHERE user_id = ?1"),
+                    [ann.id],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            assert_eq!(n, 0, "{t}");
+        }
+    }
 
     #[test]
     fn signing_out_ends_the_browser_not_other_devices() {

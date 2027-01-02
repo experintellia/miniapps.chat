@@ -10,6 +10,7 @@
 // In PR mode only the submission files are read from the pull request, as data. No code from the pull
 // request runs here, except the submitted app itself inside headless Chromium without network (harness.mjs).
 // GITHUB_TOKEN avoids API rate limits. The repository can be on GitHub or on a Forgejo server (forge.mjs).
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
@@ -40,6 +41,13 @@ function args(argv) {
   return a;
 }
 
+/** A changed file's content. It has to be what the merge would add: for a link to another file, the API returns that file. */
+async function readChanged(repo, f, ref) {
+  const data = await readFile(repo, f.filename, ref);
+  if (f.sha && crypto.createHash("sha1").update(`blob ${data.length}\0`).update(data).digest("hex") !== f.sha) throw new Error(`${f.filename} is not a plain file`);
+  return data;
+}
+
 /** [{id, sub, status, raw}] plus the other changed files, from a pull request. */
 async function fromPr(repo, pr, sha) {
   const info = await pullRequest(repo, pr);
@@ -62,12 +70,13 @@ async function fromPr(repo, pr, sha) {
     const m = f.filename.match(CATALOG_FILE);
     if (!m) { other.push(f.filename); continue; }
     if (f.status === "removed") { removed.push(m[1]); continue; }
-    const raw = (await readFile(repo, f.filename, info.head.sha)).toString("utf8");
+    const raw = (await readChanged(repo, f, info.head.sha)).toString("utf8");
     // an uploaded app: the .xdc sits next to the file (changed in this PR, or already on the base branch)
     let xdc = null;
     if (/"upload"\s*:\s*true/.test(raw)) {
       try {
-        const data = await readFile(repo, `catalog/${m[1]}.xdc`, info.head.sha);
+        const beside = `catalog/${m[1]}.xdc`;
+        const data = await readChanged(repo, files.find((x) => x.filename === beside) || { filename: beside }, info.head.sha);
         xdc = { data, url: `catalog/${m[1]}.xdc${uploads.has(m[1]) ? "" : " (unchanged)"}` };
       } catch { /* reported as missing by the check */ }
     }
@@ -83,7 +92,8 @@ async function fromPr(repo, pr, sha) {
         }
       } catch { /* not readable: reviewed like a new app */ }
     }
-    subs.push({ id: m[1], raw, xdc, isUpdate: f.status !== "added", previous });
+    const unused = !xdc && uploads.has(m[1]);
+    subs.push({ id: m[1], raw, xdc, unused, isUpdate: f.status !== "added", previous });
   }
   // an .xdc taken away (or renamed) from an app that isn't part of this submission
   for (const f of files) {
@@ -154,6 +164,11 @@ for (const s of src.subs) {
     : await checkSubmission(s.id, sub, a.out, { isUpdate: s.isUpdate, otherChanges: src.other,
         xdc: a.xdc ? { data: fs.readFileSync(a.xdc), url: `file:${path.basename(a.xdc)}` } : s.xdc, previous: s.previous, pr, curated, listing });
   const dir = path.join(a.out, s.id);
+  if (s.unused) {
+    report.ok = false;
+    report.findings.push({ level: "error", code: "xdc", text: `The pull request also has catalog/${s.id}.xdc, which the submission doesn't use or which can't be read. Remove it.` });
+    fs.writeFileSync(path.join(dir, "report.json"), JSON.stringify(report, null, 2) + "\n");
+  }
   const shots = browser && report.files ? await baseShots(browser, dir) : { shots: [], notes: ["no screenshots"] };
   if (browser && report.files) fs.writeFileSync(path.join(dir, "polished.json"), JSON.stringify(await polishedChecks(browser, dir, s.id, report), null, 2) + "\n");
   apps.push({ id: s.id, ok: report.ok, update: s.isUpdate, errors: report.findings.filter((f) => f.level === "error").length,

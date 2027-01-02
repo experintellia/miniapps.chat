@@ -367,7 +367,7 @@ impl Forge for Forgejo {
         let res = ok(self.send(Method::GET, &path, &[], None).await?, &path).await?;
         Ok(Some(Bundle::Zip {
             id: id.to_string(),
-            bytes: res.bytes().await?.to_vec(),
+            file: super::to_file(res).await?,
         }))
     }
 

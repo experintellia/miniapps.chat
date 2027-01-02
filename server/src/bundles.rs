@@ -5,6 +5,7 @@
 use crate::forge::{Bundle, Forge, PullRequest};
 use anyhow::{Result, anyhow, bail};
 use std::collections::HashMap;
+use std::io::{Read, Seek};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex};
 
@@ -56,12 +57,12 @@ pub async fn ensure(
     match forge.review_bundle(pr).await? {
         None => Ok(None),
         Some(Bundle::Dir(d)) => Ok(Some(d)),
-        Some(Bundle::Zip { id, bytes }) => {
+        Some(Bundle::Zip { id, file }) => {
             let (all, pr) = (data_dir.join("bundles"), pr.clone());
             let dir = tokio::task::spawn_blocking(move || -> Result<PathBuf> {
                 let tmp = dir.with_extension(format!("{:x}.partial", rand::random::<u64>()));
                 // the artifact's name only carries 12 characters of the commit; the bundle names all of it
-                let unpacked = unzip(&bytes, &tmp)
+                let unpacked = unzip(std::io::BufReader::new(file), &tmp)
                     .and_then(|()| check_commit(&tmp, &pr))
                     .and_then(|()| Ok(std::fs::write(tmp.join(ID_FILE), id)?));
                 if let Err(e) = unpacked {
@@ -136,21 +137,29 @@ fn check_commit(dir: &Path, pr: &PullRequest) -> Result<()> {
 }
 
 /// Unpack a zip without letting any entry escape `to`.
-pub fn unzip(bytes: &[u8], to: &Path) -> Result<()> {
-    unzip_up_to(bytes, to, 500 * 1024 * 1024)
+pub fn unzip(zip: impl Read + Seek, to: &Path) -> Result<()> {
+    unzip_up_to(zip, to, 500 * 1024 * 1024)
 }
 
 /// The same with another limit for everything in it together. What a zip says about its sizes can be wrong, so this
 /// counts what comes out.
-pub fn unzip_up_to(bytes: &[u8], to: &Path, most: u64) -> Result<()> {
-    let mut z = zip::ZipArchive::new(std::io::Cursor::new(bytes))?;
+pub fn unzip_up_to(zip: impl Read + Seek, to: &Path, most: u64) -> Result<()> {
+    let mut z = zip::ZipArchive::new(zip)?;
     let mut left = most;
+    let big = || anyhow!("too large when unpacked");
     std::fs::create_dir_all(to)?;
     for i in 0..z.len() {
         let mut f = z.by_index(i)?;
         let rel = f
             .enclosed_name()
             .ok_or_else(|| anyhow!("unsafe path in bundle: {:?}", f.name_raw()))?;
+        // an empty file or a folder takes space on the disk, too
+        for part in rel.ancestors().take_while(|p| !p.as_os_str().is_empty()) {
+            if to.join(part).exists() {
+                break;
+            }
+            left = left.checked_sub(4096).ok_or_else(big)?;
+        }
         let out = to.join(rel);
         if f.is_dir() {
             std::fs::create_dir_all(&out)?;
@@ -159,9 +168,7 @@ pub fn unzip_up_to(bytes: &[u8], to: &Path, most: u64) -> Result<()> {
         std::fs::create_dir_all(out.parent().unwrap())?;
         let mut w = std::fs::File::create(&out)?;
         let n = std::io::copy(&mut std::io::Read::take(&mut f, left + 1), &mut w)?;
-        left = left
-            .checked_sub(n)
-            .ok_or_else(|| anyhow!("too large when unpacked"))?;
+        left = left.checked_sub(n).ok_or_else(big)?;
     }
     Ok(())
 }
@@ -201,16 +208,20 @@ mod tests {
             z.start_file(name, zip::write::SimpleFileOptions::default())
                 .unwrap();
             z.write_all(b"hi").unwrap();
-            z.finish().unwrap().into_inner()
+            std::io::Cursor::new(z.finish().unwrap().into_inner())
         };
         let base = std::env::temp_dir().join(format!("xdcstore-unzip-{}", std::process::id()));
         let to = base.join("bundle");
         std::fs::create_dir_all(&to).unwrap();
-        assert!(unzip(&zip("../escaped.txt"), &to).is_err());
+        assert!(unzip(zip("../escaped.txt"), &to).is_err());
         assert!(!base.join("escaped.txt").exists());
-        unzip(&zip("app/index.html"), &to).unwrap();
+        unzip(zip("app/index.html"), &to).unwrap();
         assert_eq!(std::fs::read(to.join("app/index.html")).unwrap(), b"hi");
-        assert!(unzip_up_to(&zip("big.txt"), &to, 1).is_err(), "two bytes");
+        assert!(unzip_up_to(zip("big.txt"), &to, 4097).is_err(), "two bytes");
+        assert!(
+            unzip_up_to(zip("a/b/c/d.txt"), &to, 9000).is_err(),
+            "folders count"
+        );
         std::fs::remove_dir_all(&base).unwrap();
     }
 

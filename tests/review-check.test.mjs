@@ -14,7 +14,8 @@ import { versionOf } from "../scripts/review/listed.mjs";
 import { validate } from "../site/submit/schema.js";
 import { parseJson, aiConfig, refreshIdentityToken, FEDERATION_AUDIENCE } from "../scripts/review/ai.mjs";
 import { comment, plain } from "../scripts/review/ai-comment.mjs";
-import { driverEnv } from "../scripts/review/shots.mjs";
+import { driverEnv, pictureType } from "../scripts/review/shots.mjs";
+import { collectCode } from "../scripts/review/ai-report.mjs";
 
 const FIXTURE = new URL("fixtures/shared-list.xdc", import.meta.url).pathname;
 const file = (name, text) => ({ name, size: Buffer.byteLength(text), data: Buffer.from(text) });
@@ -111,8 +112,10 @@ test("a renamed or deleted app in a pull request is reported", () => {
       if (/pulls\\/5$/.test(u)) return Response.json({ title: "t", user: { login: "eve" }, author_association: "NONE", head: { sha: "${head}", repo: null }, base: { sha: "b", ref: process.env.BASE, repo: { default_branch: "main" } } });
       if (/pulls\\/5\\/files/.test(u)) return Response.json([
         { filename: "catalog/good-app.json", status: "added" }, { filename: "catalog/good-app.xdc", status: "added" },
+        { filename: "catalog/extra-app.json", status: "added" }, { filename: "catalog/extra-app.xdc", status: "added" },
         { filename: "catalog/new-name.json", previous_filename: "catalog/victim-app.json", status: "renamed" },
         { filename: "catalog/other-app.json", status: "removed" }, { filename: "catalog/lonely.xdc", status: "removed" }]);
+      if (/extra-app\\.json/.test(u)) return new Response(${JSON.stringify(JSON.stringify({ ...sub, upload: undefined, repo: "ada/list" }))});
       if (/\\.xdc\\?/.test(u)) return new Response(fs.readFileSync(${JSON.stringify(FIXTURE)}));
       if (/\\.json\\?ref=b/.test(u)) return new Response("", { status: 404 });
       return new Response(${JSON.stringify(JSON.stringify(sub))});
@@ -125,6 +128,10 @@ test("a renamed or deleted app in a pull request is reported", () => {
   const ix = JSON.parse(fs.readFileSync(path.join(out, "b", "index.json"), "utf8"));
   assert.deepEqual(ix.removed.sort(), ["other-app", "victim-app"]);
   assert.deepEqual(ix.other_changes, ["catalog/lonely.xdc (removed)"]);
+  // a file beside an app that doesn't use it
+  const report = (id) => JSON.parse(fs.readFileSync(path.join(out, "b", id, "report.json"), "utf8"));
+  assert.ok(report("extra-app").findings.some((f) => f.level === "error" && /extra-app\.xdc/.test(f.text)));
+  assert.ok(!report("good-app").findings.some((f) => /good-app\.xdc, which/.test(f.text)));
   // to any other branch, the list of changes isn't everything that would be merged: no bundle at all
   const other = check("c", "submission/other-1a2b3c4d");
   assert.match(String(other.stderr), /goes to the branch submission\/other-1a2b3c4d/);
@@ -140,6 +147,17 @@ test("code under another name is checked too", () => {
   assert.deepEqual(flags["odd-script"], ["LICENSE"]);
   assert.deepEqual(flags["shim-names"], ["webxdc-mock.js"]);
   assert.deepEqual(r.apis.sendUpdate, []);
+});
+
+test("pictures are known by their content", () => {
+  assert.equal(pictureType(Buffer.from("\x89PNG\r\n\x1a\nrest", "latin1")), "png");
+  assert.equal(pictureType(Buffer.from("RIFF1234WEBP")), "webp");
+  for (const no of ["BM123456", "<html>", ""]) assert.equal(pictureType(Buffer.from(no)), null);
+});
+
+test("the AI report names the files it didn't read", () => {
+  const { skipped } = collectCode(os.tmpdir(), ["logic.dat", "LICENSE", "icon.png"].map((name) => ({ name, size: 1 })));
+  assert.deepEqual(skipped, ["logic.dat", "LICENSE"]);
 });
 
 test("parses flat manifests", () => {

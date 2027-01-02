@@ -1,6 +1,6 @@
 // Minimal service worker: makes the store installable and usable offline.
 // Bump VERSION when the shell changes.
-const VERSION = "v96";
+const VERSION = "v98";
 const SHELL = ["./", "index.html", "style.css", "app.js", "apps.json", "polished.json", "manifest.webmanifest", "icons/favicon.png", "icons/icon-192.png", "icons/icon-512.png"];
 
 self.addEventListener("install", (e) => {
@@ -29,7 +29,7 @@ self.addEventListener("fetch", (e) => {
     fetch(e.request, { cache: "no-cache" })
       .then((res) => {
         const copy = res.clone();
-        caches.open(VERSION).then((c) => c.put(e.request, copy));
+        caches.open(VERSION).then((c) => c.put(url.hash ? url.href.split("#")[0] : e.request, copy));
         return res;
       })
       .catch(() => caches.match(e.request))

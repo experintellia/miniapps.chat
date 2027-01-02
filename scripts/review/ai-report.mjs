@@ -5,6 +5,7 @@ import path from "node:path";
 import { ask, parseJson } from "./ai.mjs";
 import { CATEGORIES, BEHAVIOURS } from "../../site/submit/schema.js";
 
+const MEDIA = /\.(png|jpe?g|gif|webp|avif|bmp|ico|mp3|ogg|wav|m4a|flac|mp4|webm|woff2?|ttf|otf)$/i;
 const TEXT = /\.(html?|m?js|css|json|toml|txt|md|svg|webmanifest)$/i;
 const BUDGET = 600_000; // characters of code sent to the model; current models read far more
 const VENDOR = /(^|\/)(vendor|lib|libs|node_modules)\/|\.min\.(js|css)$/i;
@@ -44,7 +45,8 @@ export function collectCode(dir, files) {
   const own = files.filter((f) => TEXT.test(f.name) && !VENDOR.test(f.name));
   const vendor = files.filter((f) => TEXT.test(f.name) && VENDOR.test(f.name));
   const parts = [];
-  const skipped = [];
+  // code can be in a file with any name; pictures, sounds and fonts aren't worth a note
+  const skipped = files.filter((f) => !TEXT.test(f.name) && !MEDIA.test(f.name)).map((f) => f.name);
   let used = 0;
   for (const f of [...own, ...vendor]) {
     const text = fs.readFileSync(path.join(dir, "files", f.name), "utf8");
@@ -68,7 +70,7 @@ export async function aiReport(cfg, dir) {
     `Automatic findings:\n${JSON.stringify(report.findings, null, 2)}`,
     `webxdc API calls found in:\n${JSON.stringify(report.apis, null, 2)}`,
     `All files: ${report.files.map((f) => `${f.name} (${f.size})`).join(", ")}`,
-    skipped.length ? `Not included (over the size budget): ${skipped.join(", ")}` : "",
+    skipped.length ? `Not included (too long, or not a known kind of text; an app can still load code from them): ${skipped.join(", ")}` : "",
     `Code:\n${code}`,
   ].filter(Boolean).join("\n\n");
   try {

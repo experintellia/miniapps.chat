@@ -26,6 +26,8 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tokio::sync::Mutex;
 
 const API: &str = "https://api.github.com";
+/// Pages of 100 changed files. A submission has a few files, so nobody needs all of a larger list.
+const MAX_FILE_PAGES: usize = 3;
 
 pub enum Auth {
     App {
@@ -158,7 +160,8 @@ impl GitHub {
         self.call(reqwest::Method::GET, path, None).await
     }
 
-    /// The pull request's changed files, as the API lists them (filename, previous_filename, ...).
+    /// The pull request's changed files, as the API lists them (filename, previous_filename, ...). Not all of a very
+    /// large one: `parse_pr` then sees that some are missing.
     async fn changed_files(&self, number: u64) -> Result<Vec<Value>> {
         let mut out = vec![];
         for page in 1.. {
@@ -168,7 +171,7 @@ impl GitHub {
             let batch = batch.as_array().cloned().unwrap_or_default();
             let last = batch.len() < 100;
             out.extend(batch);
-            if last {
+            if last || page == MAX_FILE_PAGES {
                 break;
             }
         }
@@ -324,7 +327,16 @@ impl Forge for GitHub {
                 Some(f) => f,
                 None => self.changed_files(number).await?,
             };
-            let pr = parse_pr(v, &files, &self.repo, &self.branch);
+            // remembered at once, so that an attempt that is broken off isn't for nothing
+            self.files
+                .lock()
+                .unwrap()
+                .insert(key.clone(), files.clone());
+            let mut v = v.clone();
+            if files.len() >= MAX_FILE_PAGES * 100 {
+                v["changed_files"] = (files.len() + 1).into(); // the list doesn't have this number
+            }
+            let pr = parse_pr(&v, &files, &self.repo, &self.branch);
             seen.insert(key, files);
             if !pr.catalog_files.is_empty() {
                 out.push(pr);
@@ -356,7 +368,7 @@ impl Forge for GitHub {
             .error_for_status()?;
         Ok(Some(Bundle::Zip {
             id: art["id"].to_string(),
-            bytes: res.bytes().await?.to_vec(),
+            file: super::to_file(res).await?,
         }))
     }
 
@@ -825,7 +837,9 @@ mod tests {
             .unwrap();
             gh.api = fake_api(trusted_too).await;
             let got = match gh.review_bundle(&pr7()).await.unwrap() {
-                Some(Bundle::Zip { bytes: b, .. }) => Some(String::from_utf8(b).unwrap()),
+                Some(Bundle::Zip { mut file, .. }) => {
+                    Some(std::io::read_to_string(&mut file).unwrap())
+                }
                 Some(Bundle::Dir(_)) => panic!("not a zip"),
                 None => None,
             };
