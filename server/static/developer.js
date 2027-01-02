@@ -322,7 +322,10 @@ async function submission(n) {
   const step = (mark, cls, title, ...kids) => el("li", {}, el("span", { class: `dot ${cls}`, "aria-hidden": "true" }, mark), el("div", {}, el("b", {}, title), ...kids));
   const w = s.first_look;
   const edit = (label, cls) => el("a", { class: `btn ${cls}`, href: w ? `/developer/waiting/${w.id}` : `/developer/submit?pr=${n}` }, w ? "See your change" : label);
-  const again = () => (s.upload ? null : action("Check again", "btn", async () => { await api(`/api/dev/submissions/${n}/recheck`, { method: "POST" }); await submission(n); focusTitle(); say("The checks run again"); }));
+  const again = () => (s.upload ? null : action("Check again", "btn", async () => {
+    const r = await api(`/api/dev/submissions/${n}/recheck`, { method: "POST" });
+    if (r?.waiting) { location.href = `/developer/waiting/${r.waiting}`; return; } // a new release that nobody has seen yet
+    await submission(n); focusTitle(); say("The checks run again"); }));
   const list = (items) => (items?.length ? el("ul", { class: "finds" }, items.map((t) => el("li", {}, t))) : null);
   const buttons = (first) => el("div", { class: "row" }, edit(s.upload ? "Send a new file or text" : "Change it", first ? "primary" : ""), again());
   const how = s.upload ? "Send a new file." : "Publish a new release and check again.";

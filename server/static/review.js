@@ -123,7 +123,7 @@ async function showWaiting(id) {
   const rows = (list) => el("table", { class: "kv looks" }, change ? el("tr", {}, el("th", {}, "Field"), el("th", {}, "Before"), el("th", {}, "Now")) : null,
     list.map((k) => el("tr", {}, el("th", { scope: "row" }, FIELDS[k] || k), change ? el("td", {}, text(before[k])) : null, el("td", {}, text(k === "repo" && sub.repo ? `https://${sub.forge || "github.com"}/${sub.repo}` : sub[k])))));
   const changed = change ? keys.filter((k) => !same(k)) : keys, rest = change ? keys.filter(same) : [];
-  const files = w.files || [], pictures = files.filter((f) => /\.(png|jpe?g|webp|gif)$/i.test(f.name));
+  const files = w.files || [], count = (k) => files.filter((f) => f.kind === k).length, closed = files.filter((f) => f.kind === "other");
   const at = (name) => `/api/waiting/${id}/file/${name.split("/").map(encodeURIComponent).join("/")}`;
   const decide = async (ok, note) => {
     for (const b of [yes, no]) b.disabled = true;
@@ -140,24 +140,103 @@ async function showWaiting(id) {
     const note = await ask("Turn it down?", "The texts and files are deleted from the server. The sender sees that it was turned down, and your note if you write one.", { placeholder: "Reason (optional)", ok: "Turn down and delete" });
     if (note !== null) await decide(false, note);
   } }, "Turn it down");
-  const test = el("button", { class: "btn", onclick: () => { test.replaceWith(emulatorView(w)); } }, "Open the app");
-  main.replaceChildren(
+  const test = el("button", { class: "btn", onclick: async () => {
+    if (await ask("Start the app?", "It can show its pictures and play its sounds right away. Look through its files first.", { ok: "Start it", note: false }) !== null) test.replaceWith(emulatorView(w));
+  } }, "Start the app");
+  const sum = [[count("picture") + count("svg"), "picture"], [count("video"), "video"], [count("audio"), "sound"]].filter(([n]) => n).map(([n, t]) => `${n} ${t}${n === 1 ? "" : "s"}`);
+  main.replaceChildren(...[
     el("a", { class: "backlink", href: "#/" }, "‹ Submissions"),
     el("h1", {}, w.name),
     el("p", { class: "muted" }, `${kindOfWaiting(w)} · ${w.app_id} · sent by ${w.who || "Unnamed account"}${w.handle ? ` (${w.handle})` : ""}, ${new Date(w.created_at * 1000).toLocaleString()}`),
-    el("p", { class: "card", id: "look-for" }, el("b", {}, "Only reviewers can see this. "), "Look for spam, illegal content and personal information, in the texts and in the app. Whether the app is good comes later.",
+    el("p", { class: "card", id: "look-for" }, el("b", {}, "Only reviewers can see this. "), "Look for spam, illegal content and personal information, in the texts and in the files. Pictures and videos stay covered until you uncover them one by one. You can turn it down without opening anything.",
       w.known ? "" : " Nothing from this account was let through before."),
     el("section", { class: "card look" }, el("h2", {}, change ? "What changes" : "Texts"), changed.length ? rows(changed) : el("p", {}, "No text changes."),
       rest.length ? el("details", {}, el("summary", {}, "What stays the same"), rows(rest)) : null),
     w.broken ? el("p", { class: "card warn" }, w.broken) : null,
-    files.length ? el("section", { class: "card look" }, el("h2", {}, "The file"), el("p", { class: "muted" }, `${files.length} files, ${(w.size / 1024).toFixed(0)} KB`),
-      pictures.length ? el("div", { class: "pictures" }, pictures.slice(0, 60).map((f) => el("a", { href: at(f.name), target: "_blank", rel: "noopener" }, el("img", { src: at(f.name), alt: f.name, loading: "lazy" })))) : null,
-      pictures.length > 60 ? el("p", { class: "muted" }, `and ${pictures.length - 60} more pictures, in the list below`) : null,
-      el("div", { class: "row" }, test), codeView(at, files))
-      : !sub.upload && !w.broken ? el("p", { class: "card", id: "elsewhere" }, "The app itself isn't here: it comes from the address above. Have a look there, too. The store fetches it from there after you let this through.")
-        : sub.upload && !w.size ? el("p", { class: "card" }, "The file stays the one that is in the store or in the open submission.") : null,
+    w.shots.length ? el("section", { class: "card look", id: "shots" }, el("h2", {}, "Screenshots"), w.shots.map((s, i) => covered({ name: `Screenshot ${i + 1}`, ...s }, `/api/waiting/${id}/shot/${i}`))) : null,
+    files.length ? el("section", { class: "card look", id: "app-files" }, el("h2", {}, "The app's files"),
+      el("p", { class: "muted" }, [`${files.length} file${files.length === 1 ? "" : "s"}`, ...sum, `${kb(w.size)} together`].join(" · ")),
+      sub.upload ? null : el("p", { class: "muted", id: "fetched" }, `Downloaded from the address above when this was sent${w.version ? ` (release ${w.version})` : ""}. Only exactly this file gets through.`),
+      closed.length ? el("div", { class: "warn note-box", id: "closed-files" }, el("b", {}, `${closed.length} file${closed.length === 1 ? "" : "s"} can't be shown here: `), closed.slice(0, 20).map((f) => `${f.name} (${kb(f.size)})`).join(", "), closed.length > 20 ? ` and ${closed.length - 20} more` : "") : null,
+      w.unlisted ? el("p", { class: "warn note-box", id: "unlisted" }, `${kb(w.unlisted)} in the .xdc belong to none of its files. Something may be hidden there.`) : null,
+      fileView(at, files), el("div", { class: "row", style: "margin-top:12px" }, test))
+      : !w.broken && !w.size ? el("p", { class: "card", id: "same-file" }, "The app's file doesn't change: it stays the one that is in the store or in the open submission.") : null,
     el("section", { id: "private-check", "data-id": id, "data-rev": w.rev, hidden: true }),
-    el("div", { class: "row end look-actions" }, no, yes));
+    el("div", { class: "row end look-actions" }, no, yes),
+  ].filter(Boolean));
+}
+
+const kb = (b) => (b >= 1048576 ? `${(b / 1048576).toFixed(1)} MB` : b >= 1024 ? `${(b / 1024).toFixed(0)} KB` : `${b} B`);
+const KINDS = { picture: "picture", svg: "drawing", video: "video", audio: "sound", other: "can't be shown", text: "" };
+
+/** A picture, video or sound that isn't even loaded before the reviewer uncovers it. Nothing plays by itself. */
+function covered(f, src) {
+  const box = el("div", { class: "covered" });
+  const what = KINDS[f.kind] || "picture";
+  let url = null;
+  const cover = () => {
+    if (url) URL.revokeObjectURL(url);
+    url = null;
+    box.replaceChildren(el("p", {}, el("b", {}, f.name), ` · ${what}${f.size ? `, ${kb(f.size)}` : ""}`), el("button", { class: "btn", onclick: show }, `Uncover this ${what}`));
+  };
+  const show = async () => {
+    try {
+      const blob = typeof src === "string" ? await load(src) : src();
+      url = URL.createObjectURL(blob);
+      const media = f.kind === "video" ? el("video", { controls: true, preload: "metadata", src: url }) : f.kind === "audio" ? el("audio", { controls: true, src: url }) : el("img", { src: url, alt: f.name });
+      media.addEventListener("error", () => media.replaceWith(el("p", { class: "muted" }, `The browser can't show this ${what}.`)));
+      const hide = el("button", { class: "btn", onclick: () => { cover(); box.querySelector("button").focus(); } }, "Cover it again");
+      box.replaceChildren(hide, media);
+      hide.focus();
+    } catch (e) { failed(e); }
+  };
+  cover();
+  return box;
+}
+async function load(src) {
+  const res = await fetch(src);
+  if (!res.ok) throw new Error(`Couldn't load it (${res.status}).`);
+  return res.blob();
+}
+/** What a file that isn't text starts with. */
+function hex(bytes) {
+  const out = [];
+  for (let i = 0; i < Math.min(bytes.length, 4096); i += 16) {
+    const row = [...bytes.slice(i, i + 16)];
+    out.push(`${i.toString(16).padStart(6, "0")}  ${row.map((b) => b.toString(16).padStart(2, "0")).join(" ").padEnd(47)}  ${row.map((b) => (b > 31 && b < 127 ? String.fromCharCode(b) : ".")).join("")}`);
+  }
+  return out.join("\n");
+}
+/** Every file of a waiting app. Nothing is opened until someone picks it. */
+function fileView(at, files) {
+  const pane = el("div", { class: "editor looking", tabindex: "-1" }, el("p", { class: "muted" }, "Pick a file to look into it."));
+  const show = async (f, btn) => {
+    for (const b of list.querySelectorAll("button")) b.setAttribute("aria-current", String(b === btn));
+    if (["picture", "video", "audio"].includes(f.kind)) return pane.replaceChildren(covered(f, at(f.name)));
+    try {
+      const blob = await load(at(f.name));
+      if (btn.getAttribute("aria-current") !== "true") return; // another one was picked meanwhile
+      if (f.kind === "other") return pane.replaceChildren(el("p", {}, el("b", {}, f.name), ` can't be shown here (${kb(f.size)}). It starts like this:`), el("pre", { tabindex: "0", role: "region", "aria-label": f.name }, hex(new Uint8Array(await blob.slice(0, 4096).arrayBuffer()))));
+      const text = await blob.text();
+      const inside = [...text.matchAll(/data:(image|video|audio)\/[\w.+-]+(?:;[\w=-]+)*,[A-Za-z0-9+/=%._~!*'()-]*/g)].map((m) => m[0]);
+      pane.replaceChildren(...[
+        f.kind === "svg" ? covered(f, () => new Blob([text], { type: "image/svg+xml" })) : null,
+        f.inside ? el("p", { class: "warn note-box" }, `${f.inside} picture${f.inside === 1 ? " or sound is" : "s or sounds are"} written into this file.${inside.length < f.inside ? " Some of them can't be shown here." : ""}`) : null,
+        ...inside.slice(0, 200).map((d, i) => covered({ name: `Number ${i + 1}`, kind: { image: "picture", video: "video", audio: "audio" }[d.slice(5, 10)], size: d.length }, () => fromData(d))),
+        el("pre", { tabindex: "0", role: "region", "aria-label": f.name }, text)].filter(Boolean));
+    } catch (e) { failed(e); }
+  };
+  const list = el("div", { class: "files", role: "group", "aria-label": "Files" }, files.map((f) => {
+    const b = el("button", { "data-file": f.name, onclick: () => show(f, b) }, el("span", {}, f.name),
+      el("small", {}, [f.inside ? `${f.inside} inside` : "", KINDS[f.kind], kb(f.size)].filter(Boolean).join(" · ")));
+    return b;
+  }));
+  return el("div", { class: "code" }, list, pane);
+}
+function fromData(d) {
+  const [head, body] = [d.slice(5, d.indexOf(",")), d.slice(d.indexOf(",") + 1)];
+  const text = head.endsWith(";base64") ? atob(decodeURIComponent(body)) : decodeURIComponent(body);
+  return new Blob([Uint8Array.from(text, (c) => c.charCodeAt(0))], { type: head.split(";")[0] });
 }
 
 // ---------- one pull request ----------
@@ -784,7 +863,7 @@ function codeView(at, files) {
   const show = async (f, btn) => {
     for (const b of list.children) b.setAttribute("aria-current", String(b === btn));
     const res = await fetch(at(f.name));
-    const text = (res.headers.get("content-type") || "").startsWith("image/") ? `(picture, ${f.size} bytes)` : await res.text();
+    const text = await res.text();
     const lang = LANG[f.name.split(".").pop().toLowerCase()] || "plaintext";
     try {
       const monaco = await loadMonaco();

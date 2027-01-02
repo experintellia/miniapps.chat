@@ -1,6 +1,7 @@
 // The developer pages of the Rust service (server/): claiming, numbers, submissions. Runs when XDCSTORE_BIN points
 // at a built binary, like review-ui.spec.mjs; skipped otherwise.
 import { test, expect } from "@playwright/test";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import { BIN, signInMastodon } from "./service.mjs";
 import { startWorld, SHA } from "./developer-world.mjs";
@@ -363,6 +364,11 @@ test.describe("developer pages", () => {
     await expect(page.locator(".steps")).toContainText("There is no index.html");
     await page.getByRole("button", { name: "Check again" }).click();
     await expect.poll(() => w.actions().filter((a) => a.action === "commit").length).toBe(1);
+    w.hosts.releases["github.com/example/soup-poll"] = [{ tag: "v0.9.1", file: XDC }];
+    await page.getByRole("button", { name: "Check again" }).click();
+    await expect(page).toHaveURL(/\/developer\/waiting\/\d+$/);
+    expect(await letThrough(page)).toEqual([3]);
+    await page.goto("/developer/submission/3");
     w.report(3, "soup-poll", { ok: true, version: "v0.9.1", findings: [{ level: "warn", code: "x", text: "There is no icon." }] });
     await page.reload();
     await expect(page.locator(".ch .badge")).toHaveText("Waiting for review");
@@ -478,7 +484,16 @@ test.describe("developer pages", () => {
     await page.goto(`/review#/waiting/${id}`);
     await expect(page.locator(".looks")).toContainText("A secret nobody should read.");
     await expect(page.locator("#look-for")).toContainText("Nothing from this account was let through before");
-    await expect(page.locator(".files button").first()).toBeVisible();
+    await expect(page.locator(".files button")).toHaveCount(4);
+    await expect(page.locator("iframe, main img, main video"), "nothing opens by itself").toHaveCount(0);
+    await page.click('[data-file="index.html"]');
+    await expect(page.locator(".looking pre")).toContainText("Shared list");
+    await page.click('[data-file="icon.png"]');
+    await expect(page.locator(".looking img")).toHaveCount(0);
+    await page.click("text=Uncover this picture");
+    await expect(page.locator(".looking img")).toBeVisible();
+    await page.click("text=Cover it again");
+    await expect(page.locator(".looking img")).toHaveCount(0);
     await fits(page);
     const other = await page.context().browser().newContext({ baseURL: BASE, extraHTTPHeaders: { "x-forwarded-for": "192.0.2.201" } });
     const uma = await other.newPage();
@@ -522,6 +537,62 @@ test.describe("developer pages", () => {
     expect(w.waiting()).toEqual([]);
     expect((await (await page.request.get("/api/waiting")).json()).waiting).toEqual([]);
     await other.close();
+  });
+
+  test("what is only linked is fetched first, and only what the reviewer saw gets through", async ({ page }) => {
+    const VIC = { username: "vic", display_name: "Vic" }, v2 = fs.readFileSync("tests/fixtures/shared-list-v2.xdc");
+    const sum = (b) => crypto.createHash("sha256").update(b).digest("hex");
+    const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+    await signInMastodon(page, w, VIC, "/developer");
+    const sub = { ...SUB, repo: "example/fox-hunt", name: "Fox Hunt", screenshot_urls: ["https://files.example/a.png"] };
+    const send = (s) => page.request.post("/api/dev/submissions", form("fox-hunt", s));
+    const before = w.actions().length;
+    // what can't be fetched isn't taken, so nobody lets through something unseen
+    expect((await (await send(sub)).json()).problems[0]).toContain("couldn't download the screenshot");
+    w.hosts.links["files.example/a.png"] = Buffer.from("<svg onload=alert(1)>");
+    expect((await send(sub)).status(), "no picture").toBe(422);
+    w.hosts.links["files.example/a.png"] = png;
+    w.hosts.releases["github.com/example/fox-hunt"] = [];
+    expect((await (await send(sub)).json()).problems[0]).toContain("No release of github.com/example/fox-hunt");
+    w.hosts.releases["github.com/example/fox-hunt"] = [{ tag: "v1", file: XDC }];
+    expect((await send({ ...sub, sha256: sum(XDC), version: "v1" })).status(), "pins aren't the sender's").toBe(422);
+    expect((await send(sub)).status()).toBe(201);
+    expect(w.uploads(), "no file stays behind").toEqual([]);
+    expect(w.actions().length).toBe(before);
+
+    // the release changes while it waits: the reviewer's file is what gets pinned
+    w.hosts.releases["github.com/example/fox-hunt"] = [{ tag: "v2", file: v2 }, { tag: "v1", file: XDC }];
+    await signInMastodon(page, w, RITA, "/review");
+    await page.click("#first-looks a");
+    await expect(page.locator("#fetched")).toContainText("release v1");
+    await expect(page.locator("#shots .covered")).toHaveCount(1);
+    await expect(page.locator("#shots img")).toHaveCount(0);
+    await page.click("#shots button");
+    await expect(page.locator("#shots img")).toBeVisible();
+    const [n] = await letThrough(page);
+    const file = () => JSON.parse(w.file(n, "catalog/fox-hunt.json").data);
+    expect(file()).toMatchObject({ repo: "example/fox-hunt", version: "v1", sha256: sum(XDC), screenshot_sha256: [sum(png)] });
+    expect(w.opened(n).body).not.toContain("catalog/fox-hunt.xdc");
+
+    // checking again takes the new release, which waits for a look, too
+    await signInMastodon(page, w, VIC, "/developer");
+    const again = async () => (await page.request.post(`/api/dev/submissions/${n}/recheck`, { headers: H })).json();
+    const commits = w.actions().length;
+    expect((await again()).waiting).toBeGreaterThan(0);
+    expect(w.actions().length).toBe(commits);
+    expect(await letThrough(page)).toEqual([n]);
+    expect(file()).toMatchObject({ version: "v2", sha256: sum(v2) });
+    expect((await again()).waiting, "seen already").toBe(null);
+    expect(file()).toMatchObject({ version: "v2", sha256: sum(v2) });
+
+    // a direct link, and taking it back deletes what was fetched
+    const { repo, screenshot_urls, ...rest } = sub;
+    w.hosts.links["files.example/b.xdc"] = XDC;
+    const linked = { ...rest, xdc_url: "https://files.example/b.xdc", source_code_url: "https://git.example/vic/b" };
+    const { waiting } = await (await page.request.post("/api/dev/submissions", form("fox-den", linked))).json();
+    expect(w.waiting().length).toBe(1);
+    expect((await page.request.delete(`/api/dev/waiting/${waiting}`, { headers: H })).status()).toBe(204);
+    expect(w.waiting()).toEqual([]);
   });
 
   test("a token of the store opens nothing here, and answers aren't kept in caches", async ({ page, request }) => {

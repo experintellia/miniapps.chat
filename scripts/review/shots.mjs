@@ -5,6 +5,7 @@
 //    (driver.mjs) that is started without the token, so the untrusted app never shares a process with it.
 // Everything lands in <dir>/screenshots/ with screenshots.json describing each file.
 import { spawn } from "node:child_process";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -92,6 +93,11 @@ export async function baseShots(browser, dir) {
       const ext = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "image/gif": "gif" }[(res.headers.get("content-type") || "").split(";")[0]];
       if (!res.ok || !ext) { await res.body?.cancel(); continue; }
       const buf = await readCapped(res, 5_000_000); // stops downloading at the limit
+      const seen = report.submission.screenshot_sha256?.[i]; // what a reviewer saw before this became public
+      if (seen && crypto.createHash("sha256").update(buf).digest("hex") !== seen) {
+        meta.notes.push(`Screenshot ${i + 1} isn't the picture anymore that a reviewer let through, so it was left out.`);
+        continue;
+      }
       meta.shots.push(save(out, `author-${i + 1}.${ext}`, buf, "author", ""));
     } catch { /* an unreachable or too big image is just left out */ }
   }

@@ -14,6 +14,7 @@ pub mod developer;
 pub mod downloads;
 pub mod export;
 pub mod favourites;
+pub mod fetch;
 pub mod forge;
 pub mod limits;
 pub mod login;
@@ -170,7 +171,7 @@ const MONACO_FILES: &str = include_str!("../static/monaco-files.json");
 
 const PAGE_CSP: &str = "default-src 'self'; script-src 'self'; \
 style-src 'self' 'unsafe-inline'; font-src 'self' data:; \
-img-src 'self' data: blob:; frame-src 'self'; worker-src 'self' blob: data:; connect-src 'self'; \
+img-src 'self' data: blob:; media-src 'self' data: blob:; frame-src 'self'; worker-src 'self' blob: data:; connect-src 'self'; \
 frame-ancestors 'none'; form-action 'self'; base-uri 'none'";
 
 /// Characters that may be shown from someone else's text (names, reviews): no control characters and none
@@ -368,6 +369,7 @@ fn developer_pages() -> Router<Arc<AppState>> {
             get(waiting::detail).post(waiting::decide),
         )
         .route("/api/waiting/{id}/file/{*rel}", get(waiting::file))
+        .route("/api/waiting/{id}/shot/{i}", get(waiting::shot))
         .route("/api/claims", get(claims::list))
         .route("/api/claims/requests/{id}", post(claims::decide))
         .route(

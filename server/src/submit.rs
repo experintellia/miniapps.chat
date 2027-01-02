@@ -59,6 +59,7 @@ pub const FIELD_ORDER: &[&str] = &[
     "license",
     "rights_confirmed",
     "screenshot_urls",
+    "screenshot_sha256",
     "donate",
     "contact_note",
     "imported",
@@ -471,7 +472,16 @@ const SOURCE: &[&str] = &[
     "source_code_url",
 ];
 /// Set by the review or the service, never by the form.
-const OURS: &[&str] = &["version", "sha256", "imported", "claimed"];
+const OURS: &[&str] = &[
+    "version",
+    "sha256",
+    "screenshot_sha256",
+    "imported",
+    "claimed",
+];
+/// Largest .xdc fetched from a release or a link, as in scripts/review/check.mjs; uploads have to be smaller.
+const MAX_FETCHED: usize = 50 * 1024 * 1024;
+const MAX_SHOT: usize = 5_000_000;
 
 /// What the form sent.
 struct Sent {
@@ -568,6 +578,8 @@ impl Uploads {
 struct Upload {
     path: PathBuf,
     size: usize,
+    /// The release it was fetched from.
+    version: String,
     _place: Place,
 }
 
@@ -596,6 +608,7 @@ impl Upload {
         let mut up = Upload {
             path: dir.join(format!("{:032x}", rand::random::<u128>())),
             size: 0,
+            version: String::new(),
             _place: place,
         };
         let mut file = tokio::fs::File::create(&up.path).await.map_err(io)?;
@@ -610,6 +623,40 @@ impl Upload {
             file.write_all(&part).await.map_err(io)?;
         }
         file.flush().await.map_err(io)?;
+        Ok(up)
+    }
+
+    /// The file that a submission only links to, as it is now.
+    async fn fetch(
+        st: &AppState,
+        user: i64,
+        ip: Option<IpAddr>,
+        sub: &Map<String, Value>,
+    ) -> Result<Self, Failure> {
+        let place = st.uploads.place(user, ip)?;
+        let found = crate::fetch::find(st, sub).await;
+        let found = found.map_err(|why| problems(vec![why]))?;
+        let dir = upload_dir(&st.cfg.data_dir);
+        let io = |e: std::io::Error| api(e.into());
+        tokio::fs::create_dir_all(&dir).await.map_err(io)?;
+        let mut up = Upload {
+            path: dir.join(format!("{:032x}", rand::random::<u128>())),
+            size: 0,
+            version: found.version.clone(),
+            _place: place,
+        };
+        let mut file = tokio::fs::File::create(&up.path).await.map_err(io)?;
+        let got = crate::fetch::download(st, found.url(), &mut file, MAX_FETCHED).await;
+        up.size = got.map_err(|e| {
+            tracing::info!("the .xdc of a submission: {e:#}");
+            problems(vec![format!(
+                "We couldn't download the .xdc. It has to be public and at most {} MB.",
+                MAX_FETCHED / 1024 / 1024
+            )])
+        })?;
+        if let Err(p) = up.check(st).await? {
+            return Err(problems(vec![p]));
+        }
         Ok(up)
     }
 
@@ -732,6 +779,11 @@ async fn read_fields(
     }
     if !bad.is_empty() {
         return Err(problems(bad));
+    }
+    let mut sub = sub;
+    // what it is pinned to comes from what we fetch ourselves
+    for k in ["version", "sha256", "screenshot_sha256"] {
+        sub.remove(k);
     }
     Ok(Sent {
         id,
@@ -1021,21 +1073,93 @@ fn has_file(st: &AppState, w: &Waiting, xdc: &Option<Upload>) -> Result<bool, Fa
     let before = st.db.waiting_for(w.user_id, &w.app_id).map_err(api)?;
     Ok(xdc.is_some()
         || w.sub.contains_key("upload")
-            && before.is_some_and(|b| b.state == "waiting" && !b.file.is_empty()))
+            && before.is_some_and(|b| b.state == "waiting" && b.size > 0))
 }
 
+/// It only links to its file, and nobody has looked at that one yet: the store's own version has a checksum.
+fn has_to_fetch(sub: &Map<String, Value>) -> bool {
+    !sub.contains_key("upload") && !sub.contains_key("sha256")
+}
+
+/// The screenshots as they are now.
+async fn fetch_shots(st: &AppState, sub: &Map<String, Value>) -> Result<Vec<Vec<u8>>, Failure> {
+    let mut all = vec![];
+    for link in sub
+        .get("screenshot_urls")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+    {
+        let got = crate::fetch::picture(st, link, MAX_SHOT).await;
+        let got = got.ok().filter(|d| crate::waiting::is_picture(d));
+        all.push(got.ok_or_else(|| {
+            problems(vec![format!(
+                "We couldn't download the screenshot {link}. It has to be a picture of at most 5 MB."
+            )])
+        })?);
+    }
+    Ok(all)
+}
+
+/// Keeps it for the first look, with everything it links to. `ready` is what would go into the catalog file.
 async fn keep(
     st: &AppState,
+    ip: Option<IpAddr>,
     w: Waiting,
-    xdc: Option<Upload>,
+    ready: &Map<String, Value>,
+    mut xdc: Option<Upload>,
 ) -> Result<(StatusCode, Json<Value>), Failure> {
+    if has_to_fetch(ready) {
+        xdc = Some(Upload::fetch(st, w.user_id, ip, ready).await?);
+    }
+    let shots = fetch_shots(st, ready).await?;
     let w = Waiting {
         before: crate::waiting::texts(w.before),
         size: xdc.as_ref().map_or(0, |x| x.size as i64),
+        version: xdc.as_ref().map_or(String::new(), |x| x.version.clone()),
         ..w
     };
-    let id = crate::waiting::keep(st, w, xdc.as_ref().map(|x| x.path.clone())).await?;
+    let id = crate::waiting::keep(st, w, xdc.as_ref().map(|x| x.path.clone()), shots).await?;
+    // everything about `id` is stored here; a check that runs before somebody looks starts from here
     Ok((StatusCode::CREATED, Json(json!({ "waiting": id }))))
+}
+
+/// `sub` with the checksums of what the reviewer saw, and the file if it goes into the repository.
+async fn pinned(
+    st: &AppState,
+    w: &Waiting,
+    mut sub: Map<String, Value>,
+) -> Result<
+    (
+        Map<String, Value>,
+        Option<Vec<u8>>,
+        Option<OwnedSemaphorePermit>,
+    ),
+    Failure,
+> {
+    let (mut xdc, turn) = load(st, crate::waiting::file_of(st, w)).await?;
+    if has_to_fetch(&sub) {
+        let Some(data) = xdc.take() else {
+            return Err(fail(
+                StatusCode::CONFLICT,
+                "The app's source changed meanwhile, so nobody has seen its file. The sender has to send it again.",
+            ));
+        };
+        sub.insert("sha256".into(), hex::encode(Sha256::digest(data)).into());
+        if !w.version.is_empty() {
+            sub.insert("version".into(), w.version.clone().into());
+        }
+    } else if !sub.contains_key("upload") {
+        xdc = None;
+    }
+    sub.remove("screenshot_sha256");
+    let shots = crate::waiting::shot_sums(st, w);
+    let shots = shots.await.map_err(|e| api(e.into()))?;
+    if !shots.is_empty() {
+        sub.insert("screenshot_sha256".into(), json!(shots));
+    }
+    Ok((sub, xdc, turn))
 }
 
 /// POST /api/dev/submissions: a new app, or a change of one that this account manages. It waits here until a reviewer
@@ -1068,23 +1192,23 @@ pub async fn create(
         ..Default::default()
     };
     let file = has_file(&st, &w, &sent.xdc)?;
-    (_, w.before, _) = prepare(&st, u.id, &w, file).await?;
+    let ready;
+    (ready, w.before, _) = prepare(&st, u.id, &w, file).await?;
     if !take_both((&l.submits, u.id), (&l.submits_ip, ip)) {
         return Err(busy());
     }
-    keep(&st, w, sent.xdc).await
+    keep(&st, ip, w, &ready, sent.xdc).await
 }
 
 /// Sends what a reviewer let through to the forge, where it is public. Returns the pull request's number.
 pub async fn publish(st: &Arc<AppState>, reviewer: &User, w: &Waiting) -> Result<u64, Failure> {
-    let path = crate::waiting::file_of(st, w);
-    let file = path.is_some();
+    let file = w.size > 0 && w.sub.contains_key("upload");
     if let Some(n) = w.pr {
         let s = st.db.submission(n, w.user_id).map_err(api)?;
         let s =
             s.ok_or_else(|| fail(StatusCode::CONFLICT, "This submission isn't open anymore."))?;
         let (pr, sub, _) = prepare_change(st, reviewer.id, &s, w.sub.clone(), file).await?;
-        let (xdc, _turn) = load(st, path).await?;
+        let (sub, xdc, _turn) = pinned(st, w, sub).await?;
         let id = &w.app_id;
         push(st, &pr, files_of(id, sub, xdc), &format!("Change {id}")).await?;
         return Ok(n);
@@ -1110,7 +1234,7 @@ pub async fn publish(st: &Arc<AppState>, reviewer: &User, w: &Waiting) -> Result
     let mut rnd = [0u8; 4];
     rand::thread_rng().fill_bytes(&mut rnd);
     let prefix = if taking_over { CLAIM_BRANCH } else { BRANCH };
-    let (xdc, _turn) = load(st, path).await?;
+    let (sub, xdc, _turn) = pinned(st, w, sub).await?;
     let new = NewPullRequest {
         branch: format!("{prefix}{id}-{}", hex::encode(rnd)),
         title: format!(
@@ -1241,24 +1365,55 @@ pub async fn change(
         ..Default::default()
     };
     let file = has_file(&st, &w, &sent.xdc)?;
-    (_, _, w.before) = prepare_change(&st, u.id, &s, w.sub.clone(), file).await?;
+    let ready;
+    (_, ready, w.before) = prepare_change(&st, u.id, &s, w.sub.clone(), file).await?;
     count_edit(&st, &u)?;
-    keep(&st, w, sent.xdc).await
+    keep(&st, ip, w, &ready, sent.xdc).await
 }
 
-/// POST /api/dev/submissions/{n}/recheck: run the checks again, for example with a new release.
+/// POST /api/dev/submissions/{n}/recheck: run the checks again, for example with a new release. Nobody has seen the
+/// files of a new release, so that one waits for a first look like any change.
 pub async fn recheck(
     State(st): State<Arc<AppState>>,
     Developer(u): Developer,
     Path(n): Path<u64>,
-) -> Result<StatusCode, Failure> {
+    ClientIp(ip): ClientIp,
+) -> Result<(StatusCode, Json<Value>), Failure> {
     enabled(&st, &u)?;
     let s = sent(&st, &u, n)?;
     still_manages(&st, &s)?;
     let (pr, sub) = open_one(&st, u.id, &s).await?;
     count_edit(&st, &u)?;
+    if !sub.contains_key("upload") && !(s.is_update && sub.contains_key("sha256")) {
+        // on top of a change that waits already
+        let waits = st.db.waiting_for(u.id, &s.app_id).map_err(api)?;
+        let waits = waits.filter(|w| w.state == "waiting" && w.pr == Some(n));
+        let mut texts = waits.as_ref().map_or(&sub, |w| &w.sub).clone();
+        for k in OURS {
+            texts.remove(*k);
+        }
+        let found = crate::fetch::find(&st, &texts).await;
+        let found = found.map_err(|why| problems(vec![why]))?;
+        // a release that was seen already, or the file behind a link, which has no number to compare
+        if waits.is_some()
+            || found.version.is_empty()
+            || sub.get("version") != Some(&found.version.into())
+        {
+            let w = Waiting {
+                user_id: u.id,
+                name: s.name.clone(),
+                app_id: s.app_id.clone(),
+                is_update: s.is_update,
+                pr: Some(n),
+                sub: texts,
+                ..Default::default()
+            };
+            let (_, ready, before) = prepare_change(&st, u.id, &s, w.sub.clone(), false).await?;
+            return keep(&st, ip, Waiting { before, ..w }, &ready, None).await;
+        }
+    }
     push(&st, &pr, files_of(&s.app_id, sub, None), "Check again").await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok((StatusCode::OK, Json(json!({ "waiting": null }))))
 }
 
 #[derive(Deserialize)]

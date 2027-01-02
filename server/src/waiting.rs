@@ -1,18 +1,20 @@
 //! What developers send waits here, on this server only, until a reviewer has looked at it and lets it through. Only
 //! then does it become a public pull request (or a commit on one), which nobody can really take back. The texts are
-//! in the database, a sent file is in `waiting/` in the data folder. Turning it down deletes both.
+//! in the database, a sent file is in `waiting/` in the data folder. Turning it down deletes both. What is only linked
+//! (a release, a direct link, screenshots) is fetched when it arrives (fetch.rs) and pinned when it is let through, so
+//! what becomes public is what the reviewer saw.
 
 use crate::AppState;
 use crate::bundles::{safe_join, unzip_up_to};
 use crate::db::{User, Waiting};
 use crate::developer::{Developer, Failure, api, fail};
-use crate::review::{file_answer, image_answer};
 use axum::Json;
 use axum::extract::{Path, State};
-use axum::http::StatusCode;
-use axum::response::Response;
+use axum::http::{StatusCode, header};
+use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
+use sha2::{Digest, Sha256};
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -21,7 +23,7 @@ use std::sync::Arc;
 const PLACES: i64 = 50;
 const SPACE: i64 = 500 * 1024 * 1024;
 /// How big an app may be unpacked.
-const UNPACKED: u64 = 100 * 1024 * 1024;
+const UNPACKED: u64 = 200 * 1024 * 1024;
 /// How long the sender sees that something was turned down.
 const KEEP_ANSWER: i64 = 30 * 86_400;
 
@@ -30,7 +32,24 @@ fn folder(st: &AppState) -> PathBuf {
 }
 
 pub fn file_of(st: &AppState, w: &Waiting) -> Option<PathBuf> {
-    (!w.file.is_empty()).then(|| folder(st).join(&w.file))
+    (w.size > 0).then(|| folder(st).join(&w.file))
+}
+
+fn shots_of(st: &AppState, w: &Waiting) -> PathBuf {
+    folder(st).join(format!("{}.shots", w.file))
+}
+
+/// The checksums of the screenshots, in their order.
+pub async fn shot_sums(st: &AppState, w: &Waiting) -> std::io::Result<Vec<String>> {
+    let mut all = vec![];
+    for i in 0.. {
+        match tokio::fs::read(shots_of(st, w).join(i.to_string())).await {
+            Ok(data) => all.push(hex::encode(Sha256::digest(data))),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => break,
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(all)
 }
 
 fn unpacked_of(st: &AppState, w: &Waiting) -> PathBuf {
@@ -45,36 +64,53 @@ fn delete(st: &AppState, name: &str) {
     }
     let all = folder(st);
     let _ = std::fs::remove_file(all.join(name));
-    let _ = std::fs::remove_dir_all(all.join(format!("{name}.files")));
+    for more in ["files", "shots"] {
+        let _ = std::fs::remove_dir_all(all.join(format!("{name}.{more}")));
+    }
 }
 
 /// Keeps what an account sent, in place of what it sent for the same app before.
-pub async fn keep(st: &AppState, mut w: Waiting, sent: Option<PathBuf>) -> Result<i64, Failure> {
+pub async fn keep(
+    st: &AppState,
+    mut w: Waiting,
+    sent: Option<PathBuf>,
+    shots: Vec<Vec<u8>>,
+) -> Result<i64, Failure> {
+    let io = |e: std::io::Error| api(e.into());
     // not while a reviewer's decision about it is being carried out
     let _turn = st.deciding.lock().await;
     let before = st.db.waiting_for(w.user_id, &w.app_id).map_err(api)?;
     let before = before.filter(|b| b.state == "waiting");
-    if let Some(b) = before.as_ref().filter(|_| sent.is_none() && w.size == 0)
+    if let Some(b) = before.as_ref().filter(|b| sent.is_none() && b.size > 0)
         && w.sub.contains_key("upload")
     {
-        // only the texts changed
+        // the file stays
         (w.file, w.size) = (b.file.clone(), b.size);
+    } else if sent.is_some() || !shots.is_empty() {
+        w.file = format!("{:032x}", rand::random::<u128>());
     }
+    w.shots_size = shots.iter().map(|s| s.len() as i64).sum();
     let known = st.db.let_through_before(w.user_id).map_err(api)?;
     let (places, space) = st
         .db
         .waiting_load(known, w.user_id, &w.app_id)
         .map_err(api)?;
-    if places >= PLACES || space + w.size > SPACE {
+    if places >= PLACES || space + w.size + w.shots_size > SPACE {
         return Err(fail(
             StatusCode::SERVICE_UNAVAILABLE,
             "Many submissions are waiting for a first look right now. Please try again in a day or two.",
         ));
     }
+    if !w.file.is_empty() {
+        let to = shots_of(st, &w);
+        let _ = tokio::fs::remove_dir_all(&to).await;
+        tokio::fs::create_dir_all(&to).await.map_err(io)?;
+        for (i, data) in shots.iter().enumerate() {
+            let to = to.join(i.to_string());
+            tokio::fs::write(to, data).await.map_err(io)?;
+        }
+    }
     if let Some(from) = sent {
-        let io = |e: std::io::Error| api(e.into());
-        w.file = format!("{:032x}", rand::random::<u128>());
-        tokio::fs::create_dir_all(folder(st)).await.map_err(io)?;
         tokio::fs::rename(from, folder(st).join(&w.file))
             .await
             .map_err(io)?;
@@ -121,7 +157,7 @@ pub fn tidy(st: &AppState) -> anyhow::Result<()> {
         .collect();
     let known = st.db.waiting_files()?;
     for name in there {
-        let name = name.trim_end_matches(".files");
+        let name = name.trim_end_matches(".files").trim_end_matches(".shots");
         if !known.iter().any(|k| k == name) {
             delete(st, name);
         }
@@ -239,7 +275,10 @@ async fn unpack(st: &AppState, w: &Waiting) -> Result<Option<PathBuf>, Failure> 
         let _ = std::fs::remove_dir_all(&tmp);
         let unpacked = std::fs::read(file)
             .map_err(anyhow::Error::from)
-            .and_then(|data| unzip_up_to(&data, &tmp, UNPACKED));
+            .and_then(|data| {
+                plain_names(&data)?;
+                unzip_up_to(&data, &tmp, UNPACKED)
+            });
         if let Err(e) = unpacked {
             let _ = std::fs::remove_dir_all(&tmp);
             return Err(e);
@@ -250,7 +289,7 @@ async fn unpack(st: &AppState, w: &Waiting) -> Result<Option<PathBuf>, Failure> 
         tracing::warn!("unpacking a waiting file: {e:#}");
         fail(
             StatusCode::UNPROCESSABLE_ENTITY,
-            "The file can't be unpacked. It is broken, or too big.",
+            "The file can't be unpacked completely, so nobody can look into all of it. It is broken, too big, or has odd file names.",
         )
     })?;
     Ok(Some(to))
@@ -267,10 +306,127 @@ fn files_in(dir: &std::path::Path, under: &str, out: &mut Vec<Value>) {
         let name = format!("{under}{}", e.file_name().to_string_lossy());
         match e.metadata() {
             Ok(m) if m.is_dir() => files_in(&e.path(), &format!("{name}/"), out),
-            Ok(m) => out.push(json!({ "name": name, "size": m.len() })),
+            Ok(m) => {
+                let (kind, inside) = look_at(&e.path());
+                out.push(
+                    json!({ "name": name, "size": m.len(), "kind": kind.0, "inside": inside }),
+                );
+            }
             Err(_) => {}
         }
     }
+}
+
+/// The names in the zip are what the reviewer sees: nothing that only leads to such a name.
+fn plain_names(data: &[u8]) -> anyhow::Result<()> {
+    let mut z = zip::ZipArchive::new(std::io::Cursor::new(data))?;
+    for i in 0..z.len() {
+        let f = z.by_index_raw(i)?;
+        let name = f.name()?;
+        let name = name.trim_end_matches('/');
+        let odd = |part: &str| part.is_empty() || part == "." || part == "..";
+        if name.split('/').any(odd) || name.contains(['\\', '\0']) {
+            anyhow::bail!("odd file name {name:?}");
+        }
+    }
+    Ok(())
+}
+
+/// Bytes of the .xdc that belong to none of the files in its list, such as a file that is hidden behind another one.
+fn unlisted(data: &[u8]) -> anyhow::Result<u64> {
+    let mut z = zip::ZipArchive::new(std::io::Cursor::new(data))?;
+    let mut known = 22;
+    for i in 0..z.len() {
+        let f = z.by_index_raw(i)?;
+        // its bytes, its name in both places, and room for the usual extras (times, sizes, rights)
+        known += f.compressed_size() + 2 * f.name_raw().len() as u64 + 30 + 46 + 120;
+    }
+    Ok((data.len() as u64).saturating_sub(known))
+}
+
+/// What a file is, from its first bytes. Its name can say anything.
+fn kind(head: &[u8]) -> (&'static str, &'static str) {
+    let at = |i: usize, s: &[u8]| head.get(i..i + s.len()) == Some(s);
+    let riff = at(0, b"RIFF");
+    match () {
+        _ if at(0, b"\x89PNG") => ("picture", "image/png"),
+        _ if at(0, b"\xff\xd8\xff") => ("picture", "image/jpeg"),
+        _ if at(0, b"GIF8") => ("picture", "image/gif"),
+        _ if riff && at(8, b"WEBP") => ("picture", "image/webp"),
+        _ if at(0, b"BM") && at(6, &[0, 0, 0, 0]) => ("picture", "image/bmp"),
+        _ if at(0, &[0, 0, 1, 0]) => ("picture", "image/x-icon"),
+        _ if at(4, b"ftypavi") => ("picture", "image/avif"),
+        _ if at(4, b"ftyphei") || at(4, b"ftypmif1") => ("picture", "image/heic"),
+        _ if at(4, b"ftypM4A") => ("audio", "audio/mp4"),
+        _ if at(4, b"ftyp") => ("video", "video/mp4"),
+        _ if at(0, b"\x1aE\xdf\xa3") => ("video", "video/webm"),
+        _ if at(0, b"OggS") => ("video", "video/ogg"),
+        _ if riff && at(8, b"AVI ") => ("video", "video/x-msvideo"),
+        _ if riff && at(8, b"WAVE") => ("audio", "audio/wav"),
+        _ if at(0, b"fLaC") => ("audio", "audio/flac"),
+        _ if at(0, b"ID3") || at(0, b"\xff\xfb") || at(0, b"\xff\xf3") => ("audio", "audio/mpeg"),
+        _ => {
+            // the end of the part may be in the middle of a character
+            let text = match std::str::from_utf8(head) {
+                Ok(_) => true,
+                Err(e) => e.error_len().is_none(),
+            };
+            if !text || head.contains(&0) {
+                ("other", "application/octet-stream")
+            } else if String::from_utf8_lossy(head)
+                .to_lowercase()
+                .contains("<svg")
+            {
+                ("svg", "text/plain; charset=utf-8")
+            } else {
+                ("text", "text/plain; charset=utf-8")
+            }
+        }
+    }
+}
+
+pub fn is_picture(data: &[u8]) -> bool {
+    kind(&data[..data.len().min(8000)]).0 == "picture"
+}
+
+/// What it is, and how many pictures, sounds and videos are written into it as text (data: addresses).
+fn look_at(path: &std::path::Path) -> ((&'static str, &'static str), usize) {
+    let data = std::fs::read(path).unwrap_or_default();
+    let kind = kind(&data[..data.len().min(8000)]);
+    if kind.1 != "text/plain; charset=utf-8" {
+        return (kind, 0);
+    }
+    let text = String::from_utf8_lossy(&data);
+    let inside = ["data:image/", "data:video/", "data:audio/"];
+    (kind, inside.iter().map(|m| text.matches(m).count()).sum())
+}
+
+/// A file as what it is. Nothing of it stays in the browser's cache.
+fn answer(data: Vec<u8>) -> Response {
+    let (_, mime) = kind(&data[..data.len().min(8000)]);
+    let headers = [
+        (header::CONTENT_TYPE, mime),
+        (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+        (header::CACHE_CONTROL, "no-store"),
+        (
+            header::CONTENT_SECURITY_POLICY,
+            "default-src 'none'; sandbox",
+        ),
+    ];
+    (headers, data).into_response()
+}
+
+/// GET /api/waiting/{id}/shot/{i}: a screenshot as it was when the submission arrived.
+pub async fn shot(
+    State(st): State<Arc<AppState>>,
+    crate::auth::Reviewer(_): crate::auth::Reviewer,
+    Path((id, i)): Path<(i64, u8)>,
+) -> Result<Response, Failure> {
+    let w = found(&st, id)?;
+    let data = tokio::fs::read(shots_of(&st, &w).join(i.to_string())).await;
+    Ok(answer(data.map_err(|_| {
+        fail(StatusCode::NOT_FOUND, "no such file")
+    })?))
 }
 
 /// GET /api/waiting/{id}: everything there is to look at. `rev` names exactly this state of it.
@@ -286,9 +442,20 @@ pub async fn detail(
     out["before"] = Value::Object(w.before.clone());
     match unpack(&st, &w).await {
         Ok(Some(dir)) => {
-            let mut files = vec![];
-            files_in(&dir, "", &mut files);
+            let (at, file) = (dir.clone(), file_of(&st, &w).unwrap_or_default());
+            let looked = tokio::task::spawn_blocking(move || {
+                let mut files = vec![];
+                files_in(&at, "", &mut files);
+                (
+                    files,
+                    std::fs::read(file)
+                        .map_err(Into::into)
+                        .and_then(|d| unlisted(&d)),
+                )
+            });
+            let (files, rest) = looked.await.map_err(|e| api(e.into()))?;
             out["files"] = json!(files);
+            out["unlisted"] = rest.map_err(api)?.into();
             out["sandbox"] = crate::review::sandbox(&st, dir).into();
             out["sandbox_origin"] =
                 json!(st.cfg.sandbox_domain.as_ref().map(|d| d.origin_template()));
@@ -296,10 +463,15 @@ pub async fn detail(
         Ok(None) => {}
         Err(Failure(_, why)) => out["broken"] = why["error"].clone(),
     }
+    let mut shots = vec![];
+    while let Ok(m) = std::fs::metadata(shots_of(&st, &w).join(shots.len().to_string())) {
+        shots.push(json!({ "size": m.len(), "kind": "picture" }));
+    }
+    out["shots"] = json!(shots);
     Ok(Json(out))
 }
 
-/// GET /api/waiting/{id}/file/{path}: a picture as such, anything else as plain text.
+/// GET /api/waiting/{id}/file/{path}: what it is comes from its first bytes, never from its name.
 pub async fn file(
     State(st): State<Arc<AppState>>,
     crate::auth::Reviewer(_): crate::auth::Reviewer,
@@ -310,11 +482,7 @@ pub async fn file(
     let dir = unpack(&st, &w).await?.ok_or_else(gone)?;
     let path = safe_join(&dir, &rel).ok_or_else(gone)?;
     let data = std::fs::read(path).map_err(|_| gone())?;
-    let end = rel.rsplit('.').next().unwrap_or_default().to_lowercase();
-    Ok(match end.as_str() {
-        "png" | "jpg" | "jpeg" | "webp" | "gif" => image_answer(&rel.to_lowercase(), data),
-        _ => file_answer(data),
-    })
+    Ok(answer(data))
 }
 
 #[derive(Deserialize)]
@@ -363,8 +531,56 @@ pub async fn decide(
 
 /// The texts of an app as they are now, to compare with.
 pub fn texts(mut sub: Map<String, Value>) -> Map<String, Value> {
-    for k in ["sha256", "version", "claimed", "imported", "listed"] {
+    for k in [
+        "sha256",
+        "version",
+        "screenshot_sha256",
+        "claimed",
+        "imported",
+        "listed",
+    ] {
         sub.remove(k);
     }
     sub
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+
+    fn zip(files: &[(&str, &[u8])]) -> Vec<u8> {
+        let mut z = zip::ZipWriter::new(std::io::Cursor::new(vec![]));
+        for (name, data) in files {
+            z.start_file(*name, zip::write::SimpleFileOptions::default())
+                .unwrap();
+            z.write_all(data).unwrap();
+        }
+        z.finish().unwrap().into_inner()
+    }
+
+    #[test]
+    fn files_are_what_their_first_bytes_say() {
+        assert_eq!(kind(b"\x89PNG\r\n").0, "picture");
+        assert_eq!(kind(b"RIFF1234WEBPVP8 ").0, "picture");
+        assert_eq!(kind(b"\0\0\0 ftypisom").0, "video");
+        assert_eq!(kind(b"ID3\x04").0, "audio");
+        assert_eq!(kind(b"<?xml version='1.0'?><svg>").0, "svg");
+        assert_eq!(kind("h\u{e4}".as_bytes()).0, "text");
+        assert_eq!(kind(b"h\xc3").0, "text", "cut in the middle");
+        assert_eq!(kind(b"PK\x03\x04\0").0, "other");
+        assert_eq!(kind(b"").0, "text");
+    }
+
+    #[test]
+    fn nothing_hides_in_the_zip() {
+        let data = zip(&[("index.html", b"hi"), ("a/b.txt", b"there")]);
+        plain_names(&data).unwrap();
+        assert_eq!(unlisted(&data).unwrap(), 0);
+        let mut more = vec![7; 5000];
+        more.extend_from_slice(&data);
+        assert!(unlisted(&more).unwrap() > 4000, "something in front of it");
+        assert!(plain_names(&zip(&[("a/../b.txt", b"x")])).is_err());
+        assert!(plain_names(&zip(&[("a\\b.txt", b"x")])).is_err());
+    }
 }

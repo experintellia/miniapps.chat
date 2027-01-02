@@ -275,6 +275,10 @@ CREATE TABLE IF NOT EXISTS waiting (
   before TEXT NOT NULL DEFAULT '{}',
   file TEXT NOT NULL DEFAULT '',
   size INTEGER NOT NULL DEFAULT 0,
+  -- the release it was fetched from, if it wasn't uploaded
+  version TEXT NOT NULL DEFAULT '',
+  -- how big its screenshots are together
+  shots_size INTEGER NOT NULL DEFAULT 0,
   rev TEXT NOT NULL,
   state TEXT NOT NULL DEFAULT 'waiting' CHECK (state IN ('waiting', 'rejected')),
   note TEXT NOT NULL DEFAULT '',
@@ -789,6 +793,9 @@ pub struct Waiting {
     #[serde(skip)]
     pub file: String,
     pub size: i64,
+    pub version: String,
+    #[serde(skip)]
+    pub shots_size: i64,
     #[serde(skip)]
     pub rev: String,
     /// waiting or rejected
@@ -814,9 +821,11 @@ fn waiting_row(r: &rusqlite::Row) -> rusqlite::Result<Waiting> {
         state: r.get(11)?,
         note: r.get(12)?,
         created_at: r.get(13)?,
+        version: r.get(14)?,
+        shots_size: r.get(15)?,
     })
 }
-const WAITING_COLS: &str = "id, user_id, app_id, name, is_update, pr, sub, before, file, size, rev, state, note, created_at";
+const WAITING_COLS: &str = "id, user_id, app_id, name, is_update, pr, sub, before, file, size, rev, state, note, created_at, version, shots_size";
 /// Whether a reviewer let something of account `who` through before, or it proved that an app is its own.
 const KNOWN: &str = "(EXISTS (SELECT 1 FROM submissions s WHERE s.user_id = who)
    OR EXISTS (SELECT 1 FROM app_owners o WHERE o.user_id = who))";
@@ -1073,7 +1082,7 @@ impl Db {
         let c = self.0.lock().unwrap();
         let is = KNOWN.replace("who", "waiting.user_id");
         Ok(c.query_row(
-            &format!("SELECT COUNT(*), COALESCE(SUM(size), 0) FROM waiting WHERE state = 'waiting' AND {is} = ?1 AND NOT (user_id = ?2 AND app_id = ?3)"),
+            &format!("SELECT COUNT(*), COALESCE(SUM(size + shots_size), 0) FROM waiting WHERE state = 'waiting' AND {is} = ?1 AND NOT (user_id = ?2 AND app_id = ?3)"),
             params![known, user_id, app],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )?)
@@ -1094,10 +1103,10 @@ impl Db {
         let id = tx
             .query_row(
                 &format!(
-                    "INSERT INTO waiting (user_id, app_id, name, is_update, pr, sub, before, file, size, rev, created_at)
-                     SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11 {ACCOUNT_EXISTS}
+                    "INSERT INTO waiting (user_id, app_id, name, is_update, pr, sub, before, file, size, rev, created_at, version, shots_size)
+                     SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13 {ACCOUNT_EXISTS}
                      ON CONFLICT(user_id, app_id) DO UPDATE SET name = ?3, is_update = ?4, pr = ?5, sub = ?6, before = ?7,
-                       file = ?8, size = ?9, rev = ?10, created_at = ?11, state = 'waiting', note = ''
+                       file = ?8, size = ?9, rev = ?10, created_at = ?11, version = ?12, shots_size = ?13, state = 'waiting', note = ''
                      RETURNING id"
                 ),
                 params![
@@ -1111,7 +1120,9 @@ impl Db {
                     w.file,
                     w.size,
                     w.rev,
-                    now()
+                    now(),
+                    w.version,
+                    w.shots_size
                 ],
                 |r| r.get(0),
             )
@@ -1123,7 +1134,7 @@ impl Db {
     /// Keeps only that it was turned down, and why.
     pub fn turn_down(&self, id: i64, note: &str) -> Result<()> {
         self.0.lock().unwrap().execute(
-            "UPDATE waiting SET state = 'rejected', note = ?2, sub = '{}', before = '{}', file = '', size = 0, rev = '', created_at = ?3 WHERE id = ?1",
+            "UPDATE waiting SET state = 'rejected', note = ?2, sub = '{}', before = '{}', file = '', size = 0, version = '', shots_size = 0, rev = '', created_at = ?3 WHERE id = ?1",
             params![id, note, now()],
         )?;
         Ok(())

@@ -327,17 +327,22 @@ A pull request is public at once, and its history stays. So whatever people send
 change of an open submission) first waits on the service: the texts in its database, the file in `waiting/` in its data folder. Nothing of
 it goes to GitHub, and neither the checks nor the AI see it. That goes for everybody, also for developers who claimed an app.
 
-- Reviewers find it at `/review` under "Waiting for a first look", with all texts, what changed, the pictures and files in the `.xdc`, and the app itself
-  in the emulator. **Let it through** opens the pull request (or adds the change to the open one), and then the normal review starts.
+- Reviewers find it at `/review` under "Waiting for a first look", with all texts, what changed, and every file in the `.xdc`.
+  What can't be shown is listed with its type and size. Pictures, videos and sounds stay covered, and aren't even loaded, until the reviewer uncovers that one.
+  Nothing plays and the app doesn't start by itself, and **Turn it down** works without opening anything. Pictures written into other files (`data:`
+  addresses) and bytes of the `.xdc` that belong to no file are pointed out. **Let it through** opens the pull request (or adds the change to the open one), and then the normal review starts.
   **Turn it down** deletes the texts and the file. The sender sees the reason, if there is one, for 30 days.
 - Up to 50 submissions with 500 MB of files can wait from developers a reviewer let through before, or who manage an app, and the same again from everyone else, so that
   new accounts can't take all the places.
+- What is only linked is fetched when it is sent: the newest release's `.xdc` (up to 50 MB), a direct link, the screenshots. Only public servers are asked, over https.
+  Letting it through pins exactly these files (`version`, `sha256`, `screenshot_sha256`). If the address has something else later, the checks refuse it and don't keep it.
+  "Check again" with a new release waits for a first look, too.
 - Sending it again replaces what waits. A reviewer's decision only counts for the version they saw.
 
 What this can't cover:
 
-- **The release of a repository or a link.** The service keeps only the address. The checks fetch the file after the first look, and again with every new release or
-  "Check again", and put it into their public results. It was public at that address already.
+- **New releases of apps that are in the store.** The daily release check opens its pull request without a first look (see below), and the results of the checks,
+  with the app's files, are public.
 - **Pull requests that people open on GitHub themselves.** They are public under their own account before we see them.
 
 ### Changes by an app's developer

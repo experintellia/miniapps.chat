@@ -363,7 +363,12 @@ table.counts tbody th { font-weight: 600; }
 .looks th { width: 30%; text-align: left; font-weight: 600; vertical-align: top; }
 .looks td { white-space: pre-wrap; overflow-wrap: anywhere; vertical-align: top; }
 .look summary { padding: 12px 0; cursor: pointer; font-weight: 600; }
-.pictures { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
-.pictures img { width: 96px; height: 96px; object-fit: contain; border-radius: 8px; background: var(--bg); }
-.look-actions { margin-top: 16px; }
+.look-actions { position: sticky; bottom: 0; margin-top: 16px; padding: 12px 0; background: var(--bg); } /* always there: turning it down needs no look */
+.note-box { margin: 0 0 12px; padding: 10px 12px; border-radius: 10px; overflow-wrap: anywhere; }
+.covered { margin: 0 0 12px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); overflow-wrap: anywhere; }
+.covered p { margin: 0 0 8px; }
+.covered :is(img, video) { display: block; max-width: 100%; max-height: 60vh; margin-top: 12px; }
+.covered audio { display: block; width: 100%; margin-top: 12px; }
+.looking { padding: 12px; overflow: auto; background: var(--surface); }
+.looking pre { height: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 #look-for, #elsewhere { margin-bottom: 16px; }
