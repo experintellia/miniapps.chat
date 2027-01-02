@@ -4,7 +4,7 @@ import { test, expect } from "@playwright/test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { BIN, startService } from "./service.mjs";
+import { BIN, startService, startHere } from "./service.mjs";
 
 const PORT = 8179, MASTODON = 8176;
 const BASE = `http://127.0.0.1:${PORT}`;
@@ -37,7 +37,7 @@ test.describe("download counts", () => {
     await expect(page).toHaveURL(/\/login\?next=(%2F|\/)downloads$/);
     // the reviewer signs in with a Fediverse account (on a mock Mastodon server)
     await svc.mocks.asMastodon({ username: "rita", display_name: "Rita Reviewer" });
-    await page.request.get(`${BASE}/auth/fediverse?instance=${svc.mocks.mastodon}&next=/downloads`, { headers: { "x-forwarded-for": "192.0.2.50" } });
+    await page.request.get(`${BASE}/auth/fediverse?start=${await startHere(page.request, BASE)}&instance=${svc.mocks.mastodon}&next=/downloads`, { headers: { "x-forwarded-for": "192.0.2.50" } });
     await page.goto("/downloads");
     await expect(page.locator("#rows tr")).toHaveText(["MD-Docs22", "Halvsies11"]);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);

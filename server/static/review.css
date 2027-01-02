@@ -304,3 +304,8 @@ table.counts thead th { border-top: 0; }
 table.counts .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 table.counts tbody th { font-weight: 600; }
 .bar { display: block; height: 6px; margin-top: 4px; border-radius: 3px; background: var(--accent); }
+.auth-card .identity { display: block; overflow-wrap: anywhere; user-select: all; padding: 12px 14px; border-radius: 14px; background: var(--bg); }
+.auth-acts { display: flex; flex-wrap: wrap; gap: 8px; }
+.auth-acts > :only-child, .auth-acts a.btn { flex: 1 1 auto; }
+.auth-acts > :only-child .btn { width: 100%; }
+.auth-card a.btn { text-decoration: none; display: inline-flex; align-items: center; justify-content: center; }

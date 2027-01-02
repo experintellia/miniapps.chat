@@ -8,12 +8,16 @@
 </head>
 <body class="auth">
 <main class="narrow">
-  <div class="auth-card">
-    <h1>You're signed in</h1>
-    <p><b>__NAME__</b> <span class="muted">__HANDLE__</span></p>
-    <p class="muted">Rate and review apps in the store. This page is for reviewers and moderators; your account doesn't have a role here.</p>
-    <form method="post" action="/logout"><button class="btn">Sign out</button></form>
-  </div>
+  <h1>You're signed in</h1>
+  <p class="muted"><b>__NAME__</b> __HANDLE__</p>
+  <section class="auth-card">
+    <p>Rate and review apps in the store. The pages here are for reviewers and moderators, and your account doesn't have a role.</p>
+    <div class="auth-acts">__STORE__<form method="post" action="/logout"><button class="btn">Sign out</button></form></div>
+  </section>
+  <section class="auth-card">
+    <p class="fine">To give this account a role, the server's admin adds this to <code>XDCSTORE_REVIEWERS</code> or <code>XDCSTORE_MODERATORS</code>:</p>
+    <p><code class="identity">__IDENTITY__</code></p>
+  </section>
 </main>
 </body>
 </html>
