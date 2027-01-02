@@ -1877,7 +1877,18 @@ async function loadMe() {
 // other parts (ratings, reviews) hook in here
 const accountHooks = [];
 function accountChanged() { for (const f of accountHooks) f(); }
-if (loginError) setTimeout(() => openSignIn(), 0);
+// a sign-in that failed comes back to the sheet, with what it was for: the next try keeps it, leaving forgets it
+if (loginError) setTimeout(() => {
+  let after = null;
+  try {
+    const rating = JSON.parse(sessionStorage.getItem("xs_pending_rating") || "null");
+    const write = sessionStorage.getItem("xs_pending_write");
+    if (rating || write) after = { ...(rating && { rating }), ...(write && { write }) };
+    sessionStorage.removeItem("xs_pending_rating");
+    sessionStorage.removeItem("xs_pending_write");
+  } catch {}
+  openSignIn(undefined, after);
+}, 0);
 
 // ---------- ratings: averages from the static export, your own rating through the service ----------
 // Reading needs no service at all: the averages are a JSON file (ratings.json) the service exports.

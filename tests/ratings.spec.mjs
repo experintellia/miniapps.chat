@@ -81,6 +81,16 @@ test.describe("ratings", () => {
     await expect(page.locator("#write")).toBeVisible();
   });
 
+  test("after a sign-in that failed, the next try still saves the star", async ({ page }) => {
+    await page.goto(`${store.base}/#app/halvsies`); // another app: the next test counts the votes of md-docs
+    await page.click('#ratings .r-stars button[aria-label="3 stars"]');
+    await page.fill("#si-instance", "127.0.0.1:1");
+    await page.click("#si-fedi button");
+    await expect(page.locator("#signin-error")).toContainText("Couldn't sign in with 127.0.0.1:1");
+    await signInFedi(page, { username: "cy", display_name: "Cy" });
+    await expect(page.locator("#ratings .r-stars button.on")).toHaveCount(3);
+  });
+
   test("the store shows the exported averages, and a rating can be changed", async ({ page }) => {
     await page.goto(`${store.base}/`);
     await page.evaluate(() => openSignIn());
