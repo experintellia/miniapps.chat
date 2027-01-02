@@ -6,6 +6,7 @@
 // Everything lands in <dir>/screenshots/ with screenshots.json describing each file.
 import { spawn } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import readline from "node:readline";
 import { ask, parseJson } from "./ai.mjs";
@@ -44,12 +45,31 @@ function writeMeta(dir, meta) {
   return meta;
 }
 
-/** A driver process for the app, with an environment that holds no secrets. */
-function startDriver() {
-  const env = driverEnv(process.env);
-  const child = spawn(process.execPath, [DRIVER], { env, stdio: ["pipe", "pipe", "inherit"] });
+const NOBODY = 65534;
+
+/**
+ * A driver process for the app, with an environment that holds no secrets. This process still has them, and anything
+ * running as the same user can read them from /proc. So where this runs as root (Forgejo's jobs do), the driver and
+ * its browser run as `nobody`, with a home of their own that also gets a copy of the app's files.
+ */
+export function startDriver(files, script = DRIVER) {
+  const env = driverEnv(process.env), as = {};
+  let home = null;
+  if (process.getuid?.() === 0) {
+    home = fs.mkdtempSync(path.join(os.tmpdir(), "xdc-driver-"));
+    fs.cpSync(files, path.join(home, "files"), { recursive: true });
+    files = path.join(home, "files");
+    for (const f of [home, files, ...fs.readdirSync(files, { recursive: true }).map((f) => path.join(files, f))]) fs.lchownSync(f, NOBODY, NOBODY);
+    Object.assign(as, { uid: NOBODY, gid: NOBODY, cwd: home });
+    Object.assign(env, { HOME: home, TMPDIR: home });
+    env.XDC_BROWSER_SANDBOX ||= "0"; // as for root: containers usually can't have Chromium's sandbox
+  }
+  const child = spawn(process.execPath, [script], { ...as, env, stdio: ["pipe", "pipe", "inherit"] });
+  child.on("close", () => { if (home) fs.rmSync(home, { recursive: true, force: true, maxRetries: 3 }); });
+  child.stdin.on("error", () => { /* it stopped: the next call says so */ });
   const lines = readline.createInterface({ input: child.stdout })[Symbol.asyncIterator]();
   return {
+    files, // where the driver finds them
     async call(msg) {
       child.stdin.write(JSON.stringify(msg) + "\n");
       const { value, done } = await lines.next();
@@ -99,10 +119,10 @@ export async function aiShots(cfg, dir) {
   const out = path.join(dir, "screenshots");
   fs.mkdirSync(out, { recursive: true });
   const sub = { ...report.listing, ...report.submission };
-  const driver = startDriver();
+  const driver = startDriver(path.join(dir, "files"));
   const shots = [], log = [];
   try {
-    const opened = await driver.call({ cmd: "open", dir: path.join(dir, "files") });
+    const opened = await driver.call({ cmd: "open", dir: driver.files });
     if (!opened.ok) throw new Error(opened.error);
     for (let n = 0; n < MAX_STEPS && shots.length < MAX_SHOTS; n++) {
       const seen = await driver.call({ cmd: "observe" });

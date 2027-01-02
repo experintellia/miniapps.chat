@@ -223,23 +223,24 @@ SKIP_IMG = re.compile(r"icon|logo|badge|banner|shields\.io|avatar|qr|button|spon
 
 
 def readme_urls(source_code_url: str) -> list[tuple[str, str]]:
-    """(readme url, base url for relative paths) candidates for GitHub and Codeberg repos."""
-    m = re.match(r"https://(github\.com|codeberg\.org)/([^/]+)/([^/#?]+)", source_code_url or "")
-    if not m:
+    """(readme url, base url for relative paths) candidates for repos on GitHub and the store's Forgejo servers."""
+    m = re.match(r"https://([^/]+)/([^/]+)/([^/#?]+)", source_code_url or "")
+    if not m or m[1] not in ("github.com", *store_data.forgejo_servers(DATA)):
         return []
     host, owner, repo = m.group(1), m.group(2), m.group(3).removesuffix(".git")
     names = ("README.md", "Readme.md", "readme.md")
     if host == "github.com":
         base = f"https://raw.githubusercontent.com/{owner}/{repo}/HEAD/"
         return [(base + n, base) for n in names]
-    return [(f"https://codeberg.org/{owner}/{repo}/raw/branch/{b}/{n}", f"https://codeberg.org/{owner}/{repo}/raw/branch/{b}/")
+    return [(f"https://{host}/{owner}/{repo}/raw/branch/{b}/{n}", f"https://{host}/{owner}/{repo}/raw/branch/{b}/")
             for b in ("main", "master") for n in names]
 
 
 def raw_image_url(url: str) -> str:
     """READMEs often link the web page that shows an image (…/blob/main/a.png); get the file itself."""
     url = re.sub(r"^https://github\.com/([^/]+/[^/]+)/blob/", r"https://raw.githubusercontent.com/\1/", url)
-    return re.sub(r"^(https://codeberg\.org/[^/]+/[^/]+)/src/", r"\1/raw/", url)
+    forgejo = "|".join(map(re.escape, store_data.forgejo_servers(DATA)))
+    return re.sub(rf"^(https://(?:{forgejo})/[^/]+/[^/]+)/src/", r"\1/raw/", url) if forgejo else url
 
 
 def readme_screenshots(app_id: str, source_code_url: str, limit: int = 3) -> str | None:
@@ -288,7 +289,7 @@ def app_id_of(item: dict) -> str:
 
 def source_at_version(pin: dict) -> str | None:
     """Address of the source code of exactly the pinned version, if it was released from the app's own repository."""
-    src = release_repo(pin)
+    src = release_repo(pin, DATA)
     if src and (pin.get("source_code_url") or "").rstrip("/").lower() == f"https://{src[0]}/{src[1]}".lower():
         host, repo, tag = src
         return f"https://{host}/{repo}/{'tree' if host == 'github.com' else 'src/tag'}/{urllib.parse.quote(tag)}"
@@ -390,7 +391,9 @@ def build_repo_app(item: dict) -> dict:
     repo_info = json.loads(http_get(api))
     tag = urllib.parse.quote(item["version"], safe="")
     release = json.loads(http_get(f"{api}/releases/tags/{tag}"))
-    xdcs = [a for a in release["assets"] if a["name"].endswith(".xdc") and (not item.get("asset") or a["name"] == item["asset"])]
+    xdcs = [a for a in release["assets"] if a["name"].endswith(".xdc") and (not item.get("asset") or a["name"] == item["asset"])
+            # a Forgejo release can also have links to files elsewhere; only its own count (releasesOf in check.mjs)
+            and (forge == "github.com" or str(a.get("browser_download_url")).startswith(f"https://{forge}/"))]
     if len(xdcs) != 1:
         raise ValueError(f"release {item['version']} has {len(xdcs)} matching .xdc files, not one")
     data = http_get(xdcs[0]["url"] if forge == "github.com" else xdcs[0]["browser_download_url"], accept="application/octet-stream")
@@ -423,7 +426,7 @@ def build_submitted_apps(curated: list[dict], submitted: list[dict] | None = Non
 
 def same_source(reviewed: dict, pin: dict | None) -> bool:
     """Whether a reviewed catalog/<id>.json points at the same app as the pinned official one: the same
-    source repo (and forge), or for apps not on GitHub/Codeberg one of the pinned download links."""
+    source repo (and forge), or for apps with a direct link one of the pinned download links."""
     if not pin:
         return False
     if reviewed.get("repo"):

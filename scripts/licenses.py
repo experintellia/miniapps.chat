@@ -83,9 +83,9 @@ def in_xdc(data: bytes) -> tuple[str | None, dict[str, str]]:
 
 def in_repo(pin: dict) -> str | None:
     """The licence file at the top of the repository the app was released from, at the pinned version."""
-    src = build.release_repo(pin)
+    src = build.release_repo(pin, build.DATA)
     if not src:
-        raise NotChecked("no release on GitHub or Codeberg to look at")
+        raise NotChecked("no release on GitHub or one of the store's Forgejo servers to look at")
     host, repo, tag = src
     ref = urllib.parse.quote(tag)
     base = f"https://raw.githubusercontent.com/{repo}/refs/tags/{ref}/" if host == "github.com" \

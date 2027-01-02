@@ -140,15 +140,17 @@ test.describe("About pages", () => {
 test.describe("Store name", () => {
   // runs the deploy step on a copy of the page
   function deploy(dir, name, base = "") {
-    for (const f of ["index.html", "manifest.webmanifest"]) fs.copyFileSync(path.join("site", f), path.join(dir, f));
+    fs.mkdirSync(path.join(dir, "submit"), { recursive: true });
+    for (const f of ["index.html", "submit/index.html", "manifest.webmanifest"]) fs.copyFileSync(path.join("site", f), path.join(dir, f));
     execFileSync("python3", ["scripts/set_store_name.py", dir], { env: { ...process.env, STORE_NAME: name, STORE_BASE_URL: base } });
-    return { html: fs.readFileSync(path.join(dir, "index.html"), "utf8"),
+    return { html: fs.readFileSync(path.join(dir, "index.html"), "utf8"), submit: fs.readFileSync(path.join(dir, "submit", "index.html"), "utf8"),
       manifest: JSON.parse(fs.readFileSync(path.join(dir, "manifest.webmanifest"), "utf8")) };
   }
 
   test("STORE_NAME names the page, the installed app and the about page", async ({ page }, info) => {
     fs.mkdirSync(info.outputDir, { recursive: true });
-    const { html, manifest } = deploy(info.outputDir, 'Tom & "Jo" <apps>');
+    const { html, submit, manifest } = deploy(info.outputDir, 'Tom & "Jo" <apps>');
+    expect(submit).toContain("<title>Submit an app · Tom &amp; &quot;Jo&quot; &lt;apps&gt;</title>");
     expect(manifest).toMatchObject({ name: 'Tom & "Jo" <apps>', short_name: 'Tom & "Jo" <apps>', display: "standalone" });
     await page.route("http://127.0.0.1:4173/", (r) => r.fulfill({ contentType: "text/html", body: html }));
     await open(page, "#about");
@@ -174,6 +176,36 @@ test.describe("Store name", () => {
     await open(page, "#polished");
     await expect(page.locator("#polished-results")).toHaveAttribute("href", "https://github.com/ada/my-apps/blob/main/APP-REVIEWS.md");
     expect(await page.evaluate(() => DATA_REPO)).toBe("https://github.com/ada/my-apps");
+  });
+
+  test("links to the app data on a Forgejo server", async ({ page }, info) => {
+    fs.mkdirSync(path.join(info.outputDir, "submit"), { recursive: true });
+    for (const f of ["index.html", "submit/index.html", "manifest.webmanifest"]) fs.copyFileSync(`site/${f}`, path.join(info.outputDir, f));
+    const run = (DATA_SERVER_URL) => execFileSync("python3", ["scripts/set_store_name.py", info.outputDir], { env: { ...process.env, DATA_REPO: "ada/my-apps", DATA_SERVER_URL }, stdio: "pipe" });
+    expect(() => run('https://x"><script>')).toThrow(/DATA_SERVER_URL/);
+    expect(() => run("http://forge.example")).toThrow(/DATA_SERVER_URL/);
+    run("https://forge.example/");
+    const read = (f) => fs.readFileSync(path.join(info.outputDir, f), "utf8");
+    for (const f of ["index.html", "submit/index.html"]) expect(read(f)).not.toMatch(/github\.com\/(ada|https)|miniapps\.chat-data/);
+    await page.route("http://127.0.0.1:4173/", (r) => r.fulfill({ contentType: "text/html", body: read("index.html") }));
+    await open(page, "#polished");
+    await expect(page.locator("#polished-results")).toHaveAttribute("href", "https://forge.example/ada/my-apps/src/branch/main/APP-REVIEWS.md");
+    expect(await page.evaluate(() => [DATA_REPO, DATA_FILES])).toEqual(["https://forge.example/ada/my-apps", "https://forge.example/ada/my-apps/src/branch/main"]);
+    // the "new file" page that takes the finished submission is GitHub's
+    await page.route("http://127.0.0.1:4173/submit/", (r) => r.fulfill({ contentType: "text/html", body: read("submit/index.html") }));
+    await page.goto("/submit/");
+    await expect(page.locator("#copy")).toHaveCount(1);
+    await expect(page.locator("#open-pr")).toBeHidden();
+    await expect(page.locator("#ask-server")).toHaveAttribute("href", /^https:\/\/forge\.example\/ada\/my-apps\/issues\/new\?/);
+  });
+
+  test("the submit page lists the Forgejo servers of the store's data", async ({}, info) => {
+    const data = path.join(info.outputDir, "data"), page = path.join(info.outputDir, "submit", "index.html");
+    for (const d of [data, path.dirname(page)]) fs.mkdirSync(d, { recursive: true });
+    for (const f of ["index.html", "manifest.webmanifest", "submit/index.html"]) fs.copyFileSync(path.join("site", f), path.join(info.outputDir, f));
+    fs.writeFileSync(path.join(data, "store.json"), '{ "format": 1, "forgejo_servers": ["codeberg.org", "forge.example"] }');
+    execFileSync("python3", ["scripts/set_store_name.py", info.outputDir], { env: { ...process.env, STORE_DATA: data } });
+    expect(fs.readFileSync(page, "utf8")).toContain('<meta name="xdcstore-forgejo-servers" content="codeberg.org forge.example">');
   });
 
   test("links to the store preview with its name, address and picture", async ({}, info) => {

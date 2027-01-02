@@ -28,11 +28,11 @@ jobs:
           echo "::error::Set the repository variable DATA_REPO to the owner/name of the app data repository (see README.md)"
           exit 1
       - name: Get the app data from its own repository
-        uses: actions/checkout@v7
-        with:
-          repository: ${{ vars.DATA_REPO }}
-          path: data
-          persist-credentials: false
+        # public, so it needs no sign-in; DATA_SERVER_URL names the server when it is on Forgejo
+        env:
+          DATA_REPO: ${{ vars.DATA_REPO }}
+          DATA_SERVER_URL: ${{ vars.DATA_SERVER_URL || 'https://github.com' }}
+        run: git clone --quiet --depth 1 "${DATA_SERVER_URL%/}/$DATA_REPO.git" data
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
@@ -51,8 +51,11 @@ jobs:
         run: python3 scripts/set_store_name.py
         env:
           DATA_REPO: ${{ vars.DATA_REPO }}
+          DATA_SERVER_URL: ${{ vars.DATA_SERVER_URL }}
           STORE_BASE_URL: ${{ steps.pages.outputs.base_url }}
           STORE_NAME: ${{ vars.STORE_NAME }}
+      - name: Store icon (icon.png in the app data, if there is one)
+        run: python3 scripts/store_icon.py
       - name: Imprint details (from repository variables, never from the repo)
         run: python3 scripts/write_operator.py
         env:

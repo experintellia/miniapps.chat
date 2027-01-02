@@ -89,6 +89,10 @@ test.describe("ratings", () => {
     await expect(page.locator("#signin-error")).toContainText("Couldn't sign in with 127.0.0.1:1");
     await signInFedi(page, { username: "cy", display_name: "Cy" });
     await expect(page.locator("#ratings .r-stars button.on")).toHaveCount(3);
+    // right after the stars, the review field below asks why
+    await expect(page.locator("#ratings .r-write")).toHaveText("Say why you gave 3 stars");
+    await page.reload();
+    await expect(page.locator("#ratings .r-write")).toHaveText("Write a review");
   });
 
   test("the store shows the exported averages, and a rating can be changed", async ({ page }) => {
@@ -98,6 +102,9 @@ test.describe("ratings", () => {
     await page.goto(`${store.base}/#app/md-docs`);
     await page.click('#ratings .r-stars button[aria-label="1 star"]');
     await expect(page.locator("#ratings .r-share")).toHaveText(`Share on 127.0.0.1:${MASTODON}`);
+    const share = new URL(await page.locator("#ratings .r-share").getAttribute("href"));
+    // the store's own name, as its deploy wrote it into the page
+    expect(share.searchParams.get("text")).toMatch(/^I gave .+ ★ on xdc store: http:\/\/127\.0\.0\.1:\d+\/#app\/md-docs$/);
     // a rating that can't be saved says so
     await page.route("**/api/ratings/md-docs", (r) => r.abort());
     await page.click('#ratings .r-stars button[aria-label="2 stars"]');
@@ -119,6 +126,10 @@ test.describe("ratings", () => {
     await expect(page.locator("#p-ratings-sum")).toHaveText("1 app rated");
     await page.click("#p-ratings-row");
     await expect(page.locator("#p-ratings-list .my-stars")).toHaveAttribute("aria-label", "You gave 2 stars");
+    await expect(page.locator("#mine-reviews")).toBeHidden();
+    // rated, no review yet: writing one is a tap away
+    await page.getByRole("button", { name: "Write a review of MD-Docs" }).click();
+    await expect(page.locator("#write")).toBeVisible();
     await expect(page.locator("#p-soon-ratings")).toBeHidden();
   });
 

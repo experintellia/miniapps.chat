@@ -10,7 +10,7 @@ whether a free, non-commercial store falls under all of these rules isn't settle
 
 1. **Confirm it** soon, if there is an address to reply to.
 2. **Hide first if it looks serious**: in the data repository, remove the app from `catalog.json` and `pins.json`, delete its `catalog/<id>.json` if there is one (and
-   `pinned/<app id>.xdc`, if there is one) and its entry from `reviews.json` (then run
+   `pinned/<app id>.xdc`, `catalog/<id>.xdc`, `licenses/<app id>.txt`, `polished/<app id>.json` and the folder `screenshots/<app id>/`, which is published too) and its entry from `reviews.json` (then run
    `python3 scripts/app_reviews.py docs`), then deploy. Keep a private copy of what was there. Don't put
    names or accusations into the commit or pull request; "Remove <app>" is enough.
    The old files stay in the public git history. If they contain personal data or malware, that needs cleaning up too.
@@ -61,11 +61,13 @@ short note on the Discover page for a while, because the terms promise it. There
 Keep the mention of court in these two emails: the DSA (articles 16(5) and 17(3)(f)) wants people to be told their options for
 redress, and article 17 names courts as one. The terms page doesn't need it.
 
-## Before submissions, sign-in or reviews open
+## Reviews and submissions
 
-The store then holds content for other people, and more of the rules clearly matter. Still to do in those features:
+With sign-in, reviews or submissions open, the store holds content for other people, and more of these rules clearly matter.
 
-- Turning down or removing a submission sends its author the reasons above, not only a status.
-- A review that isn't published shows its writer the reason, the rule and how to object.
-- A published review and an uploaded app can be reported, and the person who reported it hears the outcome.
-- Add the rules for submissions, reviews and accounts to the terms, and tell signed-in people about changes.
+- **Done by the service:** the author of a review sees the reason and the moderator's note when it isn't published or is taken down, and
+  signed-in readers can report a published review.
+- **By hand for now:** someone who reported a review isn't told what you decided, and the page doesn't show who it was. When you turn down a
+  submission, write the reasons above with **Request changes** before you close the pull request, because afterwards the developer only sees that
+  it was turned down. That note is public. Problems with an app are reported by email.
+- **Check your terms:** they should cover accounts, reviews and submissions once these are open, and say how to object.
