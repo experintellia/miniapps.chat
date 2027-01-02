@@ -499,7 +499,7 @@ pub async fn store_cors(State(st): State<Arc<AppState>>, req: Request, next: Nex
         .headers()
         .get(header::ORIGIN)
         .and_then(|o| o.to_str().ok())
-        .filter(|o| st.cfg.store_origins.iter().any(|a| a == o))
+        .filter(|o| st.cfg.is_store_origin(o))
         .and_then(|o| HeaderValue::from_str(o).ok());
     let preflight = req.method() == Method::OPTIONS;
     let mut res = if preflight {

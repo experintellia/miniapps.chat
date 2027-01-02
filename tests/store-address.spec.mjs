@@ -141,3 +141,82 @@ test.describe("personal store address", () => {
     }
   });
 });
+
+// With a host for links, one address is for everything, and the service shows the store there itself
+test.describe("one store address", () => {
+  const P = 8381, S = 4291, LINKS = `http://localhost:${P}`;
+  let service, shop, own;
+  test.skip(!BIN, "set XDCSTORE_BIN to the xdcstore binary");
+  test.describe.configure({ mode: "serial" });
+  test.beforeAll(async () => {
+    service = await startService({ port: P, mockPorts: { mastodon: 8382, misskey: 8383, loginbot: 8384 },
+      env: { XDCSTORE_STORE_ORIGINS: `http://127.0.0.1:${S}`, XDCSTORE_LINKS_URL: LINKS } });
+    shop = await startStore({ port: S, service: service.base });
+  });
+  test.afterAll(async () => { shop?.stop(); await service?.stop(); });
+
+  test("made in Your account", async ({ browser }) => {
+    const page = await (await browser.newContext(phone)).newPage();
+    await page.goto(`${shop.base}/#profile`);
+    await page.waitForFunction(() => allApps.length > 0);
+    await service.mocks.asMastodon({ username: "ann", display_name: "Ann" });
+    await page.evaluate(() => { setFavs(["md-docs"]); openSignIn(); });
+    await page.fill("#si-instance", service.mocks.mastodon);
+    await page.click("#si-fedi button");
+    await page.click("#fav-where button");
+    await page.click("#p-address");
+    await page.click("#ad-make");
+    await expect(page.locator("#ad-phone")).toHaveText(new RegExp(`^${LINKS}/my/[0-9a-f]{64}$`));
+    await expect(page.locator("#ad-computer")).toBeHidden();
+    expect(await axe(page)).toEqual([]);
+    own = await page.textContent("#ad-phone");
+  });
+
+  test("the store opens there, with everything from the store and the key told to nobody", async ({ browser }) => {
+    const page = await (await browser.newContext({ ...phone, bypassCSP: false })).newPage(), errors = [], told = [], failed = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+    page.on("requestfailed", (r) => { if (r.failure()?.errorText !== "net::ERR_ABORTED") failed.push(`${r.url()} ${r.failure()?.errorText}`); }); // the reload cuts some off
+    page.on("response", (r) => { if (r.status() >= 400) failed.push(r.url()); });
+    const key = own.split("/").pop();
+    page.on("request", async (r) => { if (r.url().startsWith(shop.base)) told.push(r.url(), JSON.stringify(await r.allHeaders())); });
+    await page.route("**/operator.json", (r) => r.fulfill({ json: {}, headers: { "access-control-allow-origin": "*" } })); // only a deployed store has it
+    await page.goto(own);
+    await expect(hearts(page)).toHaveText(["MD-Docs"]);
+    await page.click("#my-row .tile-name button");
+    await expect(page.locator("#d-name")).toHaveText("MD-Docs");
+    expect(await page.locator("#detail a.get").first().getAttribute("href")).toBe(`${shop.base}/apps/md-docs.xdc`);
+    expect(page.url()).toBe(`${own}#app/md-docs`);
+    await page.reload();
+    await expect(page.locator("#d-name")).toHaveText("MD-Docs");
+    await page.goBack();
+    await expect(hearts(page)).toHaveCount(1);
+    expect(await page.evaluate(() => [pickerUrl, location.pathname.startsWith("/my/"), !!navigator.serviceWorker?.controller])).toEqual([`${shop.base}/`, true, false]);
+    const broken = await page.evaluate(() => [...document.images].filter((i) => i.getAttribute("src") && i.complete && !i.naturalWidth && i.getClientRects().length).map((i) => i.src));
+    expect(broken).toEqual([]);
+    expect(told.length).toBeGreaterThan(4);
+    expect(told.join()).not.toContain(key);
+    expect({ errors, failed }).toEqual({ errors: [], failed: [] });
+  });
+
+  test("also in the picker on Android, and signing in works elsewhere", async ({ browser }) => {
+    const page = await android(browser, own);
+    await expect(hearts(page)).toHaveCount(1);
+    await page.context().close();
+    const iphone = await (await browser.newContext(phone)).newPage();
+    await iphone.goto(own);
+    await iphone.waitForFunction(() => allApps.length > 0);
+    await iphone.evaluate(() => openSignIn());
+    await iphone.fill("#si-instance", service.mocks.mastodon);
+    await iphone.click("#si-fedi button");
+    await iphone.waitForFunction(() => typeof favSync !== "undefined" && favSync === true);
+    expect(iphone.url().startsWith(own)).toBe(true);
+  });
+
+  test("Desktop uses the same address, and the service's own host shows no page for it", async () => {
+    const list = await fetch(`${own}/xdcget-lock.json`);
+    expect(list.status).not.toBe(404);
+    expect((await fetch(own.replace(LINKS, service.base))).status).toBe(404);
+    expect((await fetch(`${LINKS}/login`)).status).toBe(404);
+  });
+});

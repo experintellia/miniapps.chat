@@ -94,12 +94,13 @@ fn full() -> String {
     format!("A list can have up to {MAX_APPS} apps.")
 }
 
-/// What every call answers: {"version": 3, "lists": [{"id": 1, "name": "…", "note": "", "apps": ["md-docs", …], "link"?: "key", "blocked"?: true}]},
+/// What every call answers: {"version": 3, "lists": [{"id": 1, "name": "…", "note": "", "apps": ["md-docs", …], "link"?: "key", "blocked"?: true}], "links": what a link begins with},
 /// after making a list also its number as "made".
 pub fn state(st: &AppState, user_id: i64, made: Option<i64>) -> Response {
     match st.db.lists(user_id) {
         Ok((version, lists)) => {
-            let mut body = json!({ "version": version, "lists": lists });
+            let mut body =
+                json!({ "version": version, "lists": lists, "links": st.cfg.links_base() });
             if let Some(id) = made {
                 body["made"] = id.into();
             }

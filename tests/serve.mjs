@@ -19,7 +19,7 @@ http.createServer((req, res) => {
   const file = /^\/(apps\.json$|apps\/|screenshots\/)/.test(p) ? path.join(fixtures, p) : path.join(site, p);
   if (!file.startsWith(site) && !file.startsWith(fixtures)) { res.writeHead(403); return res.end(); }
   if (!fs.existsSync(file) || fs.statSync(file).isDirectory()) { res.writeHead(404); return res.end(); }
-  res.writeHead(200, { "content-type": TYPES[path.extname(file)] || "application/octet-stream" });
+  res.writeHead(200, { "content-type": TYPES[path.extname(file)] || "application/octet-stream", "access-control-allow-origin": "*" } /* like GitHub Pages */);
   // XDCSTORE_SERVICE: the store talks to that service for signing in, rating and reviewing, for everyone
   // unless XDCSTORE_BETA=on (then only with ?beta=1)
   if (process.env.XDCSTORE_SERVICE && [path.join(site, "index.html"), path.join(site, "list", "index.html")].includes(file))

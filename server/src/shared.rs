@@ -3,8 +3,10 @@
 //! Each link has a random key of its own (128 bits), not the list's number nor the key of the owner's store address.
 //! It reads that one list and nothing else, and doesn't say whose it is. One per list. Making a new one ends the old one.
 //!
-//! - Phones open `<store>/list/#<key>`. What is after the # never reaches the store's server; the page asks us.
-//! - Delta Chat Desktop gets `<service>/list/<key>` and adds `/xdcget-lock.json`. `log_request` leaves the key out of our log.
+//! The link is `<service>/list/<key>` (or on a host of its own, XDCSTORE_LINKS_URL), one for everybody: browsers and the app picker on phones get the small store there
+//! (`page`), and Delta Chat Desktop adds `/xdcget-lock.json`. We show the page ourselves instead of sending people on to the
+//! store: in the picker on Android a redirect's target and what is after a # are lost, and on iOS it would open the browser.
+//! `log_request` leaves the key out of our log. Older links, `<store>/list/#<key>`, show the same page from the store.
 //!
 //! A list's name and note are the only text by its owner that others see. Anyone who has the link can report them, without
 //! an account. Moderators then see that list, without its owner, and can turn the link off.
@@ -18,7 +20,7 @@ use crate::ratings::err;
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::{StatusCode, header};
-use axum::response::{IntoResponse, Response};
+use axum::response::{Html, IntoResponse, Response};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -68,10 +70,61 @@ pub async fn stop(State(st): S, SignedIn(u): SignedIn, Path(id): Path<i64>) -> R
     save(&st, u.id, id, None)
 }
 
-/// GET /list/{key}/list.json: {"name": "…", "note": "…", "apps": ["md-docs", …]}
+/// The small store. Its script comes from us, because it runs on the same origin as the staff pages. Styles, pictures and
+/// the catalog come from the store.
+const PAGE: &str = include_str!("../../site/list/index.html");
+pub const SCRIPT: &str = include_str!("../../site/list/list.js");
+
+fn page_from(html: &str, store: &str) -> (String, String) {
+    let store = crate::esc(store);
+    // also in the page itself, as the picker on Android drops our headers
+    let csp = format!(
+        "default-src 'none'; script-src 'self'; style-src {store} 'unsafe-inline'; img-src {store} data:; \
+         connect-src 'self' https: http://127.0.0.1:* http://localhost:*; form-action 'self'; base-uri 'none'"
+    );
+    let start = "<meta http-equiv=\"Content-Security-Policy\" content=\"";
+    let (before, rest) = html.split_once(start).unwrap_or(("", html));
+    let after = rest.split_once('"').map_or("", |(_, a)| a);
+    let html = format!("{before}{start}{csp}\"{after}")
+        .replace("\"../", &format!("\"{store}/"))
+        .replace(
+            "href=\"list.css\"",
+            &format!("href=\"{store}/list/list.css\""),
+        )
+        .replace("src=\"list.js\"", "src=\"/static/list.js\"")
+        .replace(
+            "<meta name=\"xdcstore-store\" content=\"\">",
+            &format!("<meta name=\"xdcstore-store\" content=\"{store}\">"),
+        );
+    (html, format!("{csp}; frame-ancestors 'none'"))
+}
+
+/// GET /list/{key}: the page, whatever the key. It then asks for the list and says if there is none.
+pub async fn page(State(st): S) -> Response {
+    let Some(store) = st.cfg.store_origins.first() else {
+        return err(StatusCode::NOT_FOUND, GONE);
+    };
+    let (html, csp) = page_from(PAGE, store);
+    let headers = [
+        (header::CONTENT_SECURITY_POLICY, csp),
+        (header::X_CONTENT_TYPE_OPTIONS, "nosniff".into()),
+        (header::REFERRER_POLICY, "no-referrer".into()), // the key is in the address
+        (header::CACHE_CONTROL, "no-cache".into()),
+        (
+            header::HeaderName::from_static("x-robots-tag"),
+            "noindex".into(),
+        ),
+    ];
+    (headers, Html(html)).into_response()
+}
+
+/// GET /list/{key}/list.json: {"name": "…", "note": "…", "apps": ["md-docs", …], "link": "https://…"}
 pub async fn list(State(st): S, Path(key): Path<String>) -> Response {
     match st.db.shared_list(&key) {
-        Ok(Some(l)) => fresh(json!({ "name": l.name, "note": l.note, "apps": l.apps })),
+        Ok(Some(l)) => {
+            let link = format!("{}/list/{key}", st.cfg.links_base());
+            fresh(json!({ "name": l.name, "note": l.note, "apps": l.apps, "link": link }))
+        }
         Ok(None) => err(StatusCode::NOT_FOUND, GONE),
         Err(e) => err(StatusCode::INTERNAL_SERVER_ERROR, e),
     }
@@ -231,6 +284,17 @@ mod tests {
         assert_eq!(got(&["chess"]), ["chess-big"]);
         assert_eq!(got(&["chess-small", "poll"]), ["poll", "chess-big"]);
         assert!(got(&[]).is_empty());
+    }
+
+    #[test]
+    fn the_page_runs_only_our_script() {
+        let (html, csp) = page_from(PAGE, "https://store.example");
+        assert!(!html.contains("../") && !html.contains("\"list."));
+        assert_eq!(html.matches("<script").count(), 1);
+        assert!(html.contains("<script src=\"/static/list.js\">"));
+        assert!(html.contains("href=\"https://store.example/list/list.css\""));
+        assert!(html.contains("name=\"xdcstore-store\" content=\"https://store.example\""));
+        assert!(html.contains(csp.trim_end_matches("; frame-ancestors 'none'")));
     }
 
     #[test]

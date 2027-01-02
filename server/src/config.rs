@@ -16,6 +16,9 @@ pub struct Config {
     /// Public base URL of this service, e.g. https://review.store.example. Optional; when it is https,
     /// cookies are marked Secure.
     pub public_url: Option<String>,
+    /// Where links that people send around begin (shared lists), when that is a host of its own for this service, e.g.
+    /// `https://my.store.example`. Only those pages are served there, apart from the team's pages and their sign-in.
+    pub links_url: Option<String>,
     /// SQLite database and cached review bundles live here.
     pub data_dir: PathBuf,
     /// Delta Chat login through a deltachat-loginbot instance (an OAuth2 provider). Unset = off.
@@ -299,6 +302,7 @@ impl Config {
             export_hook: var("XDCSTORE_EXPORT_HOOK"),
             listen: var("XDCSTORE_LISTEN").unwrap_or_else(|| "127.0.0.1:8080".into()),
             public_url: var("XDCSTORE_PUBLIC_URL").map(|u| u.trim_end_matches('/').to_string()),
+            links_url: links_url(var("XDCSTORE_LINKS_URL"), var("XDCSTORE_PUBLIC_URL"))?,
             data_dir,
             deltachat: match (
                 var("XDCSTORE_DELTACHAT_URL"),
@@ -347,6 +351,26 @@ impl Config {
             .unwrap_or_else(|| format!("http://{}", self.listen))
     }
 
+    /// What links that people send around begin with.
+    pub fn links_base(&self) -> String {
+        self.links_url.clone().unwrap_or_else(|| self.base_url())
+    }
+
+    /// Whether the store's page may call us from `origin`, and sign-ins may return there. The host for links shows the
+    /// store too, at personal store addresses.
+    pub fn is_store_origin(&self, origin: &str) -> bool {
+        self.store_origins.iter().any(|o| o == origin) || self.links_url.as_deref() == Some(origin)
+    }
+
+    /// Whether a Host header names the host that is only for those links.
+    pub fn is_links_host(&self, host_header: &str) -> bool {
+        let given = host_header.trim().trim_end_matches('.');
+        self.links_url
+            .as_deref()
+            .and_then(|u| u.split_once("://"))
+            .is_some_and(|(_, host)| host.eq_ignore_ascii_case(given))
+    }
+
     /// The role configuration gives `identity`, if any.
     pub fn configured_role(&self, identity: &str) -> Option<Role> {
         let identity = normalize_identity(identity)?;
@@ -364,6 +388,27 @@ impl Config {
             .as_deref()
             .is_some_and(|u| u.starts_with("https://"))
     }
+}
+
+/// An address with nothing after its host, and another host than the service's own.
+fn links_url(links: Option<String>, public: Option<String>) -> Result<Option<String>> {
+    let Some(links) = links else { return Ok(None) };
+    let links = links.trim().trim_end_matches('/').to_ascii_lowercase();
+    let host = links
+        .strip_prefix("https://")
+        .or_else(|| links.strip_prefix("http://"))
+        .unwrap_or_default();
+    let plain = |c: char| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | ':');
+    if host.is_empty() || !host.chars().all(plain) {
+        bail!("XDCSTORE_LINKS_URL must look like https://my.store.example");
+    }
+    let Some(public) = public else {
+        bail!("XDCSTORE_LINKS_URL needs XDCSTORE_PUBLIC_URL");
+    };
+    if public.trim_end_matches('/').eq_ignore_ascii_case(&links) {
+        return Ok(None); // not a host of its own
+    }
+    Ok(Some(links))
 }
 
 /// Pick the forge adapter. XDCSTORE_FORGE = github (default) | forgejo | local. New adapters get a branch here.
@@ -477,6 +522,23 @@ mod tests {
         assert_eq!(store_name(Some(" My\n store ".into()), &o), "My store");
         assert_eq!(store_name(None, &o), "store.example");
         assert_eq!(store_name(None, &[]), "xdc store");
+    }
+
+    #[test]
+    fn links_host() {
+        let url = |l: &str| {
+            links_url(
+                Some(l.to_string()),
+                Some("https://api.store.example".into()),
+            )
+        };
+        let ok = url("https://My.store.example/").unwrap();
+        assert_eq!(ok.as_deref(), Some("https://my.store.example"));
+        assert_eq!(url("https://api.store.example").unwrap(), None);
+        for bad in ["my.store.example", "https://", "https://a.example/list"] {
+            assert!(url(bad).is_err(), "{bad}");
+        }
+        assert!(links_url(Some("https://my.store.example".into()), None).is_err());
     }
 
     #[test]

@@ -4,6 +4,8 @@
 // external browser, and on iOS only same-host navigation is allowed.
 
 const $ = (sel) => document.querySelector(sel);
+// Where the store is, when this page isn't there: the service shows it at a personal store address (server/src/address.rs)
+const elsewhere = document.documentElement.dataset.store || "";
 const log = [];
 
 function note(line) {
@@ -220,7 +222,7 @@ function lazyImage(src, attrs) {
   return img;
 }
 // thumb: a small copy for lists, made by scripts/build_apps.py
-const iconOf = (app) => app.thumb || app.icon || "icons/icon-192.png";
+const iconOf = (app) => app.thumb || app.icon || `${elsewhere}icons/icon-192.png`;
 function icon(app, size) {
   return lazyImage(iconOf(app), { class: "icon", width: size, height: size });
 }
@@ -511,7 +513,7 @@ let reviews = null; // the running or finished request
 let reviewNotesOn = false; // follows the switch, also when it can't be saved
 try { reviewNotesOn = localStorage.getItem(REVIEW_KEY) === "on"; } catch {}
 function getReviews() {
-  reviews ||= fetch("reviews.json").then((r) => (r.ok ? r.json() : Promise.reject(new Error(r.status))));
+  reviews ||= fetch(`${elsewhere}reviews.json`).then((r) => (r.ok ? r.json() : Promise.reject(new Error(r.status))));
   reviews.catch(() => { reviews = null; }); // the next app page tries again
   return reviews;
 }
@@ -766,14 +768,15 @@ function setFavs(ids) {
   try { localStorage.setItem(FAV_KEY, JSON.stringify(ids)); } catch {}
   renderProfile();
 }
-// Opened with a personal store address (#my=…, made in "Your account"): the favourites of that account can be read and
+// Opened with a personal store address (<service>/my/…, or #my=…; made in "Your account"): the favourites of that account can be read and
 // not changed. They are never mixed into the device's own list, so a link from somebody else can't put theirs there or
 // send them to an account. Signed in here, the account's own list counts. The key goes out of the address right away,
-// so that it isn't in anything that is shared.
+// so that it isn't in anything that is shared. In the path it has to stay, and what is shared has the store's address.
 const MY_KEY = "xs_my"; // { key, apps }: shown until the service has answered, and when it doesn't
 let my = null;
 (function takeAddress() {
-  const key = location.hash.match(/^#my=([0-9a-f]{64})$/)?.[1];
+  const inPath = elsewhere && location.pathname.match(/\/my\/([0-9a-f]{64})\/?$/)?.[1];
+  const key = inPath || location.hash.match(/^#my=([0-9a-f]{64})$/)?.[1];
   try {
     if (key) sessionStorage.setItem(MY_KEY, key);
     const mine = key || sessionStorage.getItem(MY_KEY); // after a reload
@@ -781,7 +784,7 @@ let my = null;
     const last = JSON.parse(localStorage.getItem(MY_KEY));
     my = { key: mine, apps: last?.key === mine ? last.apps : [], lists: last?.key === mine ? listsIn(last) : [], state: "loading" };
   } catch { if (key) my = { key, apps: [], lists: [], state: "loading" }; }
-  if (key) history.replaceState(null, "", location.pathname + location.search);
+  if (key && !inPath) history.replaceState(null, "", location.pathname + location.search);
 })();
 // what an address or the browser's storage says, as far as it looks like lists
 function listsIn(x) { return Array.isArray(x?.lists) ? x.lists.filter((l) => Number.isInteger(l?.id) && typeof l.name === "string" && Array.isArray(l.apps)) : []; }
@@ -1368,8 +1371,14 @@ for (const b of document.querySelectorAll("[data-close]")) {
 }
 
 // index.html has already asked for these files; trying again asks anew
+// the addresses in apps.json are relative to the store
+function fromStore(app) {
+  const full = (path) => path && new URL(path, pickerUrl).href;
+  for (const k of ["xdc", "icon", "thumb"]) app[k] = full(app[k]);
+  app.screenshots = (app.screenshots || []).map(full);
+}
 function getFile(name) {
-  const request = window.early?.[name] || fetch(name, { cache: "no-cache" });
+  const request = window.early?.[name] || fetch(elsewhere + name, { cache: "no-cache" });
   if (window.early) delete window.early[name];
   return request;
 }
@@ -1407,6 +1416,7 @@ async function loadApps() {
     const gettingCriteria = getFile("polished.json").then((r) => (r.ok ? r.json() : null)).catch(() => null);
     const res = await getFile("apps.json");
     const data = await res.json();
+    if (elsewhere) data.apps.forEach(fromStore);
     criteria = await gettingCriteria;
     renderCriteria();
     allApps = groupEditions(data.apps);
@@ -1596,7 +1606,7 @@ async function loadOperator() {
   // most stores have these rows: keep their place until it's known
   const rows = ["#p-imprint", "#p-report"].map((id) => $(id).closest("li"));
   for (const row of rows) { row.hidden = false; row.style.visibility = "hidden"; }
-  try { const r = await fetch("operator.json", { cache: "no-cache" }); if (r.ok) operator = await r.json(); } catch {}
+  try { const r = await fetch(`${elsewhere}operator.json`, { cache: "no-cache" }); if (r.ok) operator = await r.json(); } catch {}
   for (const row of rows) { row.hidden = true; row.style.visibility = ""; }
   const url = typeof operator.imprint_url === "string" && /^https:\/\//.test(operator.imprint_url) ? operator.imprint_url : null;
   fillImprint();
@@ -1761,7 +1771,7 @@ for (const a of document.querySelectorAll(".imprint-link")) a.addEventListener("
 });
 
 // ---------- init ----------
-const pickerUrl = new URL("./", location.href).href;
+const pickerUrl = elsewhere || new URL("./", location.href).href;
 $("#picker-url").textContent = pickerUrl;
 $("#copy-url").addEventListener("click", (e) => copy(pickerUrl, e.target));
 $("#copy-report").addEventListener("click", (e) => copy($("#report").textContent, e.target));
@@ -1938,7 +1948,7 @@ function drawSignIn() {
   const open = env.iosWebView ? openSignInLeft() : null;
   $("#si-passkey-card").hidden = env.iosWebView; // the browser it opens in can't come back here
   $("#si-android").hidden = !env.androidWebView;
-  $("#si-browser").href = location.origin + location.pathname;
+  $("#si-browser").href = elsewhere || location.origin + location.pathname;
   $("#si-start").hidden = env.androidWebView || !!open;
   $("#si-code").hidden = !open;
   if (env.iosWebView) $("#si-dc-how").textContent = "Opens your browser, then a chat that sends you a code.";
@@ -2506,13 +2516,15 @@ function listOf(key) {
 }
 function appOf(id) { return allApps.find((a) => a.id === id || a.editions?.some((e) => e.id === id)); }
 
+let linksAt = seen?.links; // what links of lists begin with
 function takeLists(res) {
   listsKnown = res.lists;
+  linksAt = res.links;
   listsVersion = res.version;
   listsAt = Date.now();
   if (listsSending) return;
   lists = structuredClone(listsKnown);
-  remember({ lists: listsKnown });
+  remember({ lists: listsKnown, links: linksAt });
   drawLists();
 }
 function queueLists(work) {
@@ -2730,7 +2742,8 @@ $("#list-edit").addEventListener("click", () => go({ tab: nav.tab, sheet: "liste
 $("#list-add").addEventListener("click", () => go({ tab: nav.tab, sheet: "listadd", list: nav.list }));
 
 // ----- sharing a list: a link that opens it as a small store of its own (site/list/, server/src/shared.rs) -----
-const listUrl = (l) => `${pickerUrl}list/#${l.link}`;
+// one link for browsers, for Delta Chat's app picker on phones, and on a computer
+const listUrl = (l) => `${linksAt || SERVICE}/list/${l.link}`;
 function drawShare(l, opening) {
   const on = !!l.link && !l.blocked;
   if (opening || !on) $("#ls-confirm").hidden = true;
@@ -2742,7 +2755,6 @@ function drawShare(l, opening) {
   $("#ls-send").hidden = !canShareLinks;
   $("#ls-copy").classList.toggle("primary", !canShareLinks);
   $("#ls-url").textContent = on ? listUrl(l) : "";
-  $("#ls-desktop").textContent = on ? `${SERVICE}/list/${l.link}` : "";
   on ? $("#ls-see").href = listUrl(l) : $("#ls-see").removeAttribute("href");
 }
 // null if it didn't work; the error is on the page
@@ -2760,7 +2772,6 @@ $("#ls-make").addEventListener("click", async (e) => {
 });
 $("#ls-send").addEventListener("click", () => { const l = listOf(nav.list); if (l?.link) shareLink(l.name, `${l.name}:`, listUrl(l)); });
 $("#ls-copy").addEventListener("click", (e) => copy($("#ls-url").textContent, e.target, $("#ls-url")));
-$("#ls-copy-desktop").addEventListener("click", (e) => copy($("#ls-desktop").textContent, e.target, $("#ls-desktop")));
 let lsMethod = "POST";
 function confirmShare(method) {
   lsMethod = method;
@@ -2897,8 +2908,8 @@ async function askAddress(method) {
   const token = storeToken();
   showError($("#ad-actions"), "");
   try {
-    const { key } = await svc("/api/address", { method });
-    if (storeToken() === token) address = { key, for: token };
+    const { key, link } = await svc("/api/address", { method });
+    if (storeToken() === token) address = { key, link, for: token };
   } catch (e) { showError($("#ad-actions"), method === "GET" ? `Can't be shown right now: ${e.message}` : `Not changed: ${e.message}`); return false; }
   finally { drawAddress(); }
   return true;
@@ -2908,7 +2919,12 @@ function drawAddress() {
   $("#ad-have").hidden = !key;
   $("#ad-make").hidden = !known || !!key;
   $("#ad-change").hidden = $("#ad-stop").hidden = !key;
-  $("#ad-phone").textContent = key ? `${location.origin}${location.pathname}#my=${key}` : "";
+  $("#ad-phone").textContent = key ? address.link || `${elsewhere || location.origin + location.pathname}#my=${key}` : "";
+  const one = !!(known && address.link); // one address for everything, if the service has a host for it
+  $("#ad-title").textContent = one ? "Your address" : "Phone or tablet";
+  $("#ad-copy-phone").textContent = one ? "Copy the address" : "Copy phone address";
+  $("#ad-computer").hidden = one;
+  $("#ad-note").hidden = !one;
   $("#ad-desktop").textContent = key ? `${SERVICE}/my/${key}` : "";
   $("#ad-confirm").hidden = true;
 }
@@ -3009,7 +3025,7 @@ function ratingSection(app) {
     ? el("p", { class: "r-thanks" }, "Thanks! The average above updates within a few minutes.",
       me && me.instance && me.instance !== "deltachat"
         ? el("a", { class: "r-share", href: `https://${me.instance}/share?text=${encodeURIComponent(
-          `I gave ${app.name} ${"★".repeat(mine)} on ${STORE_NAME}: ${location.origin}${location.pathname}#app/${app.id}`)}`, target: "_blank", rel: "noopener" },
+          `I gave ${app.name} ${"★".repeat(mine)} on ${STORE_NAME}: ${elsewhere || location.origin + location.pathname}#app/${app.id}`)}`, target: "_blank", rel: "noopener" },
         `Share on ${me.instance}`) : null)
     : null;
   const failed = rateError?.app === app.id ? el("p", { class: "si-error inline-error" }, rateError.text) : null;
@@ -3399,7 +3415,7 @@ if (document.documentElement.classList.contains("phone-text")) {
 
 // Skip the service worker inside Delta Chat's picker: there all requests are
 // proxied by the app, and an offline cache adds nothing but confusion.
-if ("serviceWorker" in navigator && !env.probablyDeltaChatPicker) {
+if ("serviceWorker" in navigator && !env.probablyDeltaChatPicker && !elsewhere) {
   // Pictures that came before the service worker was in charge aren't in its offline cache. Asking for them
   // again puts them there; the browser still has them, so the server only confirms that they are unchanged.
   navigator.serviceWorker.addEventListener("controllerchange", () => {

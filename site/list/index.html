@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <!-- The small store behind the link of an app list (list.js, docs/SERVER.md "Sharing a list"). A page of its own, so that
-       nothing of the whole store can end up in it. -->
+       nothing of the whole store can end up in it. The service shows it too, so that one link works everywhere. -->
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self' https: http://127.0.0.1:* http://localhost:*; object-src 'none'; base-uri 'none'; form-action 'self'">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>App list</title>
@@ -23,6 +23,8 @@
   <link rel="stylesheet" href="../style.css">
   <link rel="stylesheet" href="list.css">
   <meta name="xdcstore-service" content="">
+  <!-- the service fills this in when it shows this page itself, at <service>/list/<key> (server/src/shared.rs) -->
+  <meta name="xdcstore-store" content="">
 </head>
 <body>
   <main id="page"><p class="muted">Loading…</p></main>

@@ -26,6 +26,7 @@ GITHUB_WEBHOOK_SECRET=... XDCSTORE_DATA=/var/lib/xdcstore \
 | variable | default | meaning |
 |---|---|---|
 | `XDCSTORE_LISTEN` | `127.0.0.1:8080` | put a reverse proxy with TLS in front (Caddy, nginx) |
+| `XDCSTORE_LINKS_URL` | the service's address | e.g. `https://my.store.example`: another host of this service, which [links for others begin with](#a-host-for-links) |
 | `XDCSTORE_PUBLIC_URL` | | e.g. `https://review.store.example`; with https, cookies are `Secure` |
 | `XDCSTORE_NAME` | host of the first store origin | the store's name on this service's pages and on the permission screen people see on their Fediverse server; set it to the same as the site's `STORE_NAME` if that isn't the store's domain. After a change, the service registers under the new name at the next sign-in from each server |
 | `XDCSTORE_DATA` | `data` | SQLite database and cached review bundles |
@@ -380,8 +381,9 @@ sign-in or a way into the whole store. It is no parental lock, and the share pag
 
 | For | Address | What happens |
 |---|---|---|
-| Phones, browsers | `<store>/list/#<key>` | the page asks for `GET /list/<key>/list.json`. Also as Delta Chat's App Picker URL |
-| Delta Chat Desktop | `<service>/list/<key>` | Desktop adds `/xdcget-lock.json` and gets only these apps. It sorts them by release date |
+| Phones, browsers | `<service>/list/<key>`, or on the [host for links](#a-host-for-links) | shows the small store, which asks for `GET /list/<key>/list.json`. Also as Delta Chat's App Picker URL |
+| Delta Chat Desktop | the same | Desktop adds `/xdcget-lock.json` and gets only these apps. It sorts them by release date |
+| Older links | `<store>/list/#<key>` | the same page from the store. Doesn't work on Desktop |
 
 - `POST /api/lists/<id>/link` (bearer token) makes a link or replaces it, which ends the old one. `DELETE` turns it off. 50 new links per person per day.
 - `POST /list/<key>/report` with `{"reason": "abusive" | "personal-data" | "spam" | "other"}` needs no account. 10 per client and 2000 overall per day.
@@ -399,12 +401,15 @@ For Delta Chat on Android and desktop, where [signing in doesn't work](delta-cha
 in "Your account" and put into Delta Chat as the App Picker URL. It holds a random key (256 bits, `users.address_key`) that can only read the
 account's favourites and [lists](#app-lists). It says nothing about whose they are, and it is no sign-in.
 
+With a [host for links](#a-host-for-links) there is one address, `<links>/my/<key>`. It shows the store, and Desktop adds
+`/xdcget-lock.json`. Without one there are two, which keep working in any case:
+
 | For | Address | What happens |
 |---|---|---|
 | Phones | `<store>/#my=<key>` | the store takes the key out of its address, and asks for `GET /my/<key>/favourites.json` |
 | Desktop | `<service>/my/<key>` | Desktop adds `/xdcget-lock.json` and gets the store's list with the favourites on top, marked with a ♥. It knows no groups, so it can't show lists |
 
-API for the store (bearer token), each answers `{"key": "…"}` or `{"key": null}`: `GET /api/address`, `POST /api/address` for a new key, which ends
+API for the store (bearer token), each answers `{"key": "…", "link": "…"}`, both null if there is none, and no `link` without a host for links: `GET /api/address`, `POST /api/address` for a new key, which ends
 the old one, and `DELETE /api/address`. 20 changes per person per day. Deleting the account ends the address too.
 
 - **Anyone with the address** can see the favourites and lists until it is replaced. The page says so.
@@ -414,6 +419,19 @@ the old one, and `DELETE /api/address`. 20 changes per person per day. Deleting 
 - **Made-up dates:** Desktop always sorts by release date, so favourites get one a year ahead. It only uses the date for that and shows it as
   "Published"; the description has the real one.
 - **Delays:** Delta Chat keeps an answer for an hour, and then shows it once more while it asks again. The store on a phone gets around that, Desktop can't.
+
+## A host for links
+
+`XDCSTORE_LINKS_URL=https://my.store.example` is a second host of this service, for links that people send around or put into Delta Chat:
+`/list/<key>` for a [shared list](#sharing-a-list) and `/my/<key>` for a [personal store address](#personal-store-address). Point its DNS at
+the same server, get a certificate for it, and hand its requests to the service with their `Host` header.
+
+- **Only these pages** are served there. The team pages, the sign-in and the API aren't, and none of our cookies are ever set there.
+- **The store at `/my/<key>`** is the store's own `index.html`, loaded at most once a minute. Scripts, styles, pictures and apps come from the store, which
+  has to allow other origins to read its files (GitHub Pages does). `<html data-store>` tells `app.js` where the store is. Because those scripts
+  come from another place than this service, they may only run on this host, and not next to the team pages.
+- **The key** is in the path. The pages send no referrer, so the store's host doesn't see it. Keep it out of access logs.
+- **Changing the host later** breaks the links that are already around.
 
 ## Live connection
 

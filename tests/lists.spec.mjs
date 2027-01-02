@@ -49,7 +49,7 @@ test.describe("your own app lists", () => {
     fs.writeFileSync(path.join(dir, "apps.json"), JSON.stringify(catalog));
     fs.writeFileSync(path.join(dir, "xdcget-lock.json"), JSON.stringify(catalog.apps.map((a) => ({ app_id: a.id, name: a.name }))));
     svc = await startService({ port: PORT, mockPorts: { mastodon: MASTODON, misskey: 8373, loginbot: 8374 },
-      env: { XDCSTORE_STORE_ORIGINS: `http://127.0.0.1:${STORE}`, XDCSTORE_TRUST_PROXY: "1", XDCSTORE_MODERATORS: `fedi:@mo@127.0.0.1:${MASTODON}`, XDCSTORE_APPS: path.join(dir, "apps.json") } });
+      env: { XDCSTORE_STORE_ORIGINS: `http://127.0.0.1:${STORE}`, XDCSTORE_TRUST_PROXY: "1", XDCSTORE_LINKS_URL: `http://localhost:${PORT}`, XDCSTORE_MODERATORS: `fedi:@mo@127.0.0.1:${MASTODON}`, XDCSTORE_APPS: path.join(dir, "apps.json") } });
     store = await startStore({ port: STORE, service: svc.base });
   });
   test.afterAll(async () => { store?.stop(); await svc?.stop(); });
@@ -239,9 +239,9 @@ test.describe("your own app lists", () => {
     await expect(page.locator("#ls-facts")).toContainText("Not a parental lock");
     await sound(page);
     await page.click("#ls-make");
-    await expect(page.locator("#ls-url")).toContainText("/list/#");
+    await expect(page.locator("#ls-url")).toContainText("/list/");
     await sound(page);
-    const url = await page.locator("#ls-url").textContent(), key = url.split("#")[1], errors = [];
+    const url = await page.locator("#ls-url").textContent(), key = url.split("/").pop(), errors = [];
     expect(key).toMatch(/^[0-9a-f]{32}$/);
     expect(await page.locator("#ls-see").getAttribute("href")).toBe(url);
 
@@ -280,8 +280,22 @@ test.describe("your own app lists", () => {
     const desktop = await (await fetch(`${svc.base}/list/${key}/xdcget-lock.json`)).json();
     expect(desktop.map((a) => a.app_id)).toEqual(["md-docs", "data-dealer-casual"]);
     // and the link tells nothing else
-    expect(await (await fetch(`${svc.base}/list/${key}/list.json`)).json()).toEqual({ name: "For <b>Grandma</b>", note: "Call me!", apps: ["md-docs", "data-dealer"] });
+    const html = await fetch(url);
+    expect(html.headers.get("referrer-policy")).toBe("no-referrer");
+    expect(html.headers.get("content-security-policy")).toContain("script-src 'self'");
+    expect(await (await fetch(`${svc.base}/list/${key}/list.json`)).json()).toEqual({ name: "For <b>Grandma</b>", note: "Call me!", apps: ["md-docs", "data-dealer"], link: url });
+    // the links have a host of their own, without the team pages
+    expect(url).toBe(`http://localhost:${PORT}/list/${key}`);
+    for (const p of ["/login", "/moderate", "/api/me", "/static/moderate.js", `/my/${key}/favourites.json`]) expect((await fetch(new URL(p, url))).status).toBe(404);
     expect((await fetch(`${svc.base}/my/${key}/favourites.json`)).status).toBe(404);
+
+    // links from before the service showed the page: the store shows the same one, and tells the new address
+    const old = await (await browser.newContext({ ...phone })).newPage();
+    old.on("pageerror", (e) => errors.push(e.message));
+    await old.goto(`${store.base}/list/#${key}`);
+    await expect(old.locator(".card h2")).toHaveText(["MD-Docs", "Data Dealer"]);
+    await old.click("text=How to use these apps");
+    await expect(old.locator("code")).toHaveText(url);
 
     // a change keeps the link; the other person sees it on coming back
     await page.evaluate(() => changeList(lists[0].id, { name: "Games", remove: ["md-docs"] }));
@@ -314,7 +328,7 @@ test.describe("your own app lists", () => {
     await page.evaluate(() => sendList("/api/lists", { method: "POST", body: { name: "Mean list", note: "Mean words", add: ["md-docs"] } }));
     await page.evaluate(() => sendList(`/api/lists/${lists[0].id}/link`, { method: "POST" }));
     await page.evaluate(() => { location.hash = `#list/${lists[0].id}/share`; });
-    await expect(page.locator("#ls-url")).toContainText("/list/#");
+    await expect(page.locator("#ls-url")).toContainText("/list/");
     const url = await page.locator("#ls-url").textContent();
 
     const other = await (await browser.newContext({ ...phone })).newPage();
