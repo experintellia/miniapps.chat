@@ -150,6 +150,26 @@ test.describe("your own app lists", () => {
     expect(page.errors).toEqual([]);
   });
 
+  test("a change that waits doesn't end up in another account", async ({ browser }) => {
+    const ann = await device(browser, "waiting"), bo = await device(browser, "other");
+    const token = await bo.evaluate(() => storeToken());
+    let answer;
+    const held = new Promise((r) => { answer = r; });
+    await ann.route("**/api/lists", async (r) => { if (r.request().method() === "POST") await held; await r.continue(); }, { times: 1 });
+    await ann.evaluate(() => { for (const name of ["First", "Second"]) window.last = sendList("/api/lists", { method: "POST", body: { name } }); });
+    await ann.waitForTimeout(200);
+    const tab = await ann.context().newPage(); // another tab signs in as Bo
+    await tab.goto(`${store.base}/`);
+    await tab.evaluate((t) => localStorage.setItem("xs_token", t), token);
+    await ann.waitForFunction((t) => meToken === t, token);
+    answer();
+    expect(await ann.evaluate(() => window.last)).toBe(null);
+    expect(await saved(bo)).toEqual([]);
+    await ann.waitForFunction(() => listsKnown !== null);
+    expect(await ann.evaluate(() => lists)).toEqual([]);
+    expect([...ann.errors, ...bo.errors]).toEqual([]);
+  });
+
   test("signed out: the button asks to sign in, and an app that left the store is named", async ({ browser }) => {
     const out = await device(browser);
     await out.evaluate(() => { location.hash = "#app/md-docs"; });

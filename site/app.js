@@ -1821,7 +1821,7 @@ function storeToken() { try { return localStorage.getItem(TOKEN_KEY); } catch { 
 function setStoreToken(t) {
   try { t ? localStorage.setItem(TOKEN_KEY, t) : localStorage.removeItem(TOKEN_KEY); } catch {}
   forgetSeen();
-  me = meToken = lists = null;
+  me = meToken = lists = listsKnown = listsVersion = null;
   if (!t) { renderAccount(); drawFavNote(); updateLive(); }
 }
 async function svc(path, { method = "GET", body, token } = {}) {
@@ -2240,7 +2240,7 @@ async function loadMe() {
 window.addEventListener("storage", (e) => {
   if (e.key !== TOKEN_KEY || (meToken && e.newValue === meToken)) return;
   forgetSeen();
-  me = meToken = favSync = lists = null;
+  me = meToken = favSync = lists = listsKnown = listsVersion = null;
   favError = false;
   if (!e.newValue) forgetMy();
   drawFavNote();
@@ -2530,10 +2530,11 @@ function sendList(path, options, now) {
   listError("");
   if (now) { now(); drawLists(); }
   listsSending++;
+  const token = meToken; // of who made the change: when its turn comes, somebody else may be signed in
   return queueLists(async () => {
-    const token = meToken;
     let res = null;
-    try { res = await svc(path, options); } catch (e) {
+    if (!token || storeToken() !== token) { listsSending--; return null; }
+    try { res = await svc(path, { ...options, token }); } catch (e) {
       listsSending--;
       if (storeToken() !== token) return null; // signed out meanwhile
       if (e.status === 404) await loadLists(); // deleted on another device
