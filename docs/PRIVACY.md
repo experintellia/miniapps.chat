@@ -42,7 +42,8 @@ After restoring a backup, delete the accounts again that were deleted since it w
    runs yours.
 4. Link the policy from both sign-in pages: the store's sign-in sheet and the service's `/login` (both do since #29;
    `/login` links to the first of `XDCSTORE_STORE_ORIGINS`).
-5. Set `xdcstore-service`, and the date under "Last updated".
+5. Set the repository variable `STORE_SERVICE_URL` (the deploy fills `xdcstore-service` from it), update the date
+   under "Last updated", and run the Pages workflow.
 
 ## Requests from people
 

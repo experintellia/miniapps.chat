@@ -896,6 +896,20 @@ test.describe("Privacy policy", () => {
     await page.click("[data-tab=profile]");
     await expect(signIn).toBeDisabled();
   });
+
+  test("in a beta, visitors without ?beta=1 never contact the service", async ({ page }) => {
+    await withMeta(page, { "xdcstore-service": "https://api.store.example", "xdcstore-beta": "on" });
+    const asked = [];
+    await page.route("https://api.store.example/**", (r) => { asked.push(r.request().url()); return r.fulfill({ status: 404, body: "" }); });
+    for (const hash of ["", "#profile", "#privacy", "#app/md-docs"]) {
+      await page.goto(`/${hash}`);
+      await page.waitForLoadState("networkidle");
+    }
+    expect(asked).toEqual([]);
+    // a tester's browser does (the app page's ratings and reviews)
+    await page.goto("/?beta=1#app/md-docs");
+    await expect.poll(() => asked.length).toBeGreaterThan(0);
+  });
 });
 
 test("the platform test opens from the About page, and Back returns there", async ({ page }) => {
