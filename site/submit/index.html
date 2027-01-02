@@ -8,20 +8,34 @@
 <!-- The catalog repository submissions go to. Self-hosted stores change this to their own. -->
 <meta name="xdcstore-repo" content="experintellia/miniapps.chat-data">
 <meta name="xdcstore-branch" content="main">
-<!-- The store's service (server/). When set and it has uploads on (XDCSTORE_SUBMIT=1), developers can
-     upload the .xdc here and the service opens the pull request; empty = GitHub only. -->
+<!-- The store's service (server/). When set, this page points to the same form there (/developer/submit), where
+     developers sign in, can also upload the .xdc, and the service opens the pull request; empty = GitHub only. -->
 <meta name="xdcstore-service" content="">
+<!-- The Forgejo servers the store reads releases from, besides GitHub, with spaces between them. The deploy fills in
+     "forgejo_servers" from the data repository's store.json. -->
+<meta name="xdcstore-forgejo-servers" content="codeberg.org">
+<!-- "service" when the service itself shows this page; parts with data-mode are for one of the two. -->
+<meta name="xdcstore-mode" content="static">
 <title>Submit an app · xdc store</title>
 <link rel="stylesheet" href="submit.css">
 </head>
 <body>
 <main>
-  <a href="../#profile" class="back">‹ Store</a>
-  <h1>Submit an app</h1>
-  <p class="lead">Send your webxdc mini app to the store. You fill in this form, we turn it into a pull request
+  <a href="../#profile" class="back" id="back">‹ Store</a>
+  <h1 id="title">Submit an app</h1>
+  <p class="lead" data-mode="static">Send your webxdc mini app to the store. You fill in this form, we turn it into a pull request
     on GitHub, and a reviewer tests the app before it is listed.</p>
 
-  <ol class="steps">
+  <p class="lead" data-mode="service" id="lead" hidden>Fill in this form. A reviewer tests the app before it is listed.</p>
+  <p class="closed" id="closed" role="status" hidden></p>
+  <section class="permanent" id="to-service" hidden>
+    <b>Easier with an account here</b>
+    <p>Sign in with Delta Chat or the Fediverse, and the store sends the app for you. You can also upload a file, see how the
+      review goes and change your texts later.</p>
+    <p><a class="btn primary" id="service-link">Sign in and submit</a></p>
+  </section>
+
+  <ol class="steps" data-mode="static">
     <li><b>Fill in the form.</b> It checks your entries as you type.</li>
     <li><b>Open the pull request.</b> GitHub asks you to sign in, makes a copy of the store's repository for
       you and proposes the file <code>catalog/&lt;your app&gt;.json</code>. Press <i>Propose changes</i> and
@@ -33,21 +47,20 @@
   </ol>
   <div class="permanent" id="permanent">
     <b>What you submit is public and stays public</b>
-    <p>The pull request shows everything you write here, the app and its review to anyone, and your GitHub account if you open it
-      yourself. It stays in the public history on GitHub, even if the app is turned down or you remove it later. We can take an
+    <p>The pull request shows everything you write here, the app and its review to anyone<span data-mode="static">, and your GitHub account if you open it
+      yourself</span><span data-mode="service" hidden>. Your store account isn't named in it</span>. It stays in the public history on GitHub, even if the app is turned down or you remove it later. We can take an
       app out of the store, but we can't fully delete its history. So leave out anything you might want deleted one day.</p>
     <p><a href="../#privacy">Privacy policy</a></p>
   </div>
 
-  <!-- Step 1, once: the developer profile. Kept in this browser for now; with store accounts it
-       becomes part of the account (login, issue #24). -->
-  <form id="dev" class="dev" novalidate>
+  <!-- Step 1, once: the developer profile. Kept in this browser. Both forms stay hidden until submit.js has set them up. -->
+  <form id="dev" class="dev" novalidate hidden>
     <fieldset>
       <legend>Your developer profile</legend>
       <p class="hint" style="margin:0">Before your first app: how you show up in the store, on every app you submit. You fill this in once; only the name is required.</p>
       <label>Developer name <small>Your name, handle or team.</small>
         <input name="dev_name" maxlength="60" required autocomplete="nickname" placeholder="Ada"></label>
-      <label>Profile link <small>Optional: your GitHub or Codeberg profile, website or Fediverse account.</small>
+      <label>Profile link <small>Optional: your GitHub or Forgejo profile, website or Fediverse account.</small>
         <input name="dev_url" type="url" autocomplete="url" placeholder="https://github.com/you"></label>
       <label>Donation link <small>Optional; a Donate button on all your apps.</small>
         <input name="dev_donate" type="url" placeholder="https://liberapay.com/you"></label>
@@ -59,31 +72,38 @@
     <button type="button" class="link" id="dev-edit">Edit profile</button>
   </div>
 
-  <form id="form" novalidate>
+  <form id="form" novalidate hidden autocomplete="off">
     <fieldset>
       <legend>The app</legend>
       <label>App id <small>Lowercase letters, digits and dashes. Becomes the file name and part of the store address.</small>
         <input name="app_id" required pattern="[a-z0-9][a-z0-9-]{1,48}[a-z0-9]" placeholder="shared-list" autocomplete="off"></label>
-      <div class="sources" role="radiogroup" aria-label="Where the .xdc comes from">
+      <p class="from" id="from" hidden></p>
+      <p class="from" id="kept" role="status" hidden></p>
+      <div class="sources" id="sources" role="radiogroup" aria-label="Where the .xdc comes from">
         <label class="source-card"><input type="radio" name="source" value="repo" checked>
           <span><span class="t"><b>GitHub releases</b> <em class="rec">Recommended</em></span>
           <small>Publish a release and the update comes to the store by itself, through a quick review.</small></span></label>
         <label class="source-card"><input type="radio" name="source" value="codeberg">
-          <span><span class="t"><b>Codeberg releases</b> <em class="rec">Recommended</em></span>
-          <small>The same for Codeberg (and other Forgejo or Gitea hosts).</small></span></label>
+          <span><span class="t"><b id="forgejo-title">Codeberg releases</b> <em class="rec">Recommended</em></span>
+          <small id="forgejo-hint"></small></span></label>
         <label class="source-card"><input type="radio" name="source" value="url">
           <span><b>A direct link to the .xdc</b>
-          <small>For other hosts. You send each update yourself.</small></span></label>
+          <small>For any other server. You send each update yourself.</small></span></label>
         <label class="source-card" id="source-upload" hidden><input type="radio" name="source" value="upload">
           <span><b>Upload the .xdc</b>
-          <small>No hosting needed. You upload each update yourself.</small></span></label>
+          <small>If it has no public repository. You upload each update yourself.</small></span></label>
       </div>
       <div data-source="repo codeberg">
-        <label><span data-source="repo">GitHub repository</span><span data-source="codeberg" hidden>Codeberg repository</span>
+        <label><span data-source="repo">GitHub repository</span><span data-source="codeberg" hidden><span id="forgejo-repo">Codeberg</span> repository</span>
           <small>The store watches its releases. Each new release with an .xdc becomes an update for review; after approval it's in the store.</small>
           <input name="repo" aria-required="true" placeholder="your-name/your-app" autocomplete="off"></label>
-        <label data-source="codeberg" hidden>Host <small>codeberg.org, or another Forgejo/Gitea server.</small>
-          <input name="forge" value="codeberg.org" autocomplete="off"></label>
+        <div data-source="codeberg" class="forge" hidden>
+          <label id="forge-row">Server <select name="forge"></select></label>
+          <div class="hint" id="forge-help"><p>This store reads releases from <span id="forge-list">codeberg.org</span>. If your app is on
+              another Forgejo server, ask the store to add it, or send a link to the .xdc and each update yourself.</p>
+            <p><a class="link" id="ask-server" target="_blank" rel="noopener">Ask to add a server</a>
+              <button type="button" class="link" id="use-link">Use a direct link</button></p></div>
+        </div>
         <label>Release file name <small>Only if a release has more than one .xdc.</small>
           <input name="asset" placeholder="my-app.xdc" autocomplete="off"></label>
       </div>
@@ -94,7 +114,7 @@
           <input name="source_code_url" type="url" aria-required="true" placeholder="https://codeberg.org/you/my-app"></label>
       </div>
       <div data-source="upload" hidden>
-        <label>The .xdc file <small>Up to 20 MB. The store ships exactly this file. For an update, upload the new file again.</small>
+        <label><span id="file-label">The .xdc file</span> <small>Up to 20 MB. The store ships exactly this file. For an update, upload the new file again.</small>
           <input name="xdc_file" type="file" aria-required="true" accept=".xdc"></label>
         <label>Source code <small>Optional, https.</small>
           <input name="upload_source_code_url" type="url" placeholder="https://codeberg.org/you/my-app"></label>
@@ -142,23 +162,22 @@
     </fieldset>
 
     <section class="result">
-      <h2>Your submission file</h2>
+      <h2 data-mode="static">Your submission file</h2><h2 data-mode="service" hidden>Send it</h2>
       <ul id="problems" class="problems"></ul>
       <p id="problems-count" class="visually-hidden" role="status"></p>
-      <pre id="preview" class="preview"></pre>
-      <label class="radio" id="accept-row" hidden><input type="checkbox" name="accept_public" value="1">
+      <pre id="preview" class="preview" data-mode="static"></pre>
+      <label class="radio" id="accept-row" data-mode="service" hidden><input type="checkbox" name="accept_public" value="1">
         <span>I understand that the submission, the app and its review are public on GitHub and stay in its history, even if the app is
           removed later.</span></label>
-      <p class="hint" id="permanent-hint">The pull request is public and can't be fully deleted later. GitHub may show the email address of your account in it, unless you
+      <p class="hint" id="permanent-hint" data-mode="static">The pull request is public and can't be fully deleted later. GitHub may show the email address of your account in it, unless you
         <a href="https://docs.github.com/en/account-and-profile/how-tos/email-preferences/setting-your-commit-email-address" target="_blank" rel="noopener">keep it private</a>.</p>
       <div class="actions">
-        <a id="open-pr" class="btn primary" role="link" tabindex="0" target="_blank" rel="noopener" aria-disabled="true" aria-describedby="problems permanent-hint">Open the pull request on GitHub</a>
-        <button type="button" id="upload" class="btn primary" hidden aria-disabled="true" aria-describedby="problems">Send to the store</button>
-        <button type="button" id="copy" class="btn">Copy the file</button>
+        <a id="open-pr" data-mode="static" class="btn primary" role="link" tabindex="0" target="_blank" rel="noopener" aria-disabled="true" aria-describedby="problems permanent-hint">Open the pull request on GitHub</a>
+        <button type="button" id="upload" data-mode="service" class="btn primary" hidden aria-disabled="true" aria-describedby="problems">Send to the store</button>
+        <button type="button" id="copy" data-mode="static" class="btn">Copy the file</button>
       </div>
       <p id="upload-status" class="hint" aria-live="polite"></p>
-      <p class="hint" id="github-hint">No GitHub account? Copy the file and send it to the store's maintainers another way. Signing in with
-        Delta Chat or the Fediverse, so the store opens the pull request for you, is planned.</p>
+      <p class="hint" id="github-hint" data-mode="static">No GitHub account? Copy the file and send it to the store's maintainers another way.</p>
     </section>
   </form>
 </main>

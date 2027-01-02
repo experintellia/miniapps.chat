@@ -1,5 +1,7 @@
-// Guided submit form: builds catalog/<id>.json, checks it with the same rules as CI (schema.js) and
-// opens GitHub's "new file" page with it, which forks the repository and proposes a pull request.
+// Guided submit form: builds catalog/<id>.json and checks it with the same rules as CI (schema.js). In the static
+// store it opens GitHub's "new file" page with it, which forks the repository and proposes a pull request. The
+// store's service shows the same form to signed-in developers (/developer/submit) and sends it itself
+// (server/src/submit.rs), also for changes: ?app=<id> is an app in the store, ?pr=<number> an open submission.
 import { CATEGORIES, TOPICS, BEHAVIOURS, BEHAVIOUR_ICONS, BEHAVIOUR_GROUPS, SHARES_NOTHING, NEEDS_UPDATES, NEEDS_REALTIME, LIMITS, validate, toFile } from "./schema.js";
 
 const $ = (s) => document.querySelector(s);
@@ -7,16 +9,26 @@ const form = $("#form");
 const REPO = document.querySelector('meta[name="xdcstore-repo"]').content;
 const BRANCH = document.querySelector('meta[name="xdcstore-branch"]').content;
 const SERVICE = (document.querySelector('meta[name="xdcstore-service"]')?.content || "").replace(/\/+$/, "");
-let sending = false; // an upload is on its way (or done)
-const DRAFT = "xdcstore-submit-draft";
-const PROFILE = "xdcstore-developer";
+const FORGEJO = document.querySelector('meta[name="xdcstore-forgejo-servers"]').content.split(/\s+/).filter(Boolean);
+const ON_SERVICE = document.querySelector('meta[name="xdcstore-mode"]')?.content === "service";
+for (const e of document.querySelectorAll("[data-mode]")) e.hidden = (e.dataset.mode === "service") !== ON_SERVICE;
+if (SERVICE && !ON_SERVICE) {
+  $("#to-service").hidden = false;
+  $("#service-link").href = `${SERVICE}/developer/submit`;
+}
+let editing = null; // what the service gave us to change: { id, sub, update, pr }
+let sending = false; // the form is on its way (or done)
+// On the service they end in the account's number (see load), so whoever signs in next in this browser neither
+// sees what somebody typed nor sends an app under their name.
+let DRAFT = "xdcstore-submit-draft";
+let PROFILE = "xdcstore-developer";
 
-// ---------- step 1: the developer profile (once; becomes part of the store account later) ----------
+// ---------- step 1: the developer profile (once) ----------
 const devForm = $("#dev");
 function loadProfile() {
   try { return JSON.parse(localStorage.getItem(PROFILE) || "null"); } catch { return null; }
 }
-let profile = loadProfile();
+let profile = ON_SERVICE ? null : loadProfile();
 function showProfile() {
   const has = Boolean(profile?.name);
   devForm.hidden = has;
@@ -39,7 +51,8 @@ devForm.addEventListener("submit", (e) => {
   says("dev_donate", bad(donate) ? "Use a link that starts with https://" : "");
   if (!devForm.reportValidity()) return; // focuses the first field with a problem and says what's wrong
   profile = { name, ...(url ? { url } : {}), ...(donate ? { donate } : {}) };
-  try { localStorage.setItem(PROFILE, JSON.stringify(profile)); } catch { /* private mode: kept for this visit */ }
+  // while changing one app, this is about that app alone
+  if (!editing) try { localStorage.setItem(PROFILE, JSON.stringify(profile)); } catch { /* private mode: kept for this visit */ }
   showProfile();
   update();
   focusStep(form);
@@ -52,7 +65,37 @@ function focusStep(step) {
   title.tabIndex = -1;
   title.focus();
 }
-if (SERVICE) $("#source-upload").hidden = false;
+if (ON_SERVICE) $("#source-upload").hidden = false;
+
+// ---------- the Forgejo servers this store reads releases from ----------
+const list = (words, or) => (words.length < 2 ? words.join("") : `${words.slice(0, -1).join(", ")} ${or} ${words.at(-1)}`);
+const serverName = (host) => (host === "codeberg.org" ? "Codeberg" : host);
+$("#forgejo-title").textContent = `${FORGEJO.length === 1 ? serverName(FORGEJO[0]) : "Forgejo"} releases`;
+$("#forgejo-hint").textContent = `The same for ${list(FORGEJO.map(serverName), "and")}. On another Forgejo server? Choose this to see what you can do.`;
+$("#forgejo-repo").textContent = FORGEJO.length === 1 ? serverName(FORGEJO[0]) : "Forgejo";
+$("#forge-list").textContent = list(FORGEJO, "and");
+form.elements.namedItem("forge").append(...FORGEJO.map((h) => el("option", { value: h }, h)));
+$("#forge-row").hidden = FORGEJO.length === 1;
+$("#ask-server").href = `https://github.com/${REPO}/issues/new?${new URLSearchParams({ title: "Add a Forgejo server: ",
+  body: "Address of the server:\nApp I want to submit:\n" })}`;
+form.querySelector('.source-card:has([value="codeberg"])').hidden = !FORGEJO.length; // a store can leave them out
+const pickSource = (source) => { form.elements.namedItem("source").value = source; update(); };
+$("#use-link").addEventListener("click", () => { pickSource("url"); form.elements.namedItem("xdc_url").focus(); });
+/** The server in a pasted repository link, or "" for just owner/name. */
+const hostIn = (repo) => /^https?:\/\/([^/]+)\//i.exec(repo)?.[1].toLowerCase().replace(/^www\./, "") || "";
+// a pasted link says which server it is, so the form follows it
+form.elements.namedItem("repo").addEventListener("change", (e) => {
+  const host = hostIn(e.target.value.trim());
+  if (FORGEJO.includes(host)) form.elements.namedItem("forge").value = host;
+  if (host) pickSource(host === "github.com" || !FORGEJO.length ? "repo" : "codeberg");
+});
+// and choosing another server by hand drops the one in the link
+const repoPath = (repo) => repo.replace(/^https?:\/\/[^/]+\//i, "").replace(/\/releases(\/.*)?$/, "").replace(/\/+$/, "").replace(/\.git$/, "");
+form.addEventListener("change", (e) => {
+  if (e.target.name !== "source" && e.target.name !== "forge") return;
+  const repo = form.elements.namedItem("repo");
+  repo.value = repoPath(repo.value.trim());
+});
 
 function el(tag, attrs = {}, ...kids) {
   const e = document.createElement(tag);
@@ -109,8 +152,8 @@ function collect() {
   const sub = { subtitle: get("subtitle"), description: get("description"), category: get("category") };
   const source = f.get("source");
   if (source === "repo" || source === "codeberg") {
-    const host = source === "codeberg" ? (get("forge") || "codeberg.org").toLowerCase().replace(/^https?:\/\//, "").replace(/\/.*$/, "") : "github.com";
-    sub.repo = get("repo").replace(/^https?:\/\/[^/]+\//, "").replace(/\/+$/, "").replace(/\.git$/, "");
+    const host = hostIn(get("repo")) || (source === "codeberg" ? get("forge") : "github.com");
+    sub.repo = repoPath(get("repo"));
     if (host !== "github.com") sub.forge = host;
     if (get("asset")) sub.asset = get("asset");
   } else if (source === "upload") {
@@ -197,26 +240,22 @@ function update() {
   const source = form.elements.namedItem("source").value;
   for (const d of form.querySelectorAll("[data-source]")) d.hidden = !d.dataset.source.split(" ").includes(source);
   const { id, sub } = collect();
-  problems = validate(sub, id || undefined).map(explain);
+  problems = validate(sub, id || undefined, FORGEJO).map(explain);
   if (!id) problems.unshift({ text: "Choose an app id.", field: control("app_id") });
   const upload = source === "upload";
   if (upload) {
     const file = form.elements.namedItem("xdc_file").files[0];
-    if (!file) problems.push({ text: "Choose the .xdc file.", field: control("xdc_file") });
-    else if (file.size > 20 * 1024 * 1024) problems.push({ text: "The .xdc is larger than 20 MB.", field: control("xdc_file") });
-    if (!form.elements.namedItem("accept_public").checked) problems.push({ text: "Confirm that the submission is public and stays public.", field: control("accept_public") });
+    if (!file && !editing) problems.push({ text: "Choose the .xdc file.", field: control("xdc_file") });
+    else if (file?.size > 20 * 1024 * 1024) problems.push({ text: "The .xdc is larger than 20 MB.", field: control("xdc_file") });
   }
-  $("#open-pr").hidden = upload;
-  $("#upload").hidden = !upload;
-  $("#accept-row").hidden = !upload;
-  $("#permanent-hint").hidden = upload; // uploads have the checkbox above instead
-  $("#github-hint").hidden = upload;
+  if (ON_SERVICE && !form.elements.namedItem("accept_public").checked)
+    problems.push({ text: "Confirm that the submission is public and stays public.", field: control("accept_public") });
   $("#upload").setAttribute("aria-disabled", String(problems.length > 0 || sending));
   showProblems();
   const file = toFile(sub);
   $("#preview").textContent = `catalog/${id || "<app id>"}.json\n\n${file}`;
   const link = $("#open-pr");
-  if (problems.length || upload) {
+  if (problems.length || ON_SERVICE) {
     link.removeAttribute("href");
     link.setAttribute("aria-disabled", "true");
   } else {
@@ -224,23 +263,27 @@ function update() {
     link.href = `https://github.com/${REPO}/new/${BRANCH}?${q}`;
     link.setAttribute("aria-disabled", "false");
   }
-  try { localStorage.setItem(DRAFT, JSON.stringify({ id, source, sub })); } catch { /* private mode */ }
+  if (!sending) try { localStorage.setItem(DRAFT, JSON.stringify({ id, source, sub, ...(editing ? { from: editing.from } : {}) })); } catch { /* private mode */ }
 }
+const forgetDraft = () => { try { localStorage.removeItem(DRAFT); } catch { /* private mode */ } };
 
 function restore() {
   let d;
   try { d = JSON.parse(localStorage.getItem(DRAFT) || "null"); } catch { return; }
-  if (!d) return;
+  if (d) fillIn(d);
+}
+function fillIn(d) {
   const field = (k) => form.elements.namedItem(k);
   field("app_id").value = d.id || "";
   field("source").value = d.source || "repo";
-  if (d.sub?.forge) field("forge").value = d.sub.forge;
   const s = d.sub || {};
-  if (s.name) field("app_name").value = s.name;
+  if (FORGEJO.includes(s.forge)) field("forge").value = s.forge;
+  field("app_name").value = s.name || "";
   if (s.upload && s.source_code_url) field("upload_source_code_url").value = s.source_code_url;
-  if (d.source === "upload" && !SERVICE) field("source").value = "repo";
+  if (d.source === "upload" && !ON_SERVICE) field("source").value = "repo";
   for (const k of ["repo", "asset", "xdc_url", "source_code_url", "subtitle", "description", "before_you_start", "category", "license", "contact_note"])
-    if (s[k] && field(k)) field(k).value = s[k];
+    if (field(k)) field(k).value = s[k] || "";
+  if (s.forge && !FORGEJO.includes(s.forge) && s.repo) field("repo").value = `https://${s.forge}/${s.repo}`; // a server the store doesn't read (any more)
   field("screenshot_urls").value = (s.screenshot_urls || []).join("\n");
   field("rights_confirmed").checked = s.rights_confirmed === true;
   drawTags();
@@ -263,39 +306,115 @@ $("#copy").addEventListener("click", async () => {
   await navigator.clipboard.writeText(toFile(sub)).then(() => { $("#copy").textContent = "Copied"; }, () => { $("#copy").textContent = "Copy failed"; });
   setTimeout(() => { $("#copy").textContent = "Copy the file"; }, 2000);
 });
-// Upload: the service checks the basics and opens the pull request itself (server/src/submit.rs).
+// On the service: it checks the basics and opens the pull request itself (server/src/submit.rs).
 $("#upload").addEventListener("click", async () => {
   if (sending) return;
   if (problems.length) return goToFirstProblem();
   const { id, sub } = collect();
-  delete sub.upload;
   const body = new FormData();
   body.set("app_id", id);
   body.set("meta", JSON.stringify(sub));
   body.set("accept_public", "1");
-  body.set("xdc", form.elements.namedItem("xdc_file").files[0]);
+  if (editing?.update) body.set("update", "1");
+  const file = form.elements.namedItem("xdc_file").files[0];
+  if (sub.upload && file) body.set("xdc", file);
   const status = $("#upload-status");
   const busy = (on) => { sending = on; $("#upload").setAttribute("aria-disabled", String(on)); };
   busy(true); // not disabled, which would drop the keyboard focus
   status.textContent = "Sending…";
   try {
-    const res = await fetch(`${SERVICE}/api/submit`, { method: "POST", body });
+    const res = await fetch(`/api/dev/submissions${editing?.pr ? `/${editing.pr}` : ""}`, { method: "POST", headers: { "x-xdcstore": "1" }, body });
     const out = await res.json().catch(() => ({}));
+    if (res.status === 401) { // the draft is kept
+      const here = encodeURIComponent(location.pathname + location.search);
+      status.replaceChildren("You aren't signed in anymore. What you typed is kept. ", el("a", { href: `/login?next=${here}` }, "Sign in again"));
+      busy(false);
+      return;
+    }
     if (!res.ok) {
       status.textContent = [out.error || `The store answered ${res.status}.`, ...(out.problems || [])].join(" ");
       busy(false);
       return;
     }
-    status.replaceChildren("Sent. Your pull request is ", el("a", { href: out.url, target: "_blank", rel: "noopener" }, `#${out.number}`),
-      ". The checks run there; a reviewer takes it from there.");
-    try { localStorage.removeItem(DRAFT); } catch { /* private mode */ }
+    forgetDraft();
+    location.href = `/developer/submission/${editing?.pr || out.number}`;
   } catch {
-    status.textContent = "Couldn't reach the store's service. Try again later.";
+    status.textContent = "Couldn't reach the store. Try again later.";
     busy(false);
   }
 });
+
+/** What the service says about ?app= and ?pr=, and whether submissions are open at all. */
+async function load() {
+  const q = new URLSearchParams(location.search), app = q.get("app"), pr = q.get("pr");
+  if (pr) { $("#back").href = `/developer/submission/${Number(pr)}`; $("#back").textContent = "‹ Submission"; }
+  else if (app) { $("#back").href = `/developer/app/${encodeURIComponent(app)}`; $("#back").textContent = "‹ App"; }
+  else $("#back").textContent = "‹ Your apps";
+  const ask = pr ? `?pr=${Number(pr)}` : app ? `?app=${encodeURIComponent(app)}` : "";
+  const res = await fetch(`/api/dev/form${ask}`).catch(() => null);
+  if (res?.status === 401) { location.href = `/login?next=${encodeURIComponent(location.pathname + location.search)}`; return false; }
+  const out = (await res?.json().catch(() => null)) || {};
+  if (!res?.ok || !out.open) {
+    $("#closed").textContent = !res ? "Couldn't reach the store. Try again later." : out.error || "Submissions aren't open yet.";
+    $("#closed").hidden = false;
+    for (const s of ["#dev", "#dev-summary", "#form", "#permanent", "#lead"]) $(s).hidden = true;
+    return false;
+  }
+  DRAFT += `:${out.me}`;
+  PROFILE += `:${out.me}`;
+  profile = loadProfile();
+  if (out.id) {
+    DRAFT += pr ? `:pr:${Number(pr)}` : `:app:${out.id}`;
+    startEditing({ ...out, pr: pr ? Number(pr) : null, from: JSON.stringify(out.sub) });
+  }
+  return true;
+}
+/** What was typed before and never sent, unless the app changed since: then it would undo that change. */
+function restoreChange(e) {
+  let d = null;
+  try { d = JSON.parse(localStorage.getItem(DRAFT) || "null"); } catch { /* private mode */ }
+  if (d?.from !== e.from) return forgetDraft();
+  const { author, author_url, donate, ...typed } = d.sub;
+  const before = JSON.stringify(collect().sub);
+  if (author) profile = { name: author, ...(author_url ? { url: author_url } : {}), ...(donate ? { donate } : {}) };
+  fillIn({ ...d, id: e.id, sub: typed });
+  if (JSON.stringify(collect().sub) === before) return;
+  const again = el("button", { type: "button", class: "link" }, "Start over");
+  again.addEventListener("click", () => { forgetDraft(); location.reload(); });
+  $("#kept").replaceChildren("This is what you typed before. It wasn't sent yet. ", again);
+  $("#kept").hidden = false;
+}
+function startEditing(e) {
+  editing = e;
+  const { sub } = e, kind = sub.repo ? (sub.forge ? "codeberg" : "repo") : sub.upload ? "upload" : "url";
+  if (sub.author) profile = { name: sub.author, ...(sub.author_url ? { url: sub.author_url } : {}), ...(sub.donate ? { donate: sub.donate } : {}) };
+  $("#title").textContent = e.pr ? "Change your submission" : "Change the store page";
+  document.title = document.title.replace("Submit an app", $("#title").textContent);
+  $("#lead").textContent = e.pr ? "The automatic checks run again, then a reviewer looks at it." : "A reviewer looks at the change before the store shows it.";
+  fillIn({ id: e.id, source: kind, sub });
+  restoreChange(e);
+  form.elements.namedItem("app_id").readOnly = true;
+  $("#file-label").textContent = "New .xdc file, if it changed";
+  const fixed = e.update && kind !== "url";
+  // an uploaded app stays one, and the other way round
+  for (const i of form.querySelectorAll('input[name="source"]')) i.closest(".source-card").hidden = (i.value === "upload") !== (kind === "upload");
+  $("#sources").hidden = e.update || kind === "upload";
+  if (fixed && sub.repo) {
+    $("#from").textContent = `From the releases of ${sub.forge || "github.com"}/${sub.repo}. The store finds new versions by itself.`;
+    $("#from").hidden = false;
+    for (const d of form.querySelectorAll("[data-source]")) d.classList.add("fixed");
+  }
+  $("#upload").textContent = e.pr ? "Save the changes" : "Send the change";
+}
 drawTags();
 drawBehaviours();
-showProfile();
-restore();
-update();
+// Back shows the page as it was, and the app may have changed since
+addEventListener("pageshow", (e) => { if (e.persisted && ON_SERVICE) location.reload(); });
+if (ON_SERVICE) {
+  form.hidden = devForm.hidden = true;
+  if (await load()) { if (!editing) restore(); showProfile(); update(); }
+} else {
+  showProfile();
+  restore();
+  update();
+}

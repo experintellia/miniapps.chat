@@ -9,6 +9,8 @@ import path from "node:path";
 import zlib from "node:zlib";
 import { readZip, safeName } from "../scripts/review/zip.mjs";
 import { inspect, parseManifest, checkSubmission, diffFiles, provenance, curatedIds, listingChanges, oddManifestLines } from "../scripts/review/check.mjs";
+import { forgejoServers } from "../scripts/data.mjs";
+import { versionOf } from "../scripts/review/listed.mjs";
 import { validate } from "../site/submit/schema.js";
 import { parseJson, aiConfig, refreshIdentityToken, FEDERATION_AUDIENCE } from "../scripts/review/ai.mjs";
 import { comment, plain } from "../scripts/review/ai-comment.mjs";
@@ -430,6 +432,44 @@ test("a listed update is compared with the version in the store and with its sto
   assert.deepEqual(codes(await check({}, {}, { head_ref: "submission/shared-list-1a2b", same_repo: true }), "error"), ["listed"]);
 });
 
+test("an app that its developer takes over is compared with its page in catalog.json", async (t) => {
+  const { root, write } = listedData(t);
+  const claim = { repo: "ada/list", forge: "codeberg.org", asset: "list-1.xdc", version: "v1", sha256: JSON.parse(fs.readFileSync(path.join(root, "pins.json"), "utf8"))["Shared-List"].sha256,
+    name: "Shared List", author: "Ada", subtitle: "Who brings what", description: "Lists.", category: "organisation", behaviour: ["collaborative"], license: "MIT", rights_confirmed: true, claimed: true };
+  const mock = path.join(root, "mock.mjs"), repo = { full_name: "store/catalog", default_branch: "main" };
+  fs.writeFileSync(mock, `globalThis.fetch = async (url) => {
+    const u = String(url);
+    if (/pulls\\/5$/.test(u)) return Response.json(${JSON.stringify({ title: "t", user: { login: "store" }, head: { sha: "a".repeat(40), ref: "submission/claim/shared-list-1a2b3c4d", repo }, base: { sha: "b", ref: "main", repo } })});
+    if (/pulls\\/5\\/files/.test(u)) return Response.json([{ filename: "catalog/shared-list.json", status: "added" }]);
+    if (/catalog\\/shared-list.json/.test(u)) return Response.json(${JSON.stringify(claim)});
+    return new Response("", { status: 404 });
+  };`);
+  spawnSync(process.execPath, ["--import", mock, "scripts/review/run.mjs", "--out", path.join(root, "out"), "--no-shots", "--xdc", FIXTURE, "--pr", "5", "--repo", "store/catalog"],
+    { cwd: new URL("..", import.meta.url).pathname, env: { ...process.env, STORE_DATA: root } });
+  const read = (f) => JSON.parse(fs.readFileSync(path.join(root, "out", f), "utf8"));
+  const [app] = read("index.json").apps, report = read("shared-list/report.json");
+  assert.deepEqual(report.findings.filter((f) => f.level === "error"), []);
+  assert.deepEqual([app.update, app.update_from.version], [true, "v1"]);
+  // the store's own tag stays by itself (scripts/build_apps.py), so it isn't a change
+  assert.deepEqual(report.listing_changes.map((c) => [c.field, c.before]), [["author", null], ["subtitle", "A list"], ["category", "finance"], ["license", null]]);
+  assert.equal(read("shared-list/changes.json").changed.length, 0);
+});
+
+test("release watcher: an app that its developer took over keeps getting updates", async () => {
+  const { newerRelease, bumped } = await import("../scripts/review/watch-releases.mjs");
+  const sub = { repo: "ada/list", asset: "list-1.22.xdc", version: "v1.22", sha256: "0".repeat(64), claimed: true };
+  const rel = (tag, day, ...names) => ({ tag, published_at: `2026-12-${day}T00:00:00Z`, assets: names.map((name) => ({ name })) });
+  const now = rel("v1.22", "01", "list-1.22.xdc");
+  const next = newerRelease({ sub }, [rel("v1.23", "10", "list-1.23.xdc", "list-1.23-debug.xdc"), now]);
+  assert.equal(next.asset.name, "list-1.23.xdc");
+  const file = JSON.parse(bumped({ sub, tag: "v1.23", asset: next.asset.name }));
+  assert.deepEqual(file, { ...sub, asset: "list-1.23.xdc", version: "v1.23" });
+  assert.deepEqual(listingChanges(sub, file), []); // no warning for the version in the name
+  assert.equal(listingChanges(sub, { ...file, asset: "other.xdc" }).length, 1);
+  // several apps in one release: never another one
+  assert.equal(newerRelease({ sub, exact: true }, [rel("v2", "10", "other.xdc"), now]), null);
+});
+
 test("Codeberg releases are read through the Forgejo API", async () => {
   const { releasesOf } = await import("../scripts/review/check.mjs");
   const seen = [];
@@ -444,6 +484,39 @@ test("Codeberg releases are read through the Forgejo API", async () => {
     assert.equal(seen[0], "https://codeberg.org/api/v1/repos/ada/app/releases?limit=20");
     assert.deepEqual([r[0].tag, r[0].assets[0].url], ["v3", "https://codeberg.org/ada/app/releases/download/v3/app.xdc"]);
   } finally { globalThis.fetch = real; }
+});
+
+test("releases are read only from the store's Forgejo servers, and only files they have themselves", async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "srv-"));
+  const set = (servers) => fs.writeFileSync(path.join(root, "store.json"), JSON.stringify({ format: 1, forgejo_servers: servers }));
+  assert.deepEqual(forgejoServers(path.join(root, "missing")), ["codeberg.org"]);
+  set(undefined);
+  assert.deepEqual(forgejoServers(root), ["codeberg.org"]);
+  set(["forge.example"]);
+  assert.deepEqual(forgejoServers(root), ["forge.example"]);
+
+  const run = (forge) => spawnSync(process.execPath, ["--input-type=module", "-e", `
+    const asked = [];
+    globalThis.fetch = async (u) => { asked.push(String(u)); return new Response(JSON.stringify([{ tag_name: "v1", assets: [
+      { name: "a.xdc", browser_download_url: "https://forge.example/ada/app/releases/download/v1/a.xdc" },
+      { name: "b.xdc", browser_download_url: "https://elsewhere.example/b.xdc" }] }])); };
+    const { releasesOf } = await import(${JSON.stringify(new URL("../scripts/review/check.mjs", import.meta.url).href)});
+    const got = await releasesOf({ repo: "ada/app", forge: ${JSON.stringify(forge)} }).then((r) => r[0].assets.map((a) => a.name), (e) => e.message);
+    console.log(JSON.stringify({ asked, got }));`], { env: { ...process.env, STORE_DATA: root }, encoding: "utf8" });
+  assert.deepEqual(JSON.parse(run("forge.example").stdout), { asked: ["https://forge.example/api/v1/repos/ada/app/releases?limit=20"], got: ["a.xdc"] });
+  const other = JSON.parse(run("git.example").stdout);
+  assert.deepEqual(other.asked, []);
+  assert.match(other.got, /git\.example is not one of the store's Forgejo servers/);
+
+  const pin = { version: "v1", sha256: "a".repeat(64), urls: ["https://forge.example/ada/app/releases/download/v1/a.xdc"] };
+  assert.equal(versionOf(pin, ["codeberg.org"]), null);
+  assert.equal(versionOf(pin, ["forge.example"]).forge, "forge.example");
+  const sub = { repo: "ada/app", forge: "forge.example", subtitle: "x", description: "x", category: "tool", license: "MIT", rights_confirmed: true };
+  assert.deepEqual(validate(sub, "my-app", ["forge.example"]), []);
+  assert.match(validate(sub, "my-app", ["codeberg.org"]).join(), /is on forge\.example, but this store reads releases only from github\.com, codeberg\.org/);
+  const listed = { repo: "ada/app", forge: "forge.example", asset: "a.xdc", version: "v1", listed: true };
+  assert.deepEqual(validate(listed, "my-app", ["forge.example"]), []);
+  assert.match(validate(listed, "my-app", ["codeberg.org"]).join(), /one of the store's Forgejo servers/);
 });
 
 test("schema: forge and author_url", () => {
@@ -473,6 +546,19 @@ test("provenance: the xdcget marker and curated ids only from the import's own b
   assert.deepEqual(provenance("my-app", plainSub, { pr: { head_ref: "submit/x", same_repo: false }, curated }), []);
   // an update of an app that was imported before keeps the marker
   assert.deepEqual(provenance("shared-list", sub, { pr: { head_ref: "update/shared-list", same_repo: true }, curated, previous: { sub } }), []);
+  // the app's developer takes the page over: only on the service's own branches, for any app in catalog.json
+  const claim = { ...plainSub, claimed: true };
+  const service = { head_ref: "submission/claim/other-1a2b3c4d", same_repo: true };
+  assert.deepEqual(provenance("other", claim, { pr: service, curated }), []);
+  // also when an update moved the app's version before
+  assert.deepEqual(provenance("other", claim, { pr: service, curated, previous: { sub: { repo: claim.repo, forge: claim.forge, listed: true } } }), []);
+  assert.deepEqual(codes(provenance("other", claim, { pr: { ...service, same_repo: false }, curated })), ["error:claimed", "error:curated-id"]);
+  assert.deepEqual(codes(provenance("other", claim, { pr: { ...service, head_ref: "submission/other-1a2b3c4d" }, curated })), ["error:claimed", "error:curated-id"]);
+  assert.deepEqual(codes(provenance("shared-list", claim, { pr: service, curated })), ["error:claimed", "error:curated-id"]);
+  assert.deepEqual(codes(provenance("other", plainSub, { pr: service, curated })), ["error:curated-id"]);
+  // the build only follows it to the same source
+  assert.deepEqual(codes(provenance("other", { ...claim, repo: "b/other" }, { pr: service, curated, previous: { sub: claim } })), ["error:claimed"]);
+  assert.deepEqual(provenance("other", claim, { pr: { head_ref: "update/other", same_repo: true }, curated, previous: { sub: claim } }), []);
   // local files can't be verified
   assert.deepEqual(codes(provenance("other-app", sub, {})), ["warn:imported"]);
   // and the check reports it, so the review can't approve it

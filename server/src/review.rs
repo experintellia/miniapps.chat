@@ -243,6 +243,12 @@ pub struct Approve {
     note: String,
 }
 
+/// Whether an app in a review bundle is new. One that its developer takes over has no file yet, so it isn't marked as
+/// an update, but it has been in the store, and keeps the people who manage it.
+fn is_new(entry: &Value, file: &Value) -> bool {
+    entry["update"] != true && file["claimed"] != true
+}
+
 /// Approve: merge the pull request, commit the approved screenshots, leave a comment.
 pub async fn approve(
     State(st): State<Arc<AppState>>,
@@ -312,6 +318,7 @@ pub async fn approve(
     // catalog file pinned to the exact .xdc that was reviewed, and the approved screenshots.
     let mut files = vec![];
     let mut chosen = BTreeMap::new();
+    let mut new: Vec<String> = vec![];
     let mut edited: Vec<String> = vec![];
     let mut checklists: Vec<String> = vec![];
     if let Some(id) = body
@@ -344,6 +351,9 @@ pub async fn approve(
         })?;
         if !changed.is_empty() {
             edited.push(format!("{id} ({})", changed.join(", ")));
+        }
+        if is_new(a, &serde_json::from_slice(&pinned).unwrap_or_default()) {
+            new.push(id.to_string());
         }
         files.push((format!("catalog/{id}.json"), pinned));
         if let Some(answers) = body.polished.get(id).filter(|a| !a.is_empty()) {
@@ -395,6 +405,13 @@ pub async fn approve(
     land(st.forge.as_ref(), &pr, files, &what, &steps.join(", "))
         .await
         .map_err(internal)?;
+    // an id of an app that left the store before: whoever managed that one doesn't manage this one
+    if let Some(known) = st.catalog.apps().await {
+        for id in new.iter().filter(|id| !known.contains_key(*id)) {
+            st.db.new_app(id).map_err(internal)?;
+        }
+    }
+    settle(&st, n, "merged").await;
     for (id, picked) in &chosen {
         st.db
             .record_decision(
@@ -637,12 +654,35 @@ pub async fn request_changes(
     Ok(Json(json!({ "ok": true })).into_response())
 }
 
+/// A pull request is over: what that means for who sent it, and its review results can go.
+async fn settle(st: &AppState, n: u64, state: &str) {
+    if let Err(e) = st.db.settle_submission(n, state) {
+        tracing::error!("submission #{n} is {state}: {e:#}");
+    }
+    st.recent.forget(n);
+    st.recent.forget_open();
+    bundles::drop_old(&st.cfg.data_dir, move |x| x == n).await;
+}
+
 /// Forge webhooks. Today they are only verified and logged; this is where "new submission"
 /// notifications and re-checks go later.
 pub async fn webhook(State(st): State<Arc<AppState>>, headers: HeaderMap, body: Bytes) -> Response {
     match st.forge.verify_webhook(&headers, &body) {
         Ok(WebhookEvent::PullRequest(n)) => {
             tracing::info!("webhook: pull request #{n} changed");
+            st.recent.forget(n);
+            st.recent.forget_open();
+            // so that a merge on the forge itself counts right away, not when its sender looks next
+            if st.db.is_open_submission(n).unwrap_or(false) {
+                let st = st.clone();
+                tokio::spawn(async move {
+                    match st.forge.pull_request(n).await {
+                        Ok(pr) if pr.state != "open" => settle(&st, n, &pr.state).await,
+                        Ok(_) => {}
+                        Err(e) => tracing::warn!("pull request #{n}: {e:#}"),
+                    }
+                });
+            }
             StatusCode::NO_CONTENT.into_response()
         }
         Ok(ev) => {
@@ -669,6 +709,16 @@ mod tests {
                 "description": "Short.", "category": "tool", "license": "MIT", "imported": "xdcget"
             }
         })
+    }
+
+    #[test]
+    fn a_claimed_app_is_not_new() {
+        assert!(is_new(&json!({ "update": false }), &json!({ "name": "A" })));
+        assert!(!is_new(&json!({ "update": true }), &json!({})));
+        assert!(!is_new(
+            &json!({ "update": false }),
+            &json!({ "claimed": true })
+        ));
     }
 
     #[test]

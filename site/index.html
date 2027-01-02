@@ -183,6 +183,13 @@
         </ul>
       </section>
 
+      <section class="block" id="p-dev" hidden>
+        <div class="block-head"><h2>For developers</h2></div>
+        <ul class="menu links" role="list">
+          <li><a id="p-dev-link" href="#"><span class="mi blue" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#i-upload"/></svg></span><span><b>Your apps</b><span class="muted" id="p-dev-text">Claim apps you made, and see their downloads and reviews.</span></span><span class="chev" aria-hidden="true">›</span></a></li>
+        </ul>
+      </section>
+
       <section class="block" id="p-staff" hidden>
         <div class="block-head"><h2>Your tools</h2></div>
         <ul class="menu links" id="p-staff-list" role="list"></ul>
@@ -194,7 +201,7 @@
           <li id="p-soon-ratings"><span class="mi amber" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#i-star"/></svg></span><span><b>Your ratings</b><span class="muted">Rate apps you've used.</span></span><span class="soon">Soon</span></li>
           <li id="p-soon-reviews"><span class="mi green" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#i-chat"/></svg></span><span><b>Your reviews</b><span class="muted">Write reviews, see replies and moderation status.</span></span><span class="soon">Soon</span></li>
           <li><span class="mi teal" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#i-list"/></svg></span><span><b>Your lists</b><span class="muted">Collections you can share, synced across devices.</span></span><span class="soon">Soon</span></li>
-          <li><span class="mi blue" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#i-upload"/></svg></span><span><b>Submit an app</b><span class="muted">Send your own mini app for review.</span></span><span class="soon">Soon</span></li>
+          <li id="p-soon-submit"><span class="mi blue" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#i-upload"/></svg></span><span><b>Submit an app</b><span class="muted">Send your own mini app for review.</span></span><span class="soon">Soon</span></li>
         </ul>
       </section>
 
@@ -475,7 +482,7 @@
           <li><button id="p-delete" class="danger" aria-expanded="false" aria-controls="p-delete-confirm"><span class="mi red" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#i-delete"/></svg></span><span><b>Delete my account</b><span class="muted">Removes your ratings and reviews too</span></span></button></li>
         </ul>
         <div id="p-delete-confirm" class="confirm-card" role="group" aria-labelledby="p-delete-text" hidden>
-          <p id="p-delete-text"><b>Delete your account?</b> Your ratings, reviews and helpful votes are removed, also from the public store pages within a few minutes. Your favourites are deleted from our server and stay on this device. This can't be undone.</p>
+          <p id="p-delete-text"><b>Delete your account?</b> Your ratings, reviews and helpful votes are removed, also from the public store pages within a few minutes. Your favourites are deleted from our server and stay on this device. If you manage apps here, you stop managing them, and you can't withdraw submissions that are still open. This can't be undone.</p>
           <div class="row"><button type="button" class="si-btn" id="p-delete-no">Keep it</button><button type="button" class="si-btn bad" id="p-delete-yes">Delete account</button></div>
         </div>
       </div>
@@ -633,8 +640,8 @@
         <ul>
           <li><span data-policy="no-accounts">No accounts, no cookies,</span><span data-policy="accounts" hidden>No tracking cookies,</span>
             <span data-downloads="off">no analytics,</span> no ads, no trackers.</li>
-          <li data-policy="accounts" hidden>You only need an account to rate, to review and to sync your favourites. You can delete it, with your ratings and reviews,
-            at any time in Profile.</li>
+          <li data-policy="accounts" hidden>You only need an account to rate, to review, to sync your favourites and to manage an app you made. You can delete it, with your ratings
+            and reviews, at any time in Profile.</li>
           <li data-downloads="counted" hidden>We count how often each app is downloaded, but don't save who downloaded it.</li>
           <li data-policy="submissions" hidden><b class="inline">App submissions are public and stay public.</b> They become part of a
             public history on GitHub that we can't fully delete.</li>
@@ -678,13 +685,13 @@
            The periods in them are promises: docs/PRIVACY.md lists what has to be true first. -->
       <section data-policy="accounts" hidden>
         <h3>Our own server</h3>
-        <p>Signing in, rating, reviewing, syncing favourites and uploading an app use a small server that we run ourselves. Every visitor's
+        <p>Signing in, rating, reviewing, syncing favourites and managing your own apps use a small server that we run ourselves. Every visitor's
           browser also asks it for the ratings when the store opens, and for an app's reviews when its page opens, whether they sign in or not. That includes the sign-in
           bot for Delta Chat, which is ours too. The server stands at
           <span id="policy-host">a hosting company, which only processes data on our behalf</span>. When your browser connects to it, the server
           receives your IP address and technical details such as the time and the requested page. It uses the address to answer you, and
           keeps it in memory for up to a day where it limits how often something can be tried. We don't save IP addresses with
-          your account, ratings, reviews, favourites or uploads. If something goes wrong, the address can end up in an error log.</p>
+          your account, ratings, reviews, favourites or apps. If something goes wrong, the address can end up in an error log.</p>
         <p>The server's logs also note sign-ins and moderation decisions, but only with an account number, never with your name, handle or key. Logs are deleted after
           14 days. The legal basis is our legitimate interest in running the service securely (Art. 6(1)(f) GDPR).</p>
 
@@ -720,6 +727,23 @@
           honest and lawful (Art. 6(1)(f) GDPR). Published reviews can be copied by others, for example by search engines; we
           can't delete those copies.</p>
 
+        <h3>If you are a developer</h3>
+        <p>You can claim an app you made, to see its downloads and reviews and to send us changes. For that we save:</p>
+        <ul>
+          <li>which apps your account manages, since when, and how you proved that they are yours (such as the address of the
+            repository);</li>
+          <li>the code we gave you for the proof, until it is replaced or you delete your account. It stops working after a week;</li>
+          <li>if you ask a reviewer instead, your request with the note you write, and if a reviewer took an app away from you;</li>
+          <li data-policy="submissions" hidden>which submissions your account sent, and when.</li>
+        </ul>
+        <p>To check the proof, our server asks GitHub or Codeberg for the public description of the account the app belongs to, for the
+          file you put into the repository, for the account's list of public repositories, and for the
+          public dates of the account, its repositories and the app's release. It doesn't tell them who asks.</p>
+        <p><b class="inline">Our reviewers can see</b> who manages which app, how that was proved, and your request. Other visitors can't.
+          What you write into your account's description or repository is public there; you can remove the code once the claim is
+          confirmed. The legal basis is giving you these tools (Art. 6(1)(b) GDPR) and our legitimate interest in keeping others from
+          taking over your app (Art. 6(1)(f) GDPR).</p>
+
         <h3>Favourites</h3>
         <p>Without an account, your favourites are only saved on your device. When you sign in, we add them to your account and save
           which apps you marked, so you have the same favourites on every device you sign in on. Nobody else can see them in
@@ -730,7 +754,7 @@
         <h3>How long we keep it, and deleting your account</h3>
         <ul>
           <li>You can delete single ratings, reviews and favourites at any time. “Delete my account” in Profile deletes your account with its
-            ratings, reviews, favourites, helpful votes, reports and sign-ins. The public pages follow within a few minutes. Only an empty entry with the account's number and the date it was created stays, so that no number is given out twice.</li>
+            ratings, reviews, favourites, helpful votes, reports, sign-ins, and what we saved about the apps you manage. The apps themselves stay in the store. The public pages follow within a few minutes. Only an empty entry with the account's number and the date it was created stays, so that no number is given out twice.</li>
           <li>If you don't sign in for 24 months, we delete your account in the same way. We have no address to warn you at.</li>
           <li>Backups of the server are overwritten after 7 days. Deleted data can still be in them until then.</li>
           <li>A sign-in ends after 180 days, or after 30 days on the pages for reviewers and moderators.</li>
@@ -746,6 +770,8 @@
         <ul>
           <li>your developer name, the links you give, your texts, your note to the reviewer and the app itself;</li>
           <li>the check results, screenshots, comments and the decision;</li>
+          <li data-policy="accounts" hidden>not your store account: if you send the app while signed in here, our server opens the pull
+            request and doesn't name your account in it. We save which account sent it, so that you can follow and change it;</li>
           <li>your GitHub account, if you open the pull request yourself. GitHub may also put the email address of your account into
             it, unless you <a href="https://docs.github.com/en/account-and-profile/how-tos/email-preferences/setting-your-commit-email-address">keep
             your email address private</a> there.</li>
@@ -761,7 +787,7 @@
           report, which is public too. <span id="policy-ai">The model is run by an outside provider, which may be based outside the EU.</span>
           A person always makes the decision.</p>
         <p>Your developer profile and the draft of the form are saved in your browser until you clear this site's data there.
-          The draft is also deleted once you have uploaded an app.</p>
+          The draft is also deleted once you have sent the app here.</p>
       </section>
 
       <h3>Nothing from other servers</h3>

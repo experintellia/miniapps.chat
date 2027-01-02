@@ -209,6 +209,56 @@ CREATE TABLE IF NOT EXISTS downloads (
   count INTEGER NOT NULL,
   PRIMARY KEY (app_id, day)
 ) WITHOUT ROWID;
+-- Who may manage an app on the developer pages, and how they showed that it is theirs (see claims.rs).
+CREATE TABLE IF NOT EXISTS app_owners (
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  app_id TEXT NOT NULL,
+  proof TEXT NOT NULL CHECK (proof IN ('profile', 'repository', 'reviewer', 'submission')),
+  -- where the proof was found, such as github.com/owner/repo
+  source TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (user_id, app_id)
+);
+CREATE INDEX IF NOT EXISTS app_owners_app ON app_owners(app_id);
+-- The code each account has to place with its source code. One at a time, for a week.
+CREATE TABLE IF NOT EXISTS claim_codes (
+  user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  code TEXT NOT NULL,
+  expires_at INTEGER NOT NULL
+);
+-- Claims a reviewer has to decide, because there was no automatic proof.
+CREATE TABLE IF NOT EXISTS claim_requests (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  app_id TEXT NOT NULL,
+  note TEXT NOT NULL,
+  state TEXT NOT NULL DEFAULT 'open' CHECK (state IN ('open', 'granted', 'declined')),
+  -- asked again after a no
+  again INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL,
+  UNIQUE (user_id, app_id)
+);
+-- Apps where a reviewer ended a claim. From then on only a reviewer gives them to anybody, also after the account
+-- was deleted, so this names no account.
+CREATE TABLE IF NOT EXISTS claims_closed (app_id TEXT PRIMARY KEY, at INTEGER NOT NULL) WITHOUT ROWID;
+-- The accounts they were taken from.
+CREATE TABLE IF NOT EXISTS claims_taken (
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  app_id TEXT NOT NULL,
+  PRIMARY KEY (user_id, app_id)
+);
+-- Which account sent which pull request. state is 'open' until the forge says otherwise.
+CREATE TABLE IF NOT EXISTS submissions (
+  pr INTEGER PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  app_id TEXT NOT NULL,
+  name TEXT NOT NULL,
+  is_update INTEGER NOT NULL,
+  state TEXT NOT NULL DEFAULT 'open' CHECK (state IN ('open', 'merged', 'closed', 'withdrawn')),
+  created_at INTEGER NOT NULL,
+  url TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS submissions_user ON submissions(user_id);
 ";
 
 fn kind_str(k: SessionKind) -> &'static str {
@@ -267,7 +317,21 @@ const ADDED_COLUMNS: &[(&str, &str, &str)] = &[
     // why the shown version was taken down while an edit waited (the author sees it)
     ("reviews", "down_reason", "TEXT"),
     ("reviews", "down_note", "TEXT"),
+    ("claim_requests", "again", "INTEGER NOT NULL DEFAULT 0"),
+    ("submissions", "url", "TEXT NOT NULL DEFAULT ''"),
 ];
+
+/// What the developer pages keep about an account.
+const DEVELOPER_TABLES: &[&str] = &[
+    "app_owners",
+    "claim_codes",
+    "claim_requests",
+    "claims_taken",
+    "submissions",
+];
+/// For INSERT … SELECT …: nothing is kept for an account that was deleted meanwhile (?1).
+const ACCOUNT_EXISTS: &str =
+    "WHERE EXISTS (SELECT 1 FROM users WHERE id = ?1 AND identity NOT LIKE 'deleted:%')";
 
 fn migrate(c: &Connection) -> Result<()> {
     let mut new_pub = false;
@@ -307,6 +371,13 @@ fn migrate(c: &Connection) -> Result<()> {
            (SELECT 'Delta Chat ' || substr(identity, 4, 8) FROM users WHERE users.id = reviews.user_id AND identity LIKE 'dc:%');
          UPDATE users SET name = '' WHERE identity LIKE 'dc:%' AND name = 'Delta Chat ' || substr(identity, 4, 8);",
     )?;
+    // what arrived while its account was being deleted
+    for table in DEVELOPER_TABLES {
+        c.execute(
+            &format!("DELETE FROM {table} WHERE user_id IN (SELECT id FROM users WHERE identity LIKE 'deleted:%')"),
+            [],
+        )?;
+    }
     Ok(())
 }
 
@@ -616,6 +687,391 @@ impl Db {
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+}
+
+/// Somebody who may manage an app, for reviewers.
+#[derive(Serialize)]
+pub struct Claim {
+    pub app_id: String,
+    pub user_id: i64,
+    pub name: String,
+    pub identity: String,
+    pub proof: String,
+    pub source: String,
+    pub created_at: i64,
+}
+
+/// A claim that waits for a reviewer.
+#[derive(Serialize)]
+pub struct ClaimRequest {
+    pub id: i64,
+    pub app_id: String,
+    pub user_id: i64,
+    pub name: String,
+    pub identity: String,
+    pub note: String,
+    pub created_at: i64,
+    /// A reviewer said no to an earlier request of this account for the app.
+    pub declined_before: bool,
+    /// A reviewer took the app away from this account, or from anybody.
+    pub taken_from_them: bool,
+    pub taken_before: bool,
+}
+
+/// A pull request the store opened for an account.
+#[derive(Clone, Debug, Serialize)]
+pub struct Submission {
+    pub pr: u64,
+    #[serde(skip)]
+    pub user_id: i64,
+    pub app_id: String,
+    pub name: String,
+    pub is_update: bool,
+    /// open, merged, closed or withdrawn
+    pub state: String,
+    pub created_at: i64,
+    /// Its public page.
+    pub url: String,
+}
+
+fn submission_row(r: &rusqlite::Row) -> rusqlite::Result<Submission> {
+    Ok(Submission {
+        pr: r.get::<_, i64>(0)? as u64,
+        user_id: r.get(1)?,
+        app_id: r.get(2)?,
+        name: r.get(3)?,
+        is_update: r.get(4)?,
+        state: r.get(5)?,
+        created_at: r.get(6)?,
+        url: r.get(7)?,
+    })
+}
+const SUBMISSION_COLS: &str = "pr, user_id, app_id, name, is_update, state, created_at, url";
+
+/// Makes the account a manager of the app. A proof from the source replaces a weaker reason.
+fn own(c: &Connection, user_id: i64, app: &str, proof: &str, source: &str) -> Result<()> {
+    c.execute(
+        &format!(
+            "INSERT INTO app_owners (user_id, app_id, proof, source, created_at) SELECT ?1, ?2, ?3, ?4, ?5 {ACCOUNT_EXISTS}
+             ON CONFLICT(user_id, app_id) DO UPDATE SET proof = ?3, source = ?4
+               WHERE ?3 IN ('profile', 'repository')"
+        ),
+        params![user_id, app, proof, source, now()],
+    )?;
+    // no reviewer has to look at it anymore, and nobody needs the note
+    c.execute(
+        "UPDATE claim_requests SET state = 'granted', note = '' WHERE user_id = ?1 AND app_id = ?2",
+        params![user_id, app],
+    )?;
+    Ok(())
+}
+
+/// Claims of `app` from before `sent`, when no app had this id.
+fn forget_app(c: &Connection, app: &str, sent: i64) -> Result<()> {
+    for table in ["app_owners", "claim_requests"] {
+        c.execute(
+            &format!("DELETE FROM {table} WHERE app_id = ?1 AND created_at <= ?2"),
+            params![app, sent],
+        )?;
+    }
+    for table in ["claims_taken", "claims_closed"] {
+        c.execute(&format!("DELETE FROM {table} WHERE app_id = ?1"), [app])?;
+    }
+    Ok(())
+}
+
+fn claim_closed(c: &Connection, app: &str) -> Result<bool> {
+    Ok(c.query_row(
+        "SELECT EXISTS (SELECT 1 FROM claims_closed WHERE app_id = ?1)",
+        [app],
+        |r| r.get(0),
+    )?)
+}
+
+/// Developers: who manages which app, and who sent which submission (see developer.rs and claims.rs).
+impl Db {
+    /// The code `user_id` has to place, made by `fresh` when there is none or it ran out. With its end.
+    pub fn claim_code(&self, user_id: i64, life: i64, fresh: &str) -> Result<(String, i64)> {
+        let c = self.0.lock().unwrap();
+        c.execute(
+            &format!(
+                "INSERT INTO claim_codes (user_id, code, expires_at) SELECT ?1, ?2, ?3 {ACCOUNT_EXISTS}
+                 ON CONFLICT(user_id) DO UPDATE SET code = ?2, expires_at = ?3 WHERE expires_at <= ?4"
+            ),
+            params![user_id, fresh, now() + life, now()],
+        )?;
+        Ok(c.query_row(
+            "SELECT code, expires_at FROM claim_codes WHERE user_id = ?1",
+            [user_id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?)
+    }
+
+    /// A claim with a proof from the app's source. False if only a reviewer can give this app to anybody.
+    pub fn add_owner(&self, user_id: i64, app: &str, proof: &str, source: &str) -> Result<bool> {
+        let c = self.0.lock().unwrap();
+        if claim_closed(&c, app)? {
+            return Ok(false);
+        }
+        own(&c, user_id, app, proof, source)?;
+        Ok(true)
+    }
+
+    /// True if there was such a claim.
+    pub fn remove_owner(&self, user_id: i64, app: &str) -> Result<bool> {
+        Ok(self.0.lock().unwrap().execute(
+            "DELETE FROM app_owners WHERE user_id = ?1 AND app_id = ?2",
+            params![user_id, app],
+        )? > 0)
+    }
+
+    /// A reviewer ends a claim. Nobody can claim the app without a reviewer from then on. False if there was none.
+    pub fn take_away(&self, user_id: i64, app: &str) -> Result<bool> {
+        let mut c = self.0.lock().unwrap();
+        let tx = c.transaction()?;
+        let gone = tx.execute(
+            "DELETE FROM app_owners WHERE user_id = ?1 AND app_id = ?2",
+            params![user_id, app],
+        )?;
+        if gone == 0 {
+            return Ok(false);
+        }
+        tx.execute(
+            "INSERT OR IGNORE INTO claims_taken (user_id, app_id) VALUES (?1, ?2)",
+            params![user_id, app],
+        )?;
+        tx.execute(
+            "INSERT OR REPLACE INTO claims_closed (app_id, at) VALUES (?1, ?2)",
+            params![app, now()],
+        )?;
+        tx.commit()?;
+        Ok(true)
+    }
+
+    /// Apps that only a reviewer gives to anybody.
+    pub fn closed_claims(&self) -> Result<Vec<String>> {
+        let c = self.0.lock().unwrap();
+        let mut st = c.prepare("SELECT app_id FROM claims_closed")?;
+        let rows = st.query_map([], |r| r.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// (app, proof) of everything this account manages.
+    pub fn owned(&self, user_id: i64) -> Result<Vec<(String, String)>> {
+        let c = self.0.lock().unwrap();
+        let mut st = c.prepare("SELECT app_id, proof FROM app_owners WHERE user_id = ?1")?;
+        let rows = st.query_map([user_id], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn owned_apps(&self, user_id: i64) -> Result<Vec<String>> {
+        let c = self.0.lock().unwrap();
+        let mut st =
+            c.prepare("SELECT app_id FROM app_owners WHERE user_id = ?1 ORDER BY app_id")?;
+        let rows = st.query_map([user_id], |r| r.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Every claim, newest first.
+    pub fn claims(&self) -> Result<Vec<Claim>> {
+        let c = self.0.lock().unwrap();
+        let mut st = c.prepare(
+            "SELECT o.app_id, u.id, u.name, u.identity, o.proof, o.source, o.created_at
+             FROM app_owners o JOIN users u ON u.id = o.user_id ORDER BY o.created_at DESC, o.app_id",
+        )?;
+        let rows = st.query_map([], |r| {
+            Ok(Claim {
+                app_id: r.get(0)?,
+                user_id: r.get(1)?,
+                name: r.get(2)?,
+                identity: r.get(3)?,
+                proof: r.get(4)?,
+                source: r.get(5)?,
+                created_at: r.get(6)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Ask a reviewer for an app. Asking again after a no opens the request again.
+    pub fn ask_claim(&self, user_id: i64, app: &str, note: &str) -> Result<()> {
+        self.0.lock().unwrap().execute(
+            &format!(
+                "INSERT INTO claim_requests (user_id, app_id, note, created_at) SELECT ?1, ?2, ?3, ?4 {ACCOUNT_EXISTS}
+                 ON CONFLICT(user_id, app_id) DO UPDATE SET note = ?3, created_at = ?4, state = 'open',
+                   again = again OR state = 'declined'"
+            ),
+            params![user_id, app, note, now()],
+        )?;
+        Ok(())
+    }
+
+    /// (app, state) of the requests of one account that weren't granted.
+    pub fn my_claim_requests(&self, user_id: i64) -> Result<Vec<(String, String)>> {
+        let c = self.0.lock().unwrap();
+        let mut st = c.prepare(
+            "SELECT app_id, state FROM claim_requests WHERE user_id = ?1 AND state != 'granted' ORDER BY id",
+        )?;
+        let rows = st.query_map([user_id], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn open_claim_requests(&self) -> Result<Vec<ClaimRequest>> {
+        let c = self.0.lock().unwrap();
+        let mut st = c.prepare(
+            "SELECT q.id, q.app_id, u.id, u.name, u.identity, q.note, q.created_at, q.again,
+               EXISTS (SELECT 1 FROM claims_taken t WHERE t.user_id = q.user_id AND t.app_id = q.app_id),
+               EXISTS (SELECT 1 FROM claims_closed t WHERE t.app_id = q.app_id)
+             FROM claim_requests q JOIN users u ON u.id = q.user_id WHERE q.state = 'open' ORDER BY q.created_at",
+        )?;
+        let rows = st.query_map([], |r| {
+            Ok(ClaimRequest {
+                id: r.get(0)?,
+                app_id: r.get(1)?,
+                user_id: r.get(2)?,
+                name: r.get(3)?,
+                identity: r.get(4)?,
+                note: r.get(5)?,
+                created_at: r.get(6)?,
+                declined_before: r.get(7)?,
+                taken_from_them: r.get(8)?,
+                taken_before: r.get(9)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Decide an open request: (account, app), or None if it isn't open anymore. The note goes with the decision.
+    pub fn decide_claim(&self, id: i64, grant: bool) -> Result<Option<(i64, String)>> {
+        let mut c = self.0.lock().unwrap();
+        let tx = c.transaction()?;
+        let found: Option<(i64, String)> = tx
+            .query_row(
+                "UPDATE claim_requests SET state = ?2, note = '' WHERE id = ?1 AND state = 'open' RETURNING user_id, app_id",
+                params![id, if grant { "granted" } else { "declined" }],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?;
+        if let Some((user, app)) = found.as_ref().filter(|_| grant) {
+            tx.execute(
+                "DELETE FROM claims_taken WHERE user_id = ?1 AND app_id = ?2",
+                params![user, app],
+            )?;
+            own(&tx, *user, app, "reviewer", "")?;
+        }
+        tx.commit()?;
+        Ok(found)
+    }
+
+    pub fn add_submission(&self, s: &Submission) -> Result<()> {
+        self.0.lock().unwrap().execute(
+            &format!(
+                "INSERT OR REPLACE INTO submissions (user_id, pr, app_id, name, is_update, state, created_at, url)
+                 SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8 {ACCOUNT_EXISTS}"
+            ),
+            params![s.user_id, s.pr as i64, s.app_id, s.name, s.is_update, s.state, s.created_at, s.url],
+        )?;
+        Ok(())
+    }
+
+    /// An open submission was merged, closed or withdrawn. Whoever sent a new app manages it from then on, and
+    /// nobody who managed an earlier app with the same id does. This happens once, so giving an app up or losing it
+    /// lasts. Nothing happens for pull requests that weren't sent from the developer pages.
+    pub fn settle_submission(&self, pr: u64, state: &str) -> Result<()> {
+        let mut c = self.0.lock().unwrap();
+        let tx = c.transaction()?;
+        let found: Option<(i64, String, bool, i64)> = tx
+            .query_row(
+                "UPDATE submissions SET state = ?2 WHERE pr = ?1 AND state = 'open' RETURNING user_id, app_id, is_update, created_at",
+                params![pr as i64, state],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            )
+            .optional()?;
+        if let Some((user, app, false, sent)) = found
+            && state == "merged"
+        {
+            // noticed late: that app left the store, and somebody else uses its id now
+            let reused: bool = tx.query_row(
+                "SELECT EXISTS (SELECT 1 FROM submissions WHERE app_id = ?1 AND pr > ?2 AND is_update = 0
+                   AND user_id != ?3 AND state IN ('open', 'merged'))",
+                params![app, pr as i64, user],
+                |r| r.get(0),
+            )?;
+            // or a reviewer already had to decide about the app since
+            let closed: bool = tx.query_row(
+                "SELECT EXISTS (SELECT 1 FROM claims_closed WHERE app_id = ?1 AND at > ?2)",
+                params![app, sent],
+                |r| r.get(0),
+            )?;
+            if !reused && !closed {
+                forget_app(&tx, &app, sent)?;
+                own(&tx, user, &app, "submission", &format!("#{pr}"))?;
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Was `pr` sent from the developer pages, and is it still open as far as we know?
+    pub fn is_open_submission(&self, pr: u64) -> Result<bool> {
+        Ok(self.0.lock().unwrap().query_row(
+            "SELECT EXISTS (SELECT 1 FROM submissions WHERE pr = ?1 AND state = 'open')",
+            [pr as i64],
+            |r| r.get(0),
+        )?)
+    }
+
+    /// A new app got an id that an earlier one had: what people had to do with that one is over.
+    pub fn new_app(&self, app: &str) -> Result<()> {
+        let mut c = self.0.lock().unwrap();
+        let tx = c.transaction()?;
+        forget_app(&tx, app, now())?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// The submissions of one account, newest first.
+    pub fn submissions(&self, user_id: i64) -> Result<Vec<Submission>> {
+        let c = self.0.lock().unwrap();
+        let mut st = c.prepare(&format!(
+            "SELECT {SUBMISSION_COLS} FROM submissions WHERE user_id = ?1 ORDER BY created_at DESC, pr DESC"
+        ))?;
+        let rows = st.query_map([user_id], submission_row)?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Submission `pr`, if this account sent it.
+    pub fn submission(&self, pr: u64, user_id: i64) -> Result<Option<Submission>> {
+        Ok(self
+            .0
+            .lock()
+            .unwrap()
+            .query_row(
+                &format!(
+                    "SELECT {SUBMISSION_COLS} FROM submissions WHERE pr = ?1 AND user_id = ?2"
+                ),
+                params![pr as i64, user_id],
+                submission_row,
+            )
+            .optional()?)
+    }
+
+    /// Downloads of one app per day, after day `after`, and in total.
+    pub fn app_downloads(&self, app: &str, after: i64) -> Result<(Vec<(i64, i64)>, i64)> {
+        let c = self.0.lock().unwrap();
+        let mut st = c.prepare(
+            "SELECT day, count FROM downloads WHERE app_id = ?1 AND day > ?2 ORDER BY day",
+        )?;
+        let days = st
+            .query_map(params![app, after], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()?;
+        let total = c.query_row(
+            "SELECT COALESCE(SUM(count), 0) FROM downloads WHERE app_id = ?1",
+            [app],
+            |r| r.get(0),
+        )?;
+        Ok((days, total))
     }
 }
 
@@ -1444,6 +1900,13 @@ impl Db {
         )?;
         tx.execute("DELETE FROM reviews WHERE user_id = ?1", [user_id])?;
         tx.execute("DELETE FROM ratings WHERE user_id = ?1", [user_id])?;
+        // apps stay listed without an owner; the public pull requests stay too
+        for table in DEVELOPER_TABLES {
+            tx.execute(
+                &format!("DELETE FROM {table} WHERE user_id = ?1"),
+                [user_id],
+            )?;
+        }
         tx.execute("DELETE FROM favourites WHERE user_id = ?1", [user_id])?;
         tx.execute("DELETE FROM sessions WHERE user_id = ?1", [user_id])?;
         tx.execute(
@@ -2119,6 +2582,23 @@ mod tests {
     }
 
     #[test]
+    fn developer_tables_of_an_earlier_build_get_their_new_columns() {
+        let c = Connection::open_in_memory().unwrap();
+        c.execute_batch(SCHEMA).unwrap();
+        c.execute_batch(
+            "ALTER TABLE claim_requests DROP COLUMN again; ALTER TABLE submissions DROP COLUMN url;",
+        )
+        .unwrap();
+        let db = Db::init(c).unwrap();
+        let ada = db
+            .upsert_user("fedi:@ada@social.example", "Ada", Role::User)
+            .unwrap();
+        db.ask_claim(ada.id, "ada-list", "Mine.").unwrap();
+        assert_eq!(db.my_claim_requests(ada.id).unwrap().len(), 1);
+        assert!(db.submissions(ada.id).unwrap().is_empty());
+    }
+
+    #[test]
     fn own_reviews_only_when_allowed() {
         let db = Db::memory().unwrap();
         let rv = db
@@ -2515,5 +2995,122 @@ mod tests {
             (u.instance.as_str(), u.account_created_at, u.post_count),
             ("fediverse.example", Some(100), Some(5))
         );
+    }
+
+    fn account(db: &Db, name: &str) -> i64 {
+        db.upsert_user(&format!("fedi:@{name}@fediverse.example"), name, Role::User)
+            .unwrap()
+            .id
+    }
+
+    fn sent(pr: u64, user_id: i64, app: &str, is_update: bool) -> Submission {
+        Submission {
+            pr,
+            user_id,
+            app_id: app.into(),
+            name: app.into(),
+            is_update,
+            state: "open".into(),
+            created_at: now(),
+            url: String::new(),
+        }
+    }
+
+    #[test]
+    fn an_app_taken_away_needs_a_reviewer() {
+        let db = Db::memory().unwrap();
+        let (a, b) = (account(&db, "a"), account(&db, "b"));
+        assert!(db.add_owner(a, "list", "profile", "x").unwrap());
+        assert!(db.take_away(a, "list").unwrap());
+        assert!(!db.take_away(a, "list").unwrap());
+        // not by another account either, or after the first one is gone
+        assert!(!db.add_owner(b, "list", "profile", "x").unwrap());
+        db.delete_account(a).unwrap();
+        let again = account(&db, "a");
+        assert!(!db.add_owner(again, "list", "profile", "x").unwrap());
+        db.ask_claim(again, "list", "It is mine.").unwrap();
+        let q = &db.open_claim_requests().unwrap()[0];
+        assert!(q.taken_before && !q.taken_from_them && !q.declined_before);
+        db.decide_claim(q.id, false).unwrap();
+        db.ask_claim(again, "list", "Really.").unwrap();
+        let q = &db.open_claim_requests().unwrap()[0];
+        assert!(q.declined_before);
+        assert!(db.decide_claim(q.id, true).unwrap().is_some());
+        assert_eq!(db.owned_apps(again).unwrap(), ["list"]);
+        let notes: i64 =
+            db.0.lock()
+                .unwrap()
+                .query_row(
+                    "SELECT COUNT(*) FROM claim_requests WHERE note != ''",
+                    [],
+                    |r| r.get(0),
+                )
+                .unwrap();
+        assert_eq!(notes, 0, "a note goes with the decision");
+    }
+
+    #[test]
+    fn a_reused_id_belongs_to_who_sent_it_last() {
+        let db = Db::memory().unwrap();
+        let (a, b) = (account(&db, "a"), account(&db, "b"));
+        db.add_submission(&sent(1, a, "list", false)).unwrap();
+        db.settle_submission(1, "merged").unwrap();
+        assert_eq!(db.owned_apps(a).unwrap(), ["list"]);
+        // it left the store, and somebody else used the id
+        db.add_submission(&sent(2, b, "list", false)).unwrap();
+        db.settle_submission(2, "merged").unwrap();
+        assert!(db.owned_apps(a).unwrap().is_empty());
+        assert_eq!(db.owned_apps(b).unwrap(), ["list"]);
+        // the first merge is only noticed after the second
+        db.add_submission(&sent(3, a, "note", false)).unwrap();
+        db.add_submission(&sent(4, b, "note", false)).unwrap();
+        db.settle_submission(4, "merged").unwrap();
+        db.settle_submission(3, "merged").unwrap();
+        assert!(db.owned_apps(a).unwrap().is_empty());
+        // a change doesn't bring back an app that was given up
+        db.add_submission(&sent(5, b, "list", true)).unwrap();
+        db.remove_owner(b, "list").unwrap();
+        db.settle_submission(5, "merged").unwrap();
+        assert_eq!(db.owned_apps(b).unwrap(), ["note"]);
+    }
+
+    #[test]
+    fn a_proof_replaces_a_weaker_reason() {
+        let db = Db::memory().unwrap();
+        let a = account(&db, "a");
+        db.add_submission(&sent(1, a, "list", false)).unwrap();
+        db.settle_submission(1, "merged").unwrap();
+        db.add_owner(a, "list", "repository", "x").unwrap();
+        assert_eq!(
+            db.owned(a).unwrap(),
+            [("list".to_string(), "repository".to_string())]
+        );
+    }
+
+    #[test]
+    fn nothing_is_kept_for_a_deleted_account() {
+        let db = Db::memory().unwrap();
+        let a = account(&db, "a");
+        db.delete_account(a).unwrap();
+        db.add_owner(a, "list", "profile", "x").unwrap();
+        db.ask_claim(a, "list", "Mine.").unwrap();
+        db.add_submission(&sent(1, a, "list", false)).unwrap();
+        assert!(db.claim_code(a, 60, "code").is_err());
+        assert!(db.owned_apps(a).unwrap().is_empty());
+        assert!(db.open_claim_requests().unwrap().is_empty());
+        assert!(db.submissions(a).unwrap().is_empty());
+    }
+
+    #[test]
+    fn claim_codes_run_out() {
+        let db = Db::memory().unwrap();
+        let a = account(&db, "a");
+        assert_eq!(db.claim_code(a, 60, "one").unwrap().0, "one");
+        assert_eq!(db.claim_code(a, 60, "two").unwrap().0, "one");
+        db.0.lock()
+            .unwrap()
+            .execute("UPDATE claim_codes SET expires_at = ?1", [now()])
+            .unwrap();
+        assert_eq!(db.claim_code(a, 60, "two").unwrap().0, "two");
     }
 }
