@@ -307,6 +307,22 @@ pub fn router(state: Arc<AppState>) -> Router {
             sandbox_host_guard,
         ))
         .with_state(state)
+        .layer(axum::middleware::from_fn(log_request))
+}
+
+/// With `RUST_LOG=xdcstore::requests=debug`: each request's method and path (never the query, which can hold
+/// codes) when it arrives, and its status and time when it is answered. Off by default; the tests use it to see
+/// whether a request reached the service.
+async fn log_request(req: axum::extract::Request, next: axum::middleware::Next) -> Response {
+    if !tracing::enabled!(target: "xdcstore::requests", tracing::Level::DEBUG) {
+        return next.run(req).await;
+    }
+    let (method, path) = (req.method().clone(), req.uri().path().to_string());
+    tracing::debug!(target: "xdcstore::requests", "{method} {path}");
+    let started = std::time::Instant::now();
+    let res = next.run(req).await;
+    tracing::debug!(target: "xdcstore::requests", "{method} {path}: {} after {:?}", res.status().as_u16(), started.elapsed());
+    res
 }
 
 /// The developer pages and what they call, and the reviewers' list of claims. No CORS: they only work from here.
