@@ -3,8 +3,12 @@
 //! by default `<first XDCSTORE_STORE_ORIGINS>/apps.json`. It is reloaded every 10 minutes when it is
 //! used. Downloads are counted only for apps in it. With neither set (local runs), any well-formed app
 //! id can be rated, and no downloads are counted.
+//!
+//! The developer pages also read each app's version and source from it, and the review results from the
+//! `reviews.json` next to it.
 
 use anyhow::{Context, Result};
+use serde_json::Value;
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -18,6 +22,8 @@ const RETRY: Duration = Duration::from_secs(10);
 pub struct Catalog {
     source: Option<String>,
     state: Mutex<Loaded>,
+    /// The store's `reviews.json`, and when it was last asked for.
+    reviews: Mutex<(Option<Instant>, Value)>,
 }
 
 /// What the team pages show of an app instead of its id.
@@ -26,6 +32,9 @@ pub struct App {
     pub name: String,
     /// As the list has it: a path relative to the store, or a full address.
     pub icon: Option<String>,
+    /// The whole entry, for the developer pages.
+    #[serde(skip)]
+    pub data: Value,
 }
 
 pub type Apps = Arc<HashMap<String, App>>;
@@ -52,6 +61,7 @@ impl Catalog {
         Self {
             source,
             state: Mutex::default(),
+            reviews: Mutex::default(),
         }
     }
 
@@ -82,29 +92,54 @@ impl Catalog {
         }
         st.apps.clone()
     }
+
+    /// What the last review for the Polished badge found for an app: its entry in the store's `reviews.json`
+    /// (docs/REVIEWING.md), or null. That file is public.
+    pub async fn review(&self, id: &str) -> Value {
+        let Some((dir, _)) = self.source.as_deref().and_then(|s| s.rsplit_once('/')) else {
+            return Value::Null;
+        };
+        let mut st = self.reviews.lock().await;
+        if st.0.is_none_or(|t| t.elapsed() >= FRESH) {
+            st.0 = Some(Instant::now());
+            match read(&format!("{dir}/reviews.json"))
+                .await
+                .and_then(|b| Ok(serde_json::from_slice(&b)?))
+            {
+                Ok(v) => st.1 = v,
+                Err(e) => tracing::warn!("review results: {e:#}"),
+            }
+        }
+        st.1["apps"][id].clone()
+    }
 }
 
 async fn load(source: &str) -> Result<HashMap<String, App>> {
-    let body = if source.starts_with("http://") || source.starts_with("https://") {
-        reqwest::Client::builder()
-            .timeout(Duration::from_secs(10))
-            .build()?
-            .get(source)
-            .send()
-            .await?
-            .error_for_status()?
-            .bytes()
-            .await?
-            .to_vec()
-    } else {
-        tokio::fs::read(source).await?
-    };
-    parse(&body)
+    parse(&read(source).await?)
+}
+
+async fn read(source: &str) -> Result<Vec<u8>> {
+    Ok(
+        if source.starts_with("http://") || source.starts_with("https://") {
+            reqwest::Client::builder()
+                .timeout(Duration::from_secs(10))
+                .build()?
+                .get(source)
+                .send()
+                .await?
+                .error_for_status()?
+                .bytes()
+                .await?
+                .to_vec()
+        } else {
+            tokio::fs::read(source).await?
+        },
+    )
 }
 
 /// The apps in an `apps.json` (`{"apps": [{"id": …, "name": …, "icon": …}, …]}`; every edition is its own app there).
 pub fn parse(body: &[u8]) -> Result<HashMap<String, App>> {
-    let v: serde_json::Value = serde_json::from_slice(body)?;
+    let v: Value = serde_json::from_slice(body)?;
     let list = v["apps"].as_array().context("no apps array")?;
     let apps: HashMap<String, App> = list
         .iter()
@@ -113,6 +148,7 @@ pub fn parse(body: &[u8]) -> Result<HashMap<String, App>> {
             let app = App {
                 name: a["name"].as_str().unwrap_or(id).into(),
                 icon: a["icon"].as_str().map(String::from),
+                data: a.clone(),
             };
             Some((id.to_string(), app))
         })

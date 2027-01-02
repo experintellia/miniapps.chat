@@ -357,6 +357,12 @@ fn finish_in(st: &AppState, p: &Profile, ret: &Return, bound: bool, browser: &st
                     // no staff role: back to the store, which then asks for a token of this session
                     // (`session`), so the person is signed in there too
                     (Role::User, "/") => store_continue(st).unwrap_or_else(|| "/account".into()),
+                    (Role::User, p)
+                        if p.strip_prefix("/developer")
+                            .is_some_and(|r| r.is_empty() || r.starts_with(['/', '?'])) =>
+                    {
+                        p.into()
+                    }
                     // sent here from a staff page: /account says that this account has no role
                     (Role::User, _) => "/account".into(),
                     (role, "/") => home_for(role).into(),

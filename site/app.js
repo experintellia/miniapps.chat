@@ -1767,6 +1767,11 @@ function renderAccount() {
   for (const s of ["#signin-card", "#account", "#name"]) $(s).classList.toggle("signed-in", !!me);
   $("#p-signin").hidden = !!me;
   $("#p-account").hidden = !me;
+  const submissions = on && SUBMIT_SHOWN;
+  $("#p-dev").hidden = !on || !BETA.shown; // the developer pages are in the beta, like submitting
+  if (on) $("#p-dev-link").href = `${SERVICE}/developer`;
+  if (submissions) $("#p-dev-text").textContent = "Submit new ones, claim apps you made, and see their downloads and reviews.";
+  $("#p-soon-submit").hidden = submissions;
   const staff = me?.role === "reviewer" || me?.role === "moderator";
   $("#p-staff").hidden = !staff;
   if (!me) return;
@@ -1787,10 +1792,11 @@ function renderAccount() {
   if (staff) {
     const row = (path, tile, title, text, n) => el("li", {}, el("a", { href: `${SERVICE}${path}` }, tile,
       el("span", {}, el("b", {}, title), el("span", { class: "muted" }, text)), n ? el("span", { class: "count", "aria-hidden": "true" }, n) : null, chevron()));
-    const { waiting = 0, reported = 0 } = me.queue || {};
+    const { waiting = 0, reported = 0, claims = 0 } = me.queue || {};
     const todo = [waiting && `${waiting} waiting`, reported && `${reported} reported`].filter(Boolean).join(" · ");
     $("#p-staff-list").replaceChildren(...[
       me.role === "reviewer" ? row("/review", tileIcon("blue", "i-check"), "Review submissions", "New apps and updates waiting for a reviewer") : null,
+      claims ? row("/claims", tileIcon("violet", "i-shield"), "Claims", `${claims} waiting: developers who say an app is theirs`, claims) : null,
       row("/moderate", tileIcon("red", "i-flag"), "Moderate reviews", todo || (me.queue ? "Nothing waiting right now" : "Written reviews waiting to be checked"), waiting + reported)].filter(Boolean));
   }
 }

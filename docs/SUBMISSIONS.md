@@ -69,18 +69,18 @@ and pile-ons aren't welcome; reviewers may hide such comments or reviews.
 The published store only has this page when the repository variable `SUBMISSIONS_OPEN` is `true`
 (`.github/workflows/pages.yml` leaves it out otherwise).
 
-A static page in the store. Profile → Submit an app says "Soon" and doesn't link to it until submissions
+The form is the same in two places: in the store as a static page, and on the service at `/developer/submit` for
+people who signed in (see [SERVER.md](SERVER.md#developer-pages)). Profile → Submit an app says "Soon" and doesn't link to it until submissions
 are open. Before the first app it asks for the **developer
-profile** (name required; profile and donation links optional), kept in the browser until store accounts
-exist and then part of the account. Release sources (GitHub, Codeberg) are the recommended ones. Guided fields with explanations, live validation
+profile** (name required; profile and donation links optional), kept in the browser. Release sources (GitHub, Codeberg) are the recommended ones. Guided fields with explanations, live validation
 with the same rules CI uses (`site/submit/schema.js`), and the chat behaviours with the exact labels and icons the
 store shows on app pages, grouped, with different options for apps and games. Two ways to send it:
 
-- **Upload the .xdc** (when the store's service has uploads on): the page sends the file and the form to
-  `POST /api/submit`; the service checks the basics and opens the pull request itself, through its GitHub
-  App, adding `catalog/<id>.json` with `"upload": true` and the file as `catalog/<id>.xdc`. No GitHub
-  account needed. Anonymous for now, so it is rate limited (5 per client per hour, 50 per day overall);
-  once Delta Chat and Fediverse login exist it will need a signed-in person.
+- **Signed in on the service** (with `XDCSTORE_SUBMIT=1`): the service checks the basics and opens the pull request itself,
+  through its GitHub App, from a branch `submission/<id>-…`. No GitHub account needed, and the pull request doesn't name the
+  store account. The recommended source is a public repository with releases, where updates are found by themselves; an
+  `.xdc` without a public repository can be uploaded (`"upload": true` and the file as `catalog/<id>.xdc`). Afterwards the
+  developer follows the submission there and can change or withdraw it while it is open.
 - **Open the pull request on GitHub**: GitHub's new-file page with the finished file, which forks the
   repository and proposes the pull request in a few clicks.
 
@@ -109,7 +109,7 @@ that for local runs). Two jobs:
   the commit the event was about; if the pull request has moved on since, it stops instead.
 - **ai** (needs `AI_API_KEY`, or Anthropic's keyless sign-in, see [AI sign-in](#ai-sign-in)): `ai-run.mjs`, the AI report and AI screenshots. It runs only for trusted
   pull requests: by an owner, member or collaborator, from a branch of the repository itself (but not the
-  service's anonymous uploads, `submission/*`), or once a maintainer adds the **`ai-review`** label (look
+  service's submissions, `submission/*`), or once a maintainer adds the **`ai-review`** label (look
   at the pull request first; the run covers the commit it was labelled at). Even then the key stays out of
   the process that runs the app: the app runs in `driver.mjs`, a separate process started with a clean
   environment, and the AI only sees screenshots and text from it. That keeps the key from the app itself,
@@ -295,6 +295,24 @@ list says what approving will do to the badge. [REVIEWING.md](REVIEWING.md) says
 - The service checks the answers again and doesn't take "passed automatically" from the page, only from the bundle.
 - The app's entry in `reviews.json` isn't changed. If it no longer fits the badge, the tab and the approval comment say so.
 
+### Changes by an app's developer
+
+Someone who [claimed an app](SERVER.md#claiming-an-app) can send a new store page for it from the service. For an app that is a
+`catalog/<id>.json` already, that is a normal change of this file. An app from `catalog.json` moves into its own file with this
+change: the service writes `catalog/<id>.json` with the developer's texts, the source and the pinned version and `sha256` from
+`pins.json`, and `"claimed": true`, on a branch `submission/claim/<id>-…`. So the change brings no new app file with it; new releases
+come through the release watcher afterwards.
+
+- If an update already moved the app's version in a `catalog/<id>.json` with `"listed": true`, the version comes from that file.
+- The checks trust `"claimed"` only on such a branch of this repository, which only the service makes (or in an update of a file that
+  had it before), and report it as an error anywhere else.
+- Once merged, the file replaces the app's entry in `catalog.json`, but only if it has the same source as the app's pin in
+  `pins.json`. `featured`, `edition` and the screenshots stay until the file has its own. Tags that the form
+  doesn't offer stay as well.
+- `asset` names the release file the store has now, so a release with several `.xdc` files keeps giving the right one. The watcher
+  follows it when only the version in its name changes.
+- The review page compares the change with what the store shows now, like an update. The source can't change this way.
+
 ### Apps from the official collection (xdcget import)
 
 The apps of the official webxdc collection ([webxdc.org/apps](https://webxdc.org/apps/), built with xdcget)
@@ -331,7 +349,7 @@ The pull request lists what still needs a human.
 - The checks trust `"imported": "xdcget"` only on an `import/xdcget/<id>` branch of this repository (or in an
   update of a file that was imported before) and report it as an error anywhere else. A submission whose id
   is taken by any app in `catalog.json` is an error too, unless that app is from the official collection and
-  this is its import.
+  this is its import, or its developer claimed it.
 
 ### Not every commit costs an AI run
 

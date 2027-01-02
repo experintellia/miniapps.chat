@@ -16,6 +16,8 @@ async fn main() -> Result<()> {
     let cfg = config::Config::from_env()?;
     let forge = config::forge_from_env()?;
     std::fs::create_dir_all(&cfg.data_dir)?;
+    // files that were arriving when the service stopped
+    let _ = std::fs::remove_dir_all(xdcstore::submit::upload_dir(&cfg.data_dir));
     let db = db::Db::open(&cfg.data_dir.join("xdcstore.sqlite"))?;
     let demoted = db.apply_config_roles(|i| cfg.configured_role(i))?;
     if demoted > 0 {
