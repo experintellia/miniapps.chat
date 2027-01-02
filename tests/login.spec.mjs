@@ -99,11 +99,16 @@ test.describe("login", () => {
       await signInMastodon(page, named, { username: "rey", display_name: "Rey" }, "/moderate");
       expect(named.mocks.state.clientName).toBe("Tom & <Jo>");
       await expect(page).toHaveTitle("Waiting · Moderation · Tom & <Jo>");
-      for (const [url, title] of [["/moderate", "Waiting · Moderation"], ["/downloads", "Downloads"], ["/review", "Submissions"]]) {
+      for (const [url, title] of [["/moderate", "Waiting · Moderation"], ["/downloads", "Downloads"], ["/review", "Submissions"], ["/claims", "Claims"]]) {
         await page.goto(`${named.base}${url}`);
         await expect(page).toHaveTitle(`${title} · Tom & <Jo>`);
         await expect(page.locator(".brand")).toHaveText("Tom & <Jo> team");
       }
+      await page.goto(`${named.base}/developer`);
+      await expect(page).toHaveTitle("Your apps · Tom & <Jo>");
+      await expect(page.locator(".brand")).toHaveText("Tom & <Jo> developers");
+      await page.goto(`${named.base}/developer/submit`);
+      await expect(page).toHaveTitle("Submit an app · Tom & <Jo>");
     } finally { await named.stop(); }
   });
 

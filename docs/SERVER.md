@@ -41,8 +41,7 @@ GITHUB_WEBHOOK_SECRET=... XDCSTORE_DATA=/var/lib/xdcstore \
 | `XDCSTORE_FORGE` | `github` | which forge adapter: `github` or `local` |
 | `XDCSTORE_MONACO_DIR` | | serve the code editor from here (`monaco-editor/min`) instead of the copy the service fetches from jsDelivr once and checks against known hashes |
 | `XDCSTORE_LOCAL_DIR` | | for `local`: folder of review bundles, one per pull request number |
-| `XDCSTORE_SUBMIT` | | `1` turns on `POST /api/submit` (uploads; the service opens the pull request) |
-| `XDCSTORE_SUBMIT_ORIGINS` | store origins | comma-separated origins of store pages that may call it, e.g. `https://store.example` |
+| `XDCSTORE_SUBMIT` | | `1` lets developers send new apps and changes of their apps from `/developer` (the service opens the pull request) |
 | `XDCSTORE_SANDBOX_DOMAIN` | | optional, e.g. `sandbox.example.net`: run each emulator member on its own subdomain of this **separate** domain, so apps get real storage (see [The emulator's sandbox domain](#the-emulators-sandbox-domain)) |
 | `XDCSTORE_TRUST_PROXY` | | `1` behind a reverse proxy: take the client address for rate limits from `X-Forwarded-For` |
 | `GITHUB_REPO`, `GITHUB_BRANCH` | `main` | the repository with the app data |
@@ -67,7 +66,7 @@ commit SHA and `latest`. Make the package public once after the first build (the
 GitHub → Change visibility), so the server can pull it.
 
 Once the variable `DEPLOY_HOST` is set, it runs by itself after every merge to `main` that changes what goes
-into the image: `server/`, `site/submit/schema.js`, `site/polished.json` or `.dockerignore`. It runs the
+into the image: `server/`, `site/submit/`, `site/polished.json` or `.dockerignore`. It runs the
 tests for that commit first, then builds and deploys. If the tests fail, nothing is published or deployed and
 the service keeps running as it was; after a test that failed by chance, use **Re-run failed jobs** on that
 run. Without `DEPLOY_HOST`, as in a new fork, a merge builds and deploys nothing.
@@ -162,7 +161,11 @@ ones to `main/`.
 
 Rate limits (in memory only, nothing is stored): starting a sign-in, 20 per client and 2000 overall per
 15 minutes; registering the app on a Fediverse server we haven't seen, 5 per client, 3 per domain and 500
-overall per hour; uploads, 5 per client per hour and 50 overall per day.
+overall per hour; submissions, 5 per account per hour, 10 per client and 50 overall per day, with at most
+5 open ones per account; sending the form at all, 40 per account and 60 per client per hour; changes to an open submission, 30 per
+account and 100 overall per hour; claims, 20 per account, 40 per client and 300 overall per hour; questions to reviewers about an app,
+10 per account and 20 per client per day; questions to the forge for the developer pages, 120 per account and 600 overall per hour;
+the developer pages' API, 600 requests per client per hour.
 
 ## Login and roles
 
@@ -321,7 +324,7 @@ Replies from developers are an idea for later and not built.
 
 People can delete their account in the store's profile ("Delete my account…", then a second tap;
 `DELETE /api/me`). That removes their favourites, ratings, reviews (with the helpful votes and reports on them),
-the helpful votes and reports they gave, their "link my profile" choice, their chosen name and all their sessions. The
+the helpful votes and reports they gave, which apps they manage, their claims and which submissions they sent, their "link my profile" choice, their chosen name and all their sessions. The
 public files are written again in the next export round, so the store and CDN copies lose them within
 `XDCSTORE_EXPORT_SECS` plus the CDN's cache time. Reviews they moderated stay, without their name. The
 account row itself stays as "Deleted account" with nothing that identifies the person, so its number is
@@ -354,6 +357,48 @@ The moderation page is `/moderate` (moderators and reviewers, cookie sign-in):
 - **People** (reviewers only): give and take the moderator and reviewer roles. Nobody can change their
   own role. A role from `XDCSTORE_REVIEWERS` / `XDCSTORE_MODERATORS` comes back at the next sign-in; the
   answer then has `configured_role` and the page says so.
+
+## Developer pages
+
+`/developer` is for everyone who can sign in, apart from the staff pages (cookie sign-in, so a store token doesn't
+open it). The store's profile links to it as "Your apps", while `xdcstore-beta` is `on` only in a browser that opened the store with `?beta=1`. A developer finds there:
+
+- **Their apps**: the version in the store, updates and changes waiting for review, downloads (30 days and in total), the rating,
+  the published reviews, and what is missing for the [Polished badge](POLISHED.md), with why and how from `site/polished.json`.
+- **Claim an app** (`/developer/claim`), for apps that are in the store already, see below.
+- **Submissions**: each with its steps (sent, checked, reviewed, in the store), the problems the checks found, the reviewer's
+  answer, and buttons to change it, check it again or withdraw it. This comes from the pull request and its review bundle.
+- **Submit an app** or change a store page, with `XDCSTORE_SUBMIT=1`: the form of `site/submit/`.
+
+What the pages show comes from `XDCSTORE_APPS` and the files next to it. Download numbers are only shown to the app's
+developer and to reviewers.
+
+### Claiming an app
+
+Each account gets a code such as `xdc-claim-…`, valid for a week and only for that account. There are two ways to prove an app:
+
+- **Account description**: put the code into the description (bio) of the GitHub or Codeberg account that the source code link
+  of the app belongs to, also an organisation's. This proves all apps of that account.
+- **A file**: put `xdc-claim.txt`, with the text the page shows, at the top of the repository's default branch. This proves the
+  apps from that repository. The file says what it allows, so nobody merges it without knowing.
+
+The claim counts at once, and the code can be removed afterwards. Names of deleted accounts can be taken by others, so the
+service also checks that the repository is older than the version in the store, and that the release of that version still has the
+store's file: uploaded when the version came out, with the same checksum (or the same size, where the host tells no checksum). For the account
+description, the account has to be older too, and the repository has to belong to it today (it may have been renamed or given
+away). Every app that the claim covers is checked like this; the ones that fail are left out. If the chosen one
+fails, or the source is somewhere else, the developer can **ask a reviewer** with a note.
+
+Reviewers see requests and all claims at `/claims`, and can confirm, decline and end them. After a reviewer took an app away, nobody
+can claim it with a code anymore, only through a reviewer, and its former developer can't change what they sent for it. Several accounts can manage one app.
+Whoever sent a new app from `/developer` manages it once it is in the store. Nobody proved that the source is theirs then, so `/claims`
+marks these as *Not proven*.
+The service calls `api.github.com` and `codeberg.org` for this. With a GitHub App set up, it uses the App's token on GitHub, because
+without one an address may only ask 60 times an hour.
+
+What a claim allows: seeing the numbers, and proposing a new store page. It never changes the store by itself. A change is a pull
+request that a reviewer approves, see [SUBMISSIONS.md](SUBMISSIONS.md#changes-by-an-apps-developer).
+
 ## Download counts
 
 When someone taps **Get**, the store calls `GET /api/downloads/<app>/count`, and the service adds one to that

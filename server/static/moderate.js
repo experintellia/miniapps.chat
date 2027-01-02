@@ -31,7 +31,8 @@ async function api(path, body) {
 /** A short message at the bottom. Errors stay until they are dismissed. */
 function toast(text, { error = false } = {}) {
   for (const old of document.querySelectorAll(".toast")) old.remove();
-  const t = el("div", { class: "toast" }, text, error ? el("button", { onclick: () => t.remove() }, "Dismiss") : null);
+  const from = document.activeElement; // gets the focus back
+  const t = el("div", { class: "toast" }, text, error ? el("button", { onclick: () => { t.remove(); if (from?.isConnected) from.focus(); } }, "Dismiss") : null);
   document.body.append(t);
   if (!error) setTimeout(() => t.remove(), 4000);
   say(text);
@@ -136,7 +137,8 @@ function statusBadge(r) {
   if (r.status === "approved") return el("span", { class: "badge ok" }, "Published");
   return el("span", { class: "badge error" }, "Not published");
 }
-// What changed from the published version to the edit, word by word (<del> and <ins>).
+// What changed from the published version to the edit, word by word (<del> and <ins>). review.css says
+// which is which for screen readers.
 function changes(from, to) {
   const a = from.split(/(\s+)/), b = to.split(/(\s+)/);
   if (a.length * b.length > 250000) return [el("del", {}, from), el("ins", {}, to)];
@@ -169,7 +171,7 @@ function changes(from, to) {
 function editView(from, to) {
   const diff = changes(from, to);
   const kept = diff.filter((n) => n.tagName === "SPAN").reduce((n, x) => n + x.textContent.trim().length, 0);
-  if (kept * 3 >= Math.min(from.length, to.length)) return el("p", { class: "body changes", "aria-label": "Changes from the published version" }, ...diff);
+  if (kept * 3 >= Math.min(from.length, to.length)) return el("p", { class: "body changes", role: "group", "aria-label": "Changes from the published version" }, ...diff);
   return el("div", { class: "versions" },
     el("section", {}, el("h3", {}, "In the store now"), el("p", { class: "body" }, from)),
     el("section", { class: "new" }, el("h3", {}, "The edit"), el("p", { class: "body" }, to)));
@@ -381,7 +383,7 @@ api("/api/me").then(async (m) => {
   me = m;
   $("#me").textContent = `${nameOf(m)}${ROLE[m.role] && m.role !== "user" ? ` · ${m.role}` : ""}`;
   if (m.role === "user") return noRole();
-  for (const s of ["#nav-review", "#nav-downloads"]) $(s).hidden = m.role !== "reviewer";
+  for (const s of ["#nav-review", "#nav-claims", "#nav-downloads"]) $(s).hidden = m.role !== "reviewer";
   try { ({ apps } = await api("/api/moderation/apps")); } catch {} // ids instead of names
   await show();
 }).catch(() => {});

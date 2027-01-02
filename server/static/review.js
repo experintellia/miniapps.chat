@@ -32,7 +32,8 @@ async function api(path, body) {
 /** A short message at the bottom. Errors stay until they are dismissed. */
 function toast(text, { error = false } = {}) {
   for (const old of document.querySelectorAll(".toast")) old.remove();
-  const t = el("div", { class: "toast" }, text, error ? el("button", { onclick: () => t.remove() }, "Dismiss") : null);
+  const from = document.activeElement; // gets the focus back
+  const t = el("div", { class: "toast" }, text, error ? el("button", { onclick: () => { t.remove(); if (from?.isConnected) from.focus(); } }, "Dismiss") : null);
   document.body.append(t);
   if (!error) setTimeout(() => t.remove(), 4000);
   say(text);
@@ -239,7 +240,7 @@ function checksView(r) {
         Subtitle: sub.subtitle, Description: sub.description, "Before you start": sub.before_you_start, Category: sub.category,
         Tags: (sub.tags || []).join(", "), Behaviour: (sub.behaviour || []).join(", "), License: sub.license,
         Donate: sub.donate, "Note to reviewers": sub.contact_note,
-      }).filter(([, v]) => v).map(([k, v]) => el("tr", {}, el("td", {}, k), el("td", {}, String(v)))))));
+      }).filter(([, v]) => v).map(([k, v]) => el("tr", {}, el("th", { scope: "row" }, k), el("td", {}, String(v)))))));
 }
 
 function aiView(ai, sub) {
@@ -255,9 +256,9 @@ function aiView(ai, sub) {
       el("div", {}, el("b", {}, f.what || ""), f.why ? el("div", {}, f.why) : null, f.file ? el("div", { class: "where mono" }, `${f.file}${f.line ? `:${f.line}` : ""}`) : null)))) : el("p", { class: "muted" }, "None."),
     el("h3", { style: "margin-top:16px" }, "Suggestions"),
     el("table", { class: "kv" },
-      el("tr", {}, el("td", {}, "Category"), el("td", {}, `${s.category || "-"}${s.category && s.category !== sub.category ? ` (submitted: ${sub.category})` : ""}`)),
-      el("tr", {}, el("td", {}, "Behaviour"), el("td", {}, `${(s.behaviour || []).join(", ") || "-"}${diff(s.behaviour, sub.behaviour) ? ` (submitted: ${(sub.behaviour || []).join(", ") || "none"})` : ""}`)),
-      el("tr", {}, el("td", {}, "Tags"), el("td", {}, (s.tags || []).join(", ") || "-"))),
+      el("tr", {}, el("th", { scope: "row" }, "Category"), el("td", {}, `${s.category || "-"}${s.category && s.category !== sub.category ? ` (submitted: ${sub.category})` : ""}`)),
+      el("tr", {}, el("th", { scope: "row" }, "Behaviour"), el("td", {}, `${(s.behaviour || []).join(", ") || "-"}${diff(s.behaviour, sub.behaviour) ? ` (submitted: ${(sub.behaviour || []).join(", ") || "none"})` : ""}`)),
+      el("tr", {}, el("th", { scope: "row" }, "Tags"), el("td", {}, (s.tags || []).join(", ") || "-"))),
     ai.notes ? el("p", {}, ai.notes) : null,
     el("p", { class: "muted" }, `${ai.provider} / ${ai.model}${ai.not_included?.length ? ` · not read (too big): ${ai.not_included.join(", ")}` : ""}`));
 }
@@ -560,7 +561,7 @@ function polishedView(badge) {
     el("div", { class: "row between" }, status, clear),
     SECTIONS.map((s) => [el("h3", {}, s.title, s.bonus ? el("span", { class: "muted" }, " (never required)") : null),
       s.examples ? el("details", {}, el("summary", {}, "What to expect from which app"),
-        el("table", { class: "kv" }, s.examples.map(([kind, expected]) => el("tr", {}, el("td", {}, kind), el("td", {}, expected))))) : null,
+        el("table", { class: "kv" }, s.examples.map(([kind, expected]) => el("tr", {}, el("th", { scope: "row" }, kind), el("td", {}, expected))))) : null,
       el("ul", { class: "criteria" }, s.items.map((i) => row(i, s)))]).flat());
   refresh();
   return root;
@@ -568,7 +569,7 @@ function polishedView(badge) {
 
 // ---------- emulator: several chat members side by side ----------
 function emulatorView(app) {
-  const wrap = el("div", { class: "emu" });
+  const wrap = el("div", { class: "emu", role: "group", tabindex: "0", "aria-label": "Chat members" }); // scrolls sideways
   const log = el("div", { class: "log", role: "log", tabindex: "0", "aria-label": "Event log" });
   let chat;
   const start = (members) => { chat?.stop(); chat = new Chat(app, members, wrap, log); };
@@ -732,7 +733,7 @@ function codeView(n, app) {
       editor.setModel(monaco.editor.createModel(text, lang));
       old?.dispose();
     } catch {
-      pane.replaceChildren(el("pre", {}, text)); // no Monaco (offline, blocked CDN): plain text
+      pane.replaceChildren(el("pre", { tabindex: "0", role: "region", "aria-label": f.name }, text)); // no Monaco (offline, blocked CDN): plain text
     }
   };
   for (const f of files) {
@@ -751,8 +752,8 @@ function listingView(changes) {
   const show = (v) => (v === null ? el("span", { class: "muted" }, "none") : Array.isArray(v) ? v.join(", ") : String(v));
   return el("div", { style: "margin-bottom:16px" }, el("h3", {}, "Store listing"),
     el("table", { class: "kv", id: "listing-changes" },
-      el("tr", {}, el("td", {}, "Field"), el("td", {}, "Approved version"), el("td", {}, "This pull request")),
-      changes.map((c) => el("tr", {}, el("td", {}, c.field), el("td", {}, show(c.before)), el("td", {}, show(c.after))))));
+      el("tr", {}, ...["Field", "Approved version", "This pull request"].map((t) => el("th", { scope: "col" }, t))),
+      changes.map((c) => el("tr", {}, el("th", { scope: "row" }, c.field), el("td", {}, show(c.before)), el("td", {}, show(c.after))))));
 }
 function changesView(n, app, ch) {
   const enc = (name) => name.split("/").map(encodeURIComponent).join("/");
@@ -805,12 +806,13 @@ function changesView(n, app, ch) {
       });
     } catch {
       editor = null;
-      pane.replaceChildren(el("pre", {}, after || before));
+      pane.replaceChildren(el("pre", { tabindex: "0", role: "region", "aria-label": f.name }, after || before));
     }
   };
   const fileButton = (f, depth) => {
     const b = el("button", { class: `change ${f.kind}`, style: `padding-left:${8 + depth * 14}px`, onclick: () => show(f, b) },
-      el("span", {}, el("b", { class: `mark ${f.kind}`, title: f.kind }, { changed: "M", added: "A", removed: "D", same: "" }[f.kind]), " ", f.base),
+      el("span", {}, el("b", { class: `mark ${f.kind}`, title: f.kind, "aria-hidden": "true" }, { changed: "M", added: "A", removed: "D", same: "" }[f.kind]), " ", f.base,
+        f.kind === "same" ? null : el("span", { class: "visually-hidden" }, `, ${f.kind}, `)),
       el("small", {}, f.kind === "changed" ? `${size(f.before_size)} → ${size(f.size)}` : size(f.size), f.minified ? " · minified" : ""));
     return b;
   };
