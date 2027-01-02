@@ -14,13 +14,33 @@ const passkeys = (() => {
     if (!res.ok) throw Object.assign(new Error(data.error || "That didn't work. Please try again."), { status: res.status, data });
     return data;
   }
+  /** Password managers put their window into the page. While one of our dialogs is open as a modal one, nothing else on
+      the page takes clicks, so their "Save" would do nothing, or count as a click next to the window, which cancels.
+      So our dialogs step back while `ask` runs: still there, but not modal. */
+  async function besides(ask) {
+    const open = [...document.querySelectorAll("dialog:modal")], focus = document.activeElement;
+    if (!open.length) return ask();
+    // closing is the only way from modal to not modal and back; nobody should hear of it
+    const close = (d) => { d.addEventListener("close", (e) => e.stopImmediatePropagation(), { capture: true, once: true }); d.close(); };
+    const rest = [...document.querySelectorAll("main, header")].filter((x) => !x.inert && !open.some((d) => x.contains(d)));
+    for (const d of open) { close(d); d.classList.add("besides"); d.show(); }
+    for (const x of rest) x.inert = true;
+    try { return await ask(); } finally {
+      for (const x of rest) x.inert = false;
+      for (const d of open) {
+        d.classList.remove("besides");
+        if (d.open) { close(d); d.showModal(); }
+      }
+      if (focus?.isConnected) focus.focus();
+    }
+  }
   /** The browser's own dialog, or the one of a password manager. Their errors say nothing useful to people. Password
       managers put themselves in front of the browser, and when they fail some answer with nothing, or only a part:
       `parts` are the ones needed. */
   async function device(ask, parts) {
     if (!window.PublicKeyCredential) throw new Error("This browser can't use passkeys. Please try another one.");
     let c;
-    try { c = await ask(); } catch (e) {
+    try { c = await besides(ask); } catch (e) {
       if (e?.name === "InvalidStateError") throw new Error("This device already has a passkey for your account.");
       throw new Error("No passkey was used. Please try again.");
     }

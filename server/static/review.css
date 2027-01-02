@@ -103,6 +103,7 @@ ul.findings li { display: grid; grid-template-columns: 70px 1fr; gap: 8px; }
 .editor pre { margin: 0; padding: 10px; overflow: auto; height: 100%; }
 dialog { border: 0; border-radius: 16px; padding: 18px; width: min(520px, 92vw); background: var(--surface); color: var(--fg); }
 dialog::backdrop { background: rgba(0,0,0,.4); }
+dialog.besides { position: fixed; inset: 0; margin: auto; max-width: calc(100% - 6px - 2em); max-height: calc(100% - 6px - 2em); z-index: 30; box-shadow: 0 0 0 200vmax rgba(0,0,0,.4); } /* looks the same while it isn't modal (passkey.js) */
 .facts { margin: 0 0 10px; padding-left: 18px; color: var(--muted); overflow-wrap: anywhere; }
 .facts .bad { color: var(--bad); font-weight: 600; }
 .person .btn { min-height: 44px; }

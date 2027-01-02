@@ -18,6 +18,26 @@ export async function signInStore(page, svc, store, who) {
   await page.click("#si-fedi button");
   await expect(page.locator("#signin-card")).toHaveClass(/signed-in/);
 }
+/** A password manager's window, like those of extensions: an element in the page, with "Save" to go on. A click next to it
+    cancels. */
+export const managerWindow = (page) => page.evaluate(() => {
+  for (const f of ["create", "get"]) {
+    const real = navigator.credentials[f].bind(navigator.credentials);
+    navigator.credentials[f] = async (o) => {
+      const w = document.createElement("div");
+      w.id = "manager";
+      w.style.cssText = "position:fixed;top:8px;right:8px;width:160px;padding:20px;background:#fff;z-index:2147483647";
+      w.innerHTML = `<button type="button">Save</button>`;
+      document.documentElement.append(w);
+      const saved = await new Promise((done) => {
+        w.firstChild.onclick = () => done(true);
+        window.addEventListener("click", (e) => { if (!w.contains(e.target)) done(false); }, true);
+      });
+      w.remove();
+      return saved ? real(o) : null;
+    };
+  }
+});
 /** The status of a request, without the page's own answer to a missing passkey. */
 export const status = (page, url, method = "GET") => page.evaluate(([url, method]) => new Promise((done) => {
   const x = new XMLHttpRequest();
