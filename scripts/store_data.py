@@ -20,7 +20,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 FORMAT = 1  # of the data repository, in its store.json; raise it when older code can't read the data any more
 PICTURES = {".png", ".jpg", ".jpeg", ".webp", ".gif"}
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
-PARTS = ("store.json", "catalog.json", "pins.json", "reviews.json", "catalog", "pinned", "licenses", "polished", "screenshots")
+PARTS = ("store.json", "catalog.json", "pins.json", "reviews.json", "catalog", "pinned", "licenses", "polished", "screenshots", "icon.png")
 
 
 def find(root: pathlib.Path = ROOT) -> pathlib.Path:
@@ -94,6 +94,19 @@ def is_image(blob: bytes) -> bool:
     return blob.startswith((b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff", b"GIF8")) or (blob[:4] == b"RIFF" and blob[8:12] == b"WEBP")
 
 
+def icon_problem(file: pathlib.Path) -> str | None:
+    """Why this can't be the store's icon (it is optional). Reads only the size at the start of the PNG."""
+    if not file.exists():
+        return None
+    head = file.read_bytes()[:24] if file.is_file() else b""
+    if len(head) < 24 or not head.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "it has to be a PNG"
+    width, height = int.from_bytes(head[16:20], "big"), int.from_bytes(head[20:24], "big")
+    if width != height or not 512 <= width <= 4096:
+        return f"it has to be square, with 512 to 4096 pixels on each side, not {width} by {height}"
+    return None
+
+
 def problems(data: pathlib.Path) -> list[str]:
     """Why the build must not use this data at all. Mistakes in single apps are not in here (check_data.py has them)."""
     out = []
@@ -116,6 +129,8 @@ def problems(data: pathlib.Path) -> list[str]:
             out += [f"catalog.json: {n!r} is not a valid name" for n in names if not NAME.fullmatch(n)]
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
         out.append(f"catalog.json can't be read: {e!r}")
+    if icon := icon_problem(data / "icon.png"):
+        out.append(f"icon.png: {icon}")
     for f in (data / "screenshots").rglob("*"):
         where = f.relative_to(data / "screenshots")
         if f.is_dir() and len(where.parts) == 1 and NAME.fullmatch(f.name):

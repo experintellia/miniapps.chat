@@ -63,6 +63,13 @@ test.describe("login", () => {
     } finally { beta.stop(); }
   });
 
+  test("the service's pages show the store's icon", async ({ page, request }) => {
+    const res = await page.goto(`${svc.base}/login`);
+    await expect(page.locator('link[rel="icon"]')).toHaveAttribute("href", `${store.base}/icons/favicon.png`);
+    expect(res.headers()["content-security-policy"]).toContain(`img-src 'self' ${store.base} `);
+    expect((await request.get(`${store.base}/icons/favicon.png`)).status()).toBe(200);
+  });
+
   test("a second relay on the same Delta Chat key is the same person", async ({ request }) => {
     // the loginbot reports the same fingerprint whatever relay the profile uses
     await svc.mocks.asDeltaChat({ username: "Simon (2nd relay)" });
