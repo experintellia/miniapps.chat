@@ -1,0 +1,17 @@
+{
+  "name": "xdcstore",
+  "description": "The store's service: review UI and submission API (docs/SERVER.md).",
+  "healthchecks": {
+    "web": [
+      {
+        "type": "startup",
+        "name": "healthz",
+        "description": "the service answers on /healthz",
+        "path": "/healthz",
+        "attempts": 10,
+        "wait": 2,
+        "timeout": 3
+      }
+    ]
+  }
+}

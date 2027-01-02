@@ -13,6 +13,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { createRequire } from "node:module";
+import { launchOptions } from "./review/harness.mjs";
 
 // require() so a globally installed playwright (NODE_PATH) works too
 const { chromium } = createRequire(import.meta.url)("playwright");
@@ -26,7 +27,7 @@ const data = JSON.parse(fs.readFileSync(appsPath, "utf8"));
 const todo = data.apps.filter((a) => all || !a.screenshots.length);
 console.log(`screenshots for ${todo.length} apps`);
 
-const browser = await chromium.launch();
+const browser = await chromium.launch(launchOptions());
 let made = 0;
 for (const app of todo) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "xdc-"));

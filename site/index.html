@@ -2,6 +2,9 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
+  <!-- only the store's own scripts run, even if something from a submission ends up in the page. The two inline
+       scripts below are allowed by their sha256; change one and tests/store.spec.mjs tells you the new hash. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-5hophyI+zhcIWpGv/hkmhiYjsBwm1NcGodBW/mfiWj8=' 'sha256-x2rdtOLIN6h1I/zxdntTdFHkvgWApFG00UEKm0IpO2o='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; connect-src 'self' https: http://127.0.0.1:* http://localhost:*; object-src 'none'; base-uri 'none'; form-action 'self'">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>xdc store</title>
   <meta name="description" content="A community-run store for webxdc mini apps: small apps you share in a chat and use together.">

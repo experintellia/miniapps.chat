@@ -1,6 +1,7 @@
 // End-to-end tests for the store page. They run against site/ with tests/fixtures/apps.json.
 import { test, expect, devices } from "@playwright/test";
 import { execFileSync } from "node:child_process";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -32,6 +33,35 @@ test.describe("Discover", () => {
     await expect(page.locator("#allapps")).toBeVisible();
     await expect(page.locator("#allapps .tile")).toHaveCount(13); // 14 apps, two are editions of one
   });
+});
+
+test("links from the catalog only work as https, and only the store's own scripts run", async ({ page }) => {
+  const data = JSON.parse(fs.readFileSync(new URL("fixtures/apps.json", import.meta.url), "utf8"));
+  const app = data.apps.find((a) => a.name === "Test Game 0");
+  Object.assign(app, { source_code_url: "javascript://x.example/%0adocument.title='ran'", donate: "javascript:document.title='ran'" });
+  await page.route("**/apps.json", (r) => r.fulfill({ json: data }));
+  await open(page);
+  await tile(page, "#new-row", "Test Game 0").click();
+  await expect(detailName(page)).toHaveText("Test Game 0");
+  await expect(page.locator('a[href^="javascript"]')).toHaveCount(0);
+  await expect(page.locator("#detail .donate-btn")).toHaveCount(0);
+  // the page's policy stops inline scripts
+  await page.evaluate(() => { const a = document.createElement("a"); a.href = "javascript:void(document.title='ran')"; document.body.append(a); a.click(); });
+  await page.waitForTimeout(200);
+  expect(await page.title()).not.toBe("ran");
+});
+
+test("a donation link that came with one app shows on that app only", async ({ page }) => {
+  const data = JSON.parse(fs.readFileSync(new URL("fixtures/apps.json", import.meta.url), "utf8"));
+  data.developers = {};
+  data.apps.find((a) => a.name === "Test Game 0").donate = "https://pay.example/game";
+  await page.route("**/apps.json", (r) => r.fulfill({ json: data }));
+  await open(page);
+  await tile(page, "#new-row", "Test Game 0").click();
+  await expect(page.locator("#detail .donate-btn")).toHaveAttribute("href", "https://pay.example/game");
+  await page.locator("#detail .author-link").first().click();
+  await expect(page.locator("#a-name")).toBeVisible();
+  await expect(page.locator("#author-body .donate-btn")).toHaveCount(0);
 });
 
 test("the Before you start note is above the screenshots and description, only where an app has one", async ({ page }) => {
@@ -990,4 +1020,14 @@ test.describe("Loading", () => {
     await expect(first).toHaveJSProperty("naturalWidth", 192);
     await ctx.close();
   });
+});
+
+test("the page's security policy allows exactly its own inline scripts", async ({ page }) => {
+  const html = fs.readFileSync(new URL("../site/index.html", import.meta.url), "utf8");
+  const csp = /http-equiv="Content-Security-Policy" content="([^"]+)"/.exec(html)[1];
+  const allowed = csp.match(/'sha256-[^']+'/g) || [];
+  const inline = [...html.matchAll(/<script\b(?![^>]*\bsrc\s*=)[^>]*>([\s\S]*?)<\/script\s*>/gi)].map((m) => `'sha256-${crypto.createHash("sha256").update(m[1]).digest("base64")}'`);
+  expect(allowed, "update the hashes in the Content-Security-Policy of site/index.html").toEqual(inline);
+  await page.goto("/");
+  expect(await page.evaluate(() => typeof window.early)).toBe("object"); // the inline script ran
 });

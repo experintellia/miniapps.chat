@@ -177,9 +177,12 @@ test.describe("with mouse and keyboard", () => {
   });
 });
 
-test("axe finds nothing in the viewer", async ({ page }) => {
-  await openViewer(page, 1);
-  await page.addScriptTag({ path: AXE });
-  const found = await page.evaluate(() => axe.run("#viewer", { runOnly: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"] }));
-  expect(found.violations.map((v) => v.id)).toEqual([]);
+test.describe(() => {
+  test.use({ bypassCSP: true }); // the page's policy would block the injected axe script
+  test("axe finds nothing in the viewer", async ({ page }) => {
+    await openViewer(page, 1);
+    await page.addScriptTag({ path: AXE });
+    const found = await page.evaluate(() => axe.run("#viewer", { runOnly: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"] }));
+    expect(found.violations.map((v) => v.id)).toEqual([]);
+  });
 });
