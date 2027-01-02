@@ -28,8 +28,9 @@ async function firstPasskey(page) {
   return code;
 }
 const reset = (who) => execFileSync(BIN, ["reset-passkeys", who], { env: { ...process.env, XDCSTORE_DATA: path.join(svc.dir, "data") } }).toString();
+const sql = (q) => execFileSync("python3", ["-c", "import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute(sys.argv[2]); c.commit()", path.join(svc.dir, "data", "xdcstore.sqlite"), q]);
 /** As if everybody had signed in and used their passkey more than 10 minutes ago. */
-const old = () => execFileSync("python3", ["-c", "import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute('UPDATE sessions SET passkey_at = passkey_at - 700, created_at = created_at - 700'); c.commit()", path.join(svc.dir, "data", "xdcstore.sqlite")]);
+const old = () => sql("UPDATE sessions SET passkey_at = passkey_at - 700, created_at = created_at - 700");
 
 test.describe("one sign-in and passkeys", () => {
   test.skip(!BIN, "set XDCSTORE_BIN to the xdcstore binary");
@@ -309,6 +310,7 @@ test.describe("one sign-in and passkeys", () => {
     await expect(page.locator("#manager")).toBeVisible();
     await page.mouse.click(5, 400); // next to it: cancelled, and ours is a modal dialog again
     await expect(own.locator(".err")).toContainText("Your password manager didn't give us a passkey");
+    await expect(own.getByRole("button", { name: "Add passkey" })).toBeFocused();
     expect(await own.evaluate((d) => d.matches(":modal"))).toBe(true);
     await own.getByRole("button", { name: "Add passkey" }).click();
     await save();
