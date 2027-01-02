@@ -16,6 +16,8 @@ class SetService(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:  # a copy, so the real pages stay as they are
             site = pathlib.Path(d)
             shutil.copy(ROOT / "site" / "index.html", site / "index.html")
+            (site / "list").mkdir()
+            shutil.copy(ROOT / "site" / "list" / "index.html", site / "list" / "index.html")
             if submit:
                 (site / "submit").mkdir()
                 shutil.copy(ROOT / "site" / "submit" / "index.html", site / "submit" / "index.html")
@@ -34,7 +36,7 @@ class SetService(unittest.TestCase):
     def test_without_the_submit_page(self):
         r, pages = self.run_with(submit=False, STORE_SERVICE_URL="https://api.store.example", STORE_SERVICE_HOST="Example Hosting")
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertEqual(list(pages), ["index.html"])
+        self.assertEqual(sorted(pages), ["index.html", "list/index.html"])
 
     def test_needs_the_hosting_company(self):
         r, pages = self.run_with(STORE_SERVICE_URL="https://api.store.example")

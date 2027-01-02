@@ -140,8 +140,8 @@ test.describe("About pages", () => {
 test.describe("Store name", () => {
   // runs the deploy step on a copy of the page
   function deploy(dir, name, base = "") {
-    fs.mkdirSync(path.join(dir, "submit"), { recursive: true });
-    for (const f of ["index.html", "submit/index.html", "manifest.webmanifest"]) fs.copyFileSync(path.join("site", f), path.join(dir, f));
+    for (const d of ["submit", "list"]) fs.mkdirSync(path.join(dir, d), { recursive: true });
+    for (const f of ["index.html", "submit/index.html", "list/index.html", "manifest.webmanifest"]) fs.copyFileSync(path.join("site", f), path.join(dir, f));
     execFileSync("python3", ["scripts/set_store_name.py", dir], { env: { ...process.env, STORE_NAME: name, STORE_BASE_URL: base } });
     return { html: fs.readFileSync(path.join(dir, "index.html"), "utf8"), submit: fs.readFileSync(path.join(dir, "submit", "index.html"), "utf8"),
       manifest: JSON.parse(fs.readFileSync(path.join(dir, "manifest.webmanifest"), "utf8")) };
@@ -214,6 +214,7 @@ test.describe("Store name", () => {
     expect(html).toContain('<meta property="og:title" content="My store">');
     expect(html).toContain('<meta property="og:url" content="https://social.example/store/">');
     expect(html).toContain('<meta property="og:image" content="https://social.example/store/icons/icon-512.png">');
+    expect(fs.readFileSync(path.join(info.outputDir, "list", "index.html"), "utf8")).toContain('<meta property="og:image" content="https://social.example/store/icons/icon-512.png">');
     fs.writeFileSync(path.join(info.outputDir, "app", "store.jpg"), "");
     expect(deploy(info.outputDir, "", "https://social.example/store/").html).toContain('content="https://social.example/store/app/store.jpg"');
   });

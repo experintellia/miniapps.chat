@@ -28,6 +28,7 @@ pub mod ratings;
 pub mod review;
 pub mod reviews;
 pub mod sandbox;
+pub mod shared;
 pub mod submit;
 pub mod waiting;
 
@@ -112,6 +113,10 @@ pub struct Limits {
     pub favourites: limits::Limiter<i64>,
     /// Changes of app lists: 600 per person per hour (sorting a list takes many taps).
     pub lists: limits::Limiter<i64>,
+    /// New links of app lists: 50 per person per day. Reports about shared lists, which need no account: 10 per
+    /// client, 2000 overall per day.
+    pub list_links: limits::Limiter<i64>,
+    pub list_reports: limits::Limiter,
     /// New personal store addresses: 20 per person per day.
     pub addresses: limits::Limiter<i64>,
     /// Written reviews: 20 per person per day. Reports: 50 per person per day.
@@ -155,6 +160,8 @@ impl Default for Limits {
             ratings: limits::Limiter::new(200, usize::MAX, Duration::from_secs(3600)),
             favourites: limits::Limiter::new(300, usize::MAX, Duration::from_secs(3600)),
             lists: limits::Limiter::new(600, usize::MAX, Duration::from_secs(3600)),
+            list_links: limits::Limiter::new(50, usize::MAX, DAY),
+            list_reports: limits::Limiter::new(10, 2000, DAY),
             addresses: limits::Limiter::new(20, usize::MAX, DAY),
             reviews: limits::Limiter::new(20, usize::MAX, Duration::from_secs(24 * 3600)),
             reports: limits::Limiter::new(50, usize::MAX, Duration::from_secs(24 * 3600)),
@@ -322,6 +329,8 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/api/moderation/votes", get(ratings::votes))
         .route("/api/moderation/queue", get(reviews::queue))
         .route("/api/moderation/apps", get(reviews::apps))
+        .route("/api/moderation/lists", get(shared::reported))
+        .route("/api/moderation/lists/{id}", post(shared::decide))
         .route("/api/moderation/reviews/{id}", post(reviews::decide))
         .route("/api/moderation/users", get(reviews::users))
         .route(
@@ -352,7 +361,7 @@ pub fn router(state: Arc<AppState>) -> Router {
 }
 
 /// With `RUST_LOG=xdcstore::requests=debug`: each request's method and path (never the query, which can hold
-/// codes, nor the key of a personal store address) when it arrives, and its status and time when it is answered. Off by default; the tests use it to see
+/// codes, nor the key of a personal store address or a shared list) when it arrives, and its status and time when it is answered. Off by default; the tests use it to see
 /// whether a request reached the service.
 async fn log_request(req: axum::extract::Request, next: axum::middleware::Next) -> Response {
     if !tracing::enabled!(target: "xdcstore::requests", tracing::Level::DEBUG) {
@@ -361,6 +370,7 @@ async fn log_request(req: axum::extract::Request, next: axum::middleware::Next) 
     let method = req.method().clone();
     let path = match req.uri().path() {
         p if p.starts_with("/my/") => "/my/…".to_string(),
+        p if p.starts_with("/list/") => "/list/…".to_string(),
         p => p.to_string(),
     };
     tracing::debug!(target: "xdcstore::requests", "{method} {path}");
@@ -645,6 +655,16 @@ fn store_api(state: Arc<AppState>) -> Router<Arc<AppState>> {
             axum::routing::put(lists::change)
                 .delete(lists::delete)
                 .options(|| async {}),
+        )
+        .route(
+            "/api/lists/{id}/link",
+            post(shared::make).delete(shared::stop).options(|| async {}),
+        )
+        .route("/list/{key}/list.json", get(shared::list))
+        .route("/list/{key}/xdcget-lock.json", get(shared::desktop))
+        .route(
+            "/list/{key}/report",
+            post(shared::report).options(|| async {}),
         )
         .route(
             "/api/address",

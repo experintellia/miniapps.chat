@@ -1,5 +1,6 @@
 //! App lists people make: a name, a note and apps in an order of their own. Private: only their owner can read them, and
-//! whoever has the store address that the owner made (address.rs). They are in no export and on no staff page.
+//! whoever has the store address that the owner made (address.rs) or the link that shares a list (shared.rs). They are in
+//! no export, and staff only see a shared list that somebody reported.
 //!
 //! Changes say what to do (add, remove, a new order) instead of sending a whole list, so two devices don't undo each other.
 
@@ -29,6 +30,12 @@ pub struct List {
     pub name: String,
     pub note: String,
     pub apps: Vec<String>,
+    /// The key of the link that shares it (see shared.rs).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub link: Option<String>,
+    /// Moderators turned the link off, and there can't be another one.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub blocked: bool,
 }
 
 #[derive(Deserialize, Default)]
@@ -87,9 +94,9 @@ fn full() -> String {
     format!("A list can have up to {MAX_APPS} apps.")
 }
 
-/// What every call answers: {"version": 3, "lists": [{"id": 1, "name": "…", "note": "", "apps": ["md-docs", …]}]},
+/// What every call answers: {"version": 3, "lists": [{"id": 1, "name": "…", "note": "", "apps": ["md-docs", …], "link"?: "key", "blocked"?: true}]},
 /// after making a list also its number as "made".
-fn state(st: &AppState, user_id: i64, made: Option<i64>) -> Response {
+pub fn state(st: &AppState, user_id: i64, made: Option<i64>) -> Response {
     match st.db.lists(user_id) {
         Ok((version, lists)) => {
             let mut body = json!({ "version": version, "lists": lists });

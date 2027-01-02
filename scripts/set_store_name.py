@@ -87,6 +87,11 @@ if base:
         text = text.replace(card.format("summary"), card.format("summary_large_image"))
     page.write_text(text, encoding="utf-8")
     print(f"link preview: {new}")
+    shared = site / "list" / "index.html"  # the page behind the link of an app list
+    old, text_of_list = image.format("../icons/icon-512.png"), shared.read_text(encoding="utf-8")
+    if old not in text_of_list:
+        sys.exit(f"{shared}: {old} not found")
+    shared.write_text(text_of_list.replace(old, image.format(base + "icons/icon-512.png")), encoding="utf-8")
 
 if not name:
     print(f"STORE_NAME is not set, the store stays {DEFAULT!r}")

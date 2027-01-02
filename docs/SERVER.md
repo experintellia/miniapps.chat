@@ -348,9 +348,11 @@ API for the store (bearer token); every call answers `{"sync": true, "version": 
 ## App lists
 
 People who are signed in make lists of apps: a name, a note and an order of their own (table `lists`). Only their owner can read them, and whoever
-has the owner's [store address](#personal-store-address). They are in no export and on no staff page. Without an account there are none.
+has the owner's [store address](#personal-store-address) or the [link of a list](#sharing-a-list). They are in no export, and staff only see a shared
+list that somebody reported. Without an account there are none.
 
-API for the store (bearer token); every call answers `{"version": 3, "lists": [{"id": 1, "name": "…", "note": "", "apps": ["md-docs", …]}]}`:
+API for the store (bearer token); every call answers `{"version": 3, "lists": [{"id": 1, "name": "…", "note": "", "apps": ["md-docs", …]}]}`, with `link` (its key) for
+a shared list and `blocked` for one that moderators turned off:
 - `GET /api/lists`
 - `POST /api/lists` with `{"name": "…", "note"?: "…", "add"?: [ids]}`. The answer also has the new list's number as `made`.
 - `PUT /api/lists/<id>` with any of `name`, `note`, `add`, `remove` and `order` (ids). Changes instead of the whole list, so two devices don't undo
@@ -360,6 +362,26 @@ API for the store (bearer token); every call answers `{"version": 3, "lists": [{
 At most 20 lists per account, 100 apps per list, 60 characters in a name and 200 in a note; 600 changes per person per hour. Lists hold app ids only, so
 a new version shows by itself, and an app that leaves the store stays in the list, marked, until its owner removes it. Changes need a connection;
 the store says so when one wasn't saved. Signing out takes the lists off the device.
+
+### Sharing a list
+
+Each list can have one link, for children, grandparents or a group. It opens a small store with only these apps (`site/list/`): large, without search,
+sign-in or a way into the whole store. It is no parental lock, and the share page says so. The link has a random key of its own (128 bits,
+`lists.link_key`), which reads that one list and doesn't say whose it is.
+
+| For | Address | What happens |
+|---|---|---|
+| Phones, browsers | `<store>/list/#<key>` | the page asks for `GET /list/<key>/list.json`. Also as Delta Chat's App Picker URL |
+| Delta Chat Desktop | `<service>/list/<key>` | Desktop adds `/xdcget-lock.json` and gets only these apps. It sorts them by release date |
+
+- `POST /api/lists/<id>/link` (bearer token) makes a link or replaces it, which ends the old one. `DELETE` turns it off. 50 new links per person per day.
+- `POST /list/<key>/report` with `{"reason": "abusive" | "personal-data" | "spam" | "other"}` needs no account. 10 per client and 2000 overall per day.
+  Only numbers are saved (table `list_reports`), until a moderator decides. Inside Delta Chat on Android the page can't send anything, so it opens the browser.
+- **Moderators** find reported lists under "Lists" on `/moderate`, without their owner: `GET /api/moderation/lists`, and `POST /api/moderation/lists/<id>`
+  with `{"action": "keep" | "off" | "on"}`. After `off`, the owner can't make another link for that list, and sees why.
+- **Changes** by the owner show when the page is opened, or looked at again after a minute. Deleting the list or the account ends the link, and so does
+  the end of an account that nobody used for 24 months.
+- **Logs:** the service leaves the key out of its own log, like the key of a store address. The same goes for access logs in front of it.
 
 ## Personal store address
 

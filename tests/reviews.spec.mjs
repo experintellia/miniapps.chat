@@ -280,7 +280,7 @@ test.describe("reviews and moderation", () => {
         body: JSON.stringify({ action: "approve", updated_at: 1 }) });
       return { n: q.reviews.length, counts: q.counts, status: r.status, error: (await r.json()).error };
     });
-    expect(res).toEqual({ n: 0, counts: { waiting: 0, reported: 0 }, status: 409,
+    expect(res).toEqual({ n: 0, counts: { waiting: 0, reported: 0, lists: 0 }, status: 409,
       error: "This review changed since you opened it. Reload to see it as it is now." });
 
     const pat = await (await browser.newContext(DESK)).newPage();

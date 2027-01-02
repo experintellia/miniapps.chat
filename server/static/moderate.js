@@ -407,6 +407,42 @@ function votesView(votes) {
   ];
 }
 
+// ---------- shared app lists that somebody reported ----------
+function listsView(lists) {
+  return [el("p", { class: "muted intro" }, "Lists that people share with a link, after somebody reported one. Only their name and note are written by the owner; the apps are from the store. Nobody sees here whose they are."),
+    ...(lists.length ? lists.map(listCard) : [el("p", { class: "muted empty" }, "No reports.")])];
+}
+function listCard(l) {
+  const titleId = `list-${l.id}`, title = el("h2", { class: "mtitle", id: titleId, tabindex: "-1" }, l.name);
+  const card = el("article", { class: "card mcard", "data-list": l.id, "aria-labelledby": titleId });
+  let busy = false;
+  const decide = async (action) => {
+    if (busy) return;
+    busy = true;
+    try {
+      await api(`/api/moderation/lists/${l.id}`, { action });
+      const done = { keep: "Stays shared.", off: "Link turned off.", on: "The link works again." }[action];
+      const undo = action === "off" ? el("button", { class: "btn", "aria-describedby": titleId, onclick: () => decide("on") }, "Undo") : null;
+      title.tabIndex = -1;
+      card.classList.add("decided");
+      card.classList.toggle("no", action === "off");
+      card.classList.toggle("yes", action !== "off");
+      card.replaceChildren(title, el("p", { class: "done" }, el("b", {}, done)), ...(undo ? [undo] : []));
+      (undo || title).focus({ preventScroll: true });
+      say(done);
+      refreshCounts();
+    } catch (e) { failed(e); } finally { busy = false; }
+  };
+  card.append(title,
+    el("div", { class: "reports" }, symbol(FLAG), el("span", {}, "Reported: ", l.reports.map(([why, n]) => `${n}× ${REASON[why] || why}`).join(", "))),
+    l.note ? el("p", { class: "body" }, l.note) : el("p", { class: "muted" }, "No note."),
+    el("p", { class: "muted small" }, l.apps.length ? `Apps: ${l.apps.map(appName).join(", ")}` : "No apps."),
+    l.own && !alone ? el("p", { class: "own" }, "This is your own list. Another moderator decides on it.") : el("div", { class: "mactions" },
+      el("button", { class: "btn danger", "aria-describedby": titleId, onclick: () => decide("off") }, "Turn the link off"),
+      el("button", { class: "btn primary", "aria-describedby": titleId, onclick: () => decide("keep") }, "Keep shared")));
+  return card;
+}
+
 // ---------- people ----------
 const ROLE = { user: "No role", moderator: "Moderator", reviewer: "Reviewer" };
 async function peopleView() {
@@ -447,12 +483,17 @@ async function peopleView() {
 }
 
 // ---------- page ----------
-let counts = { waiting: 0, reported: 0 };
+let counts = { waiting: 0, reported: 0, lists: 0 };
 async function refreshCounts() {
-  try { ({ counts } = await api("/api/moderation/queue?limit=0")); drawTabs(); } catch {}
+  try {
+    const q = await api("/api/moderation/queue?limit=0");
+    counts = q.counts;
+    alone = !!q.alone;
+    drawTabs();
+  } catch {}
 }
 function drawTabs() {
-  const tabs = [["waiting", "Waiting", counts.waiting], ["reported", "Reported", counts.reported], ["decided", "Decided"], ["votes", "Votes"]];
+  const tabs = [["waiting", "Waiting", counts.waiting], ["reported", "Reported", counts.reported], ["decided", "Decided"], ["lists", "Lists", counts.lists], ["votes", "Votes"]];
   if (me.role === "reviewer") tabs.push(["people", "People"]);
   let bar = $(".tabs");
   if (!bar) {
@@ -477,6 +518,7 @@ async function show() {
   else main.replaceChildren(el("h1", {}, "Reviews"), drawTabs(), body);
   try {
     if (tab === "votes") return body.replaceChildren(...votesView((await api("/api/moderation/votes")).votes));
+    if (tab === "lists") return body.replaceChildren(...listsView((await api("/api/moderation/lists")).lists));
     if (tab === "people") return body.replaceChildren(...await peopleView());
     const data = await api(`/api/moderation/queue?status=${mine}`);
     if (mine !== tab) return;
@@ -517,5 +559,6 @@ api("/api/me").then(async (m) => {
   if (m.role === "user") return noRole();
   for (const s of ["#nav-review", "#nav-claims", "#nav-downloads"]) $(s).hidden = m.role !== "reviewer";
   try { ({ apps } = await api("/api/moderation/apps")); } catch {} // ids instead of names
+  if (tab === "lists") alone = !!(await api("/api/moderation/queue?limit=0").catch(() => ({}))).alone;
   await show();
 }).catch(() => {});

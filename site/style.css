@@ -530,7 +530,7 @@ button.info-link { border: 0; background: none; padding: 0; font: inherit; color
 .rv-more { align-self: flex-start; position: relative; color: var(--accent); font-size: calc(14px + var(--grow)); text-decoration: none; }
 .rv-body.open, .mr-body.open { display: block; overflow: visible; }
 .ad-url { display: block; margin: 8px 0 12px; font-size: calc(13px + var(--grow)); word-break: break-all; user-select: all; -webkit-user-select: all; }
-#address .si-card h3 { margin: 0 0 4px; }
+:is(#address, #listshare) .si-card h3 { margin: 0 0 4px; }
 #address .si-card .muted { margin: 0; font-size: calc(14px + var(--grow)); }
 #ad-facts { margin-top: 12px; }
 .ad-actions { display: grid; gap: 10px; margin-top: 16px; }
@@ -931,7 +931,17 @@ footer .linklike::after, .intro .linklike::after, .policy .linklike::after { con
 .list-head { padding: 0 var(--pad); }
 .list-head .muted { margin: 0 0 12px; white-space: pre-line; overflow-wrap: anywhere; }
 .list-head .big, .menu b, #lists-all .muted { overflow-wrap: anywhere; }
-#list-add { width: 100%; margin: 4px 0 6px; }
+.two { display: flex; flex-wrap: wrap; gap: 10px; }
+.two .si-btn { flex: 1 1 130px; width: auto; text-decoration: none; }
+#list-actions { margin: 4px 0 6px; }
+#listshare .big { overflow-wrap: anywhere; }
+#listshare .si-card .muted { margin: 0; font-size: calc(14px + var(--grow)); }
+#listshare .si-card .two { margin-top: 10px; }
+#listshare details { margin-top: 12px; }
+#listshare summary { padding: 8px 0; color: var(--accent); font-weight: 600; cursor: pointer; }
+#ls-facts { margin: 12px 0 0; }
+#ls-change { margin-top: 16px; }
+.si-btn.off { color: var(--bad); }
 #lists .signed-in-only > .muted { margin: -8px 0 16px; }
 #lists-all { margin: 0 0 16px; }
 .list-icons { flex: none; display: flex; }

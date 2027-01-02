@@ -1,10 +1,13 @@
 // Your own app lists (server/src/lists.rs) in the store: made, changed, synced live, and read through a store address.
 // Needs XDCSTORE_BIN.
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { test, expect, devices } from "@playwright/test";
-import { BIN, startService, startStore } from "./service.mjs";
+import { BIN, signInMastodon, startService, startStore } from "./service.mjs";
 import { axe } from "./axe.mjs";
 
-const PORT = 8361, STORE = 4193, MASTODON = 8362;
+const PORT = 8371, STORE = 4193, MASTODON = 8372;
 const phone = { ...devices["iPhone 14"], defaultBrowserType: undefined, serviceWorkers: "block", bypassCSP: true };
 let svc, store, devicesMade = 0;
 
@@ -42,8 +45,11 @@ const sound = async (page) => {
 test.describe("your own app lists", () => {
   test.skip(!BIN, "set XDCSTORE_BIN to the xdcstore binary");
   test.beforeAll(async () => {
-    svc = await startService({ port: PORT, mockPorts: { mastodon: MASTODON, misskey: 8363, loginbot: 8364 },
-      env: { XDCSTORE_STORE_ORIGINS: `http://127.0.0.1:${STORE}`, XDCSTORE_TRUST_PROXY: "1" } });
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "xs-lists-")), catalog = JSON.parse(fs.readFileSync(new URL("./fixtures/apps.json", import.meta.url), "utf8"));
+    fs.writeFileSync(path.join(dir, "apps.json"), JSON.stringify(catalog));
+    fs.writeFileSync(path.join(dir, "xdcget-lock.json"), JSON.stringify(catalog.apps.map((a) => ({ app_id: a.id, name: a.name }))));
+    svc = await startService({ port: PORT, mockPorts: { mastodon: MASTODON, misskey: 8373, loginbot: 8374 },
+      env: { XDCSTORE_STORE_ORIGINS: `http://127.0.0.1:${STORE}`, XDCSTORE_TRUST_PROXY: "1", XDCSTORE_MODERATORS: `fedi:@mo@127.0.0.1:${MASTODON}`, XDCSTORE_APPS: path.join(dir, "apps.json") } });
     store = await startStore({ port: STORE, service: svc.base });
   });
   test.afterAll(async () => { store?.stop(); await svc?.stop(); });
@@ -222,6 +228,137 @@ test.describe("your own app lists", () => {
     await expect(second.locator("#lists-all li")).toHaveCount(1);
     await expect(second.locator("#lists-intro")).toBeHidden();
     expect([...page.errors, ...out.errors, ...second.errors]).toEqual([]);
+  });
+
+  test("shared: a small store with only these apps, until the link is turned off", async ({ browser }) => {
+    const page = await device(browser, "sharer");
+    await page.evaluate(() => sendList("/api/lists", { method: "POST", body: { name: "For <b>Grandma</b>", note: "Call me!", add: ["md-docs", "data-dealer"] } }));
+    await page.click("#p-lists-row");
+    await page.click("#lists-all button");
+    await page.click("#list-share");
+    await expect(page.locator("#ls-facts")).toContainText("Not a parental lock");
+    await sound(page);
+    await page.click("#ls-make");
+    await expect(page.locator("#ls-url")).toContainText("/list/#");
+    await sound(page);
+    const url = await page.locator("#ls-url").textContent(), key = url.split("#")[1], errors = [];
+    expect(key).toMatch(/^[0-9a-f]{32}$/);
+    expect(await page.locator("#ls-see").getAttribute("href")).toBe(url);
+
+    // somebody else, without an account
+    const other = await (await browser.newContext({ ...phone })).newPage();
+    other.on("pageerror", (e) => errors.push(e.message));
+    await other.goto(url);
+    await expect(other.locator("h1")).toHaveText("For <b>Grandma</b>");
+    await expect(other.locator(".note")).toHaveText("Call me!");
+    await expect(other.locator(".card h2")).toHaveText(["MD-Docs", "Data Dealer"]);
+    expect(await other.locator(".card a").first().getAttribute("href")).toBe(`${store.base}/apps/md-docs.xdc`);
+    await sound(other);
+    await other.click("text=MD-Docs");
+    await expect(other.locator("h1")).toHaveText("MD-Docs");
+    await expect(other.locator(".about-app")).toContainText("Collaborative markdown editor");
+    await sound(other);
+    await other.reload();
+    await expect(other.locator("h1")).toHaveText("MD-Docs");
+    await other.goBack();
+    await expect(other.locator("h1")).toHaveText("For <b>Grandma</b>");
+    expect(other.url()).toBe(url);
+    await other.click("text=How to use these apps");
+    await expect(other.locator("code")).toHaveText(url);
+    await sound(other);
+    await other.click(".to-list");
+    await other.click("text=Privacy");
+    await expect(other.locator(".policy")).toContainText("If you share a list");
+    await expect(other.locator(".policy")).not.toContainText("No accounts, no cookies", { useInnerText: true });
+    await sound(other);
+    // no page leads into the whole store, and nothing is left on the device
+    expect(await other.evaluate(() => [...document.querySelectorAll("a")].filter((a) => new URL(a.href).origin === location.origin).length)).toBe(0);
+    expect(await other.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0);
+    await other.goBack();
+
+    // Delta Chat on a computer gets these apps only
+    const desktop = await (await fetch(`${svc.base}/list/${key}/xdcget-lock.json`)).json();
+    expect(desktop.map((a) => a.app_id)).toEqual(["md-docs", "data-dealer-casual"]);
+    // and the link tells nothing else
+    expect(await (await fetch(`${svc.base}/list/${key}/list.json`)).json()).toEqual({ name: "For <b>Grandma</b>", note: "Call me!", apps: ["md-docs", "data-dealer"] });
+    expect((await fetch(`${svc.base}/my/${key}/favourites.json`)).status).toBe(404);
+
+    // a change keeps the link; the other person sees it on coming back
+    await page.evaluate(() => changeList(lists[0].id, { name: "Games", remove: ["md-docs"] }));
+    await other.evaluate(() => { loadedAt = 0; document.dispatchEvent(new Event("visibilitychange")); });
+    await expect(other.locator("h1")).toHaveText("Games");
+    await expect(other.locator(".card")).toHaveCount(1);
+
+    // a new link ends the old one
+    await page.click("#ls-new");
+    await page.click("#ls-yes");
+    await expect(page.locator("#ls-url")).not.toHaveText(url);
+    await expect(page.locator("#ls-confirm")).toBeHidden();
+    await other.reload();
+    await expect(other.locator("h1")).toHaveText("This list isn't shared anymore");
+    await sound(other);
+    const second = await page.locator("#ls-url").textContent();
+    await other.goto(second);
+    await expect(other.locator("h1")).toHaveText("Games");
+
+    await page.click("#ls-stop");
+    await page.click("#ls-yes");
+    await expect(page.locator("#ls-make")).toBeVisible();
+    await other.reload();
+    await expect(other.locator("h1")).toHaveText("This list isn't shared anymore");
+    expect([...page.errors, ...errors]).toEqual([]);
+  });
+
+  test("a reported list: a moderator sees it without its owner, and turns the link off", async ({ browser }) => {
+    const page = await device(browser, "teller");
+    await page.evaluate(() => sendList("/api/lists", { method: "POST", body: { name: "Mean list", note: "Mean words", add: ["md-docs"] } }));
+    await page.evaluate(() => sendList(`/api/lists/${lists[0].id}/link`, { method: "POST" }));
+    await page.evaluate(() => { location.hash = `#list/${lists[0].id}/share`; });
+    await expect(page.locator("#ls-url")).toContainText("/list/#");
+    const url = await page.locator("#ls-url").textContent();
+
+    const other = await (await browser.newContext({ ...phone })).newPage();
+    await other.goto(url);
+    await other.click("text=Report this list");
+    await other.click("text=Send");
+    await expect(other.locator("[role=alert]")).toHaveText("Please pick what is wrong.");
+    await sound(other);
+    await other.click("text=It is hateful or insulting");
+    await other.click("text=Send");
+    await expect(other.locator("main")).toContainText("Our moderators look at the list");
+    // inside Delta Chat on Android the browser has to do it
+    const android = await (await browser.newContext({ userAgent: "Mozilla/5.0 (Linux; Android 15; wv) AppleWebKit/537.36 Chrome/140.0 Mobile Safari/537.36" })).newPage();
+    await android.goto(url);
+    await android.click("text=Report this list");
+    const inBrowser = await android.locator("main a.big").getAttribute("href");
+    await other.goto(new URL(inBrowser, url).href);
+    await expect(other.locator("h1")).toHaveText("Report this list");
+    expect(other.url()).toBe(url);
+
+    const mod = await (await browser.newContext({ bypassCSP: true })).newPage(); // for axe
+    await signInMastodon(mod, svc, { username: "mo", display_name: "Mo" }, "/moderate#lists");
+    await mod.goto(`${svc.base}/moderate#lists`);
+    const card = mod.locator("[data-list]");
+    await expect(card).toContainText("Mean list");
+    await expect(card).toContainText("Mean words");
+    await expect(card).toContainText("1× Abusive or hateful");
+    await expect(card).toContainText("MD-Docs");
+    expect(await mod.evaluate(async () => JSON.stringify(await (await fetch("/api/moderation/lists")).json()))).not.toMatch(/teller|user|link/);
+    expect(await axe(mod)).toEqual([]);
+    await card.locator("text=Turn the link off").click();
+    await expect(card).toContainText("Link turned off.");
+
+    // the owner's page knows at once, and there is no way around it
+    await expect(page.locator("#ls-blocked")).toBeVisible();
+    await expect(page.locator("#ls-make")).toBeHidden();
+    await sound(page);
+    expect(await page.evaluate(() => svc(`/api/lists/${lists[0].id}/link`, { method: "POST" }).then(() => "made", (e) => e.status))).toBe(409);
+    await other.goto("about:blank");
+    await other.goto(url);
+    await expect(other.locator("h1")).toHaveText("This list isn't shared anymore");
+    await card.locator("text=Undo").click();
+    await expect(page.locator("#ls-url")).toHaveText(url);
+    expect(page.errors).toEqual([]);
   });
 
   test("signed out: the button asks to sign in, and an app that left the store is named", async ({ browser }) => {

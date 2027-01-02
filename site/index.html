@@ -521,7 +521,7 @@
         <button type="button" class="si-btn primary" data-signin>Sign in</button>
       </div>
       <div class="signed-in-only">
-        <p class="muted">Put apps together in your own order. Only you can see your lists, on all your devices.</p>
+        <p class="muted">Put apps together for yourself, or share a list as a small store of its own.</p>
         <p class="si-error list-error" hidden></p>
         <ul class="menu links" id="lists-all" role="list"></ul>
         <button type="button" class="si-btn primary" id="lists-new">New list</button>
@@ -535,7 +535,10 @@
         <h2 id="list-title" class="big"></h2>
         <p class="muted" id="list-note"></p>
         <p class="si-error list-error" hidden></p>
-        <button type="button" class="si-btn" id="list-add"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-list-add"/></svg>Add apps</button>
+        <div class="two" id="list-actions">
+          <button type="button" class="si-btn primary" id="list-share"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-share"/></svg>Share</button>
+          <button type="button" class="si-btn" id="list-add"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-list-add"/></svg>Add apps</button>
+        </div>
       </div>
       <ol id="list-apps" class="chart plain" role="list"></ol>
     </div>
@@ -547,12 +550,12 @@
       <p class="si-error list-error" hidden></p>
       <label for="le-name" class="w-label">Name</label>
       <input id="le-name" class="text-field" maxlength="60" autocomplete="off">
-      <label for="le-note" class="w-label le-label">Note, if you like</label>
+      <label for="le-note" class="w-label le-label">Note for the people who open it, if you like</label>
       <textarea id="le-note" class="text-field" maxlength="200" rows="2"></textarea>
       <ul id="le-apps" class="list-rows" role="list" aria-label="Apps in this list"></ul>
       <button type="button" class="si-btn le-delete" id="le-delete">Delete this list</button>
       <div id="le-confirm" class="confirm-card" role="group" aria-labelledby="le-confirm-text" hidden>
-        <p id="le-confirm-text"><b>Delete this list?</b> This can't be undone. The apps stay in the store and in your chats.</p>
+        <p id="le-confirm-text"><b>Delete this list?</b> This can't be undone. The apps stay in the store and in your chats. If you shared the list, its link stops working.</p>
         <div class="row"><button type="button" class="si-btn" id="le-no">Keep it</button><button type="button" class="si-btn bad" id="le-yes">Delete list</button></div>
       </div>
     </div>
@@ -567,6 +570,32 @@
       <ul id="la-apps" class="list-rows" role="list"></ul>
     </div>
   </div>
+  <div id="listshare" class="sheet" role="dialog" aria-modal="true" aria-labelledby="listshare-title" hidden>
+    <div class="sheet-bar"><button class="back" data-close aria-label="Back">‹ Back</button></div>
+    <div class="sheet-body pad account-sheet">
+      <h2 id="listshare-title" class="big"></h2>
+      <p class="si-error list-error" hidden></p>
+      <p class="notice" id="ls-blocked" hidden>Our moderators turned off sharing for this list, because of its name or note. If you think that's wrong, <button type="button" class="linklike report-link">write to us</button>.</p>
+      <p class="muted" id="ls-what">Whoever has the link sees only this list, as a small store of its own. Your changes show up there too.</p>
+      <button type="button" class="si-btn primary" id="ls-make">Make a link</button>
+      <div id="ls-have" hidden>
+        <section class="si-card"><h3>The link</h3><code id="ls-url" class="ad-url"></code>
+          <button type="button" class="si-btn primary" id="ls-send"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-share"/></svg>Send the link</button>
+          <div class="two"><button type="button" class="si-btn" id="ls-copy">Copy</button><a class="si-btn" id="ls-see" target="_blank" rel="noopener">See it</a></div></section>
+        <section class="si-card"><h3>Use it inside Delta Chat</h3><p class="muted">On their phone, put the link under <b>Settings → Advanced → App Picker URL</b>. This list then opens there instead of the whole store.</p>
+          <details><summary>Address for a computer</summary><p class="muted">Delta Chat on a computer needs this one in the same place. It shows the apps by date, not in your order.</p><code id="ls-desktop" class="ad-url"></code><button type="button" class="si-btn" id="ls-copy-desktop">Copy computer address</button></details></section>
+      </div>
+      <ul class="menu" role="list" id="ls-facts">
+        <li><span class="mi amber" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#i-info"/></svg></span><span><b>Not a parental lock</b><span class="muted">The whole store can still be opened at its normal address. Try the apps before you share them.</span></span></li>
+        <li><span class="mi green" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#i-eye"/></svg></span><span><b>Your name isn't shown</b><span class="muted">Nor your favourites or other lists. Want them to know it's you? Write it in the note.</span></span></li>
+      </ul>
+      <div class="two" id="ls-change" hidden><button type="button" class="si-btn" id="ls-new">New link</button><button type="button" class="si-btn off" id="ls-stop">Turn off</button></div>
+      <div id="ls-confirm" class="confirm-card" role="group" aria-labelledby="ls-confirm-text" hidden>
+        <p id="ls-confirm-text"></p>
+        <div class="row"><button type="button" class="si-btn" id="ls-no">Keep it</button><button type="button" class="si-btn bad" id="ls-yes"></button></div>
+      </div>
+    </div>
+  </div>
   <dialog id="list-pick" class="popup" aria-labelledby="lp-title">
     <h2 id="lp-title" tabindex="-1" autofocus></h2>
     <p class="si-error list-error" hidden></p>
@@ -575,13 +604,14 @@
     <div class="popup-buttons"><button type="button" class="get solid" id="lp-done">Done</button></div>
   </dialog>
   <dialog id="lists-intro" class="popup" aria-labelledby="li-title">
-    <h2 id="li-title" tabindex="-1" autofocus>Your own app lists</h2>
-    <p>Collect apps that belong together, in your own order.</p>
+    <h2 id="li-title" tabindex="-1" autofocus>Make a small store for someone</h2>
+    <p>Put apps into a list and send its link. Whoever opens it sees only the apps you picked.</p>
     <ul class="intro-rows" role="list">
-      <li><span class="mi violet" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#i-list"/></svg></span><span><b>Your own collections</b><span class="muted">Games for the train, tools for work, or apps to try later.</span></span></li>
-      <li><span class="mi teal" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#i-people"/></svg></span><span><b>For a group</b><span class="muted">Keep what your family or club likes to use together.</span></span></li>
+      <li><span class="mi amber" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#i-heart"/></svg></span><span><b>For children or grandparents</b><span class="muted">An easy store with big buttons. No search, no sign-in, nothing to get lost in.</span></span></li>
+      <li><span class="mi teal" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#i-people"/></svg></span><span><b>For your group</b><span class="muted">One link with the games and tools for your family, class or club.</span></span></li>
+      <li><span class="mi violet" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#i-list"/></svg></span><span><b>Or just for you</b><span class="muted">Until you share a list, only you can see it.</span></span></li>
     </ul>
-    <p class="popup-note">To add an app, tap <svg class="inline-icon" viewBox="0 0 24 24" role="img" aria-label="Add to a list"><use href="#i-list-add"/></svg> on its page. Only you can see your lists.</p>
+    <p class="popup-note">To add an app, tap <svg class="inline-icon" viewBox="0 0 24 24" role="img" aria-label="Add to a list"><use href="#i-list-add"/></svg> on its page. You can change a shared list at any time, and its link stays the same.</p>
     <div class="popup-buttons"><button type="button" class="get solid" id="li-done">Got it</button></div>
   </dialog>
   <dialog id="list-new" class="popup" aria-labelledby="ln-title">
@@ -689,7 +719,7 @@
         </form>
       </section>
       <p class="si-keep"><b>What the store keeps:</b> your name, your Fediverse handle or the key of your Delta Chat profile, when your account was made and how many posts it has (to spot fake ratings), your ratings and reviews, and your favourites and lists, so they are the same on all your devices.
-         Only you can see your favourites and lists in the store, and you can turn syncing favourites off in your account.
+         Only you can see your favourites in the store, and your lists until you share them. You can turn syncing favourites off in your account.
         You choose the name on your reviews, or stay Anonymous. No email address and no IP addresses. More in the <a href="#privacy">privacy policy</a>.</p>
       </div>
     </div>
@@ -910,8 +940,12 @@
 
         <h3>Your app lists</h3>
         <p>If you make app lists, we save each list's name, note and apps with your account, so you have them on every device you sign in on. Nobody else
-          can see them in the store, our moderators can't either, and we don't use them for anything else. The connection described under “Favourites” also shows changes to your lists on your other devices. A list stays until you delete it or your account.
+          can see them in the store unless you share them, our moderators can't either, and we don't use them for anything else. The connection described under “Favourites” also shows changes to your lists on your other devices. A list stays until you delete it or your account.
           The legal basis is providing this feature to you (Art. 6(1)(b) GDPR). Please keep private details about other people out of names and notes.</p>
+        <p>If you share a list, we save a link for it. Anyone who has the link can see the list's name, note and apps, but not whose it is. It works until you turn it off or replace it, or
+          delete the list or your account. When somebody opens it, our server receives their IP address like with every other page, and we don't save who opened it. Anyone with the link can
+          report the list. Our moderators can then see it, without your name, and can turn the link off. We only save how often a list was reported and why, until they have decided, not by whom
+          (Art. 6(1)(f) GDPR: our legitimate interest in keeping unlawful texts out).</p>
 
         <h3>How long we keep it, and deleting your account</h3>
         <ul>
@@ -1106,6 +1140,11 @@
           and manage apps you made. You don't have to, and you can delete your account at any time under “Your account” in Profile.
           What we save about you is in the <a href="#privacy">privacy policy</a>.</p>
         <p>Please sign in only with accounts that are yours, and only claim apps that you made or look after.</p>
+
+        <h3>Lists you share</h3>
+        <p>You can share an app list with a link. Its name and note are yours, so nothing under “What we don't list” below may be in them, and no
+          personal data about other people. Anyone who has the link can report the list. If it breaks these rules, a moderator turns the link off. You see that on
+          the list's share page, and can write to us if you disagree. The list itself stays in your account.</p>
 
         <h3>Ratings and reviews</h3>
         <p>Say what you think, good or bad. We ask you to:</p>

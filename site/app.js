@@ -948,7 +948,7 @@ for (const sh of document.querySelectorAll(".sheet")) {
 }
 const scrollBox = (id) => $(`#${id} .sheet-scroll`);
 const SHEET_HASH = { setup: "#setup", test: "#test", allapps: "#all", webxdc: "#webxdc", about: "#about", imprint: "#imprint", problem: "#report", terms: "#terms", privacy: "#privacy", polished: "#polished", polishedapps: "#polished-apps", signin: "#signin", write: "#write", myratings: "#my-ratings", favourites: "#favourites", account: "#account", name: "#name", address: "#address", lists: "#lists" };
-const LIST_SHEETS = { list: "", listedit: "/edit", listadd: "/add" };
+const LIST_SHEETS = { list: "", listedit: "/edit", listadd: "/add", listshare: "/share" };
 let nav = { tab: "discover", cat: null, sheet: null, d: 0 };
 let openSheet = null;
 function hashOf(s) {
@@ -971,7 +971,7 @@ function stateFromHash() {
   if ((m = h.match(/^#license\/(.+)$/))) return { tab: "discover", sheet: "license", app: decodeHash(m[1]) };
   if ((m = h.match(/^#category\/(.+)$/))) return { tab: "categories", cat: decodeHash(m[1]) };
   if ((m = h.match(/^#report\/(.+)$/))) return { tab: "discover", sheet: "problem", app: decodeHash(m[1]) };
-  if ((m = h.match(/^#list\/((?:my-)?\d+)(\/edit|\/add)?$/))) return { tab: "profile", sheet: { "/edit": "listedit", "/add": "listadd" }[m[2]] || "list", list: m[1] };
+  if ((m = h.match(/^#list\/((?:my-)?\d+)(\/edit|\/add|\/share)?$/))) return { tab: "profile", sheet: { "/edit": "listedit", "/add": "listadd", "/share": "listshare" }[m[2]] || "list", list: m[1] };
   if (h === "#copyright") return { tab: "discover", sheet: "problem", topic: "copyright" }; // the old copyright page
   if (h === "#categories" || h === "#profile") return { tab: h.slice(1) };
   for (const [id, hh] of Object.entries(SHEET_HASH)) if (h === hh) return { tab: "discover", sheet: id };
@@ -2570,7 +2570,7 @@ function listRow(l, key) {
   const apps = appsOf(l.apps);
   return el("li", {}, el("button", { onclick: () => go({ tab: "profile", sheet: "list", list: key }) },
     apps.length ? el("span", { class: "list-icons", "aria-hidden": "true" }, ...apps.slice(0, 3).map((a) => icon(a, 34))) : tileIcon("grey", "i-list"),
-    el("span", {}, el("b", {}, l.name), el("span", { class: "muted" }, appCount(apps.length))), chevron()));
+    el("span", {}, el("b", {}, l.name), el("span", { class: "muted" }, appCount(apps.length) + (l.link && !l.blocked ? " · Shared by link" : ""))), chevron()));
 }
 function drawMyLists() {
   const shown = myLists();
@@ -2605,7 +2605,7 @@ function fillList(s) {
     $("#list-title").textContent = l.name;
     $("#list-note").textContent = l.note || "";
     $("#list-note").hidden = !l.note;
-    $("#list-edit").hidden = $("#list-add").hidden = !own;
+    $("#list-edit").hidden = $("#list-actions").hidden = !own;
     const apps = appsOf(l.apps), gone = own && allApps.length ? l.apps.filter((id) => !appOf(id)) : [];
     keepFocus($("#list-apps"), () => $("#list-apps").replaceChildren(...apps.map((a) => tile(a)),
       ...(gone.length ? [el("li", { class: "list-gone muted" }, `${gone.length === 1 ? "One app isn't" : `${gone.length} apps aren't`} in the store anymore.`)] : []),
@@ -2613,6 +2613,7 @@ function fillList(s) {
         own ? el("span", { class: "muted" }, "Add them here, or with the list button on an app's page.") : null))] : [])));
   }
   if (s.sheet === "listedit") drawListEdit(l, nav.sheet !== "listedit" || nav.list !== s.list);
+  if (s.sheet === "listshare") drawShare(l, nav.sheet !== "listshare" || nav.list !== s.list);
   if (s.sheet === "listadd") {
     if (nav.sheet !== "listadd") $("#la-search").value = "";
     drawListAdd(l);
@@ -2622,7 +2623,7 @@ function fillList(s) {
 // reloaded on a list's page, and the lists aren't here yet
 function drawNoList() {
   $("#list-title").textContent = "Your list";
-  $("#list-note").hidden = $("#list-edit").hidden = $("#list-add").hidden = true;
+  $("#list-note").hidden = $("#list-edit").hidden = $("#list-actions").hidden = true;
   $("#list-apps").replaceChildren();
   return true;
 }
@@ -2717,6 +2718,59 @@ $("#li-done").addEventListener("click", () => $("#lists-intro").close());
 for (const b of document.querySelectorAll("[data-done]")) b.addEventListener("click", back);
 $("#list-edit").addEventListener("click", () => go({ tab: nav.tab, sheet: "listedit", list: nav.list }));
 $("#list-add").addEventListener("click", () => go({ tab: nav.tab, sheet: "listadd", list: nav.list }));
+
+// ----- sharing a list: a link that opens it as a small store of its own (site/list/, server/src/shared.rs) -----
+const listUrl = (l) => `${pickerUrl}list/#${l.link}`;
+function drawShare(l, opening) {
+  const on = !!l.link && !l.blocked;
+  if (opening || !on) $("#ls-confirm").hidden = true;
+  $("#listshare-title").textContent = `Share “${l.name}”`;
+  $("#ls-blocked").hidden = !l.blocked;
+  $("#ls-what").hidden = $("#ls-facts").hidden = !!l.blocked;
+  $("#ls-make").hidden = on || !!l.blocked;
+  $("#ls-have").hidden = $("#ls-change").hidden = !on;
+  $("#ls-send").hidden = !canShareLinks;
+  $("#ls-copy").classList.toggle("primary", !canShareLinks);
+  $("#ls-url").textContent = on ? listUrl(l) : "";
+  $("#ls-desktop").textContent = on ? `${SERVICE}/list/${l.link}` : "";
+  on ? $("#ls-see").href = listUrl(l) : $("#ls-see").removeAttribute("href");
+}
+// null if it didn't work; the error is on the page
+const sendLink = (method) => sendList(`/api/lists/${nav.list}/link`, { method });
+$("#list-share").addEventListener("click", () => go({ tab: nav.tab, sheet: "listshare", list: nav.list }));
+$("#ls-make").addEventListener("click", async (e) => {
+  const b = e.currentTarget;
+  if (b.disabled) return;
+  b.disabled = true; // one tap, one link
+  const made = await sendLink("POST");
+  b.disabled = false;
+  if (!made || nav.sheet !== "listshare") return;
+  focusOn($(canShareLinks ? "#ls-send" : "#ls-copy"));
+  say("The link is ready.");
+});
+$("#ls-send").addEventListener("click", () => { const l = listOf(nav.list); if (l?.link) shareLink(l.name, `${l.name}:`, listUrl(l)); });
+$("#ls-copy").addEventListener("click", (e) => copy($("#ls-url").textContent, e.target, $("#ls-url")));
+$("#ls-copy-desktop").addEventListener("click", (e) => copy($("#ls-desktop").textContent, e.target, $("#ls-desktop")));
+let lsMethod = "POST";
+function confirmShare(method) {
+  lsMethod = method;
+  $("#ls-confirm-text").textContent = method === "POST" ? "The old link stops working at once. Everyone who should still see the list needs the new one."
+    : "The link stops working at once. Apps that people already have in their chats stay there.";
+  $("#ls-yes").textContent = method === "POST" ? "Make a new one" : "Turn it off";
+  $("#ls-confirm").hidden = false;
+  $("#ls-confirm").scrollIntoView({ block: "nearest", behavior: scrollBehavior() });
+  $("#ls-no").focus({ preventScroll: true });
+}
+$("#ls-new").addEventListener("click", () => confirmShare("POST"));
+$("#ls-stop").addEventListener("click", () => confirmShare("DELETE"));
+$("#ls-no").addEventListener("click", () => { $("#ls-confirm").hidden = true; focusOn($(lsMethod === "POST" ? "#ls-new" : "#ls-stop")); });
+$("#ls-yes").addEventListener("click", async () => {
+  const method = lsMethod;
+  if (!(await sendLink(method)) || nav.sheet !== "listshare") return;
+  $("#ls-confirm").hidden = true;
+  focusOn($(method === "POST" ? "#ls-copy" : "#ls-make"));
+  say(method === "POST" ? "New link. The old one doesn't work anymore." : "The link is turned off.");
+});
 
 // On an app's page: put the app into lists, or take it out
 function listButton(app) {
