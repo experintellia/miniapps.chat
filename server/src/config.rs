@@ -28,6 +28,9 @@ pub struct Config {
     pub store_origins: Vec<String>,
     /// Tests only: let Fediverse login talk plain http to loopback addresses (mock servers).
     pub insecure_fediverse: bool,
+    /// The store's apps.json (URL or file), so only real apps are counted; see catalog.rs. Unset =
+    /// downloads are not counted.
+    pub apps_source: Option<String>,
     /// Serve the Monaco editor from this local directory (the package's min/vs folder) instead of the
     /// jsDelivr CDN, for instances that don't want a third-party CDN.
     pub monaco_dir: Option<PathBuf>,
@@ -240,6 +243,7 @@ impl Config {
             moderators: identities("XDCSTORE_MODERATORS"),
             store_origins: origins("XDCSTORE_STORE_ORIGINS"),
             insecure_fediverse: var("XDCSTORE_INSECURE_FEDIVERSE").is_some_and(|v| v == "1"),
+            apps_source: var("XDCSTORE_APPS"),
             monaco_dir: var("XDCSTORE_MONACO_DIR").map(PathBuf::from),
             submit_enabled: var("XDCSTORE_SUBMIT").is_some_and(|v| v == "1"),
             submit_origins: match origins("XDCSTORE_SUBMIT_ORIGINS") {

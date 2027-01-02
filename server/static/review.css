@@ -20,6 +20,9 @@ code, pre, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, m
 .warn { color: var(--warn); }
 .top { position: sticky; top: 0; z-index: 5; display: flex; gap: 16px; align-items: center; padding: 10px 20px;
   background: color-mix(in srgb, var(--surface) 85%, transparent); backdrop-filter: blur(12px); border-bottom: 1px solid var(--line); }
+.top nav { display: flex; gap: 14px; }
+.top nav a { text-decoration: none; color: var(--muted); }
+.top nav a[aria-current] { color: var(--fg); font-weight: 600; }
 .top form { margin-left: auto; }
 .brand { font-weight: 700; color: var(--fg); text-decoration: none; }
 .brand span { color: var(--accent); font-weight: 600; }
@@ -177,3 +180,10 @@ label.check small { font-size: 12px; }
 .answers .chip { min-height: 32px; cursor: pointer; }
 .answers .chip[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
 @media (max-width: 700px) { .criteria li { grid-template-columns: 20px minmax(0, 1fr); } .criteria .answers { grid-column: 2; } .answers .chip { min-height: 44px; } }
+/* download counts */
+table.counts { border-collapse: collapse; width: 100%; }
+table.counts th, table.counts td { padding: 8px; border-top: 1px solid var(--line); text-align: left; overflow-wrap: anywhere; }
+table.counts thead th { border-top: 0; }
+table.counts .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+table.counts tbody th { font-weight: 600; }
+.bar { display: block; height: 6px; margin-top: 4px; border-radius: 3px; background: var(--accent); }

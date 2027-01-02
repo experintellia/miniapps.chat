@@ -1,6 +1,6 @@
 # The service (`server/`)
 
-> Status: first version. It runs login (Delta Chat, Fediverse) and the review UI; ratings and reviews come next (issue #24).
+> Status: first version. It runs login (Delta Chat, Fediverse), the review UI and download counts; ratings and reviews come next (issue #24).
 
 One binary (Rust) with an SQLite file. Everything people *read* in the store stays static, so if the
 service is down, browsing still works. Nothing in the code
@@ -38,6 +38,7 @@ GITHUB_WEBHOOK_SECRET=... XDCSTORE_DATA=/var/lib/xdcstore \
 | `XDCSTORE_SUBMIT` | | `1` turns on `POST /api/submit` (uploads; the service opens the pull request) |
 | `XDCSTORE_SUBMIT_ORIGINS` | store origins | comma-separated origins of store pages that may call it, e.g. `https://store.example` |
 | `XDCSTORE_SANDBOX_DOMAIN` | | optional, e.g. `sandbox.example.net`: run each emulator member on its own subdomain of this **separate** domain, so apps get real storage (see [The emulator's sandbox domain](#the-emulators-sandbox-domain)) |
+| `XDCSTORE_APPS` | | the store's `apps.json` (address or file), e.g. `https://store.example/apps.json`; turns on [download counts](#download-counts) |
 | `XDCSTORE_TRUST_PROXY` | | `1` behind a reverse proxy: take the client address for rate limits from `X-Forwarded-For` |
 | `GITHUB_REPO`, `GITHUB_BRANCH` | `main` | the repository with the app data |
 | `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY` or `_FILE` | | the GitHub App |
@@ -206,6 +207,34 @@ afterwards (`next`) must be a plain path on this service. Answers from Fediverse
 256 kB, and new servers get an app registered at most 5 per client, 3 per domain and 500 overall per hour.
 
 The store shows sign-in when its `<meta name="xdcstore-service">` names this service.
+
+## Download counts
+
+When someone taps **Get**, the store calls `GET /api/downloads/<app>/count`, and the service adds one to that
+app's number for the day. Reviewers see the list at `/downloads`: the last 30 days and in total, per app
+(each edition is an app of its own). It is meant as a rough signal of which apps people are interested in.
+
+To turn it on, in this order:
+
+1. Set `XDCSTORE_APPS` on the server. Only apps in that list are counted; without it, none are.
+2. Check that nothing in front of the service writes access logs, because they contain addresses and the privacy
+   policy says addresses are forgotten after an hour. Dokku's nginx writes them by default: turn them off with
+   `dokku nginx:set <app> access-log-path off` and `dokku proxy:build-config <app>`, then tap around and see
+   that no log grows. Check Caddy or any other proxy too, and delete the old logs.
+3. Set the repository variable `STORE_DOWNLOADS_URL` of the store to the address of this service, and
+   `STORE_SERVICE_HOST` to the company that hosts it and its country (the deploy stops without it). Run the deploy workflow.
+
+Step 3 also switches the privacy policy to the text that says downloads are counted, so the page always
+matches what the store does. Set the date under "Last updated" in `site/index.html` to that day.
+
+- **Saved:** the app, the day and a number. No addresses, cookies or accounts. To count a client once per app
+  and hour, the service holds the address in memory for up to an hour (an IPv6 address as its /64 network).
+- **Not counted:** Delta Chat Desktop's own app list, which loads the files directly, and apps shared in a chat.
+- **Rough:** it counts taps, not installs. People who share one address count once per hour, and someone with many
+  addresses can push a number up. To take out an app's numbers for a bad day, make a backup and then run this on the
+  server, with the database from the `/data` volume:
+  `sqlite3 xdcstore.sqlite "DELETE FROM downloads WHERE app_id = 'some-app' AND day = unixepoch('2027-01-31') / 86400"`
+- If the service is down, Get works as always and the tap isn't counted.
 
 ## Forges are adapters
 

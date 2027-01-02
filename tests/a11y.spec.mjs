@@ -17,13 +17,14 @@ const app = (page, scope, name) => page.locator(`${scope} .open-app`, { hasText:
 for (const colorScheme of ["light", "dark"]) {
   test.describe(`axe, ${colorScheme}`, () => {
     test.use({ colorScheme, bypassCSP: true }); // the page's policy would block the injected axe script
-    for (const hash of ["", "#categories", "#category/game", "#profile", "#app/md-docs", "#app/md-docs + review notes", "#app/data-dealer + review notes", "#app/data-dealer", "#app/test-game-8", "#app/test-tool-5", "#polished", "#polished-apps", "#developer/carol", "#license/md-docs", "#all", "#setup", "#webxdc", "#webxdc + Watch2Gether", "#about", "#imprint", "#report", "#report/md-docs", "#terms", "#privacy", "#test"]) {
+    for (const hash of ["", "#categories", "#category/game", "#profile", "#app/md-docs", "#app/md-docs + review notes", "#app/data-dealer + review notes", "#app/data-dealer", "#app/test-game-8", "#app/test-tool-5", "#polished", "#polished-apps", "#developer/carol", "#license/md-docs", "#all", "#setup", "#webxdc", "#webxdc + Watch2Gether", "#about", "#imprint", "#report", "#report/md-docs", "#terms", "#privacy", "#privacy + counted downloads", "#test"]) {
       test(hash || "Discover", async ({ page }) => {
         await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
         await page.addInitScript(() => { navigator.share = async () => {}; }); // shows the share buttons
         // the deploy writes this file; with it the imprint and report links and pages are filled in
         await page.route("**/operator.json", (r) => r.fulfill({ json: { name: "Example Org", address: "Example Street 1\n12345 Example Town",
-          email: "hello@store.example", phone: "+49 30 1234567", dmca_email: "copyright@store.example" } }));
+          email: "hello@store.example", phone: "+49 30 1234567", dmca_email: "copyright@store.example",
+          ...(hash.endsWith("counted downloads") ? { downloads_url: "https://api.store.example", service_host: "Example Hosting GmbH (Germany)" } : {}) } }));
         if (hash.endsWith("review notes")) await page.addInitScript(() => localStorage.setItem("review-notes", "on"));
         await open(page, hash.split(" + ")[0]);
         if (hash.endsWith("review notes")) await expect(page.locator("#d-review")).toBeVisible();

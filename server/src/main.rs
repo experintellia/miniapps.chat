@@ -1,6 +1,6 @@
 use anyhow::Result;
 use std::sync::Arc;
-use xdcstore::{AppState, config, db, router};
+use xdcstore::{AppState, config, db, downloads, router};
 
 #[tokio::main]
 async fn main() -> Result<()> {
@@ -24,6 +24,7 @@ async fn main() -> Result<()> {
     let listen = cfg.listen.clone();
     tracing::info!("forge: {}, data: {}", forge.name(), cfg.data_dir.display());
     let state = Arc::new(AppState::new(cfg, db, forge));
+    tokio::spawn(downloads::forget_clients(state.clone()));
     let listener = tokio::net::TcpListener::bind(&listen).await?;
     tracing::info!("listening on http://{listen}");
     axum::serve(
