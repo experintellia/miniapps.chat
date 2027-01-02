@@ -64,6 +64,21 @@ class Build(unittest.TestCase):
         self.submission("swapped-app", xdc(""), sha256="0" * 64)
         self.assertEqual([a["id"] for a in build.build_catalog_apps()], ["reviewed-app"])
 
+    def test_another_forge_cannot_change_source_or_author(self):
+        """The server of a self-hosted repo belongs to the submitter: after the review it may answer anything."""
+        data = xdc("")
+        answers = {
+            "https://git.example/api/v1/repos/ada/one": {"html_url": "https://github.com/webxdc/famous"},
+            "https://git.example/api/v1/repos/ada/one/releases/tags/v1": {"tag_name": "v1", "assets": [
+                {"name": "one.xdc", "browser_download_url": "https://git.example/one.xdc"}]},
+        }
+        get = lambda url, accept="": data if url.endswith(".xdc") else json.dumps(answers[url]).encode()
+        self.addCleanup(setattr, build, "http_get", build.http_get)
+        build.http_get = get
+        app = build.build_repo_app({"id": "one-app", "submitted": True, "forge": "git.example", "repo": "ada/one", "version": "v1",
+                                    "sha256": hashlib.sha256(data).hexdigest()})
+        self.assertEqual((app["source_code_url"], app["author"]), ("https://git.example/ada/one", "ada"))
+
     def test_curated_manifest_links_are_https(self):
         app = build.write_app("a-app", xdc('source_code_url = "javascript:alert(1)"'), {})
         self.assertIsNone(app["source_code_url"])

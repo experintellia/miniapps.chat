@@ -106,7 +106,7 @@ test("a renamed or deleted app in a pull request is reported", () => {
   fs.writeFileSync(mock, `import fs from "node:fs";
     globalThis.fetch = async (url) => {
       const u = String(url);
-      if (/pulls\\/5$/.test(u)) return Response.json({ title: "t", user: { login: "eve" }, author_association: "NONE", head: { sha: "${head}", repo: null }, base: { sha: "b" } });
+      if (/pulls\\/5$/.test(u)) return Response.json({ title: "t", user: { login: "eve" }, author_association: "NONE", head: { sha: "${head}", repo: null }, base: { sha: "b", ref: process.env.BASE, repo: { default_branch: "main" } } });
       if (/pulls\\/5\\/files/.test(u)) return Response.json([
         { filename: "catalog/good-app.json", status: "added" }, { filename: "catalog/good-app.xdc", status: "added" },
         { filename: "catalog/new-name.json", previous_filename: "catalog/victim-app.json", status: "renamed" },
@@ -115,11 +115,16 @@ test("a renamed or deleted app in a pull request is reported", () => {
       if (/\\.json\\?ref=b/.test(u)) return new Response("", { status: 404 });
       return new Response(${JSON.stringify(JSON.stringify(sub))});
     };`);
-  spawnSync(process.execPath, ["--import", mock, "scripts/review/run.mjs", "--out", path.join(out, "b"), "--pr", "5", "--repo", "store/catalog", "--no-shots"],
-    { cwd: new URL("..", import.meta.url).pathname });
+  const check = (to, base) => spawnSync(process.execPath, ["--import", mock, "scripts/review/run.mjs", "--out", path.join(out, to), "--pr", "5", "--repo", "store/catalog", "--no-shots"],
+    { cwd: new URL("..", import.meta.url).pathname, env: { ...process.env, BASE: base } });
+  check("b", "main");
   const ix = JSON.parse(fs.readFileSync(path.join(out, "b", "index.json"), "utf8"));
   assert.deepEqual(ix.removed.sort(), ["other-app", "victim-app"]);
   assert.deepEqual(ix.other_changes, ["catalog/lonely.xdc (removed)"]);
+  // to any other branch, the list of changes isn't everything that would be merged: no bundle at all
+  const other = check("c", "submission/other-1a2b3c4d");
+  assert.match(String(other.stderr), /goes to the branch submission\/other-1a2b3c4d/);
+  assert.ok(!fs.existsSync(path.join(out, "c", "index.json")));
 });
 
 test("code under another name is checked too", () => {
@@ -246,6 +251,10 @@ test("AI comment is plain text: no mentions, links, images or HTML", () => {
   assert.ok(!/<img/.test(body));
   assert.ok(!/https:\/\//.test(body));
   assert.equal(plain("a\nb"), "a b");
+  // taking one link apart must not leave another one behind
+  assert.doesNotMatch(plain("[[x](a)](//evil.example)"), /(?<!\\)\]\(/);
+  assert.doesNotMatch(plain("see www.evil.example"), /www\./);
+  assert.equal(plain("a\\|b"), "a\\\\\\|b");
 });
 
 test("in GitHub Actions a fresh identity token for Anthropic is written before each request", async () => {

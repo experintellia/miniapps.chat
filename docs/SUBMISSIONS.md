@@ -214,7 +214,9 @@ commit goes on their branch; forks can't be pushed to, so their reviewed commit 
 merged) and the branch is deleted. A pull request that also changes files outside `catalog/` (checked
 against the forge's list of changed files, not the bundle) can't be approved here; it needs a normal code
 review. The same goes for one that changes, removes or renames files of an app that isn't part of the
-submission: only `catalog/<id>.json` and `catalog/<id>.xdc` of the apps under review may be touched. **Request changes** posts the reviewer's note as a comment. The store's next build picks up the app.
+submission: only `catalog/<id>.json` and `catalog/<id>.xdc` of the apps under review may be touched. A pull request has to go
+to the store's own branch; towards any other one the forge's list of changes would leave out what else is on
+that branch. And when the checks ran again after the reviewer opened it, they have to look again first. **Request changes** posts the reviewer's note as a comment. The store's next build picks up the app.
 
 ### Updates
 
