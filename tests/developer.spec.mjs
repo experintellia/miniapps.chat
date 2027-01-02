@@ -3,6 +3,7 @@
 import { test, expect } from "@playwright/test";
 import crypto from "node:crypto";
 import fs from "node:fs";
+import path from "node:path";
 import { BIN, signInMastodon } from "./service.mjs";
 import { startWorld, SHA } from "./developer-world.mjs";
 
@@ -674,6 +675,44 @@ test.describe("developer pages", () => {
     await signInMastodon(page, w, RITA, "/claims");
     await expect(page.locator(".person", { hasText: "Plant Diary" })).toHaveCount(0);
   });
+});
+
+test("a new version of an app in the store is compared with the one there", async ({ page }) => {
+  test.skip(!BIN, "set XDCSTORE_BIN");
+  const shop = await startWorld({ port: PORT + 30, side: PORT + 31, mockPorts: { mastodon: PORT + 32, misskey: PORT + 37, loginbot: PORT + 38 }, xdcs: { "plant-diary": XDC } });
+  try {
+    const at = (p) => `${shop.base}${p}`, v2 = fs.readFileSync("tests/fixtures/shared-list-v2.xdc");
+    await signInMastodon(page, shop, ADA, "/developer");
+    const { code } = await (await page.request.get(at("/api/dev/claim?app=plant-diary"))).json();
+    shop.hosts.bio["github.com/example"] = code;
+    expect((await page.request.post(at("/api/dev/claim"), { headers: H, data: { app: "plant-diary", way: "profile" } })).status()).toBe(200);
+    // one that came in by a link: the sender gives the new file's address
+    const sub = { ...SUB, repo: undefined, name: "Plant Diary", xdc_url: "https://files.example/plant-1.xdc", source_code_url: "https://github.com/example/plant-diary" }, main = path.join(shop.dir, "forge", "main", "catalog");
+    fs.mkdirSync(main, { recursive: true });
+    fs.writeFileSync(path.join(main, "plant-diary.json"), JSON.stringify({ ...sub, sha256: crypto.createHash("sha256").update(XDC).digest("hex") }));
+    shop.hosts.links["files.example/plant-2.xdc"] = v2;
+    const sent = await page.request.post(at("/api/dev/submissions"), form("plant-diary", { ...sub, xdc_url: "https://files.example/plant-2.xdc" }, { update: "1" }));
+    const { waiting } = await sent.json();
+    expect(sent.status(), JSON.stringify(waiting)).toBe(201);
+
+    await signInMastodon(page, shop, RITA, "/review");
+    await page.goto(at(`/review#/waiting/${waiting}`));
+    await expect(page.locator("#compared")).toHaveText("Files: 1 changed, 1 added, 0 removed, 3 unchanged since the version in the store, v1.4.2.");
+    await expect(page.locator(".change.changed")).toContainText("index.html");
+    await expect(page.locator(".change.added")).toContainText("style.css");
+    await expect(page.locator(".change.same").first()).toBeVisible();
+    await page.click("text=Only changes");
+    await expect(page.locator(".change:visible")).toHaveCount(2);
+    await page.click('[data-file="index.html"]');
+    await expect(page.locator(".looking .lines > *").first()).toBeVisible(); // the comparison, or the whole file without Monaco
+    const get = async (where) => (await page.request.get(at(`/api/waiting/${waiting}/${where}/index.html`))).text();
+    expect(await get("before")).not.toBe(await get("file"));
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), "no sideways scrolling").toBe(true);
+    await signInMastodon(page, shop, ADA, "/developer");
+    expect((await page.request.get(at(`/api/waiting/${waiting}/before/index.html`))).status()).toBe(403);
+    expect((await letThrough(page, shop)).length).toBe(1);
+    expect(shop.waiting(), "nothing stays behind").toEqual([]);
+  } finally { await shop.stop(); }
 });
 
 test("nobody can send anything until the service opens it", async ({ page }) => {

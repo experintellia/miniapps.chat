@@ -365,6 +365,7 @@ fn developer_pages() -> Router<Arc<AppState>> {
             get(waiting::detail).post(waiting::decide),
         )
         .route("/api/waiting/{id}/file/{*rel}", get(waiting::file))
+        .route("/api/waiting/{id}/before/{*rel}", get(waiting::before))
         .route("/api/waiting/{id}/shot/{i}", get(waiting::shot))
         .route("/api/claims", get(claims::list))
         .route("/api/claims/requests/{id}", post(claims::decide))

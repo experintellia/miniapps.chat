@@ -1,5 +1,6 @@
 // The world around the developer pages for tests: a store with a few made-up apps, stand-ins for the public
 // APIs of GitHub and Codeberg, the store's data on the local forge, and the service.
+import crypto from "node:crypto";
 import http from "node:http";
 import fs from "node:fs";
 import os from "node:os";
@@ -28,13 +29,15 @@ const REVIEWS = { checked: "2026-12-31", apps: { "plant-diary": { name: "Plant D
   big: { dark: "The calendar stays white in dark mode.", touch: "The arrows of the calendar are 24 px high, should be 44 px." }, small: { manifest: "manifest.toml has no source_code_url." },
   details: { dark: "The colours in calendar.css are fixed." }, ideas: ["Photos in the entries"] } } };
 
-export async function startWorld({ port, side, mockPorts, env = {} }) {
+/** `xdcs`: the files the store really has, by app id. The other apps only have a made-up checksum. */
+export async function startWorld({ port, side, mockPorts, env = {}, xdcs = {} }) {
+  const apps = APPS.map((a) => (xdcs[a.id] ? { ...a, sha256: crypto.createHash("sha256").update(xdcs[a.id]).digest("hex") } : a));
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "xs-dev-"));
   const main = path.join(dir, "forge", "main");
   fs.mkdirSync(main, { recursive: true });
   const put = (file, data) => { const p = path.join(dir, "forge", file); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, JSON.stringify(data)); };
   put("main/catalog.json", { apps: [{ repo: "example/plant-diary", featured: true }, { xdcget: "tile-tangle" }, { repo: "example/old-garden" }, { xdcget: "bell-box" }, { xdcget: "far-away" }] });
-  put("main/pins.json", Object.fromEntries(APPS.map((a) => [a.id, { version: a.version, sha256: SHA, released_at: a.released_at, source_code_url: a.source_code_url, urls: [`${a.source_code_url}/releases/download/${a.version}/${a.id}.xdc`] }])));
+  put("main/pins.json", Object.fromEntries(apps.map((a) => [a.id, { version: a.version, sha256: a.sha256, released_at: a.released_at, source_code_url: a.source_code_url, urls: [`${a.source_code_url}/releases/download/${a.version}/${a.id}.xdc`] }])));
 
   // what the two hosts say; tests change it
   const hosts = {
@@ -54,7 +57,8 @@ export async function startWorld({ port, side, mockPorts, env = {} }) {
     const p = decodeURIComponent(new URL(req.url, "http://x").pathname);
     const send = (code, body, type = "application/json") => { res.writeHead(code, { "content-type": type }); res.end(typeof body === "string" || Buffer.isBuffer(body) ? body : JSON.stringify(body)); };
     let m;
-    if (p === "/apps.json") return send(200, { apps: APPS });
+    if (p === "/apps.json") return send(200, { apps });
+    if ((m = p.match(/^\/apps\/(.+)\.xdc$/)) && xdcs[m[1]]) return send(200, xdcs[m[1]], "application/octet-stream");
     if (p === "/reviews.json") return send(200, REVIEWS);
     if ((m = p.match(/^\/icons\/(.+)\.svg$/)) && ICONS[m[1]]) return send(200, ICONS[m[1]], "image/svg+xml");
     if ((m = p.match(/^\/api\/(.+)$/)) && hosts.links[m[1]]) return send(200, hosts.links[m[1]], "application/octet-stream");
@@ -77,7 +81,7 @@ export async function startWorld({ port, side, mockPorts, env = {} }) {
       }
       if (s[0] === "repos" && s.length === 3) return send(200, repo(`${host}/${s[1]}/${s[2]}`));
       if (s[0] === "repos" && s[3] === "releases") return hosts.released ? send(200, { tag_name: s[5], published_at: hosts.released,
-        assets: [{ name: `${s[2]}.xdc`, size: 4096, created_at: "2018-07-01T00:00:00Z", ...(host === "github.com" ? { digest: `sha256:${SHA}` } : {}), ...hosts.assets[`${host}/${s[1]}/${s[2]}`] }] }) : send(404, {});
+        assets: [{ name: `${s[2]}.xdc`, size: 4096, created_at: "2018-07-01T00:00:00Z", ...(host === "github.com" ? { digest: `sha256:${apps.find((a) => a.source_code_url === `https://${host}/${s[1]}/${s[2]}`)?.sha256 || SHA}` } : {}), ...hosts.assets[`${host}/${s[1]}/${s[2]}`] }] }) : send(404, {});
       const file = s.at(-1) === "xdc-claim.txt" && hosts.files[`${host}/${s[1]}/${s[2]}`];
       if (file) return send(200, file, "text/plain");
     }

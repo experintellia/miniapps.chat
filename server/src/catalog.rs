@@ -93,6 +93,18 @@ impl Catalog {
         st.apps.clone()
     }
 
+    /// A file of the store: `path` is relative to its app list, as in the list.
+    pub async fn file(&self, path: &str) -> Result<Vec<u8>> {
+        let source = self.source.as_deref().context("no app list")?;
+        if source.starts_with("http://") || source.starts_with("https://") {
+            let url = crate::reviews::store_url(source, path).context("not on the store")?;
+            return read(&url).await;
+        }
+        let dir = std::path::Path::new(source).parent().context("no folder")?;
+        let file = crate::bundles::safe_join(dir, path).context("not in the store's folder")?;
+        Ok(tokio::fs::read(file).await?)
+    }
+
     /// What the last review for the Polished badge found for an app: its entry in the store's `reviews.json`
     /// (docs/REVIEWING.md), or null. That file is public.
     pub async fn review(&self, id: &str) -> Value {

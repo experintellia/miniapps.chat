@@ -342,6 +342,8 @@ it goes to GitHub, and neither the checks nor the AI see it. That goes for every
 - What is only linked is fetched when it is sent: the newest release's `.xdc` (up to 50 MB) and the screenshots. Only public servers are asked, over https.
   Letting it through pins exactly these files (`version`, `sha256`, `screenshot_sha256`). If the address has something else later, the checks refuse it and don't keep it.
   "Check again" with a new release waits for a first look, too.
+- If the app is in the store and the file is a new one, the files are compared with the version there (fetched from the store, and checked against the `sha256` in
+  `apps.json`): which are new, changed or removed, and a text's changes line by line, as on the **Changes** tab of an [update](#updates).
 - The sender sees the steps from "Sent" to "In the store" from the start. The service looks at the store's `apps.json` every ten minutes and notes when a new app is
   there, or when a changed app's entry is different, so the last step has the right date. If a change can't be seen in the entry, it counts as live after two hours, without a date.
 - Sending it again replaces what waits. A reviewer's decision only counts for the version they saw.
