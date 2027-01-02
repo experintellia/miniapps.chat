@@ -128,6 +128,12 @@ pub async fn report(
     if !REASONS.contains(&r.reason.as_str()) {
         return err(StatusCode::UNPROCESSABLE_ENTITY, "unknown reason");
     }
+    // made-up keys don't use up the reports of a day
+    match st.db.shared_list(&key) {
+        Ok(Some(_)) => {}
+        Ok(None) => return err(StatusCode::NOT_FOUND, GONE),
+        Err(e) => return err(StatusCode::INTERNAL_SERVER_ERROR, e),
+    }
     if !st.limits.list_reports.take(ip) {
         return err(StatusCode::TOO_MANY_REQUESTS, "Too many reports today.");
     }
@@ -138,7 +144,7 @@ pub async fn report(
     }
 }
 
-/// GET /api/moderation/lists: shared lists that somebody reported. Not whose they are.
+/// GET /api/moderation/lists: shared lists that somebody reported, and those turned off (`off`). Not whose they are.
 pub async fn reported(State(st): S, Moderator(m): Moderator) -> Response {
     match st.db.reported_lists(m.id) {
         Ok(lists) => Json(json!({ "lists": lists })).into_response(),
@@ -175,6 +181,10 @@ pub async fn decide(
         Ok(ListDecision::Own) => err(
             StatusCode::FORBIDDEN,
             "Reports about your own list are for another moderator.",
+        ),
+        Ok(ListDecision::Off) => err(
+            StatusCode::CONFLICT,
+            "Another moderator turned this link off. Reload to see it.",
         ),
         Ok(ListDecision::NoList) => err(StatusCode::NOT_FOUND, "This list doesn't exist anymore."),
         Err(e) => err(StatusCode::INTERNAL_SERVER_ERROR, e),

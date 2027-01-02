@@ -410,7 +410,8 @@ function votesView(votes) {
 // ---------- shared app lists that somebody reported ----------
 function listsView(lists) {
   return [el("p", { class: "muted intro" }, "Lists that people share with a link, after somebody reported one. Only their name and note are written by the owner; the apps are from the store. Nobody sees here whose they are."),
-    ...(lists.length ? lists.map(listCard) : [el("p", { class: "muted empty" }, "No reports.")])];
+    ...(lists.some((l) => !l.off) ? lists.filter((l) => !l.off).map(listCard) : [el("p", { class: "muted empty" }, "No reports.")]),
+    ...(lists.some((l) => l.off) ? [el("h2", { class: "sub" }, "Turned off"), ...lists.filter((l) => l.off).map(listCard)] : [])];
 }
 function listCard(l) {
   const titleId = `list-${l.id}`, title = el("h2", { class: "mtitle", id: titleId, tabindex: "-1" }, l.name);
@@ -434,10 +435,11 @@ function listCard(l) {
     } catch (e) { failed(e); } finally { busy = false; }
   };
   card.append(title,
-    el("div", { class: "reports" }, symbol(FLAG), el("span", {}, "Reported: ", l.reports.map(([why, n]) => `${n}× ${REASON[why] || why}`).join(", "))),
+    l.off ? "" : el("div", { class: "reports" }, symbol(FLAG), el("span", {}, "Reported: ", l.reports.map(([why, n]) => `${n}× ${REASON[why] || why}`).join(", "))),
     l.note ? el("p", { class: "body" }, l.note) : el("p", { class: "muted" }, "No note."),
     el("p", { class: "muted small" }, l.apps.length ? `Apps: ${l.apps.map(appName).join(", ")}` : "No apps."),
-    l.own && !alone ? el("p", { class: "own" }, "This is your own list. Another moderator decides on it.") : el("div", { class: "mactions" },
+    l.own && !alone ? el("p", { class: "own" }, "This is your own list. Another moderator decides on it.") : l.off ? el("div", { class: "mactions" },
+      el("button", { class: "btn", "aria-describedby": titleId, onclick: () => decide("on") }, "Turn on again")) : el("div", { class: "mactions" },
       el("button", { class: "btn danger", "aria-describedby": titleId, onclick: () => decide("off") }, "Turn the link off"),
       el("button", { class: "btn primary", "aria-describedby": titleId, onclick: () => decide("keep") }, "Keep shared")));
   return card;

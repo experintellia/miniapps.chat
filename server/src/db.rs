@@ -2128,11 +2128,13 @@ impl Db {
         Ok(n > 0)
     }
 
-    /// Shared lists with reports nobody decided on, oldest first. `me`: to mark their own.
+    /// Shared lists with reports nobody decided on, and then those whose link moderators turned off, so that they can
+    /// take it back. `me`: to mark their own.
     pub fn reported_lists(&self, me: i64) -> Result<Vec<ReportedList>> {
         let c = self.0.lock().unwrap();
         let mut st = c.prepare(&format!(
-            "SELECT {LIST_COLUMNS}, user_id = ?1 FROM lists WHERE {LIST_REPORTED} ORDER BY id LIMIT 200"
+            "SELECT {LIST_COLUMNS}, user_id = ?1 FROM lists WHERE link_blocked = 1 OR {LIST_REPORTED}
+             ORDER BY link_blocked, CASE link_blocked WHEN 1 THEN -id ELSE id END LIMIT 200"
         ))?;
         let lists = st
             .query_map([me], |r| Ok((list_row(r)?, r.get(6)?)))?
@@ -2145,13 +2147,14 @@ impl Db {
                 let reports = why
                     .query_map([l.id], |r| Ok((r.get(0)?, r.get(1)?)))?
                     .collect::<rusqlite::Result<_>>()?;
-                let (id, name, note, apps) = (l.id, l.name, l.note, l.apps);
+                let (id, name, note, apps, off) = (l.id, l.name, l.note, l.apps, l.blocked);
                 Ok(ReportedList {
                     id,
                     name,
                     note,
                     apps,
                     own,
+                    off,
                     reports,
                 })
             })
@@ -2171,14 +2174,19 @@ impl Db {
         let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
         // only what moderators get to see: a reported list, or one they turned off
         let sql = format!(
-            "SELECT user_id FROM lists WHERE id = ?1 AND (link_blocked = 1 OR {LIST_REPORTED})"
+            "SELECT user_id, link_blocked FROM lists WHERE id = ?1 AND (link_blocked = 1 OR {LIST_REPORTED})"
         );
-        let owner: Option<i64> = tx.query_row(&sql, [id], |r| r.get(0)).optional()?;
-        let Some(owner) = owner else {
+        let found: Option<(i64, bool)> = tx
+            .query_row(&sql, [id], |r| Ok((r.get(0)?, r.get(1)?)))
+            .optional()?;
+        let Some((owner, off)) = found else {
             return Ok(ListDecision::NoList);
         };
         if owner == me && !alone {
             return Ok(ListDecision::Own);
+        }
+        if off && blocked.is_none() {
+            return Ok(ListDecision::Off);
         }
         tx.execute("DELETE FROM list_reports WHERE list_id = ?1", [id])?;
         if let Some(b) = blocked {
@@ -2556,6 +2564,8 @@ pub struct ReportedList {
     pub apps: Vec<String>,
     /// It is the moderator's own.
     pub own: bool,
+    /// Moderators turned its link off.
+    pub off: bool,
     /// How often, by reason.
     pub reports: Vec<(String, i64)>,
 }
@@ -2564,6 +2574,8 @@ pub enum ListDecision {
     /// Whose list it was.
     Done(i64),
     Own,
+    /// Another moderator turned it off meanwhile, so it can't stay as it is.
+    Off,
     NoList,
 }
 
@@ -3619,10 +3631,15 @@ mod tests {
         assert!(matches!(decide(ann, false, None), ListDecision::Own));
         assert!(matches!(decide(mo, false, Some(true)), ListDecision::Done(o) if o == ann));
         assert!(shown("two").is_none());
-        assert!(db.reported_lists(mo).unwrap().is_empty());
+        // still there for moderators, to take it back, but nothing waits for them
+        let seen = db.reported_lists(mo).unwrap();
+        assert!(seen[0].off && seen[0].reports.is_empty());
+        assert_eq!(db.reported_lists_count().unwrap(), 0);
+        assert!(matches!(decide(mo, false, None), ListDecision::Off));
         assert!(matches!(link(ann, Some("three")), LinkChange::Blocked));
         assert!(db.lists(ann).unwrap().1[0].blocked);
         decide(mo, false, Some(false));
+        assert!(db.reported_lists(mo).unwrap().is_empty());
         assert!(shown("two").is_some());
 
         db.report_list("two", "other").unwrap();

@@ -379,6 +379,7 @@ sign-in or a way into the whole store. It is no parental lock, and the share pag
   Only numbers are saved (table `list_reports`), until a moderator decides. Inside Delta Chat on Android the page can't send anything, so it opens the browser.
 - **Moderators** find reported lists under "Lists" on `/moderate`, without their owner: `GET /api/moderation/lists`, and `POST /api/moderation/lists/<id>`
   with `{"action": "keep" | "off" | "on"}`. After `off`, the owner can't make another link for that list, and sees why.
+  The list stays on the page under "Turned off", so that `on` is possible later. Known limit: the owner can make a new list with the same text and share that.
 - **Changes** by the owner show when the page is opened, or looked at again after a minute. Deleting the list or the account ends the link, and so does
   the end of an account that nobody used for 24 months.
 - **Logs:** the service leaves the key out of its own log, like the key of a store address. The same goes for access logs in front of it.

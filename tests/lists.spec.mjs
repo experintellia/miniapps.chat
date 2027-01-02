@@ -356,7 +356,13 @@ test.describe("your own app lists", () => {
     await other.goto("about:blank");
     await other.goto(url);
     await expect(other.locator("h1")).toHaveText("This list isn't shared anymore");
-    await card.locator("text=Undo").click();
+    // also later, when the owner has written to us
+    await mod.reload();
+    await expect(mod.locator("h2.sub")).toHaveText("Turned off");
+    await expect(card.locator("text=Keep shared")).toHaveCount(0);
+    expect(await axe(mod)).toEqual([]);
+    await card.locator("text=Turn on again").click();
+    await expect(card).toContainText("The link works again.");
     await expect(page.locator("#ls-url")).toHaveText(url);
     expect(page.errors).toEqual([]);
   });
