@@ -405,3 +405,14 @@ table.counts tbody th { font-weight: 600; }
 .signin-code { margin: 0; padding: 10px 0 10px .12em; text-align: center; font-size: 44px; font-weight: 800; letter-spacing: .12em; line-height: 1.2; user-select: all; -webkit-user-select: all; }
 .auth .stack + .stack { margin-top: 10px; }
 .auth-card ~ .notice { margin: 12px 0; }
+
+/* passkeys (/passkey) */
+.keys { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px; }
+.keys li { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.keys li > div { min-width: 0; }
+.auth .top ~ main.narrow { padding-top: 32px; }
+.top a.link { text-decoration: none; }
+.link.inline { padding: 0; min-height: 24px; text-decoration: underline; }
+dialog .err, .auth .err { margin: 0; color: var(--bad); }
+dialog .err { margin: 0 0 12px; }
+.auth details summary { cursor: pointer; min-height: 32px; }

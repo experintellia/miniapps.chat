@@ -57,6 +57,9 @@ pub struct Config {
     /// kept in memory. Use a separate domain, never a subdomain of this service's or the store's domain
     /// (see docs/SERVER.md).
     pub sandbox_domain: Option<SandboxDomain>,
+    /// Reviewers and moderators need a passkey for the team pages (passkeys.rs). XDCSTORE_STAFF_PASSKEYS=0 turns
+    /// that off; then a full sign-in on this service's own /login is enough.
+    pub staff_passkeys: bool,
 }
 
 /// Where the emulator's member origins live. `https://` is assumed; `http://` (and a port) only for tests.
@@ -326,6 +329,7 @@ impl Config {
                 .filter(|_| var("XDCSTORE_INSECURE_FEDIVERSE").is_some_and(|v| v == "1")),
             monaco_dir: var("XDCSTORE_MONACO_DIR").map(PathBuf::from),
             submit: Submit::parse(var("XDCSTORE_SUBMIT").as_deref()),
+            staff_passkeys: var("XDCSTORE_STAFF_PASSKEYS").is_none_or(|v| v.trim() != "0"),
             sandbox_domain: var("XDCSTORE_SANDBOX_DOMAIN")
                 .map(|v| SandboxDomain::parse(&v))
                 .transpose()?,

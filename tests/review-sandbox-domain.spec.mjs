@@ -96,15 +96,17 @@ test.describe("emulator on a sandbox domain", () => {
     await expect.poll(read).toEqual({ ls: null, idb: null });
   });
 
-  test("the review UI and API are not served on the sandbox domain", async () => {
+  test("the review UI and API are not served on the sandbox domain", async ({ page }) => {
     for (const p of ["/review", "/login", "/api/me", "/healthz"]) {
       // node's fetch won't set Host, so ask with plain http
       const status = await new Promise((ok, no) => http.get({ host: "127.0.0.1", port: PORT, path: p, headers: { host: `abc-0.sandbox.localhost:${PORT}` } },
         (r) => { r.resume(); ok(r.statusCode); }).on("error", no));
       expect(status, p).toBe(404);
     }
-    const page = await fetch(`${BASE}/review`, { redirect: "manual" });
-    expect(page.headers.get("content-security-policy")).toContain(`frame-src http://*.sandbox.localhost:${PORT}`);
+    await signIn(page); // signed out, the page leads to the sign-in
+    const review = await page.request.get(`${BASE}/review`, { maxRedirects: 0 });
+    expect(review.status()).toBe(200);
+    expect(review.headers()["content-security-policy"]).toContain(`frame-src http://*.sandbox.localhost:${PORT}`);
   });
 
   test.describe("a harmful app", () => {

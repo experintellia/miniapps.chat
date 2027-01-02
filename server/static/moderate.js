@@ -413,7 +413,7 @@ async function peopleView() {
   const box = el("div");
   const search = el("input", { type: "search", placeholder: "Find someone to give a role", "aria-label": "Search people" });
   const load = async () => {
-    const { users } = await api(`/api/moderation/users?q=${encodeURIComponent(search.value)}`);
+    const { users, passkeys: since } = await api(`/api/moderation/users?q=${encodeURIComponent(search.value)}`);
     const row = (u) => {
       const sel = el("select", { "aria-label": `Role of ${nameOf(u)}`, disabled: u.id === me.id || null },
         ...["user", "moderator", "reviewer"].map((r) => el("option", { value: r, selected: u.role === r || null }, ROLE[r])));
@@ -431,7 +431,10 @@ async function peopleView() {
         } catch (e) { failed(e); }
       });
       return el("li", { class: "person" }, el("div", {}, el("b", {}, nameOf(u)), u.id === me.id ? el("span", { class: "badge" }, "You") : null,
-        el("p", { class: "muted small" }, handleOf(u.identity))), el("div", { class: "row" }, save, sel));
+        el("p", { class: "muted small" }, handleOf(u.identity)),
+        // without one, their sign-in alone is enough to add it
+        since && u.role !== "user" ? el("p", { class: since[u.id] ? "muted small" : "warn small" }, since[u.id] ? `Passkey since ${new Date(since[u.id] * 1000).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })}` : "No passkey yet") : null),
+        el("div", { class: "row" }, save, sel));
     };
     box.replaceChildren(el("h2", { class: "sub" }, search.value.trim() ? "Found" : "The team"),
       users.length ? el("ul", { class: "card rows" }, ...users.map(row)) : el("p", { class: "muted empty" }, "Nobody found. People show up here once they have signed in."));
