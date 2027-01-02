@@ -184,3 +184,12 @@ Unit tests for the submission checks: `npm run test:unit`. The service: `cd serv
 review UI end to end: `XDCSTORE_BIN=server/target/debug/xdcstore npx playwright test tests/review-ui.spec.mjs`.
 
 CI runs them on every pull request and on pushes to `main`.
+
+## Licence
+
+The code is licensed under the [GNU Affero General Public License, version 3](LICENSE) (`AGPL-3.0-only`). You may use,
+change and share it. If you pass on a changed version, or let people use it over a network, you have to offer them its
+source code under the same licence. To contribute, see [CONTRIBUTING.md](CONTRIBUTING.md).
+
+This doesn't cover the apps in the store, which have their own licences, the logos of the messengers in `site/messengers/`,
+which belong to their projects, or the [Material icons](https://github.com/google/material-design-icons) (Apache-2.0).

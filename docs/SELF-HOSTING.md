@@ -69,6 +69,8 @@ And in the files of your fork:
 - **Terms, privacy policy and report page** are in `site/index.html`. They describe how miniapps.chat works. Read them
   and change what isn't true for you; they are not legal advice. [REPORTS.md](REPORTS.md) says how to handle reports.
 - **About page, source code and issue links**, also in `site/index.html`, lead to the original project.
+  The code is under the [AGPL](../LICENSE): if you change it, the people who use your store must be able to get your version.
+  So point the source code link at your fork and keep the fork public. That covers changes to the server too.
 - **Icons** in `site/icons/` and the colours in `site/style.css`.
 
 Keep a list of what you changed: it is what you have to look at when you [update](#8-updates).
