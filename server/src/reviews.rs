@@ -218,7 +218,14 @@ pub async fn queue(
     };
     let list = match q.limit.unwrap_or(200).clamp(0, 200) {
         0 => Ok(vec![]),
-        n => st.db.queue(which, n, m.id),
+        n => st.db.queue(which, n, m.id).map(|mut l| {
+            // the store's own name looks official too
+            let store = st.cfg.store_name.to_lowercase();
+            for r in &mut l {
+                r.author.name_warning |= r.author.name.to_lowercase().contains(&store);
+            }
+            l
+        }),
     };
     let counts = st.db.queue_counts();
     match (list, counts) {

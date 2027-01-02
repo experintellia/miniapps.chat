@@ -2160,7 +2160,7 @@ function ratingSection(app) {
     ? el("p", { class: "r-thanks" }, "Thanks! The average above updates within a few minutes.",
       me && me.instance && me.instance !== "deltachat"
         ? el("a", { class: "r-share", href: `https://${me.instance}/share?text=${encodeURIComponent(
-          `I gave ${app.name} ${"★".repeat(mine)} in the xdc store: ${location.origin}${location.pathname}#app/${app.id}`)}`, target: "_blank", rel: "noopener" },
+          `I gave ${app.name} ${"★".repeat(mine)} on ${STORE_NAME}: ${location.origin}${location.pathname}#app/${app.id}`)}`, target: "_blank", rel: "noopener" },
         `Share on ${me.instance}`) : null)
     : null;
   const failed = rateError?.app === app.id ? el("p", { class: "si-error inline-error" }, rateError.text) : null;

@@ -2,7 +2,7 @@
 // Fediverse servers and a mock deltachat-loginbot (tests/mock-providers.mjs). Needs XDCSTORE_BIN.
 import http from "node:http";
 import { test, expect, request as newRequest } from "@playwright/test";
-import { BIN, startService, startStore, startHere } from "./service.mjs";
+import { BIN, signInMastodon, startService, startStore, startHere } from "./service.mjs";
 
 const PORT = 8201, STORE = 4181, BETA_STORE = 4184;
 let svc, store;
@@ -93,6 +93,29 @@ test.describe("login", () => {
     await page.click("#p-signout");
     await expect(page.locator("#signin-card")).not.toHaveClass(/signed-in/);
     expect(await page.evaluate(() => localStorage.getItem("xs_token"))).toBeNull();
+  });
+
+  test("the service's pages and the sign-in at a server show the store's own name", async ({ browser }) => {
+    expect(svc.mocks.state.clientName).toBe("127.0.0.1"); // without XDCSTORE_NAME: the domain of the store
+    const named = await startService({ port: 8205, mockPorts: { mastodon: 8206, misskey: 8207, loginbot: 8208 },
+      env: { XDCSTORE_NAME: "Tom & <Jo>", XDCSTORE_REVIEWERS: "fedi:@rey@127.0.0.1:8206" } });
+    try {
+      const page = await (await browser.newContext()).newPage();
+      await page.goto(`${named.base}/login`);
+      await expect(page).toHaveTitle("Sign in · Tom & <Jo>");
+      await page.fill('input[name="instance"]', named.mocks.misskey);
+      const miauth = page.waitForRequest((r) => r.url().includes("/miauth/"));
+      await page.click("text=Continue");
+      expect(new URL((await miauth).url()).searchParams.get("name")).toBe("Tom & <Jo>");
+      await signInMastodon(page, named, { username: "rey", display_name: "Rey" }, "/moderate");
+      expect(named.mocks.state.clientName).toBe("Tom & <Jo>");
+      await expect(page).toHaveTitle("Waiting · Moderation · Tom & <Jo>");
+      for (const [url, title] of [["/moderate", "Waiting · Moderation"], ["/downloads", "Downloads"], ["/review", "Submissions"]]) {
+        await page.goto(`${named.base}${url}`);
+        await expect(page).toHaveTitle(`${title} · Tom & <Jo>`);
+        await expect(page.locator(".brand")).toHaveText("Tom & <Jo> team");
+      }
+    } finally { await named.stop(); }
   });
 
   test("the app is registered once per server", async ({ request }) => {

@@ -329,7 +329,12 @@ const LOGIN_CSP: &str = "default-src 'self'; style-src 'self'; img-src 'self' da
 frame-ancestors 'none'; base-uri 'none'";
 
 fn page(st: &AppState, html: String) -> Response {
-    page_with(html, page_csp(&st.cfg))
+    page_with(named(st, html), page_csp(&st.cfg))
+}
+
+/// Puts the store's own name into a page (static/*.html never name one store).
+fn named(st: &AppState, html: String) -> String {
+    html.replace("__STORE_NAME__", &esc(&st.cfg.store_name))
 }
 
 fn page_with(html: String, csp: String) -> Response {
@@ -390,7 +395,7 @@ async fn login_page(
         " disabled title=\"Not set up on this server (XDCSTORE_DELTACHAT_URL)\""
     };
     let mut res = page_with(
-        LOGIN_HTML
+        named(&st, LOGIN_HTML.into())
             .replace("__NOTE__", &note)
             .replace("__NEXT__", &esc(&next))
             .replace("__START__", &start)
@@ -547,6 +552,17 @@ async fn monaco(State(st): State<Arc<AppState>>, Path(rel): Path<String>) -> Res
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Every store has its own name: pages use __STORE_NAME__, scripts read it from the page's title.
+    #[test]
+    fn static_pages_name_no_store() {
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/static");
+        for f in std::fs::read_dir(dir).unwrap() {
+            let f = f.unwrap().path();
+            let text = std::fs::read_to_string(&f).unwrap().to_lowercase();
+            assert!(!text.contains("xdc store"), "{}", f.display());
+        }
+    }
 
     #[tokio::test]
     async fn only_the_known_monaco_files() {

@@ -165,6 +165,8 @@ Then, with the settings in a file `server.env` that only you can read:
 ```sh
 XDCSTORE_PUBLIC_URL=https://review.store.example
 XDCSTORE_TRUST_PROXY=1
+# your store's name, as in STORE_NAME
+XDCSTORE_NAME=My store
 # who signs in as reviewer, separated by commas: a Delta Chat profile by its key fingerprint (with the
 # login bot from loginbot/), or a Fediverse account on a Mastodon-type server (Mastodon, Pleroma,
 # Akkoma, GoToSocial, Pixelfed)

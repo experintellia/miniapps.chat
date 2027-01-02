@@ -140,15 +140,17 @@ test.describe("About pages", () => {
 test.describe("Store name", () => {
   // runs the deploy step on a copy of the page
   function deploy(dir, name, base = "") {
-    for (const f of ["index.html", "manifest.webmanifest"]) fs.copyFileSync(path.join("site", f), path.join(dir, f));
+    fs.mkdirSync(path.join(dir, "submit"), { recursive: true });
+    for (const f of ["index.html", "submit/index.html", "manifest.webmanifest"]) fs.copyFileSync(path.join("site", f), path.join(dir, f));
     execFileSync("python3", ["scripts/set_store_name.py", dir], { env: { ...process.env, STORE_NAME: name, STORE_BASE_URL: base } });
-    return { html: fs.readFileSync(path.join(dir, "index.html"), "utf8"),
+    return { html: fs.readFileSync(path.join(dir, "index.html"), "utf8"), submit: fs.readFileSync(path.join(dir, "submit", "index.html"), "utf8"),
       manifest: JSON.parse(fs.readFileSync(path.join(dir, "manifest.webmanifest"), "utf8")) };
   }
 
   test("STORE_NAME names the page, the installed app and the about page", async ({ page }, info) => {
     fs.mkdirSync(info.outputDir, { recursive: true });
-    const { html, manifest } = deploy(info.outputDir, 'Tom & "Jo" <apps>');
+    const { html, submit, manifest } = deploy(info.outputDir, 'Tom & "Jo" <apps>');
+    expect(submit).toContain("<title>Submit an app · Tom &amp; &quot;Jo&quot; &lt;apps&gt;</title>");
     expect(manifest).toMatchObject({ name: 'Tom & "Jo" <apps>', short_name: 'Tom & "Jo" <apps>', display: "standalone" });
     await page.route("http://127.0.0.1:4173/", (r) => r.fulfill({ contentType: "text/html", body: html }));
     await open(page, "#about");

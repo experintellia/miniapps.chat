@@ -25,6 +25,7 @@ GITHUB_WEBHOOK_SECRET=... XDCSTORE_DATA=/var/lib/xdcstore \
 |---|---|---|
 | `XDCSTORE_LISTEN` | `127.0.0.1:8080` | put a reverse proxy with TLS in front (Caddy, nginx) |
 | `XDCSTORE_PUBLIC_URL` | | e.g. `https://review.store.example`; with https, cookies are `Secure` |
+| `XDCSTORE_NAME` | host of the first store origin | the store's name on this service's pages and on the permission screen people see on their Fediverse server; set it to the same as the site's `STORE_NAME` if that isn't the store's domain. After a change, the service registers under the new name at the next sign-in from each server |
 | `XDCSTORE_DATA` | `data` | SQLite database and cached review bundles |
 | `XDCSTORE_STORE_ORIGINS` | | comma-separated origins of the store; a login started there returns there with a store token |
 | `XDCSTORE_REVIEWERS` | | comma-separated login identities that get the reviewer role: `dc:<key fingerprint>` for Delta Chat (with a bot that confirms the sign-in, see below) or `fedi:@simon@fediverse.example` for an account on a Mastodon-type server |
